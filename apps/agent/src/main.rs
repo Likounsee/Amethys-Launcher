@@ -752,12 +752,10 @@ where
                             .map(|game| IpcResponsePayload::GameAdded {
                                 game: Box::new(game),
                             })
-                            .ok_or_else(|| {
-                                amethys_errors::AmethysError::new(
-                                    amethys_errors::ErrorCode::StorageQuery,
-                                    "Game not found after removing its secondary installation.",
-                                )
-                            })
+                            .ok_or_else(|| amethys_errors::AmethysError::new(
+                                amethys_errors::ErrorCode::StorageQuery,
+                                "Game not found after removing its secondary installation.",
+                            ))
                     }),
                 IpcCommand::RemoveGame { id } => database
                     .remove_game(&id)

@@ -44,10 +44,7 @@ fn find_xml_tag(contents: &str, element: &str, closing: bool, from: usize) -> Op
         let name_start = start + 1 + usize::from(bytes.get(start + 1) == Some(&b'/'));
         let is_closing = name_start != start + 1;
         if is_closing == closing {
-            if let Some(name) = contents.get(name_start..).and_then(|tail| {
-                tail.split(|ch: char| ch.is_whitespace() || ch == '/' || ch == '>')
-                    .next()
-            }) {
+            if let Some(name) = contents.get(name_start..).and_then(|tail| tail.split(|ch: char| ch.is_whitespace() || ch == '/' || ch == '>').next()) {
                 if name.eq_ignore_ascii_case(element) {
                     return Some(start);
                 }
@@ -63,9 +60,7 @@ fn find_xml_tag_end(contents: &str, start: usize) -> Option<usize> {
     let mut quote = None;
     for (offset, byte) in bytes.iter().enumerate().skip(start + 1) {
         if let Some(active) = quote {
-            if *byte == active {
-                quote = None;
-            }
+            if *byte == active { quote = None; }
         } else if *byte == b'"' || *byte == b'\'' {
             quote = Some(*byte);
         } else if *byte == b'>' {
@@ -93,23 +88,15 @@ fn decode_xml_entities(value: &str) -> String {
             "quot" => Some('"'),
             "apos" => Some('\''),
             _ if entity.starts_with("#x") || entity.starts_with("#X") => {
-                u32::from_str_radix(&entity[2..], 16)
-                    .ok()
-                    .and_then(char::from_u32)
+                u32::from_str_radix(&entity[2..], 16).ok().and_then(char::from_u32)
             }
-            _ if entity.starts_with('#') => {
-                entity[1..].parse::<u32>().ok().and_then(char::from_u32)
-            }
+            _ if entity.starts_with('#') => entity[1..].parse::<u32>().ok().and_then(char::from_u32),
             _ => None,
         };
         if let Some(character) = decoded.filter(|ch| {
             let code = *ch as u32;
-            code == 0x9
-                || code == 0xA
-                || code == 0xD
-                || (0x20..=0xD7FF).contains(&code)
-                || (0xE000..=0xFFFD).contains(&code)
-                || (0x10000..=0x10FFFF).contains(&code)
+            code == 0x9 || code == 0xA || code == 0xD || (0x20..=0xD7FF).contains(&code)
+                || (0xE000..=0xFFFD).contains(&code) || (0x10000..=0x10FFFF).contains(&code)
         }) {
             output.push(character);
         } else {
@@ -175,13 +162,9 @@ fn parse_ea_library_roots(value: &str) -> Vec<PathBuf> {
     let mut roots = BTreeSet::new();
     for raw in value.split(';') {
         let trimmed = raw.trim().trim_matches('"');
-        if trimmed.is_empty() {
-            continue;
-        }
+        if trimmed.is_empty() { continue; }
         let path = PathBuf::from(trimmed);
-        if is_absolute_metadata_path(&path) {
-            roots.insert(path);
-        }
+        if is_absolute_metadata_path(&path) { roots.insert(path); }
     }
     roots.into_iter().collect()
 }
@@ -194,18 +177,12 @@ fn configured_ea_library_roots() -> Vec<PathBuf> {
 }
 
 fn ea_game_from_install_path(path: &Path, platform_id: Option<String>) -> Option<DetectedGame> {
-    if !is_existing_absolute_directory(path) {
-        return None;
-    }
+    if !is_existing_absolute_directory(path) { return None; }
     let metadata_path = path.join("__Installer").join("installerdata.xml");
     let metadata = read_bounded_text(&metadata_path)?;
     let title = xml_element_text(&metadata, "gameTitle")
         .filter(|value| !value.trim().is_empty())
-        .or_else(|| {
-            path.file_name()
-                .and_then(|value| value.to_str())
-                .map(str::to_owned)
-        })?;
+        .or_else(|| path.file_name().and_then(|value| value.to_str()).map(str::to_owned))?;
     let content_id = xml_element_text(&metadata, "contentID")
         .or_else(|| xml_element_text(&metadata, "contentIDs"));
     Some(DetectedGame {
@@ -226,23 +203,14 @@ fn parse_ea_registry_output(contents: &str) -> Vec<DetectedGame> {
     let mut seen = BTreeSet::new();
     for line in contents.lines() {
         let trimmed = line.trim();
-        if trimmed
-            .get(..5)
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("HKEY_"))
-        {
+        if trimmed.get(..5).is_some_and(|prefix| prefix.eq_ignore_ascii_case("HKEY_")) {
             current_id = prefixes.iter().find_map(|prefix| {
-                strip_prefix_ignore_ascii_case(trimmed, prefix)
-                    .map(str::trim)
-                    .map(str::to_owned)
+                strip_prefix_ignore_ascii_case(trimmed, prefix).map(str::trim).map(str::to_owned)
             });
             continue;
         }
-        let Some((_, value)) = trimmed
-            .split_once("REG_SZ")
-            .filter(|(name, _)| name.trim().eq_ignore_ascii_case("install dir"))
-        else {
-            continue;
-        };
+        let Some((_, value)) = trimmed.split_once("REG_SZ")
+            .filter(|(name, _)| name.trim().eq_ignore_ascii_case("install dir")) else { continue; };
         let expanded = expand_windows_environment_variables(value.trim().trim_matches('"'));
         let path = PathBuf::from(expanded);
         let Some(game) = ea_game_from_install_path(&path, current_id.clone()) else {
@@ -280,15 +248,15 @@ fn scan_ea_games_with_report(roots: &[PathBuf]) -> DiscoverySourceScan {
                 continue;
             }
         };
-        let mut collected_entries = Vec::new();
+        let mut entries = Vec::new();
         for entry in entries {
             match entry {
-                Ok(entry) => collected_entries.push(entry),
+                Ok(entry) => entries.push(entry),
                 Err(_) => issues += 1,
             }
         }
-        collected_entries.sort_by_key(|entry| entry.file_name());
-        for entry in collected_entries {
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
             let path = entry.path();
             if !path.is_dir() {
                 continue;

@@ -1216,10 +1216,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 println!("Genres : {}", game.genres.join(", "));
             }
             if let Some(summary) = game.summary {
-                println!("\\n{summary}");
+                println!("\n{summary}");
             }
             if let Some(cover) = game.cover_url {
-                println!("\\nCouverture : {cover}");
+                println!("\nCouverture : {cover}");
             }
             if !game.promotions.is_empty() {
                 println!("\nPromotions vérifiées :");
@@ -1229,7 +1229,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     let regular =
                         format_catalog_price(promotion.regular_price_minor, &promotion.currency);
                     println!(
-                        "- {} : {} au lieu de {} (jusqu'au {}, vérifié {})\\n  {}",
+                        "- {} : {} au lieu de {} (jusqu'au {}, vérifié {})\n  {}",
                         promotion.store,
                         current,
                         regular,
@@ -1246,7 +1246,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
             if !game.stores.is_empty() {
-                println!("\\nBoutiques :");
+                println!("\nBoutiques :");
                 for store in game.stores {
                     let identity = store
                         .external_id

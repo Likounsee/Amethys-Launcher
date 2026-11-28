@@ -41,16 +41,16 @@ fn scan_xbox_game_roots_with_report(roots: &[PathBuf]) -> DiscoverySourceScan {
                 continue;
             }
         };
-        let mut collected_entries = Vec::new();
+        let mut entries = Vec::new();
         for entry in entries {
             match entry {
-                Ok(entry) => collected_entries.push(entry),
+                Ok(entry) => entries.push(entry),
                 Err(_) => issues += 1,
             }
         }
-        collected_entries.sort_by_key(|entry| entry.file_name());
+        entries.sort_by_key(|entry| entry.file_name());
 
-        for entry in collected_entries {
+        for entry in entries {
             let game_root = entry.path();
             if !game_root.is_dir() {
                 continue;
