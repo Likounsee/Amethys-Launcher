@@ -408,10 +408,6 @@ fn load_library_preferences(path: &std::path::Path) -> (usize, usize) {
     }
 }
 
-fn load_library_sort(path: &std::path::Path) -> usize {
-    load_library_preferences(path).0
-}
-
 /// Saves preferences through a synced sibling file before replacing the old one.
 fn save_library_preferences(
     path: &std::path::Path,
@@ -3052,9 +3048,9 @@ mod tests {
         let root = std::env::temp_dir().join(format!("amethys-prefs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let path = root.join("preferences");
-        assert_eq!(load_library_sort(&path), 0);
+        assert_eq!(load_library_preferences(&path).0, 0);
         std::fs::create_dir_all(&root).expect("test directory");
-        std::fs::write(&path, "schema=2\nlibrary_sort=2\n").expect("future schema");
+        std::fs::write(&path, "schema=3\nlibrary_sort=2\nlibrary_status_filter=4\n").expect("future schema");
         assert_eq!(load_library_sort(&path), 0);
         std::fs::write(&path, "schema=1\nlibrary_sort=9\n").expect("invalid sort");
         assert_eq!(load_library_sort(&path), 0);
