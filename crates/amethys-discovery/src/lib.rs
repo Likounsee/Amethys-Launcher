@@ -4980,6 +4980,38 @@ HKEY_CURRENT_USER\Software\Valve\Steam
     }
 
     #[test]
+    fn reports_battlenet_database_availability_and_invalid_protobuf() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-battlenet-report-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).expect("create fixture root");
+
+        let missing = super::scan_battlenet_product_db_with_report(&root.join("missing.db"));
+        assert_eq!(missing.status, "unavailable");
+        assert_eq!(missing.issues, 0);
+
+        let invalid_path = root.join("invalid.db");
+        std::fs::write(&invalid_path, [0x0a, 0xff]).expect("write invalid protobuf");
+        let invalid = super::scan_battlenet_product_db_with_report(&invalid_path);
+        assert_eq!(invalid.status, "invalid_data");
+        assert_eq!(invalid.issues, 1);
+
+        let valid_path = root.join("valid.db");
+        std::fs::write(&valid_path, [0x0a, 0x00]).expect("write valid empty product record");
+        let valid = super::scan_battlenet_product_db_with_report(&valid_path);
+        assert_eq!(valid.status, "completed");
+        assert_eq!(valid.issues, 0);
+        assert!(valid.games.is_empty());
+
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
     fn ignores_battlenet_products_not_marked_as_installed() {
         let root = std::env::temp_dir().join(format!(
             "amethys-battlenet-not-installed-{}-{}",
