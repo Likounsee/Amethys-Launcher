@@ -102,6 +102,10 @@ fn normalized_path(path: &str) -> std::path::PathBuf {
     normalized
 }
 
+fn windows_paths_equal(left: &std::path::Path, right: &std::path::Path) -> bool {
+    left.to_string_lossy().to_lowercase() == right.to_string_lossy().to_lowercase()
+}
+
 /// Compares paths consistently, including aliases whose target is temporarily
 /// unavailable (for example, while an external drive is disconnected).
 pub fn same_install_path(left: &str, right: &str) -> bool {
@@ -110,8 +114,7 @@ pub fn same_install_path(left: &str, right: &str) -> bool {
 
     #[cfg(windows)]
     {
-        left.to_string_lossy()
-            .eq_ignore_ascii_case(&right.to_string_lossy())
+        windows_paths_equal(&left, &right)
     }
     #[cfg(not(windows))]
     {
@@ -163,6 +166,18 @@ mod tests {
         kinds.sort_by_key(|kind| kind.rank());
         assert_eq!(kinds[0], StatusKind::Ready);
         assert_eq!(kinds[3], StatusKind::FolderMissing);
+    }
+
+    #[test]
+    fn windows_path_comparison_handles_non_ascii_case_variants() {
+        assert!(windows_paths_equal(
+            std::path::Path::new(r"C:\\Jeux\\ÉTÉ"),
+            std::path::Path::new(r"c:\\jeux\\été"),
+        ));
+        assert!(!windows_paths_equal(
+            std::path::Path::new(r"C:\\Jeux\\ÉTÉ"),
+            std::path::Path::new(r"C:\\Jeux\\Hiver"),
+        ));
     }
 
     #[test]
