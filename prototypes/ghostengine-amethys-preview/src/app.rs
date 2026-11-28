@@ -3051,9 +3051,11 @@ mod tests {
         assert_eq!(load_library_preferences(&path).0, 0);
         std::fs::create_dir_all(&root).expect("test directory");
         std::fs::write(&path, "schema=3\nlibrary_sort=2\nlibrary_status_filter=4\n").expect("future schema");
-        assert_eq!(load_library_sort(&path), 0);
+        assert_eq!(load_library_preferences(&path).0, 0);
         std::fs::write(&path, "schema=1\nlibrary_sort=9\n").expect("invalid sort");
-        assert_eq!(load_library_sort(&path), 0);
+        std::fs::write(&path, "schema=2\nlibrary_sort=2\nlibrary_status_filter=99\n").expect("invalid availability filter");
+        assert_eq!(load_library_preferences(&path), (2, 0));
+        assert_eq!(load_library_preferences(&path).0, 0);
         let _ = std::fs::remove_dir_all(root);
     }
 
