@@ -297,10 +297,10 @@ fn scan_steam_with_report(libraries: &[PathBuf]) -> DiscoverySourceScan {
         }
     }
 
-    let status = if readable_directories == 0 {
-        "unavailable"
-    } else if issues > 0 {
+    let status = if issues > 0 {
         "degraded"
+    } else if readable_directories == 0 {
+        "unavailable"
     } else {
         "completed"
     };
