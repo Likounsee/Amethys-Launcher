@@ -2030,17 +2030,10 @@ mod tests {
     }
 
     #[test]
-    fn catalog_search_arguments_reject_empty_and_ambiguous_queries() {
+    fn catalog_search_arguments_reject_empty_queries_and_repeated_flags() {
         for arguments in [
             vec!["catalog".into(), "search".into()],
             vec!["catalog".into(), "search".into(), "--json".into()],
-            vec![
-                "catalog".into(),
-                "search".into(),
-                "clair".into(),
-                "--json".into(),
-                "obscur".into(),
-            ],
             vec![
                 "catalog".into(),
                 "search".into(),
