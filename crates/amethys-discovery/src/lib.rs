@@ -231,6 +231,89 @@ pub fn scan_steam_libraries(libraries: &[PathBuf]) -> Vec<DetectedGame> {
     games
 }
 
+/// Scans Steam libraries and reports unreadable or malformed app manifests.
+fn scan_steam_with_report(libraries: &[PathBuf]) -> DiscoverySourceScan {
+    let games = scan_steam_libraries(libraries);
+    let mut issues = 0usize;
+    let mut readable_directories = 0usize;
+    let mut unavailable_directories = 0usize;
+
+    for library in libraries {
+        let manifests = library.join("steamapps");
+        let entries = match fs::read_dir(&manifests) {
+            Ok(entries) => {
+                readable_directories += 1;
+                entries
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                unavailable_directories += 1;
+                continue;
+            }
+            Err(_) => {
+                issues += 1;
+                continue;
+            }
+        };
+
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(_) => {
+                    issues += 1;
+                    continue;
+                }
+            };
+            let path = entry.path();
+            let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if !filename.starts_with("appmanifest_") || !filename.ends_with(".acf") {
+                continue;
+            }
+
+            let Some(contents) = read_bounded_text(&path) else {
+                issues += 1;
+                continue;
+            };
+            let Some((app_id, name, install_dir)) = parse_app_manifest(&contents) else {
+                issues += 1;
+                continue;
+            };
+            let filename_app_id = filename
+                .strip_prefix("appmanifest_")
+                .and_then(|value| value.strip_suffix(".acf"));
+            if filename_app_id
+                .and_then(|value| value.parse::<u32>().ok())
+                .is_none()
+                || filename_app_id != Some(app_id.as_str())
+            {
+                issues += 1;
+                continue;
+            }
+            let install_path = manifests.join("common").join(install_dir);
+            if !install_path.is_dir() {
+                issues += 1;
+            } else if app_id.trim().is_empty() || name.trim().is_empty() {
+                issues += 1;
+            }
+        }
+    }
+
+    let status = if readable_directories == 0 {
+        "unavailable"
+    } else if issues > 0 {
+        "degraded"
+    } else {
+        "completed"
+    };
+    let _ = unavailable_directories;
+    DiscoverySourceScan {
+        games,
+        status,
+        issues,
+    }
+}
+
 fn is_steam_runtime_component(app_id: &str, name: &str) -> bool {
     matches!(
         app_id,
@@ -2582,7 +2665,7 @@ pub fn discover_all_games_with_progress(
     let mut stages: Vec<DiscoveryStage> = Vec::new();
     stages.push((
         "Steam".to_owned(),
-        Box::new(|| DiscoverySourceScan::completed(discover_steam_games())),
+        Box::new(|| scan_steam_with_report(&discover_steam_libraries())),
     ));
 
     for root in epic_manifest_roots() {
@@ -5266,6 +5349,41 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         assert_eq!(celeste.name, "Celeste");
         assert_eq!(celeste.install_path, whitespace_install);
         assert!(super::scan_heroic_legendary_installed(&root.join("missing.json")).is_empty());
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn steam_source_report_preserves_valid_games_when_another_manifest_is_invalid() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-steam-report-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let steamapps = root.join("steamapps");
+        let common = steamapps.join("common");
+        std::fs::create_dir_all(common.join("Dota 2")).expect("create valid game install");
+        std::fs::write(
+            steamapps.join("appmanifest_570.acf"),
+            "\"AppState\" { \"appid\" \"570\" \"name\" \"Dota 2\" \"installdir\" \"Dota 2\" }",
+        )
+        .expect("write valid manifest");
+        std::fs::write(steamapps.join("appmanifest_10.acf"), "not valid VDF")
+            .expect("write invalid manifest");
+
+        let report = super::scan_steam_with_report(std::slice::from_ref(&root));
+        assert_eq!(report.status, "degraded");
+        assert_eq!(report.issues, 1);
+        assert_eq!(report.games.len(), 1);
+        assert_eq!(report.games[0].name, "Dota 2");
+
+        let missing = root.join("missing-library");
+        let unavailable = super::scan_steam_with_report(&[missing]);
+        assert_eq!(unavailable.status, "unavailable");
+        assert_eq!(unavailable.issues, 0);
+        assert!(unavailable.games.is_empty());
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 
