@@ -1295,8 +1295,31 @@ pub struct StoreView<'a> {
     pub loading: bool,
     pub catalog_version: Option<&'a str>,
     pub game_count: Option<u64>,
+    pub offline: bool,
     pub error: Option<&'a str>,
     pub detail: Option<&'a IpcCatalogGameDetail>,
+}
+
+fn store_status_label(
+    loading: bool,
+    offline: bool,
+    catalog_version: Option<&str>,
+    game_count: Option<u64>,
+) -> String {
+    if loading {
+        "Mise à jour de la boutique…".to_owned()
+    } else if offline {
+        match (catalog_version, game_count) {
+            (Some(version), Some(count)) => {
+                format!("Catalogue local hors ligne · version {version} · {count} jeux")
+            }
+            _ => "Catalogue local hors ligne".to_owned(),
+        }
+    } else if let (Some(version), Some(count)) = (catalog_version, game_count) {
+        format!("Découvrez des jeux PC · Catalogue {version} · {count} jeux")
+    } else {
+        "Découvrez des jeux PC et explorez le catalogue Amethys".to_owned()
+    }
 }
 
 /// Redraws only the store search control over the already-rendered page.
@@ -1373,7 +1396,12 @@ fn format_promotion_price(minor: u64, currency: &str) -> String {
 fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y: i32) -> i32 {
     let (mx, mw) = (lay.mx, lay.mw);
     p.text(mx, y, 26, "Offres vérifiées", 21.0, W::Semi, TXT);
-    p.text(mx, y + 28, 20, "Prix issus de pages officielles, avec date de vérification et durée connue", 12.0, W::Reg, MUT);
+    let promotion_source_status = if view.offline {
+        "Mode hors ligne : offres du cache local, encore dans leur période de validité"
+    } else {
+        "Prix issus de pages officielles, avec date de vérification et durée connue"
+    };
+    p.text(mx, y + 28, 20, promotion_source_status, 12.0, W::Reg, MUT);
     if view.loading {
         button_disabled(p, mx + mw - 136, y - 2, "Actualiser", Some(Icon::Refresh));
     } else {
@@ -1513,13 +1541,12 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
     p.text(mx, 28, 42, "Boutique", 34.0, W::Disp, TXT);
-    let status = if view.loading {
-        "Mise à jour de la boutique…".to_owned()
-    } else if let (Some(version), Some(count)) = (view.catalog_version, view.game_count) {
-        format!("Découvrez des jeux PC · Catalogue {version} · {count} jeux")
-    } else {
-        "Découvrez des jeux PC et explorez le catalogue Amethys".to_owned()
-    };
+    let status = store_status_label(
+        view.loading,
+        view.offline,
+        view.catalog_version,
+        view.game_count,
+    );
     if !lay.compact() {
         p.text(mx, 72, 22, &status, 13.5, W::Reg, MUT);
     }
@@ -2480,6 +2507,26 @@ mod tests {
         let exact = visible_games(&view(&games, &statuses, 0, 0, "game 4095"));
         assert_eq!(exact.len(), 1);
         assert_eq!(games[exact[0]].name, "Game 4095");
+    }
+
+    #[test]
+    fn store_status_label_explains_loading_online_and_offline_cache_states() {
+        assert_eq!(
+            store_status_label(true, true, Some("v3"), Some(100)),
+            "Mise à jour de la boutique…",
+        );
+        assert_eq!(
+            store_status_label(false, true, Some("v3"), Some(100)),
+            "Catalogue local hors ligne · version v3 · 100 jeux",
+        );
+        assert_eq!(
+            store_status_label(false, true, None, None),
+            "Catalogue local hors ligne",
+        );
+        assert_eq!(
+            store_status_label(false, false, Some("v3"), Some(100)),
+            "Découvrez des jeux PC · Catalogue v3 · 100 jeux",
+        );
     }
 
     #[test]

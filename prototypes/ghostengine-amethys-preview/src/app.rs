@@ -668,6 +668,8 @@ pub struct App {
     store_loading: bool,
     store_catalog_version: Option<String>,
     store_game_count: Option<u64>,
+    /// True when the Store is currently displaying its last verified local cache.
+    store_offline: bool,
     store_error: Option<String>,
     store_receiver: Option<std::sync::mpsc::Receiver<StoreTaskResult>>,
     /// A library change landed while a store request was using the previous profile.
@@ -714,6 +716,20 @@ fn partition_bulk_import_results(
         }
     }
     (imported, failed)
+}
+
+/// Keeps the Store's offline indicator aligned with the result actually shown.
+fn store_offline_after_result(current: bool, result: &StoreTaskResult) -> bool {
+    match result {
+        StoreTaskResult::Synchronized(Ok(_)) => false,
+        StoreTaskResult::SynchronizedFallback {
+            result: Ok(_), ..
+        } => true,
+        StoreTaskResult::SynchronizedFallback {
+            result: Err(_), ..
+        } => false,
+        _ => current,
+    }
 }
 
 fn take_pending_store_sync(requested: bool, pending: &mut bool) -> bool {
@@ -811,6 +827,7 @@ impl App {
             store_loading: false,
             store_catalog_version: None,
             store_game_count: None,
+            store_offline: false,
             store_error: None,
             store_receiver: None,
             store_refresh_pending: false,
@@ -959,6 +976,7 @@ impl App {
         let Some(result) = result else { return };
         self.store_receiver = None;
         self.store_loading = false;
+        self.store_offline = store_offline_after_result(self.store_offline, &result);
         // A newer search/profile request supersedes the completed search. Do
         // not briefly publish cards for an obsolete query while the latest
         // request is being started.
@@ -1409,6 +1427,7 @@ impl App {
                 loading: self.store_loading,
                 catalog_version: self.store_catalog_version.as_deref(),
                 game_count: self.store_game_count,
+                offline: self.store_offline,
                 error: self.store_error.as_deref(),
                 detail: self.store_detail.as_ref(),
             }),
@@ -2842,6 +2861,31 @@ mod tests {
             "Settings must report the selected secondary installation as launch-ready",
         );
         std::fs::remove_dir_all(root).expect("remove installation fixture");
+    }
+
+    #[test]
+    fn store_offline_indicator_tracks_verified_fallback_and_successful_sync() {
+        let fallback = StoreTaskResult::SynchronizedFallback {
+            sync_error: "network unavailable".to_owned(),
+            result: Ok(Vec::new()),
+        };
+        assert!(store_offline_after_result(false, &fallback));
+        assert!(
+            store_offline_after_result(true, &StoreTaskResult::Search(Ok(Vec::new()))),
+            "ordinary cached searches must preserve the offline indicator",
+        );
+        assert!(
+            !store_offline_after_result(true, &StoreTaskResult::Synchronized(Ok((
+                "v3".to_owned(),
+                100,
+            )))),
+            "a successful synchronization returns the Store to online mode",
+        );
+        let no_cache = StoreTaskResult::SynchronizedFallback {
+            sync_error: "network unavailable".to_owned(),
+            result: Err("no verified local cache".to_owned()),
+        };
+        assert!(!store_offline_after_result(true, &no_cache));
     }
 
     #[test]
