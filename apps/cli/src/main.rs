@@ -31,7 +31,7 @@ COMMANDES:
     catalog sync                      Télécharge et vérifie l'index catalogue mondial
     catalog search <terme> [--json]   Recherche hors ligne dans le catalogue mondial
     catalog show <amethys-id>         Affiche la fiche détaillée d'un jeu du catalogue
-    catalog promotions [limite]        Liste les promotions officielles vérifiées
+    catalog promotions [limite] [--json] Liste les promotions officielles vérifiées
 
 OPTIONS:
     -h, --help                        Affiche cette aide
@@ -413,6 +413,63 @@ fn parse_games_search_arguments(
     Ok(Some((query.trim().to_owned(), json)))
 }
 
+/// Parses an optional bounded limit and JSON output for verified promotions.
+fn parse_catalog_promotions_arguments(
+    arguments: &[String],
+) -> Result<Option<(usize, bool)>, &'static str> {
+    if arguments.len() < 2 || arguments[0] != "catalog" || arguments[1] != "promotions" {
+        return Ok(None);
+    }
+
+    let values = &arguments[2..];
+    let json_flag_count = values.iter().filter(|value| *value == "--json").count();
+    if json_flag_count > 1 {
+        return Err("L'option --json ne doit être indiquée qu'une seule fois.");
+    }
+    let json_at_start = values.first().is_some_and(|value| value == "--json");
+    let json_at_end = values.last().is_some_and(|value| value == "--json");
+    let limit_values = if json_at_start {
+        &values[1..]
+    } else if json_at_end {
+        &values[..values.len() - 1]
+    } else {
+        if values.iter().any(|value| value == "--json") {
+            return Err("Place l'option --json au début ou à la fin de la commande.");
+        }
+        values
+    };
+    if limit_values.len() > 1 {
+        return Err("Utilisation : amethysctl catalog promotions [limite] [--json].");
+    }
+    let limit = match limit_values.first() {
+        Some(value) => value
+            .parse::<usize>()
+            .map_err(|_| "La limite doit être un entier entre 1 et 500.")?,
+        None => 50,
+    };
+    if !(1..=500).contains(&limit) {
+        return Err("La limite doit être un entier entre 1 et 500.");
+    }
+
+    Ok(Some((limit, json_at_start || json_at_end)))
+}
+
+fn build_catalog_promotions_report(
+    games: &[amethys_ipc::IpcCatalogSearchEntry],
+) -> serde_json::Value {
+    let total_promotions = games
+        .iter()
+        .map(|game| game.promotions.len())
+        .sum::<usize>();
+    serde_json::json!({
+        "schema_version": 1,
+        "read_only": true,
+        "total_games": games.len(),
+        "total_promotions": total_promotions,
+        "games": games,
+    })
+}
+
 /// Parses a multi-word master-catalogue search and its optional JSON flag.
 fn parse_catalog_search_arguments(
     arguments: &[String],
@@ -495,6 +552,66 @@ async fn search_catalog(
         )
         .into()),
         Ok(_) => Err("Amethys a envoyé une réponse inattendue pour la recherche catalogue.".into()),
+    }
+}
+
+async fn list_catalog_promotions(
+    limit: usize,
+    json_output: bool,
+) -> Result<(), Box<dyn Error>> {
+    let response = request_core(IpcCommand::SearchPromotionsCatalog { limit }).await?;
+
+    match response.result {
+        Ok(IpcResponsePayload::CatalogSearchResults { games }) if json_output => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&build_catalog_promotions_report(&games))?
+            );
+            Ok(())
+        }
+        Ok(IpcResponsePayload::CatalogSearchResults { games }) if games.is_empty() => {
+            println!("Aucune promotion officielle vérifiée actuellement.");
+            Ok(())
+        }
+        Ok(IpcResponsePayload::CatalogSearchResults { games }) => {
+            println!("Promotions officielles vérifiées :");
+            for game in games {
+                for promotion in game.promotions {
+                    println!(
+                        "- {} — {} : {} au lieu de {}",
+                        game.name,
+                        promotion.store,
+                        format_catalog_price(
+                            promotion.current_price_minor,
+                            &promotion.currency,
+                        ),
+                        format_catalog_price(
+                            promotion.regular_price_minor,
+                            &promotion.currency,
+                        ),
+                    );
+                    println!(
+                        "  Valable jusqu'au {} · vérifié {}",
+                        promotion
+                            .valid_until
+                            .get(..10)
+                            .unwrap_or(&promotion.valid_until),
+                        promotion
+                            .checked_at
+                            .get(..10)
+                            .unwrap_or(&promotion.checked_at),
+                    );
+                    println!("  Source officielle : {}", promotion.source_url);
+                }
+            }
+            Ok(())
+        }
+        Err(error) => Err(format!(
+            "Lecture des promotions impossible ({}): {}",
+            error.code, error.message
+        )
+        .into()),
+        Ok(_) => Err("Amethys a envoyé une réponse inattendue pour les promotions.".into()),
     }
 }
 
@@ -1250,6 +1367,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
             search_library(&query).await
         };
     }
+    if let Some((limit, json)) = parse_catalog_promotions_arguments(&arguments)? {
+        return list_catalog_promotions(limit, json).await;
+    }
     if let Some((query, json)) = parse_catalog_search_arguments(&arguments)? {
         return search_catalog(&query, json).await;
     }
@@ -1529,9 +1649,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        PathCheck, build_catalog_search_report, build_games_list_report,
-        build_games_search_report, format_catalog_price, inspect_path, parse_arguments,
-        parse_catalog_search_arguments, parse_command, resolve_launch_executable,
+        PathCheck, build_catalog_promotions_report, build_catalog_search_report,
+        build_games_list_report, build_games_search_report, format_catalog_price, inspect_path,
+        parse_arguments, parse_catalog_promotions_arguments, parse_catalog_search_arguments,
+        parse_command, resolve_launch_executable,
         same_install_location, status_label,
     };
     use amethys_ipc::{IpcCommand, IpcCoreStatus};
@@ -1673,6 +1794,100 @@ mod tests {
                 "arguments should be rejected: {arguments:?}"
             );
         }
+    }
+
+    #[test]
+    fn catalog_promotions_arguments_accept_default_and_bounded_json_limits() {
+        assert_eq!(
+            parse_catalog_promotions_arguments(&["catalog".into(), "promotions".into()]),
+            Ok(Some((50, false)))
+        );
+        assert_eq!(
+            parse_catalog_promotions_arguments(&[
+                "catalog".into(),
+                "promotions".into(),
+                "100".into(),
+                "--json".into(),
+            ]),
+            Ok(Some((100, true)))
+        );
+        assert_eq!(
+            parse_catalog_promotions_arguments(&[
+                "catalog".into(),
+                "promotions".into(),
+                "--json".into(),
+                "125".into(),
+            ]),
+            Ok(Some((125, true)))
+        );
+    }
+
+    #[test]
+    fn catalog_promotions_arguments_reject_invalid_limits_and_duplicate_flags() {
+        for arguments in [
+            vec!["catalog".into(), "promotions".into(), "0".into()],
+            vec!["catalog".into(), "promotions".into(), "501".into()],
+            vec!["catalog".into(), "promotions".into(), "many".into()],
+            vec![
+                "catalog".into(),
+                "promotions".into(),
+                "50".into(),
+                "--json".into(),
+                "--json".into(),
+            ],
+            vec![
+                "catalog".into(),
+                "promotions".into(),
+                "50".into(),
+                "100".into(),
+            ],
+        ] {
+            assert!(
+                parse_catalog_promotions_arguments(&arguments).is_err(),
+                "arguments should be rejected: {arguments:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn catalog_promotions_json_report_counts_verified_offer_records() {
+        let game = amethys_ipc::IpcCatalogSearchEntry {
+            amethys_id: 570,
+            name: "Example Game".into(),
+            slug: Some("example-game".into()),
+            genres: vec!["Action".into()],
+            cover_url: None,
+            cover_cache_path: None,
+            promotions: vec![amethys_ipc::IpcCatalogPromotion {
+                promotion_id: "steam-570-sale".into(),
+                store: "steam".into(),
+                external_id: "570".into(),
+                current_price_minor: 500,
+                regular_price_minor: 1000,
+                currency: "EUR".into(),
+                valid_from: "2026-11-26T00:00:00Z".into(),
+                valid_until: "2026-12-01T00:00:00Z".into(),
+                checked_at: "2026-11-27T00:00:00Z".into(),
+                source_url: "https://store.steampowered.com/app/570/".into(),
+            }],
+        };
+
+        let report = build_catalog_promotions_report(std::slice::from_ref(&game));
+        assert_eq!(report["schema_version"], 1);
+        assert_eq!(report["read_only"], true);
+        assert_eq!(report["total_games"], 1);
+        assert_eq!(report["total_promotions"], 1);
+        assert_eq!(report["games"][0]["promotions"][0]["currency"], "EUR");
+    }
+
+    #[test]
+    fn catalog_promotions_json_report_handles_no_verified_offers() {
+        let report = build_catalog_promotions_report(&[]);
+        assert_eq!(report["schema_version"], 1);
+        assert_eq!(report["read_only"], true);
+        assert_eq!(report["total_games"], 0);
+        assert_eq!(report["total_promotions"], 0);
+        assert_eq!(report["games"].as_array().map(Vec::len), Some(0));
     }
 
     #[test]

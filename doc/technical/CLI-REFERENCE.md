@@ -1,0 +1,87 @@
+# Référence CLI — Amethys Launcher
+
+Cette référence décrit les commandes réellement exposées par `amethysctl`. Les commandes de lecture sont sans effet sur les installations de jeux. Les commandes de modification agissent sur les enregistrements locaux Amethys ; elles ne déplacent ni ne suppriment les fichiers des launchers officiels.
+
+## Bibliothèque locale
+
+### Lister les jeux
+
+```sh
+amethysctl games list
+amethysctl games list --platform Steam
+amethysctl games list --json
+amethysctl games list --platform Steam --json
+```
+
+Le JSON de liste utilise le schéma versionné suivant :
+
+- `schema_version` : version du format de sortie ;
+- `read_only` : indique que la commande n'a modifié aucune donnée ;
+- `total_games` : nombre d'entrées retournées ;
+- `games` : entrées complètes, incluant les identifiants locaux, identités catalogue facultatives, plateforme, chemin principal, emplacements secondaires et exécutable configuré.
+
+### Rechercher dans la bibliothèque
+
+```sh
+amethysctl games search "witcher 3"
+amethysctl games search cyberpunk steam
+amethysctl games search --json cyberpunk steam
+amethysctl games search cyberpunk steam --json
+```
+
+Tous les termes doivent correspondre aux métadonnées combinées du jeu. Le JSON contient `schema_version`, `read_only`, `query`, `total_results` et `games`. Une recherche vide ou une option `--json` répétée est rejetée avant toute connexion au Core.
+
+### Détecter et vérifier
+
+```sh
+amethysctl games scan
+amethysctl games scan --verbose
+amethysctl games scan --json
+amethysctl games verify
+amethysctl games verify --json
+```
+
+- `scan` recherche les installations prises en charge en lecture seule ; il ne les importe pas.
+- `verify` vérifie les chemins enregistrés et les exécutables sans modifier les installations.
+- Les rapports JSON de scan et de vérification possèdent leur propre numéro de schéma et déclarent `read_only: true`.
+- Une vérification qui détecte des problèmes retourne un code de sortie non nul afin de pouvoir être utilisée dans des scripts.
+
+## Catalogue maître
+
+### Synchroniser et rechercher
+
+```sh
+amethysctl catalog sync
+amethysctl catalog search "clair obscur"
+amethysctl catalog search expedition 33
+amethysctl catalog search --json expedition 33
+amethysctl catalog search expedition 33 --json
+```
+
+La recherche catalogue utilise le dernier index synchronisé et fonctionne hors ligne. Une première synchronisation nécessite une connexion HTTPS et un catalogue distant compatible. Le résultat JSON contient `schema_version`, `read_only`, `query`, `total_results` et `games`, avec les identifiants Amethys, titres, slugs, genres et références de jaquette disponibles.
+
+### Lire une fiche et consulter les promotions
+
+```sh
+amethysctl catalog show 12345
+amethysctl catalog promotions
+amethysctl catalog promotions 100
+amethysctl catalog promotions --json
+amethysctl catalog promotions 100 --json
+amethysctl catalog promotions --json 100
+```
+
+La limite des promotions est comprise entre 1 et 500 (50 par défaut). Le JSON utilise `schema_version`, `read_only`, `total_games`, `total_promotions` et `games`. Chaque promotion conserve sa boutique, son identifiant externe, ses prix en unités mineures, sa devise, sa période de validité, son horodatage de vérification et son URL source officielle.
+
+Une offre n'est affichée que si elle passe les contrôles de validité et de fraîcheur du catalogue. Le CLI ne convertit pas les devises et ne fabrique pas de prix absents.
+
+## Contrat et sécurité
+
+- Les schémas JSON sont versionnés ; les scripts doivent vérifier `schema_version` avant de dépendre de champs précis.
+- Les rapports de liste, recherche, scan et vérification sont en lecture seule.
+- Une entrée catalogue ne prouve ni achat, ni licence, ni possession, ni installation, ni autorisation de téléchargement.
+- Les installations protégées, DRM, licences, authentification, anti-cheat et téléchargements restent sous la responsabilité des plateformes officielles.
+- Les erreurs de commande, du Core, du réseau ou du catalogue retournent un code de sortie non nul.
+- Le dossier de données peut être redirigé avec `AMETHYS_DATA_DIR`.
+
+Voir aussi [l'intégration du catalogue maître](MASTER-CATALOG-INTEGRATION.md), [le protocole IPC](IPC.md) et la [roadmap 0.3](../../ROADMAP-0.3.md).
