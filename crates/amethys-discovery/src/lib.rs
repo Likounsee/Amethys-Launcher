@@ -4376,6 +4376,12 @@ HKEY_CURRENT_USER\Software\Valve\Steam
             .expect("create unrelated table");
         assert!(super::scan_gog_galaxy(&database).is_empty());
         assert!(super::scan_gog_galaxy(&root.join("missing.db")).is_empty());
+        let invalid = super::scan_gog_galaxy_with_report(&database);
+        assert_eq!(invalid.status, "invalid_data");
+        assert_eq!(invalid.issues, 1);
+        let unavailable = super::scan_gog_galaxy_with_report(&root.join("missing.db"));
+        assert_eq!(unavailable.status, "unavailable");
+        assert_eq!(unavailable.issues, 0);
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 
