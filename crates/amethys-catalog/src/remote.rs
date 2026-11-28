@@ -442,11 +442,9 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 {
                     1
                 } else if !query_tokens.is_empty()
-                    && query_tokens.iter().all(|token| {
-                        normalized_genres
-                            .iter()
-                            .any(|genre| genre.contains(token))
-                    })
+                    && query_tokens
+                        .iter()
+                        .all(|token| normalized_genres.iter().any(|genre| genre.contains(token)))
                 {
                     2
                 } else {
