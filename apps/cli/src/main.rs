@@ -471,9 +471,7 @@ fn build_catalog_promotions_report(
 }
 
 /// Parses a catalogue detail lookup with an optional JSON flag on either side.
-fn parse_catalog_show_arguments(
-    arguments: &[String],
-) -> Result<Option<(u64, bool)>, &'static str> {
+fn parse_catalog_show_arguments(arguments: &[String]) -> Result<Option<(u64, bool)>, &'static str> {
     if arguments.len() < 2 || arguments[0] != "catalog" || arguments[1] != "show" {
         return Ok(None);
     }
@@ -508,9 +506,7 @@ fn parse_catalog_show_arguments(
     Ok(Some((id, json)))
 }
 
-fn build_catalog_game_detail_report(
-    game: &amethys_ipc::IpcCatalogGameDetail,
-) -> serde_json::Value {
+fn build_catalog_game_detail_report(game: &amethys_ipc::IpcCatalogGameDetail) -> serde_json::Value {
     serde_json::json!({
         "schema_version": 1,
         "read_only": true,
@@ -561,7 +557,9 @@ fn parse_catalog_search_arguments(
             }
             "--limit" => {
                 if limit_seen || index + 1 >= arguments.len() {
-                    return Err("Utilisation : amethysctl catalog search <terme> [--limit 1..500] [--json].");
+                    return Err(
+                        "Utilisation : amethysctl catalog search <terme> [--limit 1..500] [--json].",
+                    );
                 }
                 limit_seen = true;
                 index += 1;
@@ -582,7 +580,9 @@ fn parse_catalog_search_arguments(
 
     let query = query_parts.join(" ");
     if query.trim().is_empty() {
-        return Err("Indique un terme : amethysctl catalog search <terme> [--limit 1..500] [--json].");
+        return Err(
+            "Indique un terme : amethysctl catalog search <terme> [--limit 1..500] [--json].",
+        );
     }
     Ok(Some((query.trim().to_owned(), limit, json)))
 }
@@ -2009,9 +2009,30 @@ mod tests {
     #[test]
     fn catalog_search_arguments_support_custom_bounded_limits_and_option_order() {
         for arguments in [
-            vec!["catalog".into(), "search".into(), "clair".into(), "--limit".into(), "125".into(), "--json".into()],
-            vec!["catalog".into(), "search".into(), "--json".into(), "--limit".into(), "125".into(), "clair".into()],
-            vec!["catalog".into(), "search".into(), "clair".into(), "--json".into(), "--limit".into(), "125".into()],
+            vec![
+                "catalog".into(),
+                "search".into(),
+                "clair".into(),
+                "--limit".into(),
+                "125".into(),
+                "--json".into(),
+            ],
+            vec![
+                "catalog".into(),
+                "search".into(),
+                "--json".into(),
+                "--limit".into(),
+                "125".into(),
+                "clair".into(),
+            ],
+            vec![
+                "catalog".into(),
+                "search".into(),
+                "clair".into(),
+                "--json".into(),
+                "--limit".into(),
+                "125".into(),
+            ],
         ] {
             assert_eq!(
                 parse_catalog_search_arguments(&arguments),
@@ -2020,13 +2041,26 @@ mod tests {
         }
         for limit in ["0", "501", "many"] {
             let arguments = vec![
-                "catalog".into(), "search".into(), "clair".into(), "--limit".into(), limit.into()
+                "catalog".into(),
+                "search".into(),
+                "clair".into(),
+                "--limit".into(),
+                limit.into(),
             ];
             assert!(parse_catalog_search_arguments(&arguments).is_err());
         }
-        assert!(parse_catalog_search_arguments(&[
-            "catalog".into(), "search".into(), "clair".into(), "--limit".into(), "10".into(), "--limit".into(), "20".into()
-        ]).is_err());
+        assert!(
+            parse_catalog_search_arguments(&[
+                "catalog".into(),
+                "search".into(),
+                "clair".into(),
+                "--limit".into(),
+                "10".into(),
+                "--limit".into(),
+                "20".into()
+            ])
+            .is_err()
+        );
     }
 
     #[test]
@@ -2057,13 +2091,19 @@ mod tests {
         );
         assert_eq!(
             parse_catalog_show_arguments(&[
-                "catalog".into(), "show".into(), "123".into(), "--json".into()
+                "catalog".into(),
+                "show".into(),
+                "123".into(),
+                "--json".into()
             ]),
             Ok(Some((123, true))),
         );
         assert_eq!(
             parse_catalog_show_arguments(&[
-                "catalog".into(), "show".into(), "--json".into(), "123".into()
+                "catalog".into(),
+                "show".into(),
+                "--json".into(),
+                "123".into()
             ]),
             Ok(Some((123, true))),
         );
@@ -2071,10 +2111,24 @@ mod tests {
             vec!["catalog".into(), "show".into(), "0".into()],
             vec!["catalog".into(), "show".into(), "abc".into()],
             vec!["catalog".into(), "show".into(), "--json".into()],
-            vec!["catalog".into(), "show".into(), "123".into(), "--json".into(), "--json".into()],
-            vec!["catalog".into(), "show".into(), "123".into(), "unexpected".into()],
+            vec![
+                "catalog".into(),
+                "show".into(),
+                "123".into(),
+                "--json".into(),
+                "--json".into(),
+            ],
+            vec![
+                "catalog".into(),
+                "show".into(),
+                "123".into(),
+                "unexpected".into(),
+            ],
         ] {
-            assert!(parse_catalog_show_arguments(&arguments).is_err(), "{arguments:?}");
+            assert!(
+                parse_catalog_show_arguments(&arguments).is_err(),
+                "{arguments:?}"
+            );
         }
     }
 
