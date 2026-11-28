@@ -1727,10 +1727,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        PathCheck, build_catalog_promotions_report, build_catalog_search_report,
-        build_games_list_report, build_games_search_report, format_catalog_price, inspect_path,
-        parse_arguments, parse_catalog_promotions_arguments, parse_catalog_search_arguments,
-        parse_command, resolve_launch_executable, same_install_location, status_label,
+        PathCheck, build_catalog_game_detail_report, build_catalog_promotions_report,
+        build_catalog_search_report, build_games_list_report, build_games_search_report,
+        format_catalog_price, inspect_path, parse_arguments, parse_catalog_promotions_arguments,
+        parse_catalog_search_arguments, parse_catalog_show_arguments, parse_command,
+        resolve_launch_executable, same_install_location, status_label,
     };
     use amethys_ipc::{IpcCommand, IpcCoreStatus};
 
@@ -1990,7 +1991,7 @@ mod tests {
         ];
         assert_eq!(
             parse_catalog_search_arguments(&leading),
-            Ok(Some(("clair obscur".into(), true)))
+            Ok(Some(("clair obscur".into(), 50, true)))
         );
 
         let plain = vec![
