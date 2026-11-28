@@ -1286,6 +1286,15 @@ fn promotion_discount_percent(current: u64, regular: u64) -> u64 {
     discount.min(100) as u64
 }
 
+fn promotion_discount_label(current: u64, regular: u64) -> String {
+    let discount = promotion_discount_percent(current, regular);
+    if discount == 0 {
+        "OFFRE".to_owned()
+    } else {
+        format!("-{discount}%")
+    }
+}
+
 fn format_promotion_price(minor: u64, currency: &str) -> String {
     let decimals = match currency {
         "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
@@ -1376,7 +1385,7 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
                 art_h,
             );
             p.scrim(x + 1, cy + 1, card_w - 2, art_h, 0.48, 180);
-            let discount = promotion_discount_percent(
+            let discount = promotion_discount_label(
                 promotion.current_price_minor,
                 promotion.regular_price_minor,
             );
@@ -1384,7 +1393,7 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
                 p,
                 x + 12,
                 cy + 12,
-                &format!("-{discount}%"),
+                &discount,
                 (card_w - 24).min(88),
             );
             p.paragraph(x + 14, cy + art_h + 9, card_w - 28, 21, &game.name, 14.0, W::Semi, TXT, 2);
@@ -2254,6 +2263,20 @@ mod tests {
         assert_eq!(promotion_discount_percent(1_500, 1_000), 0);
         assert_eq!(promotion_discount_percent(0, 0), 0);
         assert_eq!(format_promotion_price(12_345, "CLF"), "1,2345 CLF");
+    }
+
+    #[test]
+    fn tiny_verified_promotions_never_display_a_misleading_zero_percent_discount() {
+        assert_eq!(promotion_discount_label(750, 1_000), "-25%");
+        assert_eq!(promotion_discount_label(9_999, 10_000), "OFFRE");
+        assert_eq!(promotion_discount_label(1_000, 1_000), "OFFRE");
+    }
+
+    #[test]
+    fn promotion_prices_format_zero_two_and_three_decimal_currencies() {
+        assert_eq!(format_promotion_price(1_234, "EUR"), "12,34 EUR");
+        assert_eq!(format_promotion_price(1_234, "JPY"), "1234 JPY");
+        assert_eq!(format_promotion_price(12_345, "KWD"), "12,345 KWD");
     }
 
     #[test]
