@@ -1222,7 +1222,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 println!("\\nCouverture : {cover}");
             }
             if !game.promotions.is_empty() {
-                println!("\\nPromotions vérifiées :");
+                println!("\nPromotions vérifiées :");
                 for promotion in &game.promotions {
                     let current = format_catalog_price(
                         promotion.current_price_minor,
