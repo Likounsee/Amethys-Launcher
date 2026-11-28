@@ -301,7 +301,10 @@ fn build_games_list_report(games: &[amethys_ipc::IpcGameEntry]) -> serde_json::V
 }
 
 fn print_games_json(games: &[amethys_ipc::IpcGameEntry]) -> Result<(), Box<dyn Error>> {
-    println!("{}", serde_json::to_string_pretty(&build_games_list_report(games))?);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&build_games_list_report(games))?
+    );
     Ok(())
 }
 
@@ -309,7 +312,9 @@ async fn list_games_json(platform: Option<&str>) -> Result<(), Box<dyn Error>> {
     let games = load_saved_games().await?;
     if let Some(platform) = platform {
         if platform.trim().is_empty() {
-            return Err("Indique une plateforme : amethysctl games list --platform <nom> --json.".into());
+            return Err(
+                "Indique une plateforme : amethysctl games list --platform <nom> --json.".into(),
+            );
         }
         let matches = filter_games_by_platform(&games, platform)
             .into_iter()
@@ -1388,7 +1393,10 @@ mod tests {
         assert_eq!(report["games"][0]["id"], "local-game-1");
         assert_eq!(report["games"][0]["platform_id"], "570");
         assert_eq!(report["games"][0]["catalogue_game_id"], "42");
-        assert_eq!(report["games"][0]["install_locations"][0], "/games/example-copy");
+        assert_eq!(
+            report["games"][0]["install_locations"][0],
+            "/games/example-copy"
+        );
         assert_eq!(report["games"][0]["executable"], "bin/game");
     }
 
