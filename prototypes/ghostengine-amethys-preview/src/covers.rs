@@ -198,7 +198,7 @@ impl CoverStore {
 
 #[cfg(test)]
 mod tests {
-    use super::{slug, CoverStore};
+    use super::{slug, CoverStore, MAX_COVER_FILE_BYTES};
     use std::{fs, time::{SystemTime, UNIX_EPOCH}};
 
     #[test]
