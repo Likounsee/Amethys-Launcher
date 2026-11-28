@@ -64,6 +64,7 @@ pub enum Action {
     ScanGames,
     CancelScan,
     ImportDetectedGame(usize),
+    ImportAllDetectedGames,
     FocusLibrarySearch,
     ClearSearch,
     ShowMoreGames,
