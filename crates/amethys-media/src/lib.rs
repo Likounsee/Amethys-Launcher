@@ -190,10 +190,7 @@ impl MediaStore {
                 .write(true)
                 .create_new(true)
                 .open(&temporary)?;
-            let copied = io::copy(
-                &mut input.take(MAX_LIBRARY_ASSET_BYTES + 1),
-                &mut output,
-            )?;
+            let copied = io::copy(&mut input.take(MAX_LIBRARY_ASSET_BYTES + 1), &mut output)?;
             if copied > MAX_LIBRARY_ASSET_BYTES {
                 return Err(MediaPathError::TooLarge);
             }
@@ -480,7 +477,12 @@ mod tests {
             store.import_library_asset("3000", MediaKind::Cover, &source),
             Err(MediaPathError::TooLarge)
         ));
-        assert!(!store.library_asset("3000", MediaKind::Cover, "png").unwrap().exists());
+        assert!(
+            !store
+                .library_asset("3000", MediaKind::Cover, "png")
+                .unwrap()
+                .exists()
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
