@@ -1530,10 +1530,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// Returns the immutable local index path associated with one exact manifest.
-fn cached_index_path(
-    cache_dir: &Path,
-    manifest: &CatalogManifest,
-) -> RemoteCatalogResult<PathBuf> {
+fn cached_index_path(cache_dir: &Path, manifest: &CatalogManifest) -> RemoteCatalogResult<PathBuf> {
     let manifest_json = serde_json::to_vec(manifest)
         .map_err(|error| RemoteCatalogError::InvalidData(error.to_string()))?;
     Ok(cache_dir
