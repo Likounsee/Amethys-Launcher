@@ -2443,9 +2443,7 @@ pub fn discover_all_games_with_progress(
         if let Some(installs_file) = riot_client_installs_file() {
             stages.push((
                 "Riot Games".to_owned(),
-                Box::new(move || {
-                    scan_riot_client_installs_with_report(&installs_file)
-                }),
+                Box::new(move || scan_riot_client_installs_with_report(&installs_file)),
             ));
         }
         if let Some(program_data) = std::env::var_os("ProgramData").map(PathBuf::from) {
