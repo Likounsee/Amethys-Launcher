@@ -810,18 +810,17 @@ fn configured_executable_is_usable(install_path: &str, executable: &str) -> bool
         root.join(executable)
     };
     candidate.canonicalize().is_ok_and(|resolved| {
-        if !resolved.is_file() || !resolved.starts_with(&root) {
-            return false;
-        }
+        let is_inside_installation = resolved.is_file() && resolved.starts_with(&root);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::metadata(&resolved)
-                .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
+            is_inside_installation
+                && std::fs::metadata(&resolved)
+                    .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
         }
         #[cfg(not(unix))]
         {
-            true
+            is_inside_installation
         }
     })
 }
