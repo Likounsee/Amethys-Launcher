@@ -143,7 +143,7 @@ fn resolve_launch_executable(game: &IpcGameEntry) -> Result<(std::path::PathBuf,
 /// Checks the operating-system execute bit on Unix instead of treating every
 /// regular file as launchable. Windows process creation uses its own executable
 /// resolution rules, so the regular-file check above remains authoritative there.
-fn is_executable_file(path: &Path) -> Result<bool, String> {
+fn is_executable_file(path: &std::path::Path) -> Result<bool, String> {
     let metadata = std::fs::metadata(path)
         .map_err(|error| format!("Impossible de vérifier l'exécutable : {error}"))?;
     if !metadata.is_file() {
