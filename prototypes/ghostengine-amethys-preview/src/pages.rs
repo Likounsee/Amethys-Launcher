@@ -1829,13 +1829,13 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
             if index > 0 {
                 p.fill(mx + 24, py - 8, mw - 48, 1, LINE);
             }
-            let discount = promotion_discount_percent(
+            let discount = promotion_discount_label(
                 promotion.current_price_minor,
                 promotion.regular_price_minor,
             );
             let current = format_promotion_price(promotion.current_price_minor, &promotion.currency);
             let regular = format_promotion_price(promotion.regular_price_minor, &promotion.currency);
-            p.text(mx + 24, py, 20, &format!("{} · -{discount}%", promotion.store), 12.5, W::Semi, GREEN);
+            p.text(mx + 24, py, 20, &format!("{} · {discount}", promotion.store), 12.5, W::Semi, GREEN);
             p.text_fit(
                 mx + 24,
                 py + 23,
@@ -2270,6 +2270,19 @@ mod tests {
         assert_eq!(promotion_discount_label(750, 1_000), "-25%");
         assert_eq!(promotion_discount_label(9_999, 10_000), "OFFRE");
         assert_eq!(promotion_discount_label(1_000, 1_000), "OFFRE");
+    }
+
+    #[test]
+    fn promotion_discount_label_is_shared_by_grid_and_product_details() {
+        let cases = [
+            (750, 1_000, "-25%"),
+            (9_999, 10_000, "OFFRE"),
+            (1_000, 1_000, "OFFRE"),
+            (1_500, 1_000, "OFFRE"),
+        ];
+        for (current, regular, expected) in cases {
+            assert_eq!(promotion_discount_label(current, regular), expected);
+        }
     }
 
     #[test]
