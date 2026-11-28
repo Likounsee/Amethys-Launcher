@@ -1361,7 +1361,7 @@ fn scan_gog_galaxy_with_report(database: &Path) -> DiscoverySourceScan {
             return DiscoverySourceScan {
                 games: Vec::new(),
                 status: if database.is_file() { "invalid_data" } else { "unavailable" },
-                issues: usize::from(database.is_file()),
+                issues: if database.is_file() { 1 } else { 0 },
             };
         }
     };
