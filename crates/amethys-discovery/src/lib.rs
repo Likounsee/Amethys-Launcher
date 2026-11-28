@@ -3464,7 +3464,11 @@ mod tests {
 
         assert!(outcome.cancelled);
         assert_eq!(
-            outcome.games.iter().map(|game| game.name.as_str()).collect::<Vec<_>>(),
+            outcome
+                .games
+                .iter()
+                .map(|game| game.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["Alpha", "Zulu"],
             "partial results must use the same deterministic ordering and path deduplication as complete scans",
         );
