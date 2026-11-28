@@ -1,7 +1,25 @@
 //! Cover art loaded from generated placeholders and user-owned local files.
 
 use ghostengine::{decode_texture, MipmapChain, TextureCache, TextureCacheStats};
-use std::{collections::HashMap, path::Path, time::Instant};
+use std::{collections::HashMap, io::Read, path::Path, time::Instant};
+
+const MAX_COVER_FILE_BYTES: u64 = 32 * 1024 * 1024;
+
+fn read_cover_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let size = file.metadata().map_err(|error| error.to_string())?.len();
+    if size > MAX_COVER_FILE_BYTES {
+        return Err("image trop volumineuse (limite : 32 Mio)".to_owned());
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(MAX_COVER_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > MAX_COVER_FILE_BYTES {
+        return Err("image trop volumineuse (limite : 32 Mio)".to_owned());
+    }
+    Ok(bytes)
+}
 
 /// "Baldur's Gate 3" -> "baldurs-gate-3"
 pub fn slug(title: &str) -> String {
@@ -95,7 +113,7 @@ impl CoverStore {
         if !matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "bmp") {
             return Err("format non pris en charge (PNG, JPEG ou BMP uniquement)".to_owned());
         }
-        let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+        let bytes = read_cover_bytes(path)?;
         let texture = decode_texture(&bytes).map_err(|error| format!("image illisible : {error:?}"))?;
         MipmapChain::new(&texture).map_err(|error| format!("image invalide : {error:?}"))?;
         Ok(())
@@ -147,7 +165,7 @@ impl CoverStore {
         if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bmp") {
             return Err("unsupported image extension".to_owned());
         }
-        let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+        let bytes = read_cover_bytes(path)?;
         let texture = decode_texture(&bytes).map_err(|error| format!("{error:?}"))?;
         let mips = MipmapChain::new(&texture).map_err(|error| format!("{error:?}"))?;
         let _ = self.cache.insert(texture);
@@ -187,6 +205,24 @@ mod tests {
     fn title_slug_is_stable() {
         assert_eq!(slug("Baldur's Gate 3"), "baldurs-gate-3");
         assert_eq!(slug("Pokémon Violet"), "pok-mon-violet");
+    }
+
+    #[test]
+    fn oversized_cover_is_rejected_before_decode() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-cover-oversized-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("large.png");
+        let file = fs::File::create(&path).unwrap();
+        file.set_len(MAX_COVER_FILE_BYTES + 1).unwrap();
+        drop(file);
+
+        let store = CoverStore::empty();
+        assert!(store.validate_image(&path).unwrap_err().contains("32 Mio"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
