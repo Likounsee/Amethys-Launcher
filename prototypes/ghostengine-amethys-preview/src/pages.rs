@@ -1765,6 +1765,16 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
 
 /// Dedicated product page for a game in the global store catalogue.
 /// It deliberately does not use the local-installation detail view.
+fn product_store_cta_label(has_store_records: bool, has_valid_url: bool) -> &'static str {
+    if has_valid_url {
+        "Retrouver le jeu"
+    } else if has_store_records {
+        "Aucun lien officiel disponible"
+    } else {
+        "Aucune boutique référencée"
+    }
+}
+
 pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGameDetail>, loading: bool, error: Option<&str>) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
@@ -1804,9 +1814,14 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
         let genres = detail.genres.iter().take(4).cloned().collect::<Vec<_>>().join(" · ");
         p.text_fit(info_x, info_y + 126, 22, &genres, 12.5, W::Med, VIO_HI, info_w);
     }
-    let store_label = if detail.stores.is_empty() { "Aucune boutique référencée" } else { "Retrouver le jeu" };
     let first_store_action = detail.stores.iter().position(|store| store.url.is_some()).map(Action::OpenCatalogStore);
-    button(p, info_x, if compact { hero_y + hero_h - 54 } else { hero_y + hero_h - 58 }, None, store_label, Some(Icon::Folder), Btn::Primary, PANEL, first_store_action);
+    let store_label = product_store_cta_label(!detail.stores.is_empty(), first_store_action.is_some());
+    let store_button_y = if compact { hero_y + hero_h - 54 } else { hero_y + hero_h - 58 };
+    if let Some(action) = first_store_action {
+        button(p, info_x, store_button_y, None, store_label, Some(Icon::Folder), Btn::Primary, PANEL, Some(action));
+    } else {
+        button_disabled(p, info_x, store_button_y, store_label, Some(Icon::Folder));
+    }
 
     let mut y = hero_y + hero_h + 24;
     if let Some(summary) = detail.summary.as_deref().filter(|summary| !summary.trim().is_empty()) {
@@ -2251,6 +2266,13 @@ mod tests {
         assert!(!library_matches_query(&entry, "hollow epic"));
         assert!(!library_matches_query(&entry, "publisher unknown"));
         assert!(library_matches_query(&entry, "  "));
+    }
+
+    #[test]
+    fn product_store_button_is_disabled_when_no_official_url_exists() {
+        assert_eq!(product_store_cta_label(false, false), "Aucune boutique référencée");
+        assert_eq!(product_store_cta_label(true, false), "Aucun lien officiel disponible");
+        assert_eq!(product_store_cta_label(true, true), "Retrouver le jeu");
     }
 
     #[test]
