@@ -1809,7 +1809,10 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
     }
     if !detail.promotions.is_empty() {
         let promotion_rows = detail.promotions.len().min(8);
-        let promotion_h = 72 + promotion_rows as i32 * 58;
+        let has_more_promotions = detail.promotions.len() > promotion_rows;
+        let promotion_h = 72
+            + promotion_rows as i32 * 58
+            + if has_more_promotions { 28 } else { 0 };
         panel(p, mx, y, mw, promotion_h, 18);
         p.text(mx + 24, y + 16, 24, "Promotions vérifiées", 17.0, W::Semi, TXT);
         for (index, promotion) in detail.promotions.iter().take(promotion_rows).enumerate() {
@@ -1846,15 +1849,31 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
                 p.hit_with(mx + 12, py - 4, mw - 24, 52, 8, Action::OpenCatalogStore(store_index), false, Hover::Soft);
             }
         }
+        if has_more_promotions {
+            p.text(
+                mx + 24,
+                y + 54 + promotion_rows as i32 * 58,
+                18,
+                &format!("+ {} autres offres disponibles dans la boutique", detail.promotions.len() - promotion_rows),
+                11.5,
+                W::Med,
+                MUT,
+            );
+        }
         y += promotion_h + 18;
     }
 
-    panel(p, mx, y, mw, 70 + detail.stores.len().min(10) as i32 * 58, 18);
+    let store_rows = detail.stores.len().min(10);
+    let has_more_stores = detail.stores.len() > store_rows;
+    let store_panel_h = 70
+        + store_rows as i32 * 58
+        + if has_more_stores { 28 } else { 0 };
+    panel(p, mx, y, mw, store_panel_h, 18);
     p.text(mx + 24, y + 18, 24, "Disponible sur", 17.0, W::Semi, TXT);
     if detail.stores.is_empty() {
         p.text(mx + 24, y + 52, 20, "Aucune boutique officielle n’est renseignée pour ce jeu.", 12.5, W::Reg, MUT);
     } else {
-        for (index, store) in detail.stores.iter().take(10).enumerate() {
+        for (index, store) in detail.stores.iter().take(store_rows).enumerate() {
             let sy = y + 54 + index as i32 * 58;
             if index > 0 { p.fill(mx + 24, sy - 8, mw - 48, 1, LINE); }
             let label = store.name.as_deref().unwrap_or(&store.store);
@@ -1864,8 +1883,19 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
                 p.hit_with(mx + 12, sy - 4, mw - 24, 48, 8, Action::OpenCatalogStore(index), false, Hover::Soft);
             }
         }
+        if has_more_stores {
+            p.text(
+                mx + 24,
+                y + 54 + store_rows as i32 * 58,
+                18,
+                &format!("+ {} autres boutiques référencées", detail.stores.len() - store_rows),
+                11.5,
+                W::Med,
+                MUT,
+            );
+        }
     }
-    y += 88 + detail.stores.len().min(10) as i32 * 58;
+    y += 88 + store_rows as i32 * 58 + if has_more_stores { 28 } else { 0 };
     let source_rows = detail.source_ids.len().min(6);
     let source_panel_h = 82 + source_rows as i32 * 24;
     panel(p, mx, y, mw, source_panel_h, 16);
