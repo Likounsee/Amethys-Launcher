@@ -436,6 +436,8 @@ pub struct LibraryView<'a> {
     /// `Some(n)` once a scan has finished: n installations were found.
     pub scan_found: Option<usize>,
     pub filter: usize,
+    /// 0 = all, 1 = ready, 2 = needs setup, 3 = invalid executable, 4 = unavailable folder.
+    pub status_filter: usize,
     pub sort: usize,
     pub query: &'a str,
     pub search_focused: bool,
@@ -453,6 +455,7 @@ fn visible_games_with_statuses(view: &LibraryView, statuses: &[GameStatus]) -> V
     let mut visible: Vec<usize> = (0..view.games.len())
         .filter(|&i| selected.is_none_or(|pl| view.games[i].platform.trim().eq_ignore_ascii_case(pl)))
         .filter(|&i| library_matches_query(&view.games[i], view.query))
+        .filter(|&i| library_status_filter_matches(statuses.get(i), view.status_filter))
         .collect();
     visible.sort_by(|&a, &b| {
         let (ga, gb) = (&view.games[a], &view.games[b]);
@@ -464,6 +467,17 @@ fn visible_games_with_statuses(view: &LibraryView, statuses: &[GameStatus]) -> V
         ordering.then_with(|| ga.name.to_lowercase().cmp(&gb.name.to_lowercase()))
     });
     visible
+}
+
+fn library_status_filter_matches(status: Option<&GameStatus>, filter: usize) -> bool {
+    match filter {
+        0 => true,
+        1 => status.is_some_and(|status| status.kind == StatusKind::Ready),
+        2 => status.is_some_and(|status| status.kind == StatusKind::NeedsExecutable),
+        3 => status.is_some_and(|status| status.kind == StatusKind::InvalidExecutable),
+        4 => status.is_some_and(|status| status.kind == StatusKind::FolderMissing),
+        _ => true,
+    }
 }
 
 pub fn visible_games(view: &LibraryView) -> Vec<usize> {
@@ -700,6 +714,30 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         if compact {
             y += 8;
         }
+
+        // Availability filters are independent from platform filters and search.
+        // Their counts describe the complete local library, not the current subset.
+        let status_counts = [
+            games.len(),
+            selected_statuses.iter().filter(|status| status.kind == StatusKind::Ready).count(),
+            selected_statuses.iter().filter(|status| status.kind == StatusKind::NeedsExecutable).count(),
+            selected_statuses.iter().filter(|status| status.kind == StatusKind::InvalidExecutable).count(),
+            selected_statuses.iter().filter(|status| status.kind == StatusKind::FolderMissing).count(),
+        ];
+        let status_labels = ["Tous", "Prêts", "À configurer", "Exécutable invalide", "Dossier indisponible"];
+        p.text(mx, y, 18, "Disponibilité", 11.5, W::Semi, MUT);
+        let (mut sx, mut sy) = (mx, y + 22);
+        for (index, label) in status_labels.iter().enumerate() {
+            let count = status_counts[index];
+            let estimated = p.width(label, 13.0, W::Semi).round() as i32 + 32
+                + p.width(&count.to_string(), 11.5, W::Semi).round() as i32 + 8;
+            if sx + estimated > mx + mw && sx > mx {
+                sx = mx;
+                sy += 42;
+            }
+            sx += pill(p, sx, sy, label, Some(count), view.status_filter == index, Action::LibStatusFilter(index)) + 8;
+        }
+        y = sy + 34;
     }
 
     // ---- grid or empty states
@@ -710,6 +748,8 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
     } else if !games.is_empty() && visible.is_empty() {
         let (title, desc, cta) = if !view.query.trim().is_empty() {
             ("Aucun résultat", "Aucun jeu ne correspond à votre recherche. Essayez un autre nom ou une autre plateforme.", ("Effacer la recherche", Action::ClearSearch))
+        } else if view.status_filter != 0 {
+            ("Aucun jeu dans cet état", "Aucun jeu enregistré ne correspond à ce niveau de disponibilité.", ("Tous les états", Action::LibStatusFilter(0)))
         } else {
             ("Aucun jeu pour ce filtre", "Aucun jeu enregistré ne correspond à cette plateforme.", ("Afficher tous les jeux", Action::LibFilter(0)))
         };
@@ -2216,6 +2256,7 @@ mod tests {
             progress: None,
             scan_found: None,
             filter,
+            status_filter: 0,
             sort,
             query,
             search_focused: false,
@@ -2331,6 +2372,41 @@ mod tests {
         assert_eq!(visible_games(&view(&games, &statuses, 2, 0, "")), vec![1, 2]);
         assert_eq!(visible_games(&view(&games, &statuses, 0, 0, "")), vec![1, 2, 0]);
         assert_eq!(visible_games(&view(&games, &statuses, 0, 0, "zel")), vec![0]);
+    }
+
+    #[test]
+    fn availability_filters_distinguish_ready_setup_invalid_and_missing_games() {
+        let games = [named("Ready", "Steam"), named("Setup", "Steam"), named("Invalid", "GOG"), named("Missing", "GOG")];
+        let statuses = vec![
+            crate::status::classify(true, true, None),
+            crate::status::classify(true, false, Some("No executable".into())),
+            crate::status::classify(true, true, Some("Invalid executable".into())),
+            crate::status::classify(false, true, Some("Folder missing".into())),
+        ];
+        let mut current = view(&games, &statuses, 0, 0, "");
+        current.status_filter = 1;
+        assert_eq!(visible_games(&current), vec![0]);
+        current.status_filter = 2;
+        assert_eq!(visible_games(&current), vec![1]);
+        current.status_filter = 3;
+        assert_eq!(visible_games(&current), vec![2]);
+        current.status_filter = 4;
+        assert_eq!(visible_games(&current), vec![3]);
+        current.status_filter = 99;
+        assert_eq!(visible_games(&current).len(), 4, "unknown future filter values fail open to all games");
+    }
+
+    #[test]
+    fn availability_filter_combines_with_platform_and_text_search() {
+        let games = [named("Ready Steam", "Steam"), named("Ready GOG", "GOG"), named("Setup Steam", "Steam")];
+        let statuses = vec![
+            crate::status::classify(true, true, None),
+            crate::status::classify(true, true, None),
+            crate::status::classify(true, false, Some("No executable".into())),
+        ];
+        let mut current = view(&games, &statuses, 2, 0, "ready");
+        current.status_filter = 1;
+        assert_eq!(visible_games(&current), vec![1]);
     }
 
     #[test]
