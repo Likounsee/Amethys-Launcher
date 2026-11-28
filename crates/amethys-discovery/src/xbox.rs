@@ -367,7 +367,7 @@ mod tests {
         let unavailable = scan_xbox_game_roots_with_report(&[root.join("missing-library")]);
         assert_eq!(unavailable.status, "unavailable");
         assert_eq!(unavailable.issues, 0);
-        assert!(scan_xbox_game_roots(&[library]).is_empty());
+        assert_eq!(scan_xbox_game_roots(&[library]).len(), 1);
         fs::remove_dir_all(root).expect("cleanup");
     }
 
