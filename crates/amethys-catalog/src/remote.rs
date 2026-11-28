@@ -503,15 +503,11 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                     .iter()
                     .map(|genre| normalize_game_title(genre))
                     .collect::<Vec<_>>();
-                let short_single_token = query_tokens.len() == 1
-                    && query_tokens[0].chars().count() <= 3;
+                let short_single_token =
+                    query_tokens.len() == 1 && query_tokens[0].chars().count() <= 3;
                 let genre_match = entry.genres.iter().any(|genre| {
                     if short_single_token {
-                        search_token_matches(
-                            &query_tokens[0],
-                            genre,
-                            &normalize_game_title(genre),
-                        )
+                        search_token_matches(&query_tokens[0], genre, &normalize_game_title(genre))
                     } else {
                         genre.to_lowercase().contains(&needle)
                             || (!normalized_needle.is_empty()
@@ -2413,15 +2409,20 @@ mod tests {
         fs::write(&stale, b"stale").unwrap();
         fs::write(&legacy, b"legacy").unwrap();
 
-        prune_cached_index_generations(
-            directory.path(),
-            &active,
-            std::time::Duration::ZERO,
-        );
+        prune_cached_index_generations(directory.path(), &active, std::time::Duration::ZERO);
 
-        assert!(active.is_file(), "the active manifest target must survive cleanup");
-        assert!(!stale.parent().unwrap().exists(), "expired generations should be removed");
-        assert!(legacy.is_file(), "legacy flat caches must remain available for fallback");
+        assert!(
+            active.is_file(),
+            "the active manifest target must survive cleanup"
+        );
+        assert!(
+            !stale.parent().unwrap().exists(),
+            "expired generations should be removed"
+        );
+        assert!(
+            legacy.is_file(),
+            "legacy flat caches must remain available for fallback"
+        );
     }
 
     #[test]
