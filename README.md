@@ -26,9 +26,9 @@ Amethys Launcher aims to bring game libraries, installations and platform integr
 ### What is included
 
 - Graphical desktop launcher connected to Amethys Core through the versioned IPC protocol.
-- Local game library with multi-term search, platform and launch-availability filters, persistent sorting/filter preferences and game details.
+- Local game library with search, platform filters, sorting and game details.
 - Executable configuration and launching of configured local games.
-- Supported launcher discovery, individual or batch import of detected installations, with retryable partial failures.
+- Supported launcher discovery and explicit import of detected installations.
 - Custom game covers, responsive layout, keyboard navigation and asynchronous loading/operation feedback.
 - Core agent, CLI, fonts and cover assets in both portable release archives.
 
@@ -57,7 +57,7 @@ Amethys Launcher 0.3 focuses on the real master catalogue, the Store and game di
 
 The latest **published release** remains 0.2.0. Its contents and limitations are documented above and in [the 0.2.0 release notes](doc/releases/0.2.0-release-notes.md). The current `main` branch is development work for 0.3 and must not be confused with that published archive.
 
-The 0.3 development branch now includes the public master-catalogue connection, offline catalogue search, detailed product pages, a library-based recommendation feed and a Promotions view that only displays verified offers. The local library also continues to use the real Core/IPC path for discovery, import, launch configuration and management. These features remain under development and are not a published 0.3 release; see [ROADMAP-0.3.md](ROADMAP-0.3.md) for the actual acceptance criteria and remaining work.
+The 0.3 development branch now includes the public master-catalogue connection, offline catalogue search, detailed product pages, a library-based recommendation feed and a Promotions view that only displays verified offers. The library development work also adds filters for launch availability, persisted filter preferences and batch import with retryable partial failures. The local library also continues to use the real Core/IPC path for discovery, import, launch configuration and management. These features remain under development and are not a published 0.3 release; see [ROADMAP-0.3.md](ROADMAP-0.3.md) for the actual acceptance criteria and remaining work.
 
 Neither 0.2.0 nor the current 0.3 scope includes Amethys accounts, platform account linking, purchases, Amethys-managed game downloads or installation. Cloud saves, cross-device synchronization and automatic updates are also outside 0.3. Official launchers remain responsible for protected downloads, updates, authentication, licences, DRM and anti-cheat.
 
