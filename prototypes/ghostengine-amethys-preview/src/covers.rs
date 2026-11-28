@@ -136,6 +136,15 @@ impl CoverStore {
         }
 
         let game_dir = library_dir.join(game_id);
+        match std::fs::symlink_metadata(&game_dir) {
+            Ok(metadata) if metadata.file_type().is_dir() => {}
+            Ok(_) => {
+                return Err("le dossier des jaquettes ne doit pas être un lien symbolique ou un fichier".to_owned());
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(format!("{} : {error}", game_dir.display())),
+        }
+
         let mut removed = false;
         for extension in ["png", "jpg", "jpeg", "bmp"] {
             let path = game_dir.join(format!("cover.{extension}"));
@@ -222,6 +231,28 @@ mod tests {
 
         let store = CoverStore::empty();
         assert!(store.validate_image(&path).unwrap_err().contains("32 Mio"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reset_library_cover_refuses_a_game_directory_symlink() {
+        use std::os::unix::fs::symlink;
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("amethys-cover-symlink-{}-{nonce}", std::process::id()));
+        let library = root.join("library");
+        let outside = root.join("outside");
+        fs::create_dir_all(&library).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let outside_cover = outside.join("cover.png");
+        fs::write(&outside_cover, b"must survive").unwrap();
+        symlink(&outside, library.join("3000")).unwrap();
+
+        let mut store = CoverStore::empty();
+        let error = store.reset_library_cover("3000", &library).unwrap_err();
+        assert!(error.contains("lien symbolique"));
+        assert_eq!(fs::read(&outside_cover).unwrap(), b"must survive");
+
         fs::remove_dir_all(root).unwrap();
     }
 
