@@ -1,3 +1,7 @@
+> **Statut documentaire — 28 novembre 2026 : audit historique, non normatif.** Cet audit a été réalisé sur un ancien état du dépôt et décrit un périmètre 0.3 qui a depuis été modifié. Ses constats de code ne doivent pas être considérés comme l'état actuel sans nouvelle vérification. Sa conclusion proposant une chaîne de distribution gérée par Amethys est obsolète : le périmètre officiel 0.3 est défini par [ROADMAP-0.3.md](../../ROADMAP-0.3.md), qui exclut les téléchargements, installations, mises à jour et réparations gérés par Amethys. Consulter les documents techniques spécialisés et le code actuel pour l'implémentation réelle.
+
+---
+
 # Audit technique complet — base de la 0.3
 
 - Date de l'audit : 23 novembre 2026
