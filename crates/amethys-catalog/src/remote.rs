@@ -368,6 +368,11 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         }
 
         let normalized_needle = normalize_game_title(&needle);
+        let query_tokens = needle
+            .split_whitespace()
+            .map(normalize_game_title)
+            .filter(|token| !token.is_empty())
+            .collect::<Vec<_>>();
         let mut ranked = entries
             .iter()
             .filter_map(|entry| {
@@ -375,11 +380,25 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 let normalized_name = normalize_game_title(&entry.name);
                 let slug = entry.slug.as_deref().unwrap_or_default().to_lowercase();
                 let normalized_slug = normalize_game_title(&slug);
+                let normalized_genres = entry
+                    .genres
+                    .iter()
+                    .map(|genre| normalize_game_title(genre))
+                    .collect::<Vec<_>>();
                 let genre_match = entry.genres.iter().any(|genre| {
                     genre.to_lowercase().contains(&needle)
                         || (!normalized_needle.is_empty()
                             && normalize_game_title(genre).contains(&normalized_needle))
                 });
+                // A multi-word search should not depend on the exact order or
+                // punctuation used in the title. Every meaningful term must
+                // still match somewhere in the game's canonical metadata.
+                let all_terms_match = !query_tokens.is_empty()
+                    && query_tokens.iter().all(|token| {
+                        normalized_name.contains(token)
+                            || normalized_slug.contains(token)
+                            || normalized_genres.iter().any(|genre| genre.contains(token))
+                    });
 
                 let rank = if name == needle || normalized_name == normalized_needle {
                     0
@@ -400,6 +419,8 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                     3
                 } else if genre_match {
                     4
+                } else if all_terms_match {
+                    5
                 } else {
                     return None;
                 };
@@ -2040,6 +2061,23 @@ mod tests {
                 .map(|entry| entry.amethys_id)
                 .collect::<Vec<_>>(),
             vec![10]
+        );
+
+        // Terms may be entered in a different order and matched against
+        // different parts of the canonical title/slug metadata.
+        let reordered_results = client.search_cached(&entries, "33 expedition", 10).unwrap();
+        assert_eq!(
+            reordered_results
+                .iter()
+                .map(|entry| entry.amethys_id)
+                .collect::<Vec<_>>(),
+            vec![20, 30]
+        );
+        assert!(
+            client
+                .search_cached(&entries, "expedition missing", 10)
+                .unwrap()
+                .is_empty()
         );
 
         // Punctuation-only queries have no normalized form. They must not
