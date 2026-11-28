@@ -1732,16 +1732,22 @@ fn ubisoft_scan_from_registry_outputs(outputs: &[Result<String, ()>]) -> Discove
 
     let mut seen_paths = BTreeSet::new();
     games.retain(|game| insert_unique_install_path(&mut seen_paths, &game.install_path));
-    games.sort_by_key(|game| (
-        game.name.to_lowercase(),
-        game.install_path.clone(),
-        game.platform_id.clone(),
-    ));
+    games.sort_by_key(|game| {
+        (
+            game.name.to_lowercase(),
+            game.install_path.clone(),
+            game.platform_id.clone(),
+        )
+    });
 
     DiscoverySourceScan {
         games,
         status: if issues > 0 {
-            if successful_sources == 0 { "unavailable" } else { "degraded" }
+            if successful_sources == 0 {
+                "unavailable"
+            } else {
+                "degraded"
+            }
         } else if successful_sources == 0 {
             "unavailable"
         } else {
@@ -1982,7 +1988,10 @@ fn scan_battlenet_product_db_with_report(database: &Path) -> DiscoverySourceScan
         };
     };
     let mut bytes = Vec::with_capacity(metadata.len() as usize);
-    if file.take(MAX_DATABASE_SIZE + 1).read_to_end(&mut bytes).is_err()
+    if file
+        .take(MAX_DATABASE_SIZE + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
         || bytes.is_empty()
         || bytes.len() as u64 > MAX_DATABASE_SIZE
     {
@@ -1993,8 +2002,8 @@ fn scan_battlenet_product_db_with_report(database: &Path) -> DiscoverySourceScan
         };
     }
     let top_level = protobuf_length_delimited_fields(&bytes, 1);
-    let is_valid_container = top_level.is_some()
-        || protobuf_length_delimited_fields(&bytes, 2).is_some();
+    let is_valid_container =
+        top_level.is_some() || protobuf_length_delimited_fields(&bytes, 2).is_some();
     if !is_valid_container {
         return DiscoverySourceScan {
             games: Vec::new(),
@@ -4826,10 +4835,7 @@ HKEY_CURRENT_USER\Software\Valve\Steam
 
     #[test]
     fn ubisoft_source_report_preserves_successful_registry_view_when_other_view_fails() {
-        let report = super::ubisoft_scan_from_registry_outputs(&[
-            Ok(String::new()),
-            Err(()),
-        ]);
+        let report = super::ubisoft_scan_from_registry_outputs(&[Ok(String::new()), Err(())]);
         assert_eq!(report.status, "degraded");
         assert_eq!(report.issues, 1);
         assert!(report.games.is_empty());
@@ -4838,10 +4844,8 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         assert_eq!(unavailable.status, "unavailable");
         assert_eq!(unavailable.issues, 2);
 
-        let completed = super::ubisoft_scan_from_registry_outputs(&[
-            Ok(String::new()),
-            Ok(String::new()),
-        ]);
+        let completed =
+            super::ubisoft_scan_from_registry_outputs(&[Ok(String::new()), Ok(String::new())]);
         assert_eq!(completed.status, "completed");
         assert_eq!(completed.issues, 0);
     }
