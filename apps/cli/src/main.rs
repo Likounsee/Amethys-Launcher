@@ -378,6 +378,40 @@ fn search_saved_games<'a>(
         .collect()
 }
 
+/// Parses the two supported positions for the optional JSON output flag.
+/// Returns None when the arguments do not describe a library search.
+fn parse_games_search_arguments(
+    arguments: &[String],
+) -> Result<Option<(String, bool)>, &'static str> {
+    if arguments.len() < 2 || arguments[0] != "games" || arguments[1] != "search" {
+        return Ok(None);
+    }
+
+    let values = &arguments[2..];
+    let json_at_start = values.first().is_some_and(|value| value == "--json");
+    let json_at_end = values.last().is_some_and(|value| value == "--json");
+    if json_at_start && json_at_end {
+        return Err("L'option --json ne doit être indiquée qu'une seule fois.");
+    }
+
+    let (query_parts, json) = if json_at_start {
+        (&values[1..], true)
+    } else if json_at_end {
+        (&values[..values.len() - 1], true)
+    } else {
+        if values.iter().any(|value| value == "--json") {
+            return Err("Place l'option --json au début ou à la fin de la recherche.");
+        }
+        (values, false)
+    };
+    let query = query_parts.join(" ");
+    if query.trim().is_empty() {
+        return Err("Indique un terme : amethysctl games search <terme> [--json].");
+    }
+
+    Ok(Some((query.trim().to_owned(), json)))
+}
+
 fn build_games_search_report(
     games: &[&amethys_ipc::IpcGameEntry],
     query: &str,
@@ -1123,15 +1157,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
     {
         return Err("Indique une plateforme : amethysctl games list --platform <nom>.".into());
     }
-    if arguments.len() >= 4
-        && arguments[0] == "games"
-        && arguments[1] == "search"
-        && arguments.last().is_some_and(|argument| argument == "--json")
-    {
-        return search_library_json(&arguments[2..arguments.len() - 1].join(" ")).await;
-    }
-    if arguments.len() >= 2 && arguments[0] == "games" && arguments[1] == "search" {
-        return search_library(&arguments[2..].join(" ")).await;
+    if let Some((query, json)) = parse_games_search_arguments(&arguments)? {
+        return if json {
+            search_library_json(&query).await
+        } else {
+            search_library(&query).await
+        };
     }
     if let [group, action, id] = arguments.as_slice() {
         if group == "games" && action == "launch" {
@@ -1487,6 +1518,66 @@ mod tests {
         assert_eq!(report["query"], "missing");
         assert_eq!(report["total_results"], 0);
         assert_eq!(report["games"].as_array().map(Vec::len), Some(0));
+    }
+
+    #[test]
+    fn game_search_arguments_accept_json_flag_before_or_after_query() {
+        let trailing = vec![
+            "games".into(),
+            "search".into(),
+            "smoke".into(),
+            "game".into(),
+            "--json".into(),
+        ];
+        assert_eq!(
+            super::parse_games_search_arguments(&trailing),
+            Ok(Some(("smoke game".into(), true)))
+        );
+
+        let leading = vec![
+            "games".into(),
+            "search".into(),
+            "--json".into(),
+            "smoke".into(),
+            "game".into(),
+        ];
+        assert_eq!(
+            super::parse_games_search_arguments(&leading),
+            Ok(Some(("smoke game".into(), true)))
+        );
+
+        let plain = vec!["games".into(), "search".into(), "smoke".into(), "game".into()];
+        assert_eq!(
+            super::parse_games_search_arguments(&plain),
+            Ok(Some(("smoke game".into(), false)))
+        );
+    }
+
+    #[test]
+    fn game_search_arguments_reject_missing_query_and_ambiguous_json_flag() {
+        for arguments in [
+            vec!["games".into(), "search".into()],
+            vec!["games".into(), "search".into(), "--json".into()],
+            vec![
+                "games".into(),
+                "search".into(),
+                "smoke".into(),
+                "--json".into(),
+                "--json".into(),
+            ],
+            vec![
+                "games".into(),
+                "search".into(),
+                "smoke".into(),
+                "--json".into(),
+                "game".into(),
+            ],
+        ] {
+            assert!(
+                super::parse_games_search_arguments(&arguments).is_err(),
+                "arguments should be rejected: {arguments:?}"
+            );
+        }
     }
 
     #[test]
