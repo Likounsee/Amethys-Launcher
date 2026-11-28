@@ -1276,10 +1276,21 @@ pub fn redraw_store_search(p: &mut Painter, lay: &Layout, query: &str, focused: 
     }
 }
 
+fn promotion_discount_percent(current: u64, regular: u64) -> u64 {
+    if regular == 0 {
+        return 0;
+    }
+    let discount = (u128::from(regular.saturating_sub(current)) * 100
+        + u128::from(regular) / 2)
+        / u128::from(regular);
+    discount.min(100) as u64
+}
+
 fn format_promotion_price(minor: u64, currency: &str) -> String {
     let decimals = match currency {
         "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
         "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
+        "CLF" | "UYW" => 4,
         _ => 2,
     };
     let divisor = 10_u64.pow(decimals);
@@ -1365,12 +1376,10 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
                 art_h,
             );
             p.scrim(x + 1, cy + 1, card_w - 2, art_h, 0.48, 180);
-            let discount = promotion
-                .regular_price_minor
-                .saturating_sub(promotion.current_price_minor)
-                .saturating_mul(100)
-                .saturating_add(promotion.regular_price_minor / 2)
-                / promotion.regular_price_minor.max(1);
+            let discount = promotion_discount_percent(
+                promotion.current_price_minor,
+                promotion.regular_price_minor,
+            );
             chip(
                 p,
                 x + 12,
@@ -1808,12 +1817,10 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
             if index > 0 {
                 p.fill(mx + 24, py - 8, mw - 48, 1, LINE);
             }
-            let discount = promotion
-                .regular_price_minor
-                .saturating_sub(promotion.current_price_minor)
-                .saturating_mul(100)
-                .saturating_add(promotion.regular_price_minor / 2)
-                / promotion.regular_price_minor.max(1);
+            let discount = promotion_discount_percent(
+                promotion.current_price_minor,
+                promotion.regular_price_minor,
+            );
             let current = format_promotion_price(promotion.current_price_minor, &promotion.currency);
             let regular = format_promotion_price(promotion.regular_price_minor, &promotion.currency);
             p.text(mx + 24, py, 20, &format!("{} · -{discount}%", promotion.store), 12.5, W::Semi, GREEN);
@@ -2205,6 +2212,18 @@ mod tests {
         assert!(!library_matches_query(&entry, "hollow epic"));
         assert!(!library_matches_query(&entry, "publisher unknown"));
         assert!(library_matches_query(&entry, "  "));
+    }
+
+    #[test]
+    fn promotion_discount_rounds_safely_without_integer_overflow() {
+        assert_eq!(promotion_discount_percent(750, 1_000), 25);
+        assert_eq!(promotion_discount_percent(995, 1_000), 1);
+        assert_eq!(promotion_discount_percent(0, 1_000), 100);
+        assert_eq!(promotion_discount_percent(0, u64::MAX), 100);
+        assert_eq!(promotion_discount_percent(1_000, 1_000), 0);
+        assert_eq!(promotion_discount_percent(1_500, 1_000), 0);
+        assert_eq!(promotion_discount_percent(0, 0), 0);
+        assert_eq!(format_promotion_price(12_345, "CLF"), "1,2345 CLF");
     }
 
     #[test]

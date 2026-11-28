@@ -95,6 +95,7 @@ fn format_catalog_price(minor: u64, currency: &str) -> String {
         "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX"
         | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
         "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
+        "CLF" | "UYW" => 4,
         _ => 2,
     };
     let divisor = 10_u64.pow(decimals);
@@ -1342,6 +1343,7 @@ mod tests {
         assert_eq!(format_catalog_price(1299, "EUR"), "12.99 EUR");
         assert_eq!(format_catalog_price(1299, "JPY"), "1299 JPY");
         assert_eq!(format_catalog_price(1299, "KWD"), "1.299 KWD");
+        assert_eq!(format_catalog_price(12345, "CLF"), "1.2345 CLF");
     }
 
     #[test]
