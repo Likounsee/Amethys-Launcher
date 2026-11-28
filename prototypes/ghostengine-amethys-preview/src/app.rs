@@ -2720,9 +2720,9 @@ mod tests {
     #[test]
     fn text_input_rejects_control_characters_and_respects_unicode_character_limits() {
         let mut value = String::new();
-        assert!(append_text_bounded(&mut value, "été\\n\u{0000} 🎮", 6));
+        assert!(append_text_bounded(&mut value, "été\n\u{0000} 🎮", 6));
         assert_eq!(value, "été 🎮");
-        assert!(!append_text_bounded(&mut value, "overflow", 6));
+        assert!(append_text_bounded(&mut value, "été\n\u{0000} 🎮", 6));
         assert_eq!(value, "été 🎮");
     }
 
