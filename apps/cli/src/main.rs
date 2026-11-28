@@ -444,13 +444,24 @@ fn supported_platforms() -> &'static [&'static str] {
 }
 
 /// Builds a versioned, machine-readable report from actual local discovery results.
-/// Paths are emitted as strings so the report can be consumed by support tools on any OS.
-fn build_scan_report(games: &[amethys_discovery::DetectedGame]) -> serde_json::Value {
+/// Source reports mean that a scanner returned; they do not yet certify that every
+/// metadata file was readable (adapters are being upgraded to expose those errors).
+fn build_scan_report(outcome: &amethys_discovery::DiscoveryOutcome) -> serde_json::Value {
     serde_json::json!({
-        "schema_version": 1,
-        "total_detected": games.len(),
+        "schema_version": 2,
         "read_only": true,
-        "detected_games": games.iter().map(|game| serde_json::json!({
+        "scan_complete": !outcome.cancelled
+            && outcome.completed_sources == outcome.total_sources,
+        "cancelled": outcome.cancelled,
+        "completed_sources": outcome.completed_sources,
+        "total_sources": outcome.total_sources,
+        "source_report_semantics": "scanner_returned; not a guarantee that every metadata file was readable",
+        "sources": outcome.sources.iter().map(|source| serde_json::json!({
+            "source": source.source,
+            "found": source.found,
+        })).collect::<Vec<_>>(),
+        "total_detected": outcome.games.len(),
+        "detected_games": outcome.games.iter().map(|game| serde_json::json!({
             "name": game.name,
             "platform": game.platform,
             "platform_id": game.platform_id,
@@ -459,14 +470,15 @@ fn build_scan_report(games: &[amethys_discovery::DetectedGame]) -> serde_json::V
     })
 }
 
-fn print_scan_json(games: &[amethys_discovery::DetectedGame]) -> Result<(), Box<dyn Error>> {
-    let report = build_scan_report(games);
+fn print_scan_json(outcome: &amethys_discovery::DiscoveryOutcome) -> Result<(), Box<dyn Error>> {
+    let report = build_scan_report(outcome);
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())
 }
 
-/// Prints a real discovery result, optionally including zero-result adapters.
-fn print_scan_results(games: &[amethys_discovery::DetectedGame], verbose: bool) {
+/// Prints detected games and the exact set of source scanners that returned.
+fn print_scan_results(outcome: &amethys_discovery::DiscoveryOutcome, verbose: bool) {
+    let games = &outcome.games;
     if games.is_empty() {
         println!("Aucun jeu installé n'a été détecté dans les plateformes prises en charge.");
     } else {
@@ -487,17 +499,20 @@ fn print_scan_results(games: &[amethys_discovery::DetectedGame], verbose: bool) 
     }
 
     if verbose {
-        println!("\nRésultat par plateforme :");
-        for platform in supported_platforms() {
-            let count = games
-                .iter()
-                .filter(|game| game.platform.eq_ignore_ascii_case(platform))
-                .count();
-            println!("- {platform} : {count} jeu(x) détecté(s)");
+        println!("\nProgression des sources :");
+        for source in &outcome.sources {
+            println!("- {} : scanner terminé, {} jeu(x) détecté(s)", source.source, source.found);
         }
         println!(
-            "Résultats issus des métadonnées locales réellement trouvées ; aucun jeu fictif n'est ajouté."
+            "Sources terminées : {}/{}{}",
+            outcome.completed_sources,
+            outcome.total_sources,
+            if outcome.cancelled { " (scan annulé, résultats partiels)" } else { "" }
         );
+        println!(
+            "Attention : « scanner terminé » ne garantit pas encore que chaque fichier de métadonnées était lisible."
+        );
+        println!("Aucun jeu fictif n'est ajouté et aucune installation n'est modifiée.");
     }
 }
 
@@ -1033,14 +1048,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
         || arguments.as_slice() == ["games", "scan", "--verbose"]
         || arguments.as_slice() == ["games", "scan", "--json"]
     {
-        let games = amethys_discovery::discover_all_games();
+        let outcome = amethys_discovery::discover_all_games_with_progress(
+            &std::sync::atomic::AtomicBool::new(false),
+            |_| {},
+        );
         if arguments
             .last()
             .is_some_and(|argument| argument == "--json")
         {
-            return print_scan_json(&games);
+            return print_scan_json(&outcome);
         }
-        print_scan_results(&games, arguments.len() == 3);
+        print_scan_results(&outcome, arguments.len() == 3);
         return Ok(());
     }
 
@@ -1690,10 +1708,33 @@ mod tests {
             install_path: std::path::PathBuf::from("/games/example"),
             platform: "Steam",
         };
-        let report = super::build_scan_report(&[game]);
-        assert_eq!(report["schema_version"], 1);
+        let outcome = amethys_discovery::DiscoveryOutcome {
+            games: vec![game],
+            cancelled: false,
+            completed_sources: 2,
+            total_sources: 2,
+            sources: vec![
+                amethys_discovery::DiscoverySourceReport {
+                    source: "Steam".to_owned(),
+                    found: 1,
+                },
+                amethys_discovery::DiscoverySourceReport {
+                    source: "Heroic".to_owned(),
+                    found: 0,
+                },
+            ],
+        };
+        let report = super::build_scan_report(&outcome);
+        assert_eq!(report["schema_version"], 2);
+        assert_eq!(report["scan_complete"], true);
+        assert_eq!(report["cancelled"], false);
+        assert_eq!(report["completed_sources"], 2);
+        assert_eq!(report["total_sources"], 2);
         assert_eq!(report["total_detected"], 1);
         assert_eq!(report["read_only"], true);
+        assert_eq!(report["sources"][0]["source"], "Steam");
+        assert_eq!(report["sources"][0]["found"], 1);
+        assert_eq!(report["sources"][1]["found"], 0);
         assert_eq!(report["detected_games"][0]["name"], "Example");
         assert_eq!(report["detected_games"][0]["platform"], "Steam");
         assert_eq!(report["detected_games"][0]["platform_id"], "123");
