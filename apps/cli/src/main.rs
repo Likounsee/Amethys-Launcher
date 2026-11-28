@@ -30,7 +30,7 @@ COMMANDES:
     games remove <id>                 Retire un jeu de la bibliothèque Amethys
     catalog sync                      Télécharge et vérifie l'index catalogue mondial
     catalog search <terme> [--json]   Recherche hors ligne dans le catalogue mondial
-    catalog show <amethys-id>         Affiche la fiche détaillée d'un jeu du catalogue
+    catalog show <amethys-id> [--json] Affiche une fiche détaillée (texte ou JSON)
     catalog promotions [limite] [--json] Liste les promotions officielles vérifiées
 
 OPTIONS:
@@ -468,6 +468,73 @@ fn build_catalog_promotions_report(
         "total_promotions": total_promotions,
         "games": games,
     })
+}
+
+/// Parses a catalogue detail lookup with an optional JSON flag on either side.
+fn parse_catalog_show_arguments(
+    arguments: &[String],
+) -> Result<Option<(u64, bool)>, &'static str> {
+    if arguments.len() < 2 || arguments[0] != "catalog" || arguments[1] != "show" {
+        return Ok(None);
+    }
+
+    let values = &arguments[2..];
+    if values.len() == 1 {
+        let id = values[0]
+            .parse::<u64>()
+            .map_err(|_| "L'identifiant Amethys doit être un entier positif.")?;
+        if id == 0 {
+            return Err("L'identifiant Amethys doit être un entier positif.");
+        }
+        return Ok(Some((id, false)));
+    }
+    if values.len() != 2 {
+        return Err("Utilisation : amethysctl catalog show <amethys-id> [--json].");
+    }
+
+    let (id, json) = if values[0] == "--json" {
+        (&values[1], true)
+    } else if values[1] == "--json" {
+        (&values[0], true)
+    } else {
+        return Err("Utilisation : amethysctl catalog show <amethys-id> [--json].");
+    };
+    let id = id
+        .parse::<u64>()
+        .map_err(|_| "L'identifiant Amethys doit être un entier positif.")?;
+    if id == 0 {
+        return Err("L'identifiant Amethys doit être un entier positif.");
+    }
+    Ok(Some((id, json)))
+}
+
+fn build_catalog_game_detail_report(
+    game: &amethys_ipc::IpcCatalogGameDetail,
+) -> serde_json::Value {
+    serde_json::json!({
+        "schema_version": 1,
+        "read_only": true,
+        "game": game,
+    })
+}
+
+async fn show_catalog_game_json(amethys_id: u64) -> Result<(), Box<dyn Error>> {
+    let response = request_core(IpcCommand::GetMasterCatalogGame { amethys_id }).await?;
+    match response.result {
+        Ok(IpcResponsePayload::CatalogGameDetails { game }) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&build_catalog_game_detail_report(&game))?
+            );
+            Ok(())
+        }
+        Err(error) => Err(format!(
+            "Lecture de la fiche catalogue impossible ({}): {}",
+            error.code, error.message
+        )
+        .into()),
+        Ok(_) => Err("Amethys a envoyé une réponse inattendue pour la fiche catalogue.".into()),
+    }
 }
 
 /// Parses a multi-word master-catalogue search and its optional JSON flag.
@@ -1355,6 +1422,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
             search_library(&query).await
         };
     }
+    if let Some((amethys_id, true)) = parse_catalog_show_arguments(&arguments)? {
+        return show_catalog_game_json(amethys_id).await;
+    }
     if let Some((limit, json)) = parse_catalog_promotions_arguments(&arguments)? {
         return list_catalog_promotions(limit, json).await;
     }
@@ -1940,6 +2010,64 @@ mod tests {
                 "arguments should be rejected: {arguments:?}"
             );
         }
+    }
+
+    #[test]
+    fn catalog_show_arguments_accept_json_before_or_after_a_positive_id() {
+        assert_eq!(
+            parse_catalog_show_arguments(&["catalog".into(), "show".into(), "123".into()]),
+            Ok(Some((123, false))),
+        );
+        assert_eq!(
+            parse_catalog_show_arguments(&[
+                "catalog".into(), "show".into(), "123".into(), "--json".into()
+            ]),
+            Ok(Some((123, true))),
+        );
+        assert_eq!(
+            parse_catalog_show_arguments(&[
+                "catalog".into(), "show".into(), "--json".into(), "123".into()
+            ]),
+            Ok(Some((123, true))),
+        );
+        for arguments in [
+            vec!["catalog".into(), "show".into(), "0".into()],
+            vec!["catalog".into(), "show".into(), "abc".into()],
+            vec!["catalog".into(), "show".into(), "--json".into()],
+            vec!["catalog".into(), "show".into(), "123".into(), "--json".into(), "--json".into()],
+            vec!["catalog".into(), "show".into(), "123".into(), "unexpected".into()],
+        ] {
+            assert!(parse_catalog_show_arguments(&arguments).is_err(), "{arguments:?}");
+        }
+    }
+
+    #[test]
+    fn catalog_game_detail_json_report_is_versioned_read_only_and_preserves_optional_metadata() {
+        let game = amethys_ipc::IpcCatalogGameDetail {
+            amethys_id: 123,
+            igdb_id: Some(456),
+            name: "Example Game".into(),
+            slug: Some("example-game".into()),
+            summary: Some("A catalogue summary".into()),
+            release_date: None,
+            cover_url: Some("https://images.igdb.com/example.jpg".into()),
+            genres: vec!["RPG".into()],
+            source_ids: vec![amethys_ipc::IpcCatalogSourceIdentity {
+                source: "igdb".into(),
+                external_id: "456".into(),
+            }],
+            stores: Vec::new(),
+            promotions: Vec::new(),
+        };
+        let report = build_catalog_game_detail_report(&game);
+        assert_eq!(report["schema_version"], 1);
+        assert_eq!(report["read_only"], true);
+        assert_eq!(report["game"]["amethys_id"], 123);
+        assert_eq!(report["game"]["igdb_id"], 456);
+        assert_eq!(report["game"]["summary"], "A catalogue summary");
+        assert_eq!(report["game"]["release_date"], serde_json::Value::Null);
+        assert_eq!(report["game"]["genres"][0], "RPG");
+        assert_eq!(report["game"]["source_ids"][0]["external_id"], "456");
     }
 
     #[test]

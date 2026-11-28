@@ -64,12 +64,16 @@ La recherche catalogue utilise le dernier index synchronisé et fonctionne hors 
 
 ```sh
 amethysctl catalog show 12345
+catalog show 12345 --json
+catalog show --json 12345
 amethysctl catalog promotions
 amethysctl catalog promotions 100
 amethysctl catalog promotions --json
 amethysctl catalog promotions 100 --json
 amethysctl catalog promotions --json 100
 ```
+
+La commande `catalog show <amethys-id> --json` exporte une fiche détaillée au format JSON versionné (`schema_version: 1`, `read_only: true`, `game`). L'option `--json` peut être placée avant ou après l'identifiant. Les champs absents restent explicitement à `null` et les listes sans élément restent des tableaux vides.
 
 La limite des promotions est comprise entre 1 et 500 (50 par défaut). Le JSON utilise `schema_version`, `read_only`, `total_games`, `total_promotions` et `games`. Chaque promotion conserve sa boutique, son identifiant externe, ses prix en unités mineures, sa devise, sa période de validité, son horodatage de vérification et son URL source officielle.
 
