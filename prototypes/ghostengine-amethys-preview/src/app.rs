@@ -507,7 +507,7 @@ fn normalized_install_path(path: &std::path::Path) -> String {
         value
             .replace(char::from(92), "/")
             .trim_end_matches('/')
-            .to_ascii_lowercase()
+            .to_lowercase()
     }
     #[cfg(not(windows))]
     {
@@ -2909,6 +2909,11 @@ mod tests {
         assert_eq!(
             normalized_install_path(Path::new(r"C:\Games\Amethys")),
             normalized_install_path(Path::new(r"c:/games/amethys/")),
+        );
+        assert_eq!(
+            normalized_install_path(Path::new(r"C:\Jeux\ÉTÉ")),
+            normalized_install_path(Path::new(r"c:/jeux/été/")),
+            "Unicode case variants must not create duplicate Windows installations",
         );
     }
 }
