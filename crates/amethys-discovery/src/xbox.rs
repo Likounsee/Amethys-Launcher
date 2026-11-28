@@ -331,6 +331,14 @@ mod tests {
     fn ignores_generic_folders_invalid_configs_and_missing_executables() {
         let root = fixture_root();
         let library = root.join("XboxGames");
+        let valid = library.join("Valid Game/Content");
+        fs::create_dir_all(&valid).expect("create valid game");
+        fs::write(valid.join("ValidGame.exe"), b"fixture").expect("write valid executable");
+        fs::write(
+            valid.join("MicrosoftGame.config"),
+            r#"<Game><Identity Name="Publisher.ValidGame"/><ExecutableList><Executable Name="ValidGame.exe"/></ExecutableList></Game>"#,
+        )
+        .expect("write valid game config");
         let generic = library.join("Not a game");
         fs::create_dir_all(&generic).expect("create generic folder");
         let missing = library.join("Missing executable/Content");
@@ -354,7 +362,8 @@ mod tests {
         let report = scan_xbox_game_roots_with_report(std::slice::from_ref(&library));
         assert_eq!(report.status, "degraded");
         assert!(report.issues >= 2);
-        assert!(report.games.is_empty());
+        assert_eq!(report.games.len(), 1);
+        assert_eq!(report.games[0].name, "Publisher.ValidGame");
         let unavailable = scan_xbox_game_roots_with_report(&[root.join("missing-library")]);
         assert_eq!(unavailable.status, "unavailable");
         assert_eq!(unavailable.issues, 0);
