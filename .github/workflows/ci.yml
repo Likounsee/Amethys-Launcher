@@ -73,7 +73,7 @@ jobs:
               throw "CLI JSON verification did not return the expected empty read-only schema."
             }
             $scan = & "$PWD/target/release/amethysctl.exe" games scan --json | ConvertFrom-Json
-            if ($LASTEXITCODE -ne 0 -or $scan.schema_version -ne 1 -or $scan.read_only -ne $true) {
+            if ($LASTEXITCODE -ne 0 -or $scan.schema_version -ne 2 -or $scan.read_only -ne $true -or $null -eq $scan.scan_complete -or $null -eq $scan.sources -or $null -eq $scan.detected_games) {
               throw "CLI JSON scan did not return the expected read-only schema."
             }
 
@@ -159,7 +159,7 @@ jobs:
           verify_json="$(target/release/amethysctl games verify --json)"
           printf '%s' "$verify_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["schema_version"] == 5 and d["read_only"] is True and d["total_games"] == 0 and d["issues"] == 0 and d["launch_ready"] == 0'
           scan_json="$(target/release/amethysctl games scan --json)"
-          printf '%s' "$scan_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["schema_version"] == 1 and d["read_only"] is True'
+          printf '%s' "$scan_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["schema_version"] == 2 and d["read_only"] is True and isinstance(d["scan_complete"], bool) and isinstance(d["cancelled"], bool) and isinstance(d["sources"], list) and isinstance(d["detected_games"], list) and d["total_detected"] == len(d["detected_games"])'
 
           install_dir="$data_dir/Smoke Game"
           mkdir -p "$install_dir/bin"
