@@ -2980,11 +2980,7 @@ mod tests {
             ("Empty source".to_owned(), Box::new(Vec::new)),
             ("Second empty source".to_owned(), Box::new(Vec::new)),
         ];
-        let outcome = super::run_discovery_stages(
-            stages,
-            &AtomicBool::new(false),
-            |_| {},
-        );
+        let outcome = super::run_discovery_stages(stages, &AtomicBool::new(false), |_| {});
 
         assert!(!outcome.cancelled);
         assert!(outcome.games.is_empty());
