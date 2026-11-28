@@ -247,6 +247,17 @@ fn within_one_edit(left: &str, right: &str) -> bool {
     true
 }
 
+/// Matches short query tokens as whole words to avoid accidental substring hits.
+fn search_token_matches(query_token: &str, value: &str, normalized_value: &str) -> bool {
+    if query_token.chars().count() <= 3 {
+        value
+            .split(|character: char| !character.is_alphanumeric())
+            .any(|candidate| normalize_game_title(candidate) == query_token)
+    } else {
+        normalized_value.contains(query_token)
+    }
+}
+
 /// Matches a misspelled whole word without making short or numeric queries fuzzy.
 fn fuzzy_token_matches(query_token: &str, value: &str) -> bool {
     let query_length = query_token.chars().count();
@@ -494,21 +505,26 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 // still match somewhere in the game's canonical metadata.
                 let all_terms_match = !query_tokens.is_empty()
                     && query_tokens.iter().all(|token| {
-                        normalized_name.contains(token)
-                            || normalized_slug.contains(token)
-                            || normalized_genres.iter().any(|genre| genre.contains(token))
+                        search_token_matches(token, &entry.name, &normalized_name)
+                            || search_token_matches(token, &slug, &normalized_slug)
+                            || entry.genres.iter().zip(&normalized_genres).any(
+                                |(raw, normalized)| {
+                                    search_token_matches(token, raw, normalized)
+                                },
+                            )
                     });
                 let fuzzy_terms_match = !query_tokens.is_empty()
                     && query_tokens.iter().all(|token| {
-                        normalized_name.contains(token)
-                            || normalized_slug.contains(token)
-                            || normalized_genres.iter().any(|genre| genre.contains(token))
+                        search_token_matches(token, &entry.name, &normalized_name)
+                            || search_token_matches(token, &slug, &normalized_slug)
+                            || entry.genres.iter().zip(&normalized_genres).any(
+                                |(raw, normalized)| {
+                                    search_token_matches(token, raw, normalized)
+                                },
+                            )
                             || fuzzy_token_matches(token, &entry.name)
                             || fuzzy_token_matches(token, &slug)
-                            || entry
-                                .genres
-                                .iter()
-                                .any(|genre| fuzzy_token_matches(token, genre))
+                            || entry.genres.iter().any(|genre| fuzzy_token_matches(token, genre))
                     });
 
                 let rank = if name == needle || normalized_name == normalized_needle {
@@ -545,19 +561,27 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 let term_match_quality = if !query_tokens.is_empty()
                     && query_tokens
                         .iter()
-                        .all(|token| normalized_name.contains(token))
+                        .all(|token| {
+                            search_token_matches(token, &entry.name, &normalized_name)
+                        })
                 {
                     0
                 } else if !query_tokens.is_empty()
                     && query_tokens
                         .iter()
-                        .all(|token| normalized_slug.contains(token))
+                        .all(|token| search_token_matches(token, &slug, &normalized_slug))
                 {
                     1
                 } else if !query_tokens.is_empty()
                     && query_tokens
                         .iter()
-                        .all(|token| normalized_genres.iter().any(|genre| genre.contains(token)))
+                        .all(|token| {
+                            entry.genres.iter().zip(&normalized_genres).any(
+                                |(raw, normalized)| {
+                                    search_token_matches(token, raw, normalized)
+                                },
+                            )
+                        })
                 {
                     2
                 } else if fuzzy_terms_match {
@@ -2246,6 +2270,41 @@ mod tests {
                 .search_cached(&entries, "!!!", 10)
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn short_search_tokens_match_whole_words_instead_of_arbitrary_substrings() {
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            std::env::temp_dir().join("amethys-catalog-short-token-search-test"),
+        )
+        .unwrap();
+        let entries = vec![
+            CatalogSearchEntry {
+                amethys_id: 41,
+                name: "The Last of Us Part II".into(),
+                slug: Some("the-last-of-us-part-ii".into()),
+                genres: vec!["Adventure".into()],
+                cover_url: None,
+                promotions: Vec::new(),
+            },
+            CatalogSearchEntry {
+                amethys_id: 42,
+                name: "The Artful Escape".into(),
+                slug: Some("the-artful-escape".into()),
+                genres: vec!["Adventure".into()],
+                cover_url: None,
+                promotions: Vec::new(),
+            },
+        ];
+
+        let results = client.search_cached(&entries, "art", 10).unwrap();
+
+        assert_eq!(
+            results.iter().map(|entry| entry.amethys_id).collect::<Vec<_>>(),
+            vec![42],
+            "the token 'art' must not match only because it appears inside 'part'",
         );
     }
 
