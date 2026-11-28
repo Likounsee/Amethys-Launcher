@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{DetectedGame, read_bounded_text};
+use super::{DetectedGame, DiscoverySourceScan, read_bounded_text};
 
 /// Reads GDK game metadata from known Xbox app library roots.
 ///
@@ -12,21 +12,42 @@ use super::{DetectedGame, read_bounded_text};
 /// identity, a game executable declared by ExecutableList, and an existing
 /// executable file. Generic XboxGames folders are never treated as proof.
 pub fn scan_xbox_game_roots(roots: &[PathBuf]) -> Vec<DetectedGame> {
+    scan_xbox_game_roots_with_report(roots).games
+}
+
+/// Scans Xbox GDK installations and reports unreadable or malformed metadata.
+fn scan_xbox_game_roots_with_report(roots: &[PathBuf]) -> DiscoverySourceScan {
     let mut roots = roots.to_vec();
     roots.sort();
     roots.dedup();
 
     let mut games = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut issues = 0usize;
+    let mut readable_roots = 0usize;
 
     for library in roots {
-        if !library.is_absolute() || !library.is_dir() {
+        if !library.is_absolute() {
             continue;
         }
-        let Ok(entries) = fs::read_dir(&library) else {
-            continue;
+        let entries = match fs::read_dir(&library) {
+            Ok(entries) => {
+                readable_roots += 1;
+                entries
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                issues += 1;
+                continue;
+            }
         };
-        let mut entries: Vec<_> = entries.flatten().collect();
+        let mut entries = Vec::new();
+        for entry in entries {
+            match entry {
+                Ok(entry) => entries.push(entry),
+                Err(_) => issues += 1,
+            }
+        }
         entries.sort_by_key(|entry| entry.file_name());
 
         for entry in entries {
@@ -43,28 +64,34 @@ pub fn scan_xbox_game_roots(roots: &[PathBuf]) -> Vec<DetectedGame> {
                 continue;
             };
             let Some(contents) = read_bounded_text(config) else {
+                issues += 1;
                 continue;
             };
             let Some((identity, title, executable)) = parse_microsoft_game_config(&contents) else {
+                issues += 1;
                 continue;
             };
             // Resolve both paths before accepting the installation. A declared
             // executable can be a symlink (or Windows junction) that escapes
             // the game directory even though is_file() reports true.
             let Ok(canonical_game_root) = game_root.canonicalize() else {
+                issues += 1;
                 continue;
             };
             if !canonical_game_root.is_dir() {
+                issues += 1;
                 continue;
             }
             let content_root = config.parent().unwrap_or(&game_root);
             let executable_path = content_root.join(executable);
             let Ok(canonical_executable) = executable_path.canonicalize() else {
+                issues += 1;
                 continue;
             };
             if !canonical_executable.starts_with(&canonical_game_root)
                 || !canonical_executable.is_file()
             {
+                issues += 1;
                 continue;
             }
             if !seen.insert(normalize_path(&game_root)) {
@@ -87,7 +114,17 @@ pub fn scan_xbox_game_roots(roots: &[PathBuf]) -> Vec<DetectedGame> {
             game.platform_id.clone(),
         )
     });
-    games
+    DiscoverySourceScan {
+        games,
+        status: if issues > 0 {
+            "degraded"
+        } else if readable_roots == 0 {
+            "unavailable"
+        } else {
+            "completed"
+        },
+        issues,
+    }
 }
 
 /// Parses the required GDK identity and executable declaration plus the
@@ -207,7 +244,7 @@ fn normalize_path(path: &Path) -> PathBuf {
 /// Finds Xbox app libraries on Windows only when the Xbox library marker and
 /// its XboxGames directory are both present on a drive root.
 #[cfg(windows)]
-pub fn discover_xbox_games() -> Vec<DetectedGame> {
+pub fn discover_xbox_games_with_report() -> DiscoverySourceScan {
     let mut roots = Vec::new();
     for letter in b'A'..=b'Z' {
         let drive = PathBuf::from(format!("{}:\\", char::from(letter)));
@@ -218,7 +255,21 @@ pub fn discover_xbox_games() -> Vec<DetectedGame> {
             }
         }
     }
-    scan_xbox_game_roots(&roots)
+    scan_xbox_game_roots_with_report(&roots)
+}
+
+#[cfg(not(windows))]
+pub fn discover_xbox_games_with_report() -> DiscoverySourceScan {
+    DiscoverySourceScan {
+        games: Vec::new(),
+        status: "unavailable",
+        issues: 0,
+    }
+}
+
+#[cfg(windows)]
+pub fn discover_xbox_games() -> Vec<DetectedGame> {
+    discover_xbox_games_with_report().games
 }
 
 #[cfg(not(windows))]
@@ -228,7 +279,7 @@ pub fn discover_xbox_games() -> Vec<DetectedGame> {
 
 #[cfg(test)]
 mod tests {
-    use super::scan_xbox_game_roots;
+    use super::{scan_xbox_game_roots, scan_xbox_game_roots_with_report};
     use std::{
         fs,
         path::PathBuf,
@@ -300,6 +351,13 @@ mod tests {
         )
         .expect("write invalid config");
 
+        let report = scan_xbox_game_roots_with_report(std::slice::from_ref(&library));
+        assert_eq!(report.status, "degraded");
+        assert!(report.issues >= 2);
+        assert!(report.games.is_empty());
+        let unavailable = scan_xbox_game_roots_with_report(&[root.join("missing-library")]);
+        assert_eq!(unavailable.status, "unavailable");
+        assert_eq!(unavailable.issues, 0);
         assert!(scan_xbox_game_roots(&[library]).is_empty());
         fs::remove_dir_all(root).expect("cleanup");
     }
