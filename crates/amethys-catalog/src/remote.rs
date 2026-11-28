@@ -406,6 +406,14 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         // Publish the manifest last: it is the single atomic pointer to the
         // fully written and validated index generation.
         atomic_write(&self.cache_dir.join("manifest.json"), &manifest_json)?;
+
+        // Keep old generations briefly for recovery and avoid unbounded cache
+        // growth when the public catalogue is updated frequently.
+        prune_cached_index_generations(
+            &self.cache_dir,
+            &cache_path,
+            std::time::Duration::from_secs(30 * 24 * 60 * 60),
+        );
         Ok(entries)
     }
 
@@ -1731,6 +1739,38 @@ fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+/// Best-effort cleanup of expired immutable index generations.
+fn prune_cached_index_generations(
+    cache_dir: &Path,
+    active_index: &Path,
+    max_age: std::time::Duration,
+) {
+    let generations = cache_dir.join("index");
+    let Ok(entries) = fs::read_dir(&generations) else {
+        return;
+    };
+    let active_generation = active_index.parent();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if active_generation == Some(path.as_path())
+            || !entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            continue;
+        }
+        let expired = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age > max_age);
+        if expired {
+            // Cache cleanup must never turn a successful catalogue sync into
+            // a failure; the active manifest and index are already durable.
+            let _ = fs::remove_dir_all(path);
+        }
+    }
+}
+
 /// Returns the immutable local index path associated with one exact manifest.
 fn cached_index_path(cache_dir: &Path, manifest: &CatalogManifest) -> RemoteCatalogResult<PathBuf> {
     let manifest_json = serde_json::to_vec(manifest)
@@ -2342,6 +2382,30 @@ mod tests {
                 .is_empty(),
             "short tokens must remain exact to avoid noisy fuzzy matches",
         );
+    }
+
+    #[test]
+    fn expired_index_generations_are_pruned_without_touching_the_active_one() {
+        let directory = tempfile::tempdir().unwrap();
+        let index_root = directory.path().join("index");
+        let active = index_root.join("active").join("games-index.json");
+        let stale = index_root.join("stale").join("games-index.json");
+        let legacy = index_root.join("games-index.json");
+        fs::create_dir_all(active.parent().unwrap()).unwrap();
+        fs::create_dir_all(stale.parent().unwrap()).unwrap();
+        fs::write(&active, b"active").unwrap();
+        fs::write(&stale, b"stale").unwrap();
+        fs::write(&legacy, b"legacy").unwrap();
+
+        prune_cached_index_generations(
+            directory.path(),
+            &active,
+            std::time::Duration::ZERO,
+        );
+
+        assert!(active.is_file(), "the active manifest target must survive cleanup");
+        assert!(!stale.parent().unwrap().exists(), "expired generations should be removed");
+        assert!(legacy.is_file(), "legacy flat caches must remain available for fallback");
     }
 
     #[test]
