@@ -221,33 +221,81 @@ fn parse_ea_registry_output(contents: &str) -> Vec<DetectedGame> {
 }
 
 fn scan_ea_games(roots: &[PathBuf]) -> Vec<DetectedGame> {
+    scan_ea_games_with_report(roots).games
+}
+
+fn scan_ea_games_with_report(roots: &[PathBuf]) -> DiscoverySourceScan {
     let mut games = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut issues = 0usize;
+    let mut readable_roots = 0usize;
     for root in roots {
-        if !is_existing_absolute_directory(root) { continue; }
-        let Ok(entries) = fs::read_dir(root) else { continue; };
-        let mut entries: Vec<_> = entries.flatten().collect();
+        if !root.is_absolute() {
+            continue;
+        }
+        let entries = match fs::read_dir(root) {
+            Ok(entries) => {
+                readable_roots += 1;
+                entries
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                issues += 1;
+                continue;
+            }
+        };
+        let mut entries = Vec::new();
+        for entry in entries {
+            match entry {
+                Ok(entry) => entries.push(entry),
+                Err(_) => issues += 1,
+            }
+        }
         entries.sort_by_key(|entry| entry.file_name());
         for entry in entries {
             let path = entry.path();
-            if !path.is_dir() { continue; }
-            let game = ea_game_from_install_path(&path, None).or_else(|| {
-                // Incomplete but readable installer metadata still establishes
-                // a known EA installation folder; use its directory name.
-                let metadata = path.join("__Installer").join("installerdata.xml");
-                if read_bounded_text(&metadata).is_some() {
-                    path.file_name().and_then(|name| name.to_str()).map(|name| DetectedGame {
-                        platform_id: None, name: name.to_owned(), install_path: path.clone(), platform: "EA app"
-                    })
-                } else { None }
-            });
-            if let Some(game) = game {
-                if insert_unique_install_path(&mut seen, &game.install_path) { games.push(game); }
+            if !path.is_dir() {
+                continue;
+            }
+            let metadata_path = path.join("__Installer").join("installerdata.xml");
+            if !metadata_path.exists() {
+                continue;
+            }
+            let Some(metadata) = read_bounded_text(&metadata_path) else {
+                issues += 1;
+                continue;
+            };
+            let title = xml_element_text(&metadata, "gameTitle")
+                .filter(|value| !value.trim().is_empty())
+                .or_else(|| path.file_name().and_then(|name| name.to_str()).map(str::to_owned));
+            let Some(name) = title else {
+                issues += 1;
+                continue;
+            };
+            let content_id = xml_element_text(&metadata, "contentID");
+            let game = DetectedGame {
+                platform_id: content_id,
+                name,
+                install_path: path,
+                platform: "EA app",
+            };
+            if insert_unique_install_path(&mut seen, &game.install_path) {
+                games.push(game);
             }
         }
     }
     games.sort_by_key(|game| (game.name.to_lowercase(), game.install_path.clone()));
-    games
+    DiscoverySourceScan {
+        games,
+        status: if issues > 0 {
+            "degraded"
+        } else if readable_roots == 0 {
+            "unavailable"
+        } else {
+            "completed"
+        },
+        issues,
+    }
 }
 
 /// A game found in Steam's local installation metadata.
@@ -2843,7 +2891,7 @@ pub fn discover_all_games_with_progress(
         }
         stages.push((
             "EA app".to_owned(),
-            Box::new(move || DiscoverySourceScan::completed(scan_ea_games(&ea_roots))),
+            Box::new(move || scan_ea_games_with_report(&ea_roots)),
         ));
         stages.push((
             "Ubisoft Connect".to_owned(),
