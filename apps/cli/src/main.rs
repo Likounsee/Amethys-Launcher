@@ -2142,6 +2142,7 @@ mod tests {
             summary: Some("A catalogue summary".into()),
             release_date: None,
             cover_url: Some("https://images.igdb.com/example.jpg".into()),
+            cover_cache_path: None,
             genres: vec!["RPG".into()],
             source_ids: vec![amethys_ipc::IpcCatalogSourceIdentity {
                 source: "igdb".into(),
