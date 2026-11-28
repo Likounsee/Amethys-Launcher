@@ -11,6 +11,7 @@ This directory contains the project's documentation. Start with the root [README
 ## Development roadmap — 0.3
 
 - [0.3 development roadmap](../ROADMAP-0.3.md) — fixed order, dependencies, scope, acceptance criteria and deferred 0.4 quality campaign.
+- [0.3.0 pre-release checklist](releases/0.3.0-pre-release-checklist.md) — release gates for library, catalogue, Store, Windows/Linux packages and publication; all items remain unchecked until verified.
 - [Catalogue integration](technical/MASTER-CATALOG-INTEGRATION.md) — implementation réelle du catalogue maître, synchronisation, cache hors ligne, IPC et CLI.
 - [Catalogue technique — Lot 2](technical/LOT-2-CATALOG.md) — modèle, validation, sources et cache catalogue.
 - [Audit historique Lot 0](technical/LOT-0-AUDIT-0.3.md) — document ancien, conservé pour référence ; ne définit plus le périmètre actuel.
