@@ -84,6 +84,23 @@ fn store_navigation_refresh_action(
     }
 }
 
+fn library_filter_after_refresh(
+    previous_games: &[IpcGameEntry],
+    selected_filter: usize,
+    refreshed_games: &[IpcGameEntry],
+) -> usize {
+    let Some(selected_platform) = selected_filter
+        .checked_sub(1)
+        .and_then(|index| pages::library_platforms(previous_games).get(index).cloned())
+    else {
+        return 0;
+    };
+    pages::library_platforms(refreshed_games)
+        .iter()
+        .position(|platform| platform.eq_ignore_ascii_case(&selected_platform))
+        .map_or(0, |index| index + 1)
+}
+
 fn selected_game_index_after_refresh(
     previous_games: &[IpcGameEntry],
     selected_index: Option<usize>,
@@ -964,7 +981,6 @@ impl App {
 
     /// Refreshes the library in the background while keeping the current view responsive.
     fn start_library_refresh(&mut self) {
-        self.st.lib_filter = 0;
         self.start_library_request(true);
     }
 
@@ -1129,6 +1145,11 @@ impl App {
 
     /// Replaces the library and recomputes every launch status once.
     fn set_games(&mut self, games: Vec<IpcGameEntry>) {
+        self.st.lib_filter = library_filter_after_refresh(
+            &self.games,
+            self.st.lib_filter,
+            &games,
+        );
         let previous_profile = recommendation_profile_for_games(&self.games);
         let next_profile = recommendation_profile_for_games(&games);
         let selected_game = selected_game_index_after_refresh(
@@ -2479,6 +2500,46 @@ mod tests {
             store_navigation_refresh_action(true, false, false, true),
             None,
             "a current catalogue with no pending request needs no refresh",
+        );
+    }
+
+    #[test]
+    fn library_refresh_preserves_platform_filter_by_identity_when_platforms_change() {
+        let game = |id: &str, platform: &str| IpcGameEntry {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            platform: platform.to_owned(),
+            platform_id: None,
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: format!("/games/{id}"),
+            install_locations: Vec::new(),
+            executable: None,
+        };
+        let previous = vec![game("steam", "Steam"), game("gog", "GOG")];
+        // A newly detected Epic installation sorts before GOG and Steam.
+        let refreshed = vec![
+            game("steam", "Steam"),
+            game("gog", "GOG"),
+            game("epic", "Epic Games"),
+        ];
+
+        assert_eq!(
+            library_filter_after_refresh(&previous, 2, &refreshed),
+            3,
+            "the Steam filter must follow its platform identity after indexes shift",
+        );
+        assert_eq!(library_filter_after_refresh(&previous, 1, &refreshed), 2);
+        assert_eq!(library_filter_after_refresh(&previous, 0, &refreshed), 0);
+        assert_eq!(
+            library_filter_after_refresh(&previous, 2, &[game("epic", "Epic Games")]),
+            0,
+            "a removed platform filter must safely fall back to all games",
+        );
+        assert_eq!(
+            library_filter_after_refresh(&previous, 99, &refreshed),
+            0,
+            "an invalid filter must not hide every game",
         );
     }
 
