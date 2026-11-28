@@ -501,13 +501,20 @@ fn print_scan_results(outcome: &amethys_discovery::DiscoveryOutcome, verbose: bo
     if verbose {
         println!("\nProgression des sources :");
         for source in &outcome.sources {
-            println!("- {} : scanner terminé, {} jeu(x) détecté(s)", source.source, source.found);
+            println!(
+                "- {} : scanner terminé, {} jeu(x) détecté(s)",
+                source.source, source.found
+            );
         }
         println!(
             "Sources terminées : {}/{}{}",
             outcome.completed_sources,
             outcome.total_sources,
-            if outcome.cancelled { " (scan annulé, résultats partiels)" } else { "" }
+            if outcome.cancelled {
+                " (scan annulé, résultats partiels)"
+            } else {
+                ""
+            }
         );
         println!(
             "Attention : « scanner terminé » ne garantit pas encore que chaque fichier de métadonnées était lisible."
