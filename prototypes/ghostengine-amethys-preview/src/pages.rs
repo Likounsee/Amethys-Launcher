@@ -787,7 +787,15 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         y += 14;
         p.text(mx, y, 30, "Installations détectées", 22.0, W::Disp, TXT);
         p.text_right(mx + mw, y, 30, &format!("{} à importer", view.detected.len()), 13.0, W::Reg, MUT);
-        y += 46;
+        y += 42;
+        let bulk_label = format!("Tout importer ({})", view.detected.len());
+        let bulk_width = button_width(p, &bulk_label, Some(Icon::Check));
+        if view.mutating {
+            button_disabled(p, mx, y, &bulk_label, Some(Icon::Check));
+        } else {
+            button(p, mx, y, Some(bulk_width), &bulk_label, Some(Icon::Check), Btn::Primary, BG, Some(Action::ImportAllDetectedGames));
+        }
+        y += BTN_H + 12;
         for (index, game) in view.detected.iter().take(DETECTED_LIMIT).enumerate() {
             if mw < 420 {
                 panel(p, mx, y, mw, 96, 14);
