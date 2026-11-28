@@ -2466,7 +2466,7 @@ pub fn discover_all_games_with_progress(
         }
         stages.push((
             "Xbox".to_owned(),
-            Box::new(|| DiscoverySourceScan::completed(discover_xbox_games())),
+            Box::new(xbox::discover_xbox_games_with_report),
         ));
     }
 
