@@ -26,7 +26,7 @@ Amethys Launcher aims to bring game libraries, installations and platform integr
 ### What is included
 
 - Graphical desktop launcher connected to Amethys Core through the versioned IPC protocol.
-- Local game library with search, platform filters, sorting and game details.
+- Local game library with multi-term search, platform and launch-availability filters, persistent sorting/filter preferences and game details.
 - Executable configuration and launching of configured local games.
 - Supported launcher discovery and explicit import of detected installations.
 - Custom game covers, responsive layout, keyboard navigation and asynchronous loading/operation feedback.
