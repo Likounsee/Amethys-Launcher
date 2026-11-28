@@ -58,6 +58,7 @@ pub enum Page {
 pub enum Action {
     Go(Page),
     LibFilter(usize),
+    LibStatusFilter(usize),
     SetLibrarySort(usize),
     RefreshLibrary,
     ScanGames,
