@@ -212,7 +212,7 @@ fn ea_game_from_install_path(path: &Path, platform_id: Option<String>) -> Option
     let content_id = xml_element_text(&metadata, "contentID")
         .or_else(|| xml_element_text(&metadata, "contentIDs"));
     Some(DetectedGame {
-        platform_id: platform_id.or(content_id),
+        platform_id: content_id.or(platform_id),
         name: title,
         install_path: path.to_path_buf(),
         platform: "EA app",
@@ -227,7 +227,8 @@ fn parse_ea_registry_output(contents: &str) -> Vec<DetectedGame> {
     ];
     let mut current_id: Option<String> = None;
     let mut games = Vec::new();
-    let mut seen = BTreeSet::new();
+    let mut seen_paths = BTreeSet::new();
+    let mut seen_platform_ids = BTreeSet::new();
     for line in contents.lines() {
         let trimmed = line.trim();
         if trimmed
@@ -243,7 +244,12 @@ fn parse_ea_registry_output(contents: &str) -> Vec<DetectedGame> {
         }
         let Some((_, value)) = trimmed
             .split_once("REG_SZ")
-            .filter(|(name, _)| name.trim().eq_ignore_ascii_case("install dir"))
+            .filter(|(name, _)| {
+                matches!(
+                    name.trim().to_ascii_lowercase().as_str(),
+                    "install dir" | "installdir"
+                )
+            })
         else {
             continue;
         };
@@ -252,9 +258,15 @@ fn parse_ea_registry_output(contents: &str) -> Vec<DetectedGame> {
         let Some(game) = ea_game_from_install_path(&path, current_id.clone()) else {
             continue;
         };
-        if insert_unique_install_path(&mut seen, &game.install_path) {
-            games.push(game);
+        if !insert_unique_install_path(&mut seen_paths, &game.install_path) {
+            continue;
         }
+        if let Some(platform_id) = game.platform_id.as_deref() {
+            if !seen_platform_ids.insert(platform_id.to_ascii_lowercase()) {
+                continue;
+            }
+        }
+        games.push(game);
     }
     games.sort_by_key(|game| (game.name.to_lowercase(), game.install_path.clone()));
     games
@@ -5728,7 +5740,12 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         std::fs::create_dir_all(common.join("Dota 2")).expect("create valid game install");
         std::fs::write(
             steamapps.join("appmanifest_570.acf"),
-            "\\\"AppState\\\"\\n{\\n    \\\"appid\\\" \\\"570\\\"\\n    \\\"name\\\" \\\"Dota 2\\\"\\n    \\\"installdir\\\" \\\"Dota 2\\\"\\n}",
+            r#""AppState"
+{
+    "appid" "570"
+    "name" "Dota 2"
+    "installdir" "Dota 2"
+}"#,
         )
         .expect("write valid manifest");
         std::fs::write(steamapps.join("appmanifest_10.acf"), "not valid VDF")
