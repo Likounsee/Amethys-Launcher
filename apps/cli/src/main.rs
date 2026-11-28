@@ -517,10 +517,7 @@ fn build_catalog_search_report(
     })
 }
 
-async fn search_catalog(
-    query: &str,
-    json_output: bool,
-) -> Result<(), Box<dyn Error>> {
+async fn search_catalog(query: &str, json_output: bool) -> Result<(), Box<dyn Error>> {
     let response = request_core(IpcCommand::SearchMasterCatalog {
         query: query.to_owned(),
         limit: 50,
@@ -555,10 +552,7 @@ async fn search_catalog(
     }
 }
 
-async fn list_catalog_promotions(
-    limit: usize,
-    json_output: bool,
-) -> Result<(), Box<dyn Error>> {
+async fn list_catalog_promotions(limit: usize, json_output: bool) -> Result<(), Box<dyn Error>> {
     let response = request_core(IpcCommand::SearchPromotionsCatalog { limit }).await?;
 
     match response.result {
@@ -581,14 +575,8 @@ async fn list_catalog_promotions(
                         "- {} — {} : {} au lieu de {}",
                         game.name,
                         promotion.store,
-                        format_catalog_price(
-                            promotion.current_price_minor,
-                            &promotion.currency,
-                        ),
-                        format_catalog_price(
-                            promotion.regular_price_minor,
-                            &promotion.currency,
-                        ),
+                        format_catalog_price(promotion.current_price_minor, &promotion.currency,),
+                        format_catalog_price(promotion.regular_price_minor, &promotion.currency,),
                     );
                     println!(
                         "  Valable jusqu'au {} · vérifié {}",
