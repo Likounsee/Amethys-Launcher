@@ -447,6 +447,8 @@ where
             IpcCommand::AddGame { .. }
                 | IpcCommand::AddDetectedGame { .. }
                 | IpcCommand::SetGameExecutable { .. }
+                | IpcCommand::SetPrimaryGameLocation { .. }
+                | IpcCommand::RemoveSecondaryGameLocation { .. }
                 | IpcCommand::RemoveGame { .. }
                 | IpcCommand::AddOwnedGame { .. }
                 | IpcCommand::RemoveOwnedGame { .. }
@@ -701,6 +703,48 @@ where
                                     "Game not found.",
                                 )
                             })
+                    }),
+                IpcCommand::SetPrimaryGameLocation { id, path } => database
+                    .set_primary_game_location(&id, &path)
+                    .and_then(|updated| {
+                        if !updated {
+                            return Err(amethys_errors::AmethysError::new(
+                                amethys_errors::ErrorCode::StorageQuery,
+                                "The requested installation location is not registered for this game.",
+                            ));
+                        }
+                        database
+                            .get_game(&id)?
+                            .map(|game| ipc_game_entry(&database, game))
+                            .transpose()?
+                            .map(|game| IpcResponsePayload::GameAdded {
+                                game: Box::new(game),
+                            })
+                            .ok_or_else(|| amethys_errors::AmethysError::new(
+                                amethys_errors::ErrorCode::StorageQuery,
+                                "Game not found after changing its primary installation.",
+                            ))
+                    }),
+                IpcCommand::RemoveSecondaryGameLocation { id, path } => database
+                    .remove_secondary_game_location(&id, &path)
+                    .and_then(|removed| {
+                        if !removed {
+                            return Err(amethys_errors::AmethysError::new(
+                                amethys_errors::ErrorCode::StorageQuery,
+                                "The requested secondary location was not found or is primary.",
+                            ));
+                        }
+                        database
+                            .get_game(&id)?
+                            .map(|game| ipc_game_entry(&database, game))
+                            .transpose()?
+                            .map(|game| IpcResponsePayload::GameAdded {
+                                game: Box::new(game),
+                            })
+                            .ok_or_else(|| amethys_errors::AmethysError::new(
+                                amethys_errors::ErrorCode::StorageQuery,
+                                "Game not found after removing its secondary installation.",
+                            ))
                     }),
                 IpcCommand::RemoveGame { id } => database
                     .remove_game(&id)
