@@ -546,8 +546,9 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                     return None;
                 }
                 active.sort_by(|left, right| {
-                    left.valid_until
-                        .cmp(&right.valid_until)
+                    promotion_discount_basis_points(right)
+                        .cmp(&promotion_discount_basis_points(left))
+                        .then_with(|| left.valid_until.cmp(&right.valid_until))
                         .then_with(|| left.store.cmp(&right.store))
                 });
                 let mut result = entry.clone();
@@ -556,9 +557,13 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             })
             .collect::<Vec<_>>();
         results.sort_by(|left, right| {
-            left.promotions[0]
-                .valid_until
-                .cmp(&right.promotions[0].valid_until)
+            promotion_discount_basis_points(&right.promotions[0])
+                .cmp(&promotion_discount_basis_points(&left.promotions[0]))
+                .then_with(|| {
+                    left.promotions[0]
+                        .valid_until
+                        .cmp(&right.promotions[0].valid_until)
+                })
                 .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
                 .then_with(|| left.amethys_id.cmp(&right.amethys_id))
         });
@@ -1115,6 +1120,17 @@ fn validate_detail_shard(
         previous_id = record.amethys_id;
     }
     Ok(())
+}
+
+/// Compares promotions by relative discount, independent of currency and price scale.
+fn promotion_discount_basis_points(promotion: &CatalogPromotion) -> u128 {
+    if promotion.regular_price_minor == 0
+        || promotion.current_price_minor >= promotion.regular_price_minor
+    {
+        return 0;
+    }
+    (u128::from(promotion.regular_price_minor - promotion.current_price_minor) * 10_000)
+        / u128::from(promotion.regular_price_minor)
 }
 
 fn validate_promotion_records(
@@ -2943,6 +2959,75 @@ mod tests {
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].amethys_id, 1);
         assert!(results[0].promotions[0].checked_at >= fresh_after);
+    }
+
+    #[test]
+    fn promotion_search_prioritizes_best_discount_then_expiry() {
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            std::env::temp_dir().join("amethys-promotion-ranking-test"),
+        )
+        .unwrap();
+        let now_seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let now = utc_timestamp_at(now_seconds);
+        let make_promotion = |id: &str, current: u64, regular: u64, expires_in: u64| {
+            CatalogPromotion {
+                promotion_id: id.into(),
+                store: "steam".into(),
+                external_id: id.into(),
+                current_price_minor: current,
+                regular_price_minor: regular,
+                currency: "EUR".into(),
+                valid_from: utc_timestamp_at(now_seconds.saturating_sub(60)),
+                valid_until: utc_timestamp_at(now_seconds + expires_in),
+                checked_at: now.clone(),
+                source_url: format!("https://store.steampowered.com/app/{id}/"),
+            }
+        };
+        let entry = |id, name: &str, promotions| CatalogSearchEntry {
+            amethys_id: id,
+            name: name.into(),
+            slug: None,
+            genres: Vec::new(),
+            cover_url: None,
+            promotions,
+        };
+        let entries = vec![
+            entry(
+                1,
+                "Small discount",
+                vec![make_promotion("small", 900, 1_000, 600)],
+            ),
+            entry(
+                2,
+                "Best discount",
+                vec![
+                    make_promotion("moderate", 750, 1_000, 900),
+                    make_promotion("best", 200, 1_000, 3_600),
+                ],
+            ),
+            entry(
+                3,
+                "Middle discount",
+                vec![make_promotion("middle", 500, 1_000, 1_800)],
+            ),
+        ];
+
+        let results = client.search_promotions_cached(&entries, 10).unwrap();
+
+        assert_eq!(
+            results.iter().map(|game| game.amethys_id).collect::<Vec<_>>(),
+            vec![2, 3, 1],
+            "offers should be ranked by discount size, not merely by their expiry time",
+        );
+        assert_eq!(results[0].promotions[0].promotion_id, "best");
+        assert_eq!(
+            promotion_discount_basis_points(&results[0].promotions[0]),
+            8_000,
+        );
     }
 
     #[test]
