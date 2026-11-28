@@ -508,9 +508,7 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                         search_token_matches(token, &entry.name, &normalized_name)
                             || search_token_matches(token, &slug, &normalized_slug)
                             || entry.genres.iter().zip(&normalized_genres).any(
-                                |(raw, normalized)| {
-                                    search_token_matches(token, raw, normalized)
-                                },
+                                |(raw, normalized)| search_token_matches(token, raw, normalized),
                             )
                     });
                 let fuzzy_terms_match = !query_tokens.is_empty()
@@ -524,7 +522,10 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                             )
                             || fuzzy_token_matches(token, &entry.name)
                             || fuzzy_token_matches(token, &slug)
-                            || entry.genres.iter().any(|genre| fuzzy_token_matches(token, genre))
+                            || entry
+                                .genres
+                                .iter()
+                                .any(|genre| fuzzy_token_matches(token, genre))
                     });
 
                 let rank = if name == needle || normalized_name == normalized_needle {
@@ -561,9 +562,7 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 let term_match_quality = if !query_tokens.is_empty()
                     && query_tokens
                         .iter()
-                        .all(|token| {
-                            search_token_matches(token, &entry.name, &normalized_name)
-                        })
+                        .all(|token| search_token_matches(token, &entry.name, &normalized_name))
                 {
                     0
                 } else if !query_tokens.is_empty()
@@ -573,15 +572,13 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 {
                     1
                 } else if !query_tokens.is_empty()
-                    && query_tokens
-                        .iter()
-                        .all(|token| {
-                            entry.genres.iter().zip(&normalized_genres).any(
-                                |(raw, normalized)| {
-                                    search_token_matches(token, raw, normalized)
-                                },
-                            )
-                        })
+                    && query_tokens.iter().all(|token| {
+                        entry
+                            .genres
+                            .iter()
+                            .zip(&normalized_genres)
+                            .any(|(raw, normalized)| search_token_matches(token, raw, normalized))
+                    })
                 {
                     2
                 } else if fuzzy_terms_match {
@@ -2302,7 +2299,10 @@ mod tests {
         let results = client.search_cached(&entries, "art", 10).unwrap();
 
         assert_eq!(
-            results.iter().map(|entry| entry.amethys_id).collect::<Vec<_>>(),
+            results
+                .iter()
+                .map(|entry| entry.amethys_id)
+                .collect::<Vec<_>>(),
             vec![42],
             "the token 'art' must not match only because it appears inside 'part'",
         );
