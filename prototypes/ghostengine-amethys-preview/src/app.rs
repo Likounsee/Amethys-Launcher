@@ -65,6 +65,21 @@ enum CoreMutationResult {
     },
 }
 
+/// Keeps the selected product attached to its stable local game identity
+/// when a library refresh changes the order of entries.
+fn selected_game_index_after_refresh(
+    previous_games: &[IpcGameEntry],
+    selected_index: Option<usize>,
+    refreshed_games: &[IpcGameEntry],
+) -> Option<usize> {
+    let selected_id = selected_index
+        .and_then(|index| previous_games.get(index))
+        .map(|game| game.id.as_str())?;
+    refreshed_games
+        .iter()
+        .position(|game| game.id == selected_id)
+}
+
 /// Builds one ownership signal per distinct local game, even when multiple
 /// installations differ only by path, title punctuation, or ID padding.
 ///
@@ -1102,8 +1117,14 @@ impl App {
     fn set_games(&mut self, games: Vec<IpcGameEntry>) {
         let previous_profile = recommendation_profile_for_games(&self.games);
         let next_profile = recommendation_profile_for_games(&games);
+        let selected_game = selected_game_index_after_refresh(
+            &self.games,
+            self.selected_game,
+            &games,
+        );
         self.statuses = status::statuses_of(&games);
         self.games = games;
+        self.selected_game = selected_game;
         self.selected_install_locations.retain(|id, _| self.games.iter().any(|game| &game.id == id));
         for game in &self.games {
             let locations = known_install_locations(game);
@@ -1117,9 +1138,6 @@ impl App {
             }
         }
         self.library_limit = self.library_limit.max(PAGE_SIZE);
-        if self.selected_game.is_some_and(|index| index >= self.games.len()) {
-            self.selected_game = None;
-        }
 
         // Recommendations are derived from the complete local library. Refresh
         // them when that ownership profile changes instead of leaving stale cards
@@ -2415,6 +2433,41 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn library_refresh_preserves_selected_game_by_stable_id_after_reordering() {
+        let game = |id: &str, name: &str| IpcGameEntry {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            platform: "Manual".to_owned(),
+            platform_id: None,
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: format!("/games/{id}"),
+            install_locations: Vec::new(),
+            executable: None,
+        };
+        let previous = vec![game("first", "First"), game("selected", "Selected"), game("last", "Last")];
+        let refreshed = vec![game("last", "Last"), game("selected", "Selected"), game("first", "First")];
+
+        assert_eq!(
+            selected_game_index_after_refresh(&previous, Some(1), &refreshed),
+            Some(1),
+        );
+        assert_eq!(
+            selected_game_index_after_refresh(&previous, Some(0), &refreshed),
+            Some(2),
+        );
+        assert_eq!(
+            selected_game_index_after_refresh(&previous, Some(1), &[game("first", "First")]),
+            None,
+            "a removed game must not silently select the item that took its old index",
+        );
+        assert_eq!(
+            selected_game_index_after_refresh(&previous, Some(99), &refreshed),
+            None,
+        );
+    }
 
     #[test]
     fn selected_installation_is_saved_reloaded_and_rejected_when_no_longer_known() {
