@@ -55,11 +55,13 @@ Amethys Launcher 0.3 focuses on the real master catalogue, the Store and game di
 
 ## Project status and scope
 
-The 0.2.0 desktop application is built on the existing Rust workspace and the vendored GhostEngine UI preview. The desktop client communicates with Amethys Core through IPC; Core remains the owner of persistent game-library data and its SQLite database.
+The latest **published release** remains 0.2.0. Its contents and limitations are documented above and in [the 0.2.0 release notes](doc/releases/0.2.0-release-notes.md). The current `main` branch is development work for 0.3 and must not be confused with that published archive.
 
-The 0.2 release does **not** include a connected commercial store, prices, promotions, purchases, account management, game downloads or game installation. Cloud saves, synchronization, automatic updates and a finished end-user experience are also outside this release. Future plans are tracked in [ROADMAP-0.2.md](ROADMAP-0.2.md).
+The 0.3 development branch now includes the public master-catalogue connection, offline catalogue search, detailed product pages, a library-based recommendation feed and a Promotions view that only displays verified offers. The local library also continues to use the real Core/IPC path for discovery, import, launch configuration and management. These features remain under development and are not a published 0.3 release; see [ROADMAP-0.3.md](ROADMAP-0.3.md) for the actual acceptance criteria and remaining work.
 
-Detection coverage varies by launcher, and a detected installation is not proof that a game can launch. See [launcher discovery coverage](doc/discovery/LAUNCHER-COVERAGE.md) for adapter evidence and the [0.2 compatibility report](doc/technical/COMPATIBILITY-REPORT-0.2.md) for unresolved executable, launcher and anti-cheat cases. Keep official launchers as the source of truth for installation, updates, authentication and licences.
+Neither 0.2.0 nor the current 0.3 scope includes Amethys accounts, platform account linking, purchases, Amethys-managed game downloads or installation. Cloud saves, cross-device synchronization and automatic updates are also outside 0.3. Official launchers remain responsible for protected downloads, updates, authentication, licences, DRM and anti-cheat.
+
+Detection coverage varies by launcher, and a detected installation is not proof that a game can launch. See [launcher discovery coverage](doc/discovery/LAUNCHER-COVERAGE.md) for adapter evidence and the [0.2 compatibility report](doc/technical/COMPATIBILITY-REPORT-0.2.md) for unresolved executable, launcher and anti-cheat cases.
 
 ## Principles
 
