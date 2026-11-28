@@ -27,7 +27,11 @@ Commandes :
 amethysctl catalog sync
 amethysctl catalog search "hollow knight"
 amethysctl catalog show 12345
+amethysctl catalog promotions
+amethysctl catalog promotions 100
 ```
+
+La commande `catalog promotions` utilise le même filtre de fraîcheur que le Store : les offres doivent être dans leur période de validité et leur vérification doit dater de 48 heures au maximum. La limite facultative accepte une valeur de 1 à 500. Chaque résultat CLI affiche la boutique, les deux prix dans leur devise d'origine, la date de fin, la date de vérification et l'URL source officielle. Aucun taux de change ni prix absent n'est déduit.
 
 La recherche est hors ligne. La première synchronisation nécessite une connexion HTTPS. Le cache est conservé dans `<AMETHYS_DATA_DIR>/catalog-cache` ou dans le dossier de données Amethys standard.
 
