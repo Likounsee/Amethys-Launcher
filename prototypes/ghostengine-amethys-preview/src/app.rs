@@ -689,16 +689,30 @@ impl App {
             Ok(games) => (games, None),
             Err(error) => (Vec::new(), Some(error)),
         };
-        let statuses = status::statuses_of(&games);
         let library_sort = media_store
             .map(|store| load_library_sort(&store.root().join(DESKTOP_PREFERENCES_FILE)))
             .unwrap_or(0);
-        let selected_install_locations = games.iter().map(|game| {
-            let selected = media_store
-                .map(|store| load_install_choice(store.root(), game))
-                .unwrap_or_else(|| game.install_path.clone());
-            (game.id.clone(), selected)
-        }).collect();
+        let selected_install_locations = games
+            .iter()
+            .map(|game| {
+                let selected = media_store
+                    .map(|store| load_install_choice(store.root(), game))
+                    .unwrap_or_else(|| game.install_path.clone());
+                (game.id.clone(), selected)
+            })
+            .collect::<HashMap<_, _>>();
+        // Filesystem-backed launch checks are cached with the library state,
+        // not repeated every time the page is repainted.
+        let statuses = games
+            .iter()
+            .map(|game| {
+                let selected = selected_install_locations
+                    .get(&game.id)
+                    .map(String::as_str)
+                    .unwrap_or(&game.install_path);
+                status::status_for_installation(game, selected)
+            })
+            .collect();
         let mut app = Self {
             fonts,
             covers,
@@ -1108,7 +1122,13 @@ impl App {
                 Ok(updated) => {
                     if let Some(index) = self.games.iter().position(|game| game.id == id) {
                         self.games[index] = updated;
-                        self.statuses = status::statuses_of(&self.games);
+                        let selected_path = self
+                            .selected_install_locations
+                            .get(&id)
+                            .map(String::as_str)
+                            .unwrap_or(&self.games[index].install_path);
+                        self.statuses[index] =
+                            status::status_for_installation(&self.games[index], selected_path);
                         self.executable_draft = self.games[index].executable.clone().unwrap_or_default();
                     }
                     self.editing_executable = false;
@@ -1194,7 +1214,6 @@ impl App {
         let selected_game_was_removed = had_selected_game
             && selected_game.is_none()
             && self.page == Page::Library;
-        self.statuses = status::statuses_of(&games);
         self.games = games;
         self.selected_game = selected_game;
         if let Some(index) = self.selected_game {
@@ -1223,6 +1242,18 @@ impl App {
                 self.selected_install_locations.insert(game.id.clone(), selected);
             }
         }
+        self.statuses = self
+            .games
+            .iter()
+            .map(|game| {
+                let selected = self
+                    .selected_install_locations
+                    .get(&game.id)
+                    .map(String::as_str)
+                    .unwrap_or(&game.install_path);
+                status::status_for_installation(game, selected)
+            })
+            .collect();
         self.library_limit = self.library_limit.max(PAGE_SIZE);
 
         // Recommendations are derived from the complete local library. Refresh
@@ -1285,24 +1316,12 @@ impl App {
                 detail: self.store_detail.as_ref(),
             }),
             Page::Library => {
-                let selected_statuses = self
-                    .games
-                    .iter()
-                    .map(|game| {
-                        let selected = self
-                            .selected_install_locations
-                            .get(&game.id)
-                            .map(String::as_str)
-                            .unwrap_or(&game.install_path);
-                        status::status_for_installation(game, selected)
-                    })
-                    .collect::<Vec<_>>();
                 pages::library(
                     &mut p,
                     &lay,
                     &LibraryView {
                         games: &self.games,
-                        statuses: &selected_statuses,
+                        statuses: &self.statuses,
                         selected_install_paths: &self.selected_install_locations,
                         detected: &self.detected_games,
                         scanning: self.scan_in_progress,
@@ -1768,6 +1787,8 @@ impl App {
                 match saved {
                     Some(Ok(())) => {
                         self.selected_install_locations.insert(game.id.clone(), path.clone());
+                        self.statuses[game_index] =
+                            status::status_for_installation(&game, &path);
                         self.notify(ToastKind::Success, format!("Installation sélectionnée pour {}.", game.name));
                     }
                     Some(Err(error)) => self.notify(ToastKind::Error, format!("Impossible d'enregistrer ce choix : {error}")),
