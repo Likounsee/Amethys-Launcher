@@ -505,8 +505,8 @@ fn print_scan_results(outcome: &amethys_discovery::DiscoveryOutcome, verbose: bo
         println!("\nProgression des sources :");
         for source in &outcome.sources {
             println!(
-                "- {} : scanner terminé, {} jeu(x) détecté(s)",
-                source.source, source.found
+                "- {} : {} — {} jeu(x) détecté(s), {} anomalie(s)",
+                source.source, source.status, source.found, source.issues
             );
         }
         println!(
@@ -520,7 +520,7 @@ fn print_scan_results(outcome: &amethys_discovery::DiscoveryOutcome, verbose: bo
             }
         );
         println!(
-            "Attention : « scanner terminé » ne garantit pas encore que chaque fichier de métadonnées était lisible."
+            "Les statuts détaillés sont disponibles pour Epic Games et Heroic ; les autres adaptateurs restent en validation de remontée d'erreurs."
         );
         println!("Aucun jeu fictif n'est ajouté et aucune installation n'est modifiée.");
     }
