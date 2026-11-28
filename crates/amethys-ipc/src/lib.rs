@@ -46,6 +46,16 @@ pub enum IpcCommand {
         id: String,
         executable: String,
     },
+    /// Promotes a previously registered installation path to primary.
+    SetPrimaryGameLocation {
+        id: String,
+        path: String,
+    },
+    /// Removes a registered secondary installation path.
+    RemoveSecondaryGameLocation {
+        id: String,
+        path: String,
+    },
     /// Refreshes the public master catalogue index from its configured provider.
     SyncMasterCatalog,
     /// Searches the locally cached master catalogue index.
@@ -346,6 +356,8 @@ pub fn dispatch_request_with_games(
         IpcCommand::AddGame { .. }
         | IpcCommand::AddDetectedGame { .. }
         | IpcCommand::SetGameExecutable { .. }
+        | IpcCommand::SetPrimaryGameLocation { .. }
+        | IpcCommand::RemoveSecondaryGameLocation { .. }
         | IpcCommand::RemoveGame { .. }
         | IpcCommand::ListOwnedGames
         | IpcCommand::AddOwnedGame { .. }
