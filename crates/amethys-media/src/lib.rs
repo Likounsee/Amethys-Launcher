@@ -463,6 +463,37 @@ mod tests {
     }
 
     #[test]
+    fn failed_oversized_replacement_preserves_the_previous_cover() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-preserve-cover-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let original = root.join("original.png");
+        let oversized = root.join("oversized.png");
+        std::fs::write(&original, b"known-good-cover").unwrap();
+        let file = std::fs::File::create(&oversized).unwrap();
+        file.set_len(super::MAX_LIBRARY_ASSET_BYTES + 1).unwrap();
+        drop(file);
+
+        let store = MediaStore::new(root.join("data"));
+        let destination = store
+            .import_library_asset("3000", MediaKind::Cover, &original)
+            .unwrap();
+        assert!(matches!(
+            store.import_library_asset("3000", MediaKind::Cover, &oversized),
+            Err(MediaPathError::TooLarge)
+        ));
+        assert_eq!(std::fs::read(&destination).unwrap(), b"known-good-cover");
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn importing_oversized_media_is_rejected_without_creating_a_destination() {
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
