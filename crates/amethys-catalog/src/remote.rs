@@ -2973,8 +2973,8 @@ mod tests {
             .unwrap()
             .as_secs();
         let now = utc_timestamp_at(now_seconds);
-        let make_promotion = |id: &str, current: u64, regular: u64, expires_in: u64| {
-            CatalogPromotion {
+        let make_promotion =
+            |id: &str, current: u64, regular: u64, expires_in: u64| CatalogPromotion {
                 promotion_id: id.into(),
                 store: "steam".into(),
                 external_id: id.into(),
@@ -2985,8 +2985,7 @@ mod tests {
                 valid_until: utc_timestamp_at(now_seconds + expires_in),
                 checked_at: now.clone(),
                 source_url: format!("https://store.steampowered.com/app/{id}/"),
-            }
-        };
+            };
         let entry = |id, name: &str, promotions| CatalogSearchEntry {
             amethys_id: id,
             name: name.into(),
@@ -3019,7 +3018,10 @@ mod tests {
         let results = client.search_promotions_cached(&entries, 10).unwrap();
 
         assert_eq!(
-            results.iter().map(|game| game.amethys_id).collect::<Vec<_>>(),
+            results
+                .iter()
+                .map(|game| game.amethys_id)
+                .collect::<Vec<_>>(),
             vec![2, 3, 1],
             "offers should be ranked by discount size, not merely by their expiry time",
         );
