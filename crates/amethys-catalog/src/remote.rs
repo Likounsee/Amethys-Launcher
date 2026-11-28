@@ -638,8 +638,9 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         }
 
         let directory = self.cache_dir.join("covers");
+        let cache_stem = cover_cache_stem(amethys_id, cover_url);
         for extension in ["jpg", "png"] {
-            let path = directory.join(format!("{amethys_id}.{extension}"));
+            let path = directory.join(format!("{cache_stem}.{extension}"));
             if path.is_file() && load_cached_cover(&path, MAX_COVER_BYTES)?.is_some() {
                 return Ok(Some(path));
             }
@@ -690,7 +691,7 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         let extension = image_extension(&bytes).ok_or_else(|| {
             RemoteCatalogError::InvalidData("cover is not a supported JPEG or PNG image".into())
         })?;
-        let path = directory.join(format!("{amethys_id}.{extension}"));
+        let path = directory.join(format!("{cache_stem}.{extension}"));
         atomic_write(&path, &bytes)?;
         Ok(Some(path))
     }
@@ -1539,41 +1540,101 @@ fn cached_index_path(cache_dir: &Path, manifest: &CatalogManifest) -> RemoteCata
         .join("games-index.json"))
 }
 
+fn cover_cache_stem(amethys_id: u64, cover_url: &str) -> String {
+    let source_hash = sha256_hex(cover_url.as_bytes());
+    format!("{amethys_id}-{}", &source_hash[..12])
+}
+
 fn atomic_write(path: &Path, bytes: &[u8]) -> RemoteCatalogResult<()> {
     let parent = path
         .parent()
         .ok_or_else(|| RemoteCatalogError::Cache("cache path has no parent".into()))?;
     fs::create_dir_all(parent).map_err(|error| RemoteCatalogError::Cache(error.to_string()))?;
-    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
-    let mut file = fs::File::create(&temporary)
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let suffix = format!("{}-{nonce}", std::process::id());
+    let temporary = path.with_extension(format!("tmp-{suffix}"));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
         .map_err(|error| RemoteCatalogError::Cache(error.to_string()))?;
-    file.write_all(bytes)
-        .and_then(|()| file.sync_all())
-        .map_err(|error| RemoteCatalogError::Cache(error.to_string()))?;
-    #[cfg(windows)]
-    if path.exists() {
-        let backup = path.with_extension(format!("old-{}", std::process::id()));
-        fs::rename(path, &backup).map_err(|error| {
-            let _ = fs::remove_file(&temporary);
-            RemoteCatalogError::Cache(error.to_string())
-        })?;
-        if let Err(error) = fs::rename(&temporary, path) {
-            let _ = fs::rename(&backup, path);
-            let _ = fs::remove_file(&temporary);
-            return Err(RemoteCatalogError::Cache(error.to_string()));
-        }
-        let _ = fs::remove_file(backup);
-        return Ok(());
+    if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = fs::remove_file(&temporary);
+        return Err(RemoteCatalogError::Cache(error.to_string()));
     }
+    drop(file);
+
+    #[cfg(windows)]
+    {
+        if path.exists() {
+            let backup = path.with_extension(format!("old-{suffix}"));
+            fs::rename(path, &backup).map_err(|error| {
+                let _ = fs::remove_file(&temporary);
+                RemoteCatalogError::Cache(error.to_string())
+            })?;
+            if let Err(error) = fs::rename(&temporary, path) {
+                let _ = fs::rename(&backup, path);
+                let _ = fs::remove_file(&temporary);
+                return Err(RemoteCatalogError::Cache(error.to_string()));
+            }
+            let _ = fs::remove_file(backup);
+        } else {
+            fs::rename(&temporary, path).map_err(|error| {
+                let _ = fs::remove_file(&temporary);
+                RemoteCatalogError::Cache(error.to_string())
+            })?;
+        }
+    }
+
+    #[cfg(not(windows))]
     fs::rename(&temporary, path).map_err(|error| {
         let _ = fs::remove_file(&temporary);
         RemoteCatalogError::Cache(error.to_string())
-    })
+    })?;
+
+    #[cfg(unix)]
+    fs::File::open(parent)
+        .and_then(|directory| directory.sync_all())
+        .map_err(|error| RemoteCatalogError::Cache(error.to_string()))?;
+
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cover_cache_key_changes_when_catalogue_artwork_source_changes() {
+        let original = cover_cache_stem(42, "https://images.igdb.com/cover/original.jpg");
+        let updated = cover_cache_stem(42, "https://images.igdb.com/cover/updated.jpg");
+        assert_ne!(original, updated);
+        assert!(original.starts_with("42-"));
+        assert_eq!(
+            original,
+            cover_cache_stem(42, "https://images.igdb.com/cover/original.jpg")
+        );
+    }
+
+    #[test]
+    fn atomic_cache_write_replaces_existing_file_and_cleans_temporary_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("cache.json");
+        fs::write(&path, b"old cache").unwrap();
+
+        atomic_write(&path, b"new cache").unwrap();
+
+        assert_eq!(fs::read(&path).unwrap(), b"new cache");
+        let files = fs::read_dir(directory.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>();
+        assert_eq!(files, vec![std::ffi::OsString::from("cache.json")]);
+    }
 
     #[test]
     fn provider_requires_https_and_normalizes_base_path() {
