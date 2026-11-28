@@ -1,6 +1,6 @@
-$ErrorActionPreference = "Stop"
-
 param([switch]$SkipValidation)
+
+$ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $Manifest = Join-Path $RepoRoot "prototypes/ghostengine-amethys-preview/Cargo.toml"
