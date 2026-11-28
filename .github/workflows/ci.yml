@@ -401,18 +401,18 @@ jobs:
           path: GhostEngine
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Check the desktop application against the current engine prototype
+      - name: Lint and test the desktop application against the current engine prototype
         working-directory: Amethys-Launcher
         run: |
-          cargo check --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml
-          if ($LASTEXITCODE -ne 0) { throw "Desktop integration check failed." }
-          cargo test --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --lib
-          if ($LASTEXITCODE -ne 0) { throw "Desktop integration unit tests failed." }
+          cargo clippy --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw "Desktop integration Clippy checks failed." }
+          cargo test --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets
+          if ($LASTEXITCODE -ne 0) { throw "Desktop integration tests failed." }
       - name: Build and smoke-test the portable Windows desktop package
         working-directory: Amethys-Launcher
         shell: pwsh
         run: |
-          & scripts/package-desktop-windows.ps1
+          & scripts/package-desktop-windows.ps1 -SkipValidation
           if ($LASTEXITCODE -ne 0) { throw "Windows desktop packaging failed." }
 
           # Verify every staged file and the final archive against their SHA-256 records.

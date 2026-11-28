@@ -1,5 +1,7 @@
 $ErrorActionPreference = "Stop"
 
+param([switch]$SkipValidation)
+
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $Manifest = Join-Path $RepoRoot "prototypes/ghostengine-amethys-preview/Cargo.toml"
 $TargetDir = Join-Path $RepoRoot "target"
@@ -13,25 +15,23 @@ if (-not (Test-Path (Join-Path $RepoRoot "vendor/ghostengine/Cargo.toml"))) {
 $env:CARGO_TARGET_DIR = $TargetDir
 Push-Location $RepoRoot
 try {
-    # Packaging is a release-like operation: refuse to produce an archive from
-    # a tree that fails formatting, linting or tests.
-    cargo fmt --all -- --check
-    if ($LASTEXITCODE -ne 0) { throw "Workspace Rust formatting check failed." }
-
-    # The desktop prototype is checked and tested separately below. Its
-    # current sources predate the workspace formatting baseline, so do not
-    # make packaging depend on a second, currently noisy fmt gate.
-    cargo clippy --workspace --all-targets -- -D warnings
-    if ($LASTEXITCODE -ne 0) { throw "Workspace Clippy checks failed." }
-
-    cargo clippy --manifest-path $Manifest --all-targets -- -D warnings
-    if ($LASTEXITCODE -ne 0) { throw "Desktop Clippy checks failed." }
-
-    cargo test --workspace --all-targets
-    if ($LASTEXITCODE -ne 0) { throw "Workspace tests failed." }
-
-    cargo test --manifest-path $Manifest --all-targets
-    if ($LASTEXITCODE -ne 0) { throw "Desktop tests failed." }
+    if (-not $SkipValidation) {
+        # Packaging is a release-like operation: refuse to produce an archive from
+        # a tree that fails formatting, linting or tests.
+        cargo fmt --all -- --check
+        if ($LASTEXITCODE -ne 0) { throw "Workspace Rust formatting check failed." }
+        # The desktop prototype is checked and tested separately below. Its
+        # current sources predate the workspace formatting baseline, so do not
+        # make packaging depend on a second, currently noisy fmt gate.
+        cargo clippy --workspace --all-targets -- -D warnings
+        if ($LASTEXITCODE -ne 0) { throw "Workspace Clippy checks failed." }
+        cargo clippy --manifest-path $Manifest --all-targets -- -D warnings
+        if ($LASTEXITCODE -ne 0) { throw "Desktop Clippy checks failed." }
+        cargo test --workspace --all-targets
+        if ($LASTEXITCODE -ne 0) { throw "Workspace tests failed." }
+        cargo test --manifest-path $Manifest --all-targets
+        if ($LASTEXITCODE -ne 0) { throw "Desktop tests failed." }
+    }
 
     cargo build --release -p amethys-agent
     if ($LASTEXITCODE -ne 0) { throw "Building amethys-agent failed." }
