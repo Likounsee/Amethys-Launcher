@@ -639,31 +639,21 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 "promotion result limit is outside allowed bounds".into(),
             ));
         }
-        let now = utc_timestamp_at(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs(),
-        );
-        let fresh_after = utc_timestamp_at(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs()
-                .saturating_sub(48 * 60 * 60),
-        );
+        // Take one clock snapshot so the active-window and freshness
+        // boundaries cannot disagree if the wall clock ticks between reads.
+        let now_seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let now = utc_timestamp_at(now_seconds);
+        let fresh_after = utc_timestamp_at(now_seconds.saturating_sub(48 * 60 * 60));
         let mut results = entries
             .iter()
             .filter_map(|entry| {
                 let mut active = entry
                     .promotions
                     .iter()
-                    .filter(|promotion| {
-                        promotion.valid_from <= now
-                            && promotion.valid_until > now
-                            && promotion.checked_at >= fresh_after
-                            && promotion.checked_at <= now
-                    })
+                    .filter(|promotion| promotion_is_current(promotion, &now, &fresh_after))
                     .cloned()
                     .collect::<Vec<_>>();
                 if active.is_empty() {
@@ -1247,6 +1237,13 @@ fn validate_detail_shard(
 }
 
 /// Compares promotions by relative discount, independent of currency and price scale.
+fn promotion_is_current(promotion: &CatalogPromotion, now: &str, fresh_after: &str) -> bool {
+    promotion.valid_from.as_str() <= now
+        && promotion.valid_until.as_str() > now
+        && promotion.checked_at.as_str() >= fresh_after
+        && promotion.checked_at.as_str() <= now
+}
+
 fn promotion_discount_basis_points(promotion: &CatalogPromotion) -> u128 {
     if promotion.regular_price_minor == 0
         || promotion.current_price_minor >= promotion.regular_price_minor
@@ -1898,6 +1895,45 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> RemoteCatalogResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn promotion_freshness_uses_one_consistent_utc_window() {
+        let promotion = CatalogPromotion {
+            promotion_id: "sale-1".into(),
+            store: "steam".into(),
+            external_id: "123".into(),
+            source_url: "https://store.steampowered.com/app/123".into(),
+            currency: "EUR".into(),
+            current_price_minor: 500,
+            regular_price_minor: 1_000,
+            valid_from: "2026-11-28T10:00:00Z".into(),
+            valid_until: "2026-11-30T10:00:00Z".into(),
+            checked_at: "2026-11-28T11:00:00Z".into(),
+        };
+        let now = "2026-11-28T12:00:00Z";
+        let fresh_after = "2026-11-26T12:00:00Z";
+        assert!(promotion_is_current(&promotion, now, fresh_after));
+
+        let mut not_started = promotion.clone();
+        not_started.valid_from = "2026-11-28T12:00:01Z".into();
+        assert!(!promotion_is_current(&not_started, now, fresh_after));
+
+        let mut expired = promotion.clone();
+        expired.valid_until = now.to_owned();
+        assert!(!promotion_is_current(&expired, now, fresh_after));
+
+        let mut stale = promotion.clone();
+        stale.checked_at = "2026-11-26T11:59:59Z".into();
+        assert!(!promotion_is_current(&stale, now, fresh_after));
+
+        let mut exactly_fresh = promotion.clone();
+        exactly_fresh.checked_at = fresh_after.to_owned();
+        assert!(promotion_is_current(&exactly_fresh, now, fresh_after));
+
+        let mut future_checked = promotion;
+        future_checked.checked_at = "2026-11-28T12:00:01Z".into();
+        assert!(!promotion_is_current(&future_checked, now, fresh_after));
+    }
 
     #[test]
     fn cover_cache_key_changes_when_catalogue_artwork_source_changes() {
