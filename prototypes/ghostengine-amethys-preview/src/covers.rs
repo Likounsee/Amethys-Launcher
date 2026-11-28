@@ -234,6 +234,21 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn reset_library_cover_refuses_a_non_directory_game_path() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("amethys-cover-file-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let game_path = root.join("3000");
+        fs::write(&game_path, b"not a directory").unwrap();
+
+        let mut store = CoverStore::empty();
+        assert!(store.reset_library_cover("3000", &root).is_err());
+        assert_eq!(fs::read(&game_path).unwrap(), b"not a directory");
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn reset_library_cover_refuses_a_game_directory_symlink() {
