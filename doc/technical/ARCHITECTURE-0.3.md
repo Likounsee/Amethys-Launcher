@@ -1,3 +1,7 @@
+> **Statut documentaire — 28 novembre 2026 : document historique, non normatif.** Ce document décrit une ancienne proposition d'architecture orientée distribution gérée par Amethys. Elle a été remplacée par le périmètre officiel de `ROADMAP-0.3.md`. En 0.3, Amethys ne doit pas implémenter de gestionnaire de téléchargement, d'installation, de mise à jour ou de réparation des jeux. Les clients officiels restent responsables des téléchargements protégés, licences, DRM et mises à jour. Pour les décisions actuelles et les critères de sortie, suivre exclusivement [ROADMAP-0.3.md](../../ROADMAP-0.3.md). Ne pas utiliser les sections historiques ci-dessous comme liste de tâches 0.3.
+
+---
+
 # Architecture cible et fondations — Amethys Launcher 0.3
 
 Ce document transforme l'audit du Lot 0 en décisions d'architecture applicables. Il constitue le Lot 1 de la 0.3. Il ne prétend pas que les modules décrits sont déjà implémentés.
