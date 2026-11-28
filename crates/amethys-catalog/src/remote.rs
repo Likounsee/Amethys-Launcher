@@ -2555,9 +2555,11 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let cover_dir = directory.path().join("covers");
         std::fs::create_dir_all(&cover_dir).unwrap();
-        let cached = cover_dir.join("1001.png");
+        let cover_url = "https://images.igdb.com/igdb/image/upload/t_cover_big/test.jpg";
+        let cache_stem = cover_cache_stem(1001, cover_url);
+        let cached = cover_dir.join(format!("{cache_stem}.png"));
         std::fs::write(&cached, b"\x89PNG\r\n\x1a\nvalid-test-image").unwrap();
-        let stale_jpeg = cover_dir.join("1001.jpg");
+        let stale_jpeg = cover_dir.join(format!("{cache_stem}.jpg"));
         std::fs::write(&stale_jpeg, b"not a JPEG").unwrap();
 
         let client = RemoteCatalogClient::new(
@@ -2566,13 +2568,7 @@ mod tests {
         )
         .unwrap();
 
-        let result = client
-            .cache_cover(
-                1001,
-                "https://images.igdb.com/igdb/image/upload/t_cover_big/test.jpg",
-            )
-            .await
-            .unwrap();
+        let result = client.cache_cover(1001, cover_url).await.unwrap();
 
         assert_eq!(result.as_deref(), Some(cached.as_path()));
         assert!(!stale_jpeg.exists());
