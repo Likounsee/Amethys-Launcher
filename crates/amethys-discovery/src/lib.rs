@@ -4718,6 +4718,10 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].platform_id.as_deref(), Some("valid-product"));
         assert_eq!(games[0].name, "Valid GOG Game");
+        let report = super::scan_gog_galaxy_with_report(&database);
+        assert_eq!(report.status, "degraded");
+        assert_eq!(report.issues, 1);
+        assert_eq!(report.games.len(), 1);
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 
