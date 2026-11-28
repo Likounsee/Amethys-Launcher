@@ -47,6 +47,7 @@ If the agent is not running or the IPC connection fails, the UI reports the conn
 - Detected installations can be imported individually. Import does not move, overwrite or modify files managed by an official launcher.
 - Repeated scans are deduplicated against saved installations and against other results in the same scan, using canonical paths and platform identities where available.
 - Search covers local fields and available catalogue metadata; platform filters are generated from the current library and retained by platform identity across refreshes.
+- Availability filters isolate ready-to-launch games, games needing executable setup, invalid executables and unavailable installation folders. They combine with platform filters and text search, and the selected filter is persisted alongside the library sort preference.
 - Game details show launch readiness based on the selected installation path and the actual executable checks.
 - Users can select among known installation locations, correct an executable path and launch only an executable that resolves inside the selected installation directory.
 - Removing an entry removes only the Amethys library record; it never deletes the game files.
