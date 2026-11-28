@@ -125,6 +125,14 @@ jobs:
             if ($LASTEXITCODE -ne 0 -or $searchJson.schema_version -ne 1 -or $searchJson.read_only -ne $true -or $searchJson.query -ne "smoke game" -or $searchJson.total_results -ne 1 -or $searchJson.games[0].name -ne "Smoke Game") {
               throw "CLI JSON game search did not return the expected result."
             }
+            $searchJsonLeading = & "$PWD/target/release/amethysctl.exe" games search --json smoke game | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $searchJsonLeading.query -ne "smoke game" -or $searchJsonLeading.total_results -ne 1) {
+              throw "CLI JSON game search with a leading flag did not return the expected result."
+            }
+            & "$PWD/target/release/amethysctl.exe" games search --json *> $null
+            if ($LASTEXITCODE -eq 0) {
+              throw "CLI accepted JSON game search without a query."
+            }
             $populatedVerify = & "$PWD/target/release/amethysctl.exe" games verify --json | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0 -or $populatedVerify.total_games -ne 1 -or $populatedVerify.healthy -ne 1 -or $populatedVerify.games[0].executable_status -ne "available" -or $populatedVerify.launch_ready -ne 1 -or $populatedVerify.games[0].launch_ready -ne $true) {
               throw "CLI verification did not recognize the healthy smoke-test installation."
@@ -211,6 +219,12 @@ jobs:
           printf '%s' "$filtered_list_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["total_games"] == 1 and d["games"][0]["platform"] == "CI"'
           search_json="$(target/release/amethysctl games search smoke game --json)"
           printf '%s' "$search_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["schema_version"] == 1 and d["read_only"] is True and d["query"] == "smoke game" and d["total_results"] == 1 and d["games"][0]["name"] == "Smoke Game"'
+          search_json_leading="$(target/release/amethysctl games search --json smoke game)"
+          printf '%s' "$search_json_leading" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["query"] == "smoke game" and d["total_results"] == 1'
+          if target/release/amethysctl games search --json >/dev/null 2>&1; then
+            echo "CLI accepted JSON game search without a query."
+            exit 1
+          fi
           populated_verify="$(target/release/amethysctl games verify --json)"
           printf '%s' "$populated_verify" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["total_games"] == 1 and d["healthy"] == 1 and d["games"][0]["executable_status"] == "available" and d["launch_ready"] == 1 and d["games"][0]["launch_ready"] is True'
           target/release/amethysctl games remove "$game_id"
