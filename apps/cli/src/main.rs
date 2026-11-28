@@ -1740,7 +1740,7 @@ mod tests {
         };
         let report = super::build_scan_report(&outcome);
         assert_eq!(report["schema_version"], 2);
-        assert_eq!(report["scan_complete"], true);
+        assert_eq!(report["scan_complete"], false);
         assert_eq!(report["cancelled"], false);
         assert_eq!(report["completed_sources"], 2);
         assert_eq!(report["total_sources"], 2);
@@ -1751,7 +1751,6 @@ mod tests {
         assert_eq!(report["sources"][1]["found"], 0);
         assert_eq!(report["sources"][1]["status"], "degraded");
         assert_eq!(report["sources"][1]["issues"], 1);
-        assert_eq!(report["scan_complete"], false);
         assert_eq!(report["detected_games"][0]["name"], "Example");
         assert_eq!(report["detected_games"][0]["platform"], "Steam");
         assert_eq!(report["detected_games"][0]["platform_id"], "123");
