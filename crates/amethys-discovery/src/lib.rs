@@ -2473,6 +2473,26 @@ pub struct DiscoveryProgress {
 pub struct DiscoverySourceReport {
     pub source: String,
     pub found: usize,
+    /// completed, degraded, invalid_data, or unavailable.
+    pub status: &'static str,
+    /// Number of metadata entries that could not be inspected or parsed.
+    pub issues: usize,
+}
+
+struct DiscoverySourceScan {
+    games: Vec<DetectedGame>,
+    status: &'static str,
+    issues: usize,
+}
+
+impl DiscoverySourceScan {
+    fn completed(games: Vec<DetectedGame>) -> Self {
+        Self {
+            games,
+            status: "completed",
+            issues: 0,
+        }
+    }
 }
 
 /// Result of a discovery run. Source reports include only providers whose scan
@@ -2490,7 +2510,7 @@ pub struct DiscoveryOutcome {
 /// progress after each provider metadata source. The cancellation flag is
 /// checked before starting every source, never in the middle of a provider's
 /// filesystem/database operation.
-type DiscoveryStage = (String, Box<dyn FnOnce() -> Vec<DetectedGame>>);
+type DiscoveryStage = (String, Box<dyn FnOnce() -> DiscoverySourceScan>);
 
 fn run_discovery_stages(
     stages: Vec<DiscoveryStage>,
@@ -2512,12 +2532,14 @@ fn run_discovery_stages(
             };
         }
 
-        let found = scan();
-        let found_count = found.len();
-        games.extend(found);
+        let result = scan();
+        let found_count = result.games.len();
+        games.extend(result.games);
         sources.push(DiscoverySourceReport {
             source: source.clone(),
             found: found_count,
+            status: result.status,
+            issues: result.issues,
         });
         on_progress(DiscoveryProgress {
             completed: index + 1,
@@ -2558,30 +2580,33 @@ pub fn discover_all_games_with_progress(
     on_progress: impl FnMut(DiscoveryProgress),
 ) -> DiscoveryOutcome {
     let mut stages: Vec<DiscoveryStage> = Vec::new();
-    stages.push(("Steam".to_owned(), Box::new(discover_steam_games)));
+    stages.push((
+        "Steam".to_owned(),
+        Box::new(|| DiscoverySourceScan::completed(discover_steam_games())),
+    ));
 
     for root in epic_manifest_roots() {
         stages.push((
             "Epic Games".to_owned(),
-            Box::new(move || scan_epic_manifests(&root)),
+            Box::new(move || scan_epic_manifests_with_report(&root)),
         ));
     }
     for file in heroic_legendary_installed_files() {
         stages.push((
             "Heroic".to_owned(),
-            Box::new(move || scan_heroic_legendary_installed(&file)),
+            Box::new(move || scan_heroic_with_report(&file)),
         ));
     }
     for database in gog_galaxy_databases() {
         stages.push((
             "GOG Galaxy".to_owned(),
-            Box::new(move || scan_gog_galaxy(&database)),
+            Box::new(move || DiscoverySourceScan::completed(scan_gog_galaxy(&database))),
         ));
     }
     if let Some(database) = amazon_games_database() {
         stages.push((
             "Amazon Games".to_owned(),
-            Box::new(move || scan_amazon_games(&database)),
+            Box::new(move || DiscoverySourceScan::completed(scan_amazon_games(&database))),
         ));
     }
 
@@ -2596,36 +2621,117 @@ pub fn discover_all_games_with_progress(
         }
         stages.push((
             "EA app".to_owned(),
-            Box::new(move || scan_ea_games(&ea_roots)),
+            Box::new(move || DiscoverySourceScan::completed(scan_ea_games(&ea_roots))),
         ));
         stages.push((
             "Ubisoft Connect".to_owned(),
-            Box::new(discover_ubisoft_games),
+            Box::new(|| DiscoverySourceScan::completed(discover_ubisoft_games())),
         ));
         if let Some(installs_file) = riot_client_installs_file() {
             stages.push((
                 "Riot Games".to_owned(),
-                Box::new(move || scan_riot_client_installs(&installs_file)),
+                Box::new(move || DiscoverySourceScan::completed(scan_riot_client_installs(&installs_file))),
             ));
         }
         if let Some(program_data) = std::env::var_os("ProgramData").map(PathBuf::from) {
             stages.push((
                 "Riot Games · product settings".to_owned(),
-                Box::new(move || {
+                Box::new(move || DiscoverySourceScan::completed(
                     scan_riot_product_settings(&program_data.join("Riot Games/Metadata"))
-                }),
+                )),
             ));
         }
         if let Some(database) = battlenet_product_database() {
             stages.push((
                 "Battle.net".to_owned(),
-                Box::new(move || scan_battlenet_product_db(&database)),
+                Box::new(move || DiscoverySourceScan::completed(scan_battlenet_product_db(&database))),
             ));
         }
-        stages.push(("Xbox".to_owned(), Box::new(discover_xbox_games)));
+        stages.push((
+            "Xbox".to_owned(),
+            Box::new(|| DiscoverySourceScan::completed(discover_xbox_games())),
+        ));
     }
 
     run_discovery_stages(stages, cancel, on_progress)
+}
+
+/// Scans Epic manifests and retains a truthful summary of metadata failures.
+fn scan_epic_manifests_with_report(root: &Path) -> DiscoverySourceScan {
+    let entries = match fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) => {
+            return DiscoverySourceScan {
+                games: Vec::new(),
+                status: if error.kind() == std::io::ErrorKind::NotFound {
+                    "unavailable"
+                } else {
+                    "degraded"
+                },
+                issues: usize::from(error.kind() != std::io::ErrorKind::NotFound),
+            };
+        }
+    };
+
+    let mut issues = 0;
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => {
+                issues += 1;
+                continue;
+            }
+        };
+        let path = entry.path();
+        if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("item")) {
+            continue;
+        }
+        let Some(contents) = read_bounded_text(&path) else {
+            issues += 1;
+            continue;
+        };
+        let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
+        if serde_json::from_str::<serde_json::Value>(contents).is_err() {
+            issues += 1;
+        }
+    }
+
+    DiscoverySourceScan {
+        games: scan_epic_manifests(root),
+        status: if issues == 0 { "completed" } else { "degraded" },
+        issues,
+    }
+}
+
+/// Scans Heroic/Legendary metadata and distinguishes missing, invalid and valid files.
+fn scan_heroic_with_report(path: &Path) -> DiscoverySourceScan {
+    let contents = match read_bounded_text(path) {
+        Some(contents) => contents,
+        None => {
+            let status = match fs::metadata(path) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => "unavailable",
+                _ => "degraded",
+            };
+            return DiscoverySourceScan {
+                games: Vec::new(),
+                status,
+                issues: usize::from(status == "degraded"),
+            };
+        }
+    };
+    let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
+    let valid_document = serde_json::from_str::<serde_json::Value>(contents)
+        .ok()
+        .is_some_and(|value| value.is_object());
+    if !valid_document {
+        return DiscoverySourceScan {
+            games: Vec::new(),
+            status: "invalid_data",
+            issues: 1,
+        };
+    }
+
+    DiscoverySourceScan::completed(scan_heroic_legendary_installed(path))
 }
 
 /// Backwards-compatible complete scan for callers that do not need progress.
