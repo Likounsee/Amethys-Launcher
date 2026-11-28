@@ -199,6 +199,69 @@ fn normalize_game_title(value: &str) -> String {
         .collect()
 }
 
+/// Accepts one insertion, deletion, substitution, or adjacent transposition.
+fn within_one_edit(left: &str, right: &str) -> bool {
+    let left = left.chars().collect::<Vec<_>>();
+    let right = right.chars().collect::<Vec<_>>();
+    if left.len().abs_diff(right.len()) > 1 {
+        return false;
+    }
+
+    if left.len() == right.len() {
+        let mismatches = left
+            .iter()
+            .zip(&right)
+            .enumerate()
+            .filter_map(|(index, (left, right))| (left != right).then_some(index))
+            .collect::<Vec<_>>();
+        return match mismatches.as_slice() {
+            [] | [_] => true,
+            [first, second] => {
+                second == &(first + 1)
+                    && left[*first] == right[*second]
+                    && left[*second] == right[*first]
+            }
+            _ => false,
+        };
+    }
+
+    let (shorter, longer) = if left.len() < right.len() {
+        (&left, &right)
+    } else {
+        (&right, &left)
+    };
+    let mut short_index = 0;
+    let mut long_index = 0;
+    let mut skipped = false;
+    while short_index < shorter.len() && long_index < longer.len() {
+        if shorter[short_index] == longer[long_index] {
+            short_index += 1;
+            long_index += 1;
+        } else if skipped {
+            return false;
+        } else {
+            skipped = true;
+            long_index += 1;
+        }
+    }
+    true
+}
+
+/// Matches a misspelled whole word without making short or numeric queries fuzzy.
+fn fuzzy_token_matches(query_token: &str, value: &str) -> bool {
+    let query_length = query_token.chars().count();
+    if !(5..=32).contains(&query_length) {
+        return false;
+    }
+    value
+        .split(|character: char| !character.is_alphanumeric())
+        .any(|candidate| {
+            let candidate = normalize_game_title(candidate);
+            let candidate_length = candidate.chars().count();
+            (5..=32).contains(&candidate_length) && within_one_edit(query_token, &candidate)
+        })
+}
+
 /// Recognizes the conservative title variants that commonly occur between a
 /// local launcher and the master catalogue. We only accept exact token sets or
 /// a prefix/suffix extension when the shorter title contains a numeric
@@ -435,6 +498,18 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                             || normalized_slug.contains(token)
                             || normalized_genres.iter().any(|genre| genre.contains(token))
                     });
+                let fuzzy_terms_match = !query_tokens.is_empty()
+                    && query_tokens.iter().all(|token| {
+                        normalized_name.contains(token)
+                            || normalized_slug.contains(token)
+                            || normalized_genres.iter().any(|genre| genre.contains(token))
+                            || fuzzy_token_matches(token, &entry.name)
+                            || fuzzy_token_matches(token, &slug)
+                            || entry
+                                .genres
+                                .iter()
+                                .any(|genre| fuzzy_token_matches(token, genre))
+                    });
 
                 let rank = if name == needle || normalized_name == normalized_needle {
                     0
@@ -457,6 +532,8 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                     4
                 } else if all_terms_match {
                     5
+                } else if fuzzy_terms_match {
+                    6
                 } else {
                     return None;
                 };
@@ -483,6 +560,8 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                         .all(|token| normalized_genres.iter().any(|genre| genre.contains(token)))
                 {
                     2
+                } else if fuzzy_terms_match {
+                    4
                 } else {
                     3
                 };
@@ -2167,6 +2246,38 @@ mod tests {
                 .search_cached(&entries, "!!!", 10)
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn search_recovers_single_typos_and_adjacent_transpositions_without_fuzzy_short_terms() {
+        assert!(within_one_edit("cliar", "clair"));
+        assert!(within_one_edit("expediton", "expedition"));
+        assert!(!within_one_edit("act", "art"));
+
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            std::env::temp_dir().join("amethys-catalog-fuzzy-search-test"),
+        )
+        .unwrap();
+        let entries = vec![CatalogSearchEntry {
+            amethys_id: 33,
+            name: "Clair Obscur: Expedition 33".into(),
+            slug: Some("clair-obscur-expedition-33".into()),
+            genres: vec!["RPG".into()],
+            cover_url: None,
+            promotions: Vec::new(),
+        }];
+
+        let results = client
+            .search_cached(&entries, "cliar obscur expedition 33", 10)
+            .unwrap();
+
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].amethys_id, 33);
+        assert!(
+            client.search_cached(&entries, "act", 10).unwrap().is_empty(),
+            "short tokens must remain exact to avoid noisy fuzzy matches",
         );
     }
 
