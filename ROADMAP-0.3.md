@@ -24,7 +24,7 @@ La 0.3 doit être utile sans compte Amethys, sans serveur privé et sans téléc
 - Importer explicitement une installation dans la bibliothèque Amethys.
 - Éviter les doublons par identité de plateforme et chemin normalisé.
 - Associer une installation à une fiche du catalogue maître lorsque l'identité est suffisamment fiable.
-- Permettre la recherche, le tri, les filtres, les fiches locales et la personnalisation des jaquettes.
+- Permettre la recherche multi-termes, le tri, les filtres par plateforme et disponibilité (prêt, à configurer, exécutable invalide, dossier indisponible), les fiches locales et la personnalisation des jaquettes.
 - Vérifier la disponibilité du chemin et de l'exécutable, permettre de corriger la configuration et lancer le jeu.
 - Préserver les fichiers et les données des launchers officiels : importer ne signifie jamais déplacer ou gérer leur installation.
 - Windows et Linux sont des cibles de la 0.3. La couverture réelle de chaque source doit être documentée et testée ; aucune intégration de plateforme particulière n'est une condition de sortie.
