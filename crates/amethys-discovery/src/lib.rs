@@ -2683,7 +2683,11 @@ fn scan_epic_manifests_with_report(root: &Path) -> DiscoverySourceScan {
             }
         };
         let path = entry.path();
-        if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("item")) {
+        if !path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("item"))
+        {
             continue;
         }
         let Some(contents) = read_bounded_text(&path) else {
