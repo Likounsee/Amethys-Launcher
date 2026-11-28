@@ -599,6 +599,26 @@ mod tests {
     }
 
     #[test]
+    fn installation_location_commands_round_trip_over_ipc() {
+        let commands = [
+            super::IpcCommand::SetPrimaryGameLocation {
+                id: "game-1".to_owned(),
+                path: "/games/secondary".to_owned(),
+            },
+            super::IpcCommand::RemoveSecondaryGameLocation {
+                id: "game-1".to_owned(),
+                path: "/games/old-copy".to_owned(),
+            },
+        ];
+        for command in commands {
+            let encoded = serde_json::to_vec(&command).expect("command serializes");
+            let decoded: super::IpcCommand =
+                serde_json::from_slice(&encoded).expect("command deserializes");
+            assert_eq!(decoded, command);
+        }
+    }
+
+    #[test]
     fn game_entry_accepts_older_payloads_without_platform_id() {
         let json = r#"{
             "id":"legacy",
