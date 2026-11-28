@@ -146,18 +146,14 @@ fn resolve_launch_executable(game: &IpcGameEntry) -> Result<(std::path::PathBuf,
 fn is_executable_file(path: &std::path::Path) -> Result<bool, String> {
     let metadata = std::fs::metadata(path)
         .map_err(|error| format!("Impossible de vérifier l'exécutable : {error}"))?;
-    if !metadata.is_file() {
-        return Ok(false);
-    }
-
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        Ok(metadata.permissions().mode() & 0o111 != 0)
+        Ok(metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
     }
     #[cfg(not(unix))]
     {
-        Ok(true)
+        Ok(metadata.is_file())
     }
 }
 
