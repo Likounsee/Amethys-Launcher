@@ -3061,8 +3061,14 @@ mod tests {
             platform: "Test Store",
         };
         let stages: Vec<super::DiscoveryStage> = vec![
-            ("Available source".to_owned(), Box::new(move || vec![first])),
-            ("Not reached".to_owned(), Box::new(Vec::new)),
+            (
+                "Available source".to_owned(),
+                Box::new(move || super::DiscoverySourceScan::completed(vec![first])),
+            ),
+            (
+                "Not reached".to_owned(),
+                Box::new(|| super::DiscoverySourceScan::completed(Vec::new())),
+            ),
         ];
         let outcome = super::run_discovery_stages(stages, &cancel, |_| {
             cancel.store(true, Ordering::Relaxed);
@@ -3083,8 +3089,14 @@ mod tests {
         use std::sync::atomic::AtomicBool;
 
         let stages: Vec<super::DiscoveryStage> = vec![
-            ("Empty source".to_owned(), Box::new(Vec::new)),
-            ("Second empty source".to_owned(), Box::new(Vec::new)),
+            (
+                "Empty source".to_owned(),
+                Box::new(|| super::DiscoverySourceScan::completed(Vec::new())),
+            ),
+            (
+                "Second empty source".to_owned(),
+                Box::new(|| super::DiscoverySourceScan::completed(Vec::new())),
+            ),
         ];
         let outcome = super::run_discovery_stages(stages, &AtomicBool::new(false), |_| {});
 
