@@ -44,7 +44,7 @@ If the agent is not running or the IPC connection fails, the UI reports the conn
 - The Library page reads saved installations through the versioned Core IPC protocol; the desktop client never opens SQLite directly.
 - Game names, platform identities, installation paths, executable settings and catalogue associations come from the real local database.
 - Discovery runs on a background thread and only reports installations supported by the read-only discovery adapters.
-- Detected installations can be imported individually. Import does not move, overwrite or modify files managed by an official launcher.
+- Detected installations can be imported individually or in one batch. Batch import reports partial failures, removes only successful entries from the pending list and leaves failed entries available for retry. Import does not move, overwrite or modify files managed by an official launcher.
 - Repeated scans are deduplicated against saved installations and against other results in the same scan, using canonical paths and platform identities where available.
 - Search covers local fields and available catalogue metadata; platform filters are generated from the current library and retained by platform identity across refreshes.
 - Availability filters isolate ready-to-launch games, games needing executable setup, invalid executables and unavailable installation folders. They combine with platform filters and text search, and the selected filter is persisted alongside the library sort preference.
