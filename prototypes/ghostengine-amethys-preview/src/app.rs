@@ -67,6 +67,23 @@ enum CoreMutationResult {
 
 /// Keeps the selected product attached to its stable local game identity
 /// when a library refresh changes the order of entries.
+fn store_navigation_refresh_action(
+    is_store_page: bool,
+    store_loading: bool,
+    refresh_pending: bool,
+    has_catalogue: bool,
+) -> Option<bool> {
+    if !is_store_page || store_loading {
+        None
+    } else if !has_catalogue {
+        Some(true)
+    } else if refresh_pending {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 fn selected_game_index_after_refresh(
     previous_games: &[IpcGameEntry],
     selected_index: Option<usize>,
@@ -1379,8 +1396,13 @@ impl App {
             Action::Go(page) => {
                 self.page = page;
                 self.store_search_focused = false;
-                if page == Page::Store && self.store_catalog_version.is_none() && !self.store_loading {
-                    self.start_store_task(true);
+                if let Some(synchronize) = store_navigation_refresh_action(
+                    page == Page::Store,
+                    self.store_loading,
+                    self.store_refresh_pending,
+                    self.store_catalog_version.is_some(),
+                ) {
+                    self.start_store_task(synchronize);
                 }
                 if page == Page::Library {
                     self.selected_game = None;
@@ -2430,6 +2452,35 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn store_navigation_retries_pending_refresh_after_leaving_the_store() {
+        assert_eq!(
+            store_navigation_refresh_action(true, false, true, true),
+            Some(false),
+            "a pending request must resume when the user returns to the Store",
+        );
+        assert_eq!(
+            store_navigation_refresh_action(true, false, false, false),
+            Some(true),
+            "the first Store visit must synchronize the catalogue",
+        );
+        assert_eq!(
+            store_navigation_refresh_action(true, true, true, true),
+            None,
+            "an active worker must not be duplicated",
+        );
+        assert_eq!(
+            store_navigation_refresh_action(false, false, true, true),
+            None,
+            "navigation to another page must not start a Store request",
+        );
+        assert_eq!(
+            store_navigation_refresh_action(true, false, false, true),
+            None,
+            "a current catalogue with no pending request needs no refresh",
+        );
+    }
 
     #[test]
     fn library_refresh_preserves_selected_game_by_stable_id_after_reordering() {
