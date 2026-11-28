@@ -20,7 +20,7 @@ La 0.3 doit être utile sans compte Amethys, sans serveur privé et sans téléc
 ### A. Bibliothèque locale
 
 - Détecter les installations depuis les launchers et sources locales pris en charge.
-- Afficher clairement les jeux enregistrés et les nouvelles installations détectées.
+- Afficher clairement les jeux enregistrés et les nouvelles installations détectées, avec import individuel ou import groupé et conservation des échecs pour une nouvelle tentative.
 - Importer explicitement une installation dans la bibliothèque Amethys.
 - Éviter les doublons par identité de plateforme et chemin normalisé.
 - Associer une installation à une fiche du catalogue maître lorsque l'identité est suffisamment fiable.
