@@ -67,6 +67,7 @@ pub enum Action {
     ImportAllDetectedGames,
     FocusLibrarySearch,
     ClearSearch,
+    ClearLibraryFilters,
     ShowMoreGames,
     EditExecutable,
     ChangeGameCover,
