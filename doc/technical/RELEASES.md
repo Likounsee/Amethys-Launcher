@@ -70,8 +70,15 @@ Keep official platform launchers as the source of truth for game installation, u
 
 Version 0.2.0 remains an experimental development preview, not a production-ready launcher. It provides a graphical local library, search, filters, sorting, game details, executable configuration and launching, supported launcher discovery, explicit import, custom covers and asynchronous Core operations.
 
-It does not provide a connected commercial store, prices, promotions, purchases, account management, game downloads or game installation. Cloud saves, cross-device synchronization and automatic updates are also not included. Discovery coverage is adapter-specific, and detecting a game does not guarantee that it will launch. See [launcher discovery coverage](../discovery/LAUNCHER-COVERAGE.md) and [desktop documentation](DESKTOP-PREVIEW.md).
+The published 0.2.0 archive does not provide a connected Store, recommendations, promotions, purchases, account management, game downloads or game installation. Cloud saves, cross-device synchronization and automatic updates are also not included. Discovery coverage is adapter-specific, and detecting a game does not guarantee that it will launch. See [launcher discovery coverage](../discovery/LAUNCHER-COVERAGE.md) and [desktop documentation](DESKTOP-PREVIEW.md).
 
+## Current development — 0.3 (not released)
+
+The current `main` branch is developing the 0.3 scope; these changes are not part of the published 0.2.0 packages. The desktop application now connects to the public Amethys master catalogue through Core/IPC and includes catalogue synchronization, offline search, detailed product pages, recommendations derived from the local library and a Promotions view that filters out stale or unverified offers. Library work continues to improve discovery/import deduplication, selected installation handling and launch readiness.
+
+The 0.3 scope deliberately excludes Amethys accounts, partner APIs, payments, direct sales, Amethys-managed game downloads/installation/updates/repairs, cloud saves and macOS. Promotions may legitimately be empty until fresh, officially sourced offer records are published. Exact recommendation scoring reasons still require a small internal IPC response extension; the current UI labels the displayed catalogue genres accurately rather than claiming they are exact scoring reasons.
+
+See the [0.3 roadmap](../../ROADMAP-0.3.md) for acceptance criteria. The version is not ready to tag or publish until the targeted Windows/Linux CI, release packaging and remaining functional criteria have been verified.
 ## Amethys Launcher 0.1.0 — first public test milestone
 
 The first public version, `v0.1.0`, was an experimental agent/CLI prototype for Windows and Linux. It provided a Rust background agent, CLI, local IPC, SQLite-backed storage, initial read-only launcher discovery, explicit import and basic local library operations. It did not include a graphical interface.
