@@ -908,37 +908,39 @@ async fn resolve_missing_game_executables_on_startup(database: Arc<Mutex<Databas
     let scanned = tokio::task::spawn_blocking(move || {
         missing_games
             .into_iter()
-            .filter_map(|(id, name, platform, platform_id, locations, previous_executable)| {
-                for install_path in &locations {
-                    let Some(executable) = amethys_discovery::resolve_game_executable_for(
-                        &platform,
-                        platform_id.as_deref(),
-                        std::path::Path::new(install_path),
-                        &name,
-                    ) else {
-                        continue;
-                    };
-                    let executable = executable.to_string_lossy().into_owned();
-                    // A filename match is not enough on Unix: skip candidates
-                    // that are not regular executable files and keep checking
-                    // the remaining registered installations.
-                    if !configured_executable_is_usable(install_path, &executable) {
-                        continue;
+            .filter_map(
+                |(id, name, platform, platform_id, locations, previous_executable)| {
+                    for install_path in &locations {
+                        let Some(executable) = amethys_discovery::resolve_game_executable_for(
+                            &platform,
+                            platform_id.as_deref(),
+                            std::path::Path::new(install_path),
+                            &name,
+                        ) else {
+                            continue;
+                        };
+                        let executable = executable.to_string_lossy().into_owned();
+                        // A filename match is not enough on Unix: skip candidates
+                        // that are not regular executable files and keep checking
+                        // the remaining registered installations.
+                        if !configured_executable_is_usable(install_path, &executable) {
+                            continue;
+                        }
+                        return Some((
+                            id,
+                            previous_executable,
+                            install_path.clone(),
+                            executable,
+                        ));
                     }
-                    return Some((
-                        id,
-                        previous_executable,
-                        install_path.clone(),
-                        executable,
-                    ));
-                }
-                tracing::debug!(
-                    game = %name,
-                    locations = locations.len(),
-                    "No unambiguous executable candidate found in any registered installation"
-                );
-                None
-            })
+                    tracing::debug!(
+                        game = %name,
+                        locations = locations.len(),
+                        "No unambiguous executable candidate found in any registered installation"
+                    );
+                    None
+                },
+            )
             .collect::<Vec<_>>()
     })
     .await;
@@ -956,11 +958,11 @@ async fn resolve_missing_game_executables_on_startup(database: Arc<Mutex<Databas
         let database = database.lock().await;
         match database.get_game(&id) {
             Ok(Some(game)) if game.executable == previous_executable => {
-                let still_registered = database
-                    .list_game_locations(&id)
-                    .is_ok_and(|locations| {
-                        locations.iter().any(|path| same_install_path(path, &scanned_installation))
-                    });
+                let still_registered = database.list_game_locations(&id).is_ok_and(|locations| {
+                    locations
+                        .iter()
+                        .any(|path| same_install_path(path, &scanned_installation))
+                });
                 if !still_registered
                     || !configured_executable_is_usable(&scanned_installation, &executable)
                 {
@@ -1270,7 +1272,10 @@ mod tests {
         ];
         let configured_from_primary = primary.join("bin/game").to_string_lossy().into_owned();
         assert!(
-            super::configured_executable_is_usable_in_locations(&locations, &configured_from_primary),
+            super::configured_executable_is_usable_in_locations(
+                &locations,
+                &configured_from_primary
+            ),
             "an executable saved under the primary path should resolve to the same relative path in a secondary copy",
         );
 
@@ -1300,10 +1305,7 @@ mod tests {
         std::fs::set_permissions(&executable, permissions).expect("remove execute permissions");
 
         assert!(
-            !super::configured_executable_is_usable(
-                &root.to_string_lossy(),
-                "game.exe",
-            ),
+            !super::configured_executable_is_usable(&root.to_string_lossy(), "game.exe",),
             "startup discovery must not treat a non-executable file as launchable",
         );
 
