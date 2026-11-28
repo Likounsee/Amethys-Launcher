@@ -373,6 +373,22 @@ fn inset(r: Rect, d: u32) -> Rect {
     }
 }
 
+/// Reads a small local settings file without trusting its on-disk size.
+fn read_bounded_text_file(path: &std::path::Path, max_bytes: u64) -> Option<String> {
+    use std::io::Read as _;
+
+    let mut contents = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(max_bytes.saturating_add(1))
+        .read_to_string(&mut contents)
+        .ok()?;
+    (contents.len() as u64 <= max_bytes).then_some(contents)
+}
+
+const MAX_DESKTOP_PREFERENCES_BYTES: u64 = 4 * 1024;
+const MAX_INSTALL_CHOICE_BYTES: u64 = 32 * 1024;
+
 /// Loads the user's persisted desktop preferences. Unknown or malformed values
 /// safely fall back to the default sort order.
 fn load_library_preferences(path: &std::path::Path) -> (usize, usize) {
@@ -383,7 +399,7 @@ fn load_library_preferences(path: &std::path::Path) -> (usize, usize) {
     if !path.exists() && backup.exists() {
         let _ = std::fs::rename(&backup, path);
     }
-    let Ok(contents) = std::fs::read_to_string(path) else {
+    let Some(contents) = read_bounded_text_file(path, MAX_DESKTOP_PREFERENCES_BYTES) else {
         return (0, 0);
     };
     let mut schema = None;
@@ -483,10 +499,10 @@ fn install_choice_file(root: &std::path::Path, game_id: &str) -> std::path::Path
 }
 
 fn load_install_choice(root: &std::path::Path, game: &IpcGameEntry) -> String {
-    let Ok(bytes) = std::fs::read(install_choice_file(root, &game.id)) else {
-        return game.install_path.clone();
-    };
-    let Ok(path) = String::from_utf8(bytes) else {
+    let Some(path) = read_bounded_text_file(
+        &install_choice_file(root, &game.id),
+        MAX_INSTALL_CHOICE_BYTES,
+    ) else {
         return game.install_path.clone();
     };
     let locations = known_install_locations(game);
@@ -2916,6 +2932,38 @@ mod tests {
     }
 
     #[test]
+    fn oversized_install_choice_falls_back_to_primary_location() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-large-install-choice-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("test directory");
+        let game = IpcGameEntry {
+            id: "game-choice".to_owned(),
+            name: "Game".to_owned(),
+            platform: "Steam".to_owned(),
+            platform_id: None,
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: "/games/primary".to_owned(),
+            install_locations: vec!["/games/primary".to_owned()],
+            executable: None,
+        };
+        std::fs::write(
+            install_choice_file(&root, &game.id),
+            vec![b'x'; MAX_INSTALL_CHOICE_BYTES as usize + 1],
+        )
+        .expect("oversized install choice");
+
+        assert_eq!(load_install_choice(&root, &game), "/games/primary");
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
     fn install_choice_matches_canonical_path_aliases_and_deduplicates_them() {
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -3070,6 +3118,25 @@ mod tests {
         std::fs::write(&path, "schema=2\nlibrary_sort=2\nlibrary_status_filter=99\n").expect("invalid availability filter");
         assert_eq!(load_library_preferences(&path), (2, 0));
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn oversized_desktop_preferences_are_ignored() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-large-preferences-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("test directory");
+        let path = root.join("desktop-preferences.ini");
+        std::fs::write(&path, vec![b'x'; MAX_DESKTOP_PREFERENCES_BYTES as usize + 1])
+            .expect("oversized preferences");
+
+        assert_eq!(load_library_preferences(&path), (0, 0));
+        std::fs::remove_dir_all(root).expect("cleanup");
     }
 
     #[test]
