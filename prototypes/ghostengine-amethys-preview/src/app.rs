@@ -38,6 +38,7 @@ enum CoreMutationTask {
         detected: amethys_discovery::DetectedGame,
         context: (String, String, std::path::PathBuf),
     },
+    ImportMany(Vec<amethys_discovery::DetectedGame>),
     Remove { id: String },
     SetExecutable { id: String, executable: String },
 }
@@ -58,6 +59,7 @@ enum CoreMutationResult {
         context: (String, String, std::path::PathBuf),
         result: Result<IpcGameEntry, String>,
     },
+    ImportedMany(Vec<(amethys_discovery::DetectedGame, Result<IpcGameEntry, String>)>),
     Removed(Result<bool, String>),
     ExecutableUpdated {
         id: String,
@@ -1072,6 +1074,16 @@ impl App {
                         result: crate::core_client::add_detected_game(&detected),
                     }
                 }
+                CoreMutationTask::ImportMany(detected_games) => {
+                    let results = detected_games
+                        .into_iter()
+                        .map(|detected| {
+                            let result = crate::core_client::add_detected_game(&detected);
+                            (detected, result)
+                        })
+                        .collect();
+                    CoreMutationResult::ImportedMany(results)
+                }
                 CoreMutationTask::Remove { id } => {
                     CoreMutationResult::Removed(crate::core_client::remove_game(&id))
                 }
@@ -1129,6 +1141,36 @@ impl App {
                     ));
                 }
             },
+            CoreMutationResult::ImportedMany(results) => {
+                let mut imported = 0usize;
+                let mut failed = Vec::new();
+                for (detected, result) in results {
+                    match result {
+                        Ok(_) => {
+                            imported += 1;
+                            self.detected_games.retain(|candidate| {
+                                !(candidate.name == detected.name
+                                    && candidate.platform == detected.platform
+                                    && candidate.install_path == detected.install_path)
+                            });
+                        }
+                        Err(error) => failed.push(format!("{} ({}) : {error}", detected.name, detected.platform)),
+                    }
+                }
+                if self.detected_games.is_empty() {
+                    self.scan_found = Some(0);
+                }
+                if imported > 0 {
+                    self.notify(
+                        if failed.is_empty() { ToastKind::Success } else { ToastKind::Info },
+                        format!("{imported} installation(s) importée(s), {} échec(s).", failed.len()),
+                    );
+                    self.start_library_refresh();
+                } else {
+                    let detail = failed.first().map(String::as_str).unwrap_or("Aucune installation importée.");
+                    self.notify(ToastKind::Error, format!("Import groupé impossible : {detail}"));
+                }
+            }
             CoreMutationResult::Removed(result) => match result {
                 Ok(true) => {
                     self.st.lib_filter = 0;
@@ -1790,6 +1832,19 @@ impl App {
                     self.notify(ToastKind::Info, "Annulation demandée : le fournisseur en cours termine son analyse avant l'arrêt.");
                     self.render(false);
                 }
+            }
+            Action::ImportAllDetectedGames => {
+                if self.mutation_in_progress {
+                    self.notify(ToastKind::Info, "Attendez la fin de l'opération Core en cours.");
+                    self.render(false);
+                    return;
+                }
+                if self.detected_games.is_empty() {
+                    self.notify(ToastKind::Info, "Aucune installation à importer.");
+                    self.render(false);
+                    return;
+                }
+                self.start_core_mutation(CoreMutationTask::ImportMany(self.detected_games.clone()));
             }
             Action::ImportDetectedGame(index) => {
                 if self.mutation_in_progress {
