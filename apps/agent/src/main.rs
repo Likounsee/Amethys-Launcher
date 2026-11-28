@@ -809,9 +809,21 @@ fn configured_executable_is_usable(install_path: &str, executable: &str) -> bool
         }
         root.join(executable)
     };
-    candidate
-        .canonicalize()
-        .is_ok_and(|resolved| resolved.is_file() && resolved.starts_with(&root))
+    candidate.canonicalize().is_ok_and(|resolved| {
+        if !resolved.is_file() || !resolved.starts_with(&root) {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(&resolved)
+                .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
+        }
+        #[cfg(not(unix))]
+        {
+            true
+        }
+    })
 }
 
 /// Retries executable discovery for every library entry with a missing or unusable path.
@@ -1168,6 +1180,39 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn startup_executable_validation_rejects_files_without_execute_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-agent-non-executable-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("create test directory");
+        let executable = root.join("game.exe");
+        std::fs::write(&executable, b"not actually executable").expect("write fixture");
+        let mut permissions = std::fs::metadata(&executable)
+            .expect("read fixture metadata")
+            .permissions();
+        permissions.set_mode(0o644);
+        std::fs::set_permissions(&executable, permissions).expect("remove execute permissions");
+
+        assert!(
+            !super::configured_executable_is_usable(
+                &root.to_string_lossy(),
+                "game.exe",
+            ),
+            "startup discovery must not treat a non-executable file as launchable",
+        );
+
+        std::fs::remove_dir_all(root).expect("remove test directory");
+    }
+
     use super::{
         Notify, STATE_STOPPING, mutation_allowed, same_install_path, serve_database_connection,
     };
