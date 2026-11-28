@@ -830,10 +830,7 @@ fn configured_executable_is_usable(install_path: &str, executable: &str) -> bool
 ///
 /// Absolute paths from the primary installation are translated to the same
 /// relative path in each secondary installation before validation.
-fn configured_executable_is_usable_in_locations(
-    locations: &[String],
-    executable: &str,
-) -> bool {
+fn configured_executable_is_usable_in_locations(locations: &[String], executable: &str) -> bool {
     let configured = std::path::Path::new(executable);
     let absolute = configured.is_absolute();
     locations.iter().any(|location| {
@@ -875,7 +872,10 @@ async fn resolve_missing_game_executables_on_startup(database: Arc<Mutex<Databas
                     continue;
                 }
             };
-            if !locations.iter().any(|path| same_install_path(path, &game.install_path)) {
+            if !locations
+                .iter()
+                .any(|path| same_install_path(path, &game.install_path))
+            {
                 locations.insert(0, game.install_path.clone());
             }
             if game.executable.as_deref().is_some_and(|executable| {
@@ -926,12 +926,7 @@ async fn resolve_missing_game_executables_on_startup(database: Arc<Mutex<Databas
                         if !configured_executable_is_usable(install_path, &executable) {
                             continue;
                         }
-                        return Some((
-                            id,
-                            previous_executable,
-                            install_path.clone(),
-                            executable,
-                        ));
+                        return Some((id, previous_executable, install_path.clone(), executable));
                     }
                     tracing::debug!(
                         game = %name,
