@@ -510,10 +510,15 @@ fn normalize_search_text(value: &str) -> String {
 }
 
 pub fn game_matches_search_query(game: &IpcGameEntry, query: &str) -> bool {
+    if query.trim().is_empty() {
+        return true;
+    }
     let normalized_query = normalize_search_text(query);
     let terms = normalized_query.split_whitespace().collect::<Vec<_>>();
+    // A non-empty query made only of punctuation must not silently become
+    // an empty query and reveal the entire library.
     if terms.is_empty() {
-        return true;
+        return false;
     }
 
     let metadata = game.catalogue_metadata.as_ref();
@@ -836,7 +841,9 @@ mod tests {
         assert!(super::game_matches_search_query(&game, "EXPEDITION: 33"));
         assert!(super::game_matches_search_query(&game, "clair-obscur"));
         assert!(super::game_matches_search_query(&game, "steam/1903340"));
-        assert!(super::game_matches_search_query(&game, "!!!"));
+        assert!(!super::game_matches_search_query(&game, "!!!"));
+        assert!(!super::game_matches_search_query(&game, "/// ???"));
+        assert!(super::game_matches_search_query(&game, "   "));
     }
 
     #[test]
