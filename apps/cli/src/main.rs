@@ -451,7 +451,8 @@ fn build_scan_report(outcome: &amethys_discovery::DiscoveryOutcome) -> serde_jso
         "schema_version": 2,
         "read_only": true,
         "scan_complete": !outcome.cancelled
-            && outcome.completed_sources == outcome.total_sources,
+            && outcome.completed_sources == outcome.total_sources
+            && outcome.sources.iter().all(|source| source.status == "completed"),
         "cancelled": outcome.cancelled,
         "completed_sources": outcome.completed_sources,
         "total_sources": outcome.total_sources,
@@ -459,6 +460,8 @@ fn build_scan_report(outcome: &amethys_discovery::DiscoveryOutcome) -> serde_jso
         "sources": outcome.sources.iter().map(|source| serde_json::json!({
             "source": source.source,
             "found": source.found,
+            "status": source.status,
+            "issues": source.issues,
         })).collect::<Vec<_>>(),
         "total_detected": outcome.games.len(),
         "detected_games": outcome.games.iter().map(|game| serde_json::json!({
@@ -1724,10 +1727,14 @@ mod tests {
                 amethys_discovery::DiscoverySourceReport {
                     source: "Steam".to_owned(),
                     found: 1,
+                    status: "completed",
+                    issues: 0,
                 },
                 amethys_discovery::DiscoverySourceReport {
                     source: "Heroic".to_owned(),
                     found: 0,
+                    status: "degraded",
+                    issues: 1,
                 },
             ],
         };
@@ -1742,6 +1749,9 @@ mod tests {
         assert_eq!(report["sources"][0]["source"], "Steam");
         assert_eq!(report["sources"][0]["found"], 1);
         assert_eq!(report["sources"][1]["found"], 0);
+        assert_eq!(report["sources"][1]["status"], "degraded");
+        assert_eq!(report["sources"][1]["issues"], 1);
+        assert_eq!(report["scan_complete"], false);
         assert_eq!(report["detected_games"][0]["name"], "Example");
         assert_eq!(report["detected_games"][0]["platform"], "Steam");
         assert_eq!(report["detected_games"][0]["platform_id"], "123");
