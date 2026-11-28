@@ -200,7 +200,17 @@ mod tests {
         let primary = root.join("primary");
         let secondary = root.join("secondary");
         std::fs::create_dir_all(&secondary).expect("create secondary installation");
-        std::fs::write(secondary.join("game.exe"), b"fixture").expect("create executable");
+        let executable = secondary.join("game.exe");
+        std::fs::write(&executable, b"fixture").expect("create executable");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = std::fs::metadata(&executable)
+                .expect("executable metadata")
+                .permissions();
+            permissions.set_mode(0o755);
+            std::fs::set_permissions(&executable, permissions).expect("set executable permissions");
+        }
 
         let game = IpcGameEntry {
             id: "game".to_owned(),
