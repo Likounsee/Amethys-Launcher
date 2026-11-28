@@ -101,6 +101,18 @@ fn library_filter_after_refresh(
         .map_or(0, |index| index + 1)
 }
 
+fn page_after_selected_game_refresh(
+    current_page: Page,
+    had_selection: bool,
+    selection_survives: bool,
+) -> Page {
+    if current_page == Page::Product && had_selection && !selection_survives {
+        Page::Library
+    } else {
+        current_page
+    }
+}
+
 fn selected_game_index_after_refresh(
     previous_games: &[IpcGameEntry],
     selected_index: Option<usize>,
@@ -1152,14 +1164,37 @@ impl App {
         );
         let previous_profile = recommendation_profile_for_games(&self.games);
         let next_profile = recommendation_profile_for_games(&games);
+        let had_selected_game = self.selected_game.is_some();
         let selected_game = selected_game_index_after_refresh(
             &self.games,
             self.selected_game,
             &games,
         );
+        self.page = page_after_selected_game_refresh(
+            self.page,
+            had_selected_game,
+            selected_game.is_some(),
+        );
+        let selected_game_was_removed = had_selected_game
+            && selected_game.is_none()
+            && self.page == Page::Library;
         self.statuses = status::statuses_of(&games);
         self.games = games;
         self.selected_game = selected_game;
+        if let Some(index) = self.selected_game {
+            if !self.editing_executable {
+                self.executable_draft = self.games[index].executable.clone().unwrap_or_default();
+            }
+        } else if selected_game_was_removed {
+            self.editing_executable = false;
+            self.executable_focused = false;
+            self.keyboard_focus = None;
+            self.start_page_fade();
+            self.notify(
+                ToastKind::Info,
+                "Ce jeu n'est plus présent dans la bibliothèque. La fiche a été fermée.",
+            );
+        }
         self.selected_install_locations.retain(|id, _| self.games.iter().any(|game| &game.id == id));
         for game in &self.games {
             let locations = known_install_locations(game);
@@ -2540,6 +2575,26 @@ mod tests {
             library_filter_after_refresh(&previous, 99, &refreshed),
             0,
             "an invalid filter must not hide every game",
+        );
+    }
+
+    #[test]
+    fn library_refresh_closes_a_product_page_when_its_game_disappears() {
+        assert_eq!(
+            page_after_selected_game_refresh(Page::Product, true, false),
+            Page::Library,
+        );
+        assert_eq!(
+            page_after_selected_game_refresh(Page::Product, true, true),
+            Page::Product,
+        );
+        assert_eq!(
+            page_after_selected_game_refresh(Page::Library, true, false),
+            Page::Library,
+        );
+        assert_eq!(
+            page_after_selected_game_refresh(Page::Store, false, false),
+            Page::Store,
         );
     }
 
