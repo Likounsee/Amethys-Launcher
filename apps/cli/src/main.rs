@@ -147,7 +147,7 @@ fn parse_arguments(arguments: &[String]) -> Result<IpcCommand, &'static str> {
             })
         }
         _ => Err(
-            "Utilisation : amethysctl games add <nom> <plateforme> <dossier> [executable] | games set-executable <id> <chemin> | games remove <id> | games scan | games import <appid> | games import <plateforme> <id> | games import-all | games verify [--json]",
+            "Utilisation : amethysctl games add <nom> <plateforme> <dossier> [executable] | games set-executable <id> <chemin> | games set-primary-location <id> <chemin> | games remove-location <id> <chemin> | games remove <id> | games scan | games import <appid> | games import <plateforme> <id> | games import-all | games verify [--json]",
         ),
     }
 }
@@ -1011,6 +1011,41 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let [group, action, id] = arguments.as_slice() {
         if group == "games" && action == "launch" {
             return launch_saved_game(id).await;
+        }
+    }
+    if let [group, action, id, path] = arguments.as_slice() {
+        let command = if group == "games" && action == "set-primary-location" {
+            Some(IpcCommand::SetPrimaryGameLocation {
+                id: id.clone(),
+                path: path.clone(),
+            })
+        } else if group == "games" && action == "remove-location" {
+            Some(IpcCommand::RemoveSecondaryGameLocation {
+                id: id.clone(),
+                path: path.clone(),
+            })
+        } else {
+            None
+        };
+        if let Some(command) = command {
+            let response = request_core(command).await?;
+            return match response.result {
+                Ok(IpcResponsePayload::GameAdded { game }) => {
+                    println!(
+                        "Bibliothèque mise à jour pour {} : installation principale {} ({} emplacement(s) enregistré(s)).",
+                        game.name,
+                        game.install_path,
+                        game.install_locations.len()
+                    );
+                    Ok(())
+                }
+                Err(error) => Err(format!(
+                    "Modification impossible ({}): {}",
+                    error.code, error.message
+                )
+                .into()),
+                Ok(_) => Err("Réponse inattendue du cœur Amethys.".into()),
+            };
         }
     }
     if let [group, action, id, executable] = arguments.as_slice() {
