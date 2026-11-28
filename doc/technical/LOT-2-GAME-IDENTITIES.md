@@ -62,3 +62,15 @@ Les connecteurs et la collecte à grande échelle des catalogues de plateformes 
 ## Catalogue maître commun
 
 La source de vérité globale est `catalogs/master-games-v1.json`. Elle est identique pour tous les utilisateurs et contient les Amethys IDs attribués explicitement par le projet. Le cache SQLite de chaque installation ne fait que répliquer cette source. Les jeux locaux non référencés restent des imports locaux et ne reçoivent pas automatiquement un ID global. Voir `doc/technical/MASTER-GAME-CATALOG.md`.
+
+
+## Bibliothèque locale : emplacements multiples
+
+Une entrée de bibliothèque conserve un chemin principal et peut référencer plusieurs emplacements secondaires. Le chemin principal reste synchronisé avec la colonne historique `games.install_path`, afin de préserver la compatibilité des consommateurs existants.
+
+Le stockage expose deux opérations transactionnelles complémentaires :
+
+- `set_primary_game_location(game_id, path)` promeut un emplacement déjà enregistré et met à jour `games.install_path` dans la même transaction. L'identifiant Amethys local, l'identité de plateforme et l'exécutable configuré sont conservés.
+- `remove_secondary_game_location(game_id, path)` retire uniquement un emplacement secondaire. Un emplacement principal ne peut pas être supprimé par cette opération ; il faut d'abord promouvoir un autre emplacement connu.
+
+Ces opérations ne vérifient pas elles-mêmes les chemins sur le disque. L'appelant doit effectuer une vérification d'installation avant de promouvoir un emplacement, afin qu'une ancienne copie ou un chemin inaccessible ne devienne pas principal par accident.
