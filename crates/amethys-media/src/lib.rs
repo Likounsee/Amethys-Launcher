@@ -207,6 +207,12 @@ impl MediaStore {
         }
         result?;
 
+        // Persist the directory entry as well as the file contents so a
+        // successful import survives a sudden shutdown on filesystems that
+        // support syncing directory metadata.
+        #[cfg(unix)]
+        fs::File::open(parent)?.sync_all()?;
+
         // A game has exactly one active local asset per media kind. Remove stale
         // extensions only after the new file has been installed successfully.
         let active_extension = extension.trim_start_matches('.').to_ascii_lowercase();
