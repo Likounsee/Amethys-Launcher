@@ -252,7 +252,7 @@ fn search_token_matches(query_token: &str, value: &str, normalized_value: &str) 
     if query_token.chars().count() <= 3 {
         value
             .split(|character: char| !character.is_alphanumeric())
-            .any(|candidate| normalize_game_title(candidate) == query_token)
+            .any(|candidate| normalize_game_title(candidate).starts_with(query_token))
     } else {
         normalized_value.contains(query_token)
     }
@@ -503,11 +503,35 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                     .iter()
                     .map(|genre| normalize_game_title(genre))
                     .collect::<Vec<_>>();
+                let short_single_token = query_tokens.len() == 1
+                    && query_tokens[0].chars().count() <= 3;
                 let genre_match = entry.genres.iter().any(|genre| {
-                    genre.to_lowercase().contains(&needle)
-                        || (!normalized_needle.is_empty()
-                            && normalize_game_title(genre).contains(&normalized_needle))
+                    if short_single_token {
+                        search_token_matches(
+                            &query_tokens[0],
+                            genre,
+                            &normalize_game_title(genre),
+                        )
+                    } else {
+                        genre.to_lowercase().contains(&needle)
+                            || (!normalized_needle.is_empty()
+                                && normalize_game_title(genre).contains(&normalized_needle))
+                    }
                 });
+                let title_contains_query = if short_single_token {
+                    search_token_matches(&query_tokens[0], &entry.name, &normalized_name)
+                } else {
+                    name.contains(&needle)
+                        || (!normalized_needle.is_empty()
+                            && normalized_name.contains(&normalized_needle))
+                };
+                let slug_contains_query = if short_single_token {
+                    search_token_matches(&query_tokens[0], &slug, &normalized_slug)
+                } else {
+                    slug.contains(&needle)
+                        || (!normalized_needle.is_empty()
+                            && normalized_slug.contains(&normalized_needle))
+                };
                 // A multi-word search should not depend on the exact order or
                 // punctuation used in the title. Every meaningful term must
                 // still match somewhere in the game's canonical metadata.
@@ -541,15 +565,9 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                         && normalized_name.starts_with(&normalized_needle))
                 {
                     1
-                } else if name.contains(&needle)
-                    || (!normalized_needle.is_empty()
-                        && normalized_name.contains(&normalized_needle))
-                {
+                } else if title_contains_query {
                     2
-                } else if slug.contains(&needle)
-                    || (!normalized_needle.is_empty()
-                        && normalized_slug.contains(&normalized_needle))
-                {
+                } else if slug_contains_query {
                     3
                 } else if genre_match {
                     4
