@@ -2011,10 +2011,64 @@ fn scan_battlenet_product_db_with_report(database: &Path) -> DiscoverySourceScan
             issues: 1,
         };
     }
+    let mut records = top_level.unwrap_or_default();
+    if records.is_empty()
+        && protobuf_length_delimited_fields(&bytes, 2).is_some_and(|fields| !fields.is_empty())
+    {
+        records.push(bytes.as_slice());
+    }
+    let games = scan_battlenet_product_db(database);
+    let known_games: BTreeSet<String> = games
+        .iter()
+        .filter_map(|game| game.platform_id.as_deref())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let mut seen_codes = BTreeSet::new();
+    let mut issues = 0usize;
+
+    for record in records {
+        let Some(code_bytes) = protobuf_length_delimited_fields(record, 2)
+            .and_then(|fields| fields.into_iter().next())
+        else {
+            issues += 1;
+            continue;
+        };
+        let Ok(code) = std::str::from_utf8(code_bytes) else {
+            issues += 1;
+            continue;
+        };
+        let code = code.trim();
+        if code.is_empty() {
+            issues += 1;
+            continue;
+        }
+        let code_key = code.to_ascii_lowercase();
+        if matches!(code_key.as_str(), "agent" | "bna") || !seen_codes.insert(code_key.clone()) {
+            continue;
+        }
+
+        // A well-formed record explicitly marked as not installed is expected
+        // metadata, not a discovery error. Missing or malformed state is an issue.
+        let installed = protobuf_length_delimited_fields(record, 4)
+            .and_then(|fields| fields.into_iter().next())
+            .and_then(|cached| protobuf_length_delimited_fields(cached, 1))
+            .and_then(|fields| fields.into_iter().next())
+            .and_then(|state| protobuf_varint_field(state, 1));
+        match installed {
+            Some(0) => continue,
+            Some(1) => {
+                if !known_games.contains(&code_key) {
+                    issues += 1;
+                }
+            }
+            _ => issues += 1,
+        }
+    }
+
     DiscoverySourceScan {
-        games: scan_battlenet_product_db(database),
-        status: "completed",
-        issues: 0,
+        games,
+        status: if issues > 0 { "degraded" } else { "completed" },
+        issues,
     }
 }
 
