@@ -244,7 +244,7 @@ fn normalize_path(path: &Path) -> PathBuf {
 /// Finds Xbox app libraries on Windows only when the Xbox library marker and
 /// its XboxGames directory are both present on a drive root.
 #[cfg(windows)]
-pub fn discover_xbox_games_with_report() -> DiscoverySourceScan {
+pub(super) fn discover_xbox_games_with_report() -> DiscoverySourceScan {
     let mut roots = Vec::new();
     for letter in b'A'..=b'Z' {
         let drive = PathBuf::from(format!("{}:\\", char::from(letter)));
