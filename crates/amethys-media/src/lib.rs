@@ -4,9 +4,13 @@
 //! deterministic locations for user-library media and provider catalogue cache.
 
 use std::{
-    fs, io,
+    fs,
+    io::{self, Read},
     path::{Component, Path, PathBuf},
 };
+
+/// Maximum size for a user-selected image copied into the local media cache.
+const MAX_LIBRARY_ASSET_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MediaKind {
@@ -60,6 +64,8 @@ pub enum MediaPathError {
     InvalidExtension,
     #[error("source media file does not exist or is not a regular file")]
     InvalidSource,
+    #[error("source media file exceeds the 32 MiB size limit")]
+    TooLarge,
     #[error("media directory could not be prepared: {0}")]
     Io(#[from] io::Error),
 }
@@ -155,6 +161,9 @@ impl MediaStore {
         if !source.is_file() {
             return Err(MediaPathError::InvalidSource);
         }
+        if fs::metadata(source)?.len() > MAX_LIBRARY_ASSET_BYTES {
+            return Err(MediaPathError::TooLarge);
+        }
         let extension = source
             .extension()
             .and_then(|value| value.to_str())
@@ -175,7 +184,26 @@ impl MediaStore {
                 .as_nanos(),
             extension.trim_start_matches('.').to_ascii_lowercase(),
         ));
-        fs::copy(source, &temporary)?;
+        let copy_result = (|| {
+            let mut input = fs::File::open(source)?;
+            let mut output = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)?;
+            let copied = io::copy(
+                &mut input.take(MAX_LIBRARY_ASSET_BYTES + 1),
+                &mut output,
+            )?;
+            if copied > MAX_LIBRARY_ASSET_BYTES {
+                return Err(MediaPathError::TooLarge);
+            }
+            output.sync_all()?;
+            Ok(())
+        })();
+        if let Err(error) = copy_result {
+            let _ = fs::remove_file(&temporary);
+            return Err(error);
+        }
         let result = replace_file(&temporary, &destination);
         if result.is_err() {
             let _ = fs::remove_file(&temporary);
@@ -428,6 +456,24 @@ mod tests {
 
         assert_eq!(fs::read(&new_path).unwrap(), b"new");
         assert!(!old_path.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn importing_oversized_media_is_rejected_without_creating_a_destination() {
+        let root = temp_root("oversized-media");
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("large.png");
+        let file = fs::File::create(&source).unwrap();
+        file.set_len(MAX_LIBRARY_ASSET_BYTES + 1).unwrap();
+        drop(file);
+
+        let store = MediaStore::new(root.join("data"));
+        assert!(matches!(
+            store.import_library_asset("3000", MediaKind::Cover, &source),
+            Err(MediaPathError::TooLarge)
+        ));
+        assert!(!store.library_asset("3000", MediaKind::Cover, "png").unwrap().exists());
         fs::remove_dir_all(root).unwrap();
     }
 
