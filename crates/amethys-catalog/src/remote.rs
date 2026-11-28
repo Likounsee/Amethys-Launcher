@@ -430,16 +430,22 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 // This keeps "33 expedition" ordered by the actual game title,
                 // not alphabetically by an unrelated display name.
                 let term_match_quality = if !query_tokens.is_empty()
-                    && query_tokens.iter().all(|token| normalized_name.contains(token))
+                    && query_tokens
+                        .iter()
+                        .all(|token| normalized_name.contains(token))
                 {
                     0
                 } else if !query_tokens.is_empty()
-                    && query_tokens.iter().all(|token| normalized_slug.contains(token))
+                    && query_tokens
+                        .iter()
+                        .all(|token| normalized_slug.contains(token))
                 {
                     1
                 } else if !query_tokens.is_empty()
                     && query_tokens.iter().all(|token| {
-                        normalized_genres.iter().any(|genre| genre.contains(token))
+                        normalized_genres
+                            .iter()
+                            .any(|genre| genre.contains(token))
                     })
                 {
                     2
@@ -2633,6 +2639,77 @@ mod tests {
 
         assert_eq!(result.as_deref(), Some(cached.as_path()));
         assert!(!stale_jpeg.exists());
+    }
+
+    #[test]
+    fn multi_term_search_prefers_canonical_title_over_slug_and_genre_matches() {
+        let directory = tempfile::tempdir().unwrap();
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            directory.path(),
+        )
+        .unwrap();
+        let entries = vec![
+            CatalogSearchEntry {
+                amethys_id: 20,
+                name: "Clair Obscur: Expedition 33".into(),
+                slug: Some("clair-obscur-expedition-33".into()),
+                genres: vec!["RPG".into()],
+                cover_url: None,
+                promotions: Vec::new(),
+            },
+            CatalogSearchEntry {
+                amethys_id: 30,
+                name: "A Game".into(),
+                slug: Some("expedition-33".into()),
+                genres: vec!["Adventure".into()],
+                cover_url: None,
+                promotions: Vec::new(),
+            },
+            CatalogSearchEntry {
+                amethys_id: 40,
+                name: "Another Game".into(),
+                slug: Some("another-game".into()),
+                genres: vec!["Expedition 33".into()],
+                cover_url: None,
+                promotions: Vec::new(),
+            },
+        ];
+
+        let results = client.search_cached(&entries, "33 expedition", 10).unwrap();
+
+        assert_eq!(
+            results
+                .iter()
+                .map(|entry| entry.amethys_id)
+                .collect::<Vec<_>>(),
+            vec![20, 30, 40]
+        );
+    }
+
+    #[test]
+    fn multi_term_search_is_case_and_punctuation_insensitive() {
+        let directory = tempfile::tempdir().unwrap();
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            directory.path(),
+        )
+        .unwrap();
+        let entries = vec![CatalogSearchEntry {
+            amethys_id: 1,
+            name: "Clair Obscur: Expedition 33".into(),
+            slug: None,
+            genres: Vec::new(),
+            cover_url: None,
+            promotions: Vec::new(),
+        }];
+
+        let results = client
+            .search_cached(&entries, "EXPEDITION: 33", 10)
+            .unwrap();
+
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].amethys_id, 1);
     }
 
     #[test]
