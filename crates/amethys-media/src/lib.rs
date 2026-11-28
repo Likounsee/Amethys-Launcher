@@ -461,11 +461,18 @@ mod tests {
 
     #[test]
     fn importing_oversized_media_is_rejected_without_creating_a_destination() {
-        let root = temp_root("oversized-media");
-        fs::create_dir_all(&root).unwrap();
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-oversized-media-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
         let source = root.join("large.png");
-        let file = fs::File::create(&source).unwrap();
-        file.set_len(MAX_LIBRARY_ASSET_BYTES + 1).unwrap();
+        let file = std::fs::File::create(&source).unwrap();
+        file.set_len(super::MAX_LIBRARY_ASSET_BYTES + 1).unwrap();
         drop(file);
 
         let store = MediaStore::new(root.join("data"));
@@ -474,7 +481,7 @@ mod tests {
             Err(MediaPathError::TooLarge)
         ));
         assert!(!store.library_asset("3000", MediaKind::Cover, "png").unwrap().exists());
-        fs::remove_dir_all(root).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
