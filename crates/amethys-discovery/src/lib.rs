@@ -1348,11 +1348,22 @@ pub fn heroic_legendary_installed_files() -> Vec<PathBuf> {
 
 /// Reads locally installed GOG Galaxy games from its read-only SQLite database.
 pub fn scan_gog_galaxy(database: &Path) -> Vec<DetectedGame> {
+    scan_gog_galaxy_with_report(database).games
+}
+
+/// Reads GOG Galaxy metadata read-only and retains valid rows when others are malformed.
+fn scan_gog_galaxy_with_report(database: &Path) -> DiscoverySourceScan {
     use rusqlite::{Connection, OpenFlags};
 
     let connection = match Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY) {
         Ok(connection) => connection,
-        Err(_) => return Vec::new(),
+        Err(_) => {
+            return DiscoverySourceScan {
+                games: Vec::new(),
+                status: if database.is_file() { "invalid_data" } else { "unavailable" },
+                issues: usize::from(database.is_file()),
+            };
+        }
     };
     let mut statement = match connection.prepare(
         "SELECT ibp.productId, ibp.installationPath, gp.value
@@ -1362,7 +1373,13 @@ pub fn scan_gog_galaxy(database: &Path) -> Vec<DetectedGame> {
          WHERE gpt.type = 'originalTitle'",
     ) {
         Ok(statement) => statement,
-        Err(_) => return Vec::new(),
+        Err(_) => {
+            return DiscoverySourceScan {
+                games: Vec::new(),
+                status: "invalid_data",
+                issues: 1,
+            };
+        }
     };
     let rows = match statement.query_map([], |row| {
         Ok((
@@ -1372,20 +1389,35 @@ pub fn scan_gog_galaxy(database: &Path) -> Vec<DetectedGame> {
         ))
     }) {
         Ok(rows) => rows,
-        Err(_) => return Vec::new(),
+        Err(_) => {
+            return DiscoverySourceScan {
+                games: Vec::new(),
+                status: "degraded",
+                issues: 1,
+            };
+        }
     };
 
     let mut games = Vec::new();
+    let mut issues = 0usize;
     let mut seen_products = BTreeSet::new();
     let mut seen_paths = BTreeSet::new();
-    for row in rows.flatten() {
-        let (platform_id, install_location, title_json) = row;
+    for row in rows {
+        let (platform_id, install_location, title_json) = match row {
+            Ok(row) => row,
+            Err(_) => {
+                issues += 1;
+                continue;
+            }
+        };
         let platform_id = platform_id.trim();
         let install_location = install_location.trim();
         if platform_id.is_empty() || install_location.is_empty() {
+            issues += 1;
             continue;
         }
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&title_json) else {
+            issues += 1;
             continue;
         };
         let Some(name) = value
@@ -1394,20 +1426,24 @@ pub fn scan_gog_galaxy(database: &Path) -> Vec<DetectedGame> {
             .map(str::trim)
             .filter(|title| !title.is_empty())
         else {
+            issues += 1;
             continue;
         };
         let install_path = PathBuf::from(install_location);
         if !install_path.is_absolute() {
+            issues += 1;
             continue;
         }
         let Ok(path_key) = fs::canonicalize(&install_path) else {
+            issues += 1;
             continue;
         };
         let product_key = platform_id.to_owned();
-        if install_path.is_dir()
-            && !seen_products.contains(&product_key)
-            && !seen_paths.contains(&path_key)
-        {
+        if !install_path.is_dir() {
+            issues += 1;
+            continue;
+        }
+        if !seen_products.contains(&product_key) && !seen_paths.contains(&path_key) {
             // Commit both deduplication keys only after every acceptance
             // condition passes; a path collision must not poison a product ID.
             seen_products.insert(product_key);
@@ -1427,7 +1463,11 @@ pub fn scan_gog_galaxy(database: &Path) -> Vec<DetectedGame> {
             game.platform_id.clone(),
         )
     });
-    games
+    DiscoverySourceScan {
+        games,
+        status: if issues > 0 { "degraded" } else { "completed" },
+        issues,
+    }
 }
 
 /// Returns known GOG Galaxy database locations for the current operating system.
@@ -2680,7 +2720,7 @@ pub fn discover_all_games_with_progress(
     for database in gog_galaxy_databases() {
         stages.push((
             "GOG Galaxy".to_owned(),
-            Box::new(move || DiscoverySourceScan::completed(scan_gog_galaxy(&database))),
+            Box::new(move || scan_gog_galaxy_with_report(&database)),
         ));
     }
     if let Some(database) = amazon_games_database() {
