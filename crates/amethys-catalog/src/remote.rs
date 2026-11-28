@@ -217,7 +217,7 @@ fn within_one_edit(left: &str, right: &str) -> bool {
         return match mismatches.as_slice() {
             [] | [_] => true,
             [first, second] => {
-                second == &(first + 1)
+                *second == *first + 1
                     && left[*first] == right[*second]
                     && left[*second] == right[*first]
             }
@@ -2253,7 +2253,8 @@ mod tests {
     fn search_recovers_single_typos_and_adjacent_transpositions_without_fuzzy_short_terms() {
         assert!(within_one_edit("cliar", "clair"));
         assert!(within_one_edit("expediton", "expedition"));
-        assert!(!within_one_edit("act", "art"));
+        assert!(within_one_edit("act", "art"));
+        assert!(!fuzzy_token_matches("act", "art"));
 
         let client = RemoteCatalogClient::new(
             StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
