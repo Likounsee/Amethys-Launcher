@@ -404,7 +404,9 @@ fn print_games_search_json(
 
 async fn search_library_json(query: &str) -> Result<(), Box<dyn Error>> {
     if query.trim().is_empty() {
-        return Err("Indique un terme à rechercher : amethysctl games search <terme> --json.".into());
+        return Err(
+            "Indique un terme à rechercher : amethysctl games search <terme> --json.".into(),
+        );
     }
     let games = load_saved_games().await?;
     let matches = search_saved_games(&games, query);
@@ -1471,7 +1473,10 @@ mod tests {
         assert_eq!(report["query"], "example game");
         assert_eq!(report["total_results"], 1);
         assert_eq!(report["games"][0]["id"], "local-game-1");
-        assert_eq!(report["games"][0]["install_locations"][0], "/games/example-copy");
+        assert_eq!(
+            report["games"][0]["install_locations"][0],
+            "/games/example-copy"
+        );
     }
 
     #[test]
