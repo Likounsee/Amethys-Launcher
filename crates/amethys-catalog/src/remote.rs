@@ -2277,7 +2277,10 @@ mod tests {
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].amethys_id, 33);
         assert!(
-            client.search_cached(&entries, "act", 10).unwrap().is_empty(),
+            client
+                .search_cached(&entries, "act", 10)
+                .unwrap()
+                .is_empty(),
             "short tokens must remain exact to avoid noisy fuzzy matches",
         );
     }
