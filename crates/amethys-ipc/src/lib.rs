@@ -495,11 +495,23 @@ pub mod transport;
 /// An empty or whitespace-only query matches every game. Callers that want an
 /// empty result for an empty query should handle that UI/command policy themselves.
 #[must_use]
+fn normalize_search_text(value: &str) -> String {
+    value
+        .chars()
+        .flat_map(char::to_lowercase)
+        .map(|character| {
+            if character.is_alphanumeric() {
+                character
+            } else {
+                ' '
+            }
+        })
+        .collect()
+}
+
 pub fn game_matches_search_query(game: &IpcGameEntry, query: &str) -> bool {
-    let terms = query
-        .split_whitespace()
-        .map(str::to_lowercase)
-        .collect::<Vec<_>>();
+    let normalized_query = normalize_search_text(query);
+    let terms = normalized_query.split_whitespace().collect::<Vec<_>>();
     if terms.is_empty() {
         return true;
     }
@@ -532,8 +544,8 @@ pub fn game_matches_search_query(game: &IpcGameEntry, query: &str) -> bool {
         publisher,
         release_date,
         description,
-    )
-    .to_lowercase();
+    );
+    let searchable = normalize_search_text(&searchable);
 
     terms.iter().all(|term| searchable.contains(term))
 }
@@ -821,6 +833,10 @@ mod tests {
         }
         assert!(!super::game_matches_search_query(&game, "dark science"));
         assert!(super::game_matches_search_query(&game, "   "));
+        assert!(super::game_matches_search_query(&game, "EXPEDITION: 33"));
+        assert!(super::game_matches_search_query(&game, "clair-obscur"));
+        assert!(super::game_matches_search_query(&game, "steam/1903340"));
+        assert!(super::game_matches_search_query(&game, "!!!"));
     }
 
     #[test]
