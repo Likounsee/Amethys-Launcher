@@ -595,7 +595,7 @@ fn scan_steam_with_report(libraries: &[PathBuf]) -> DiscoverySourceScan {
                 issues += 1;
                 continue;
             };
-            let Some((app_id, name, install_dir)) = parse_app_manifest(&contents) else {
+            let Some((app_id, _name, install_dir)) = parse_app_manifest(&contents) else {
                 issues += 1;
                 continue;
             };
@@ -2550,6 +2550,7 @@ pub(crate) fn scan_riot_client_installs_with_report(installs_json: &Path) -> Dis
     DiscoverySourceScan::completed(scan_riot_client_installs(installs_json))
 }
 
+#[cfg(any(windows, test))]
 fn scan_riot_client_installs(installs_json: &Path) -> Vec<DetectedGame> {
     let Some(contents) = read_bounded_text(installs_json) else {
         return Vec::new();
