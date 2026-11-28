@@ -424,7 +424,29 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 } else {
                     return None;
                 };
-                Some((rank, name, entry.amethys_id, entry))
+
+                // When a query is split across words, prefer a complete match
+                // in the canonical title over the same match in a slug or genre.
+                // This keeps "33 expedition" ordered by the actual game title,
+                // not alphabetically by an unrelated display name.
+                let term_match_quality = if !query_tokens.is_empty()
+                    && query_tokens.iter().all(|token| normalized_name.contains(token))
+                {
+                    0
+                } else if !query_tokens.is_empty()
+                    && query_tokens.iter().all(|token| normalized_slug.contains(token))
+                {
+                    1
+                } else if !query_tokens.is_empty()
+                    && query_tokens.iter().all(|token| {
+                        normalized_genres.iter().any(|genre| genre.contains(token))
+                    })
+                {
+                    2
+                } else {
+                    3
+                };
+                Some((rank, term_match_quality, name, entry.amethys_id, entry))
             })
             .collect::<Vec<_>>();
         ranked.sort_by(|left, right| {
@@ -432,11 +454,12 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 .cmp(&right.0)
                 .then_with(|| left.1.cmp(&right.1))
                 .then_with(|| left.2.cmp(&right.2))
+                .then_with(|| left.3.cmp(&right.3))
         });
         Ok(ranked
             .into_iter()
             .take(limit)
-            .map(|(_, _, _, entry)| entry.clone())
+            .map(|(_, _, _, _, entry)| entry.clone())
             .collect())
     }
 
