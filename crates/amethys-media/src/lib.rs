@@ -185,7 +185,7 @@ impl MediaStore {
             extension.trim_start_matches('.').to_ascii_lowercase(),
         ));
         let copy_result = (|| {
-            let mut input = fs::File::open(source)?;
+            let input = fs::File::open(source)?;
             let mut output = fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
