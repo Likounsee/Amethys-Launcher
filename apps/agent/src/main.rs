@@ -704,9 +704,14 @@ where
                                 )
                             })
                     }),
-                IpcCommand::SetPrimaryGameLocation { id, path } => database
-                    .set_primary_game_location(&id, &path)
-                    .and_then(|updated| {
+                IpcCommand::SetPrimaryGameLocation { id, path } => {
+                    if !std::path::Path::new(&path).is_dir() {
+                        Err(amethys_errors::AmethysError::new(
+                            amethys_errors::ErrorCode::StorageQuery,
+                            "The requested installation directory is not currently available.",
+                        ))
+                    } else {
+                        database.set_primary_game_location(&id, &path).and_then(|updated| {
                         if !updated {
                             return Err(amethys_errors::AmethysError::new(
                                 amethys_errors::ErrorCode::StorageQuery,
@@ -724,7 +729,9 @@ where
                                 amethys_errors::ErrorCode::StorageQuery,
                                 "Game not found after changing its primary installation.",
                             ))
-                    }),
+                    })
+                    }
+                }
                 IpcCommand::RemoveSecondaryGameLocation { id, path } => database
                     .remove_secondary_game_location(&id, &path)
                     .and_then(|removed| {
