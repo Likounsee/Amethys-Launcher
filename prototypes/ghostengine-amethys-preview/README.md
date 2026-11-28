@@ -40,25 +40,51 @@ If the agent is not running or the IPC connection fails, the UI reports the conn
 
 ## Implemented against real Amethys services
 
-- The Library page requests `ListGames` through the existing versioned IPC protocol and opens a real details page for each saved entry.
-- Game names, source platform, IDs and install paths come from the real local SQLite-backed library.
-- Installation-directory presence is checked against the actual filesystem.
-- The Refresh button re-queries the real library over IPC.
-- The `Détecter les jeux` action runs the existing read-only platform discovery service on a background thread, so scanning does not freeze the UI, then displays installations that are not already in the library.
-- Each detected installation can be imported individually through the Core `AddDetectedGame` IPC command; Core retains ownership of persistence and deduplicates repeated imports.
-- The search field filters real saved metadata (name, platform, platform ID, install path and executable); platform filters are generated from the platforms actually present in Core.
-- The game details page can update the executable path through the Core `SetGameExecutable` IPC command; launch remains disabled until the configured path resolves to a file inside the registered game directory.
-- Configured executables can be launched from the UI after canonical-path validation confines them to the registered game directory.
-- Library entries can be removed through the Core-owned SQLite service; this removes only the Amethys entry, never the game files.
-- Core connection state is shown in Settings.
-- The Store page explicitly reports that no catalogue provider is connected yet. It does not show sample games, prices, discounts or fake purchase links.
-- Inactive navigation entries and fake recently played games have been removed/hidden.
+### Local library
+- The Library page reads saved installations through the versioned Core IPC protocol; the desktop client never opens SQLite directly.
+- Game names, platform identities, installation paths, executable settings and catalogue associations come from the real local database.
+- Discovery runs on a background thread and only reports installations supported by the read-only discovery adapters.
+- Detected installations can be imported individually. Import does not move, overwrite or modify files managed by an official launcher.
+- Repeated scans are deduplicated against saved installations and against other results in the same scan, using canonical paths and platform identities where available.
+- Search covers local fields and available catalogue metadata; platform filters are generated from the current library and retained by platform identity across refreshes.
+- Game details show launch readiness based on the selected installation path and the actual executable checks.
+- Users can select among known installation locations, correct an executable path and launch only an executable that resolves inside the selected installation directory.
+- Removing an entry removes only the Amethys library record; it never deletes the game files.
 
-## Not implemented yet
+### Public master catalogue and Store
+- The Store is connected to the public Amethys master catalogue, published separately from private local libraries.
+- The desktop client can synchronize the catalogue through Core, browse the local verified index, search games and open detailed product pages.
+- Catalogue records use stable Amethys IDs and keep external storefront identities separate.
+- Product pages display available metadata, official storefront identities and links when those links are present and valid.
+- Catalogue synchronization runs away from the UI thread. The last verified local index remains available when a network refresh fails.
+- The interface distinguishes loading, empty, error and offline-cache states; it does not fabricate game records, ownership, prices or links.
+- The catalogue cache and its version/count are owned by Core. The desktop app does not access catalogue files or the database directly.
 
-Game launching is currently performed by the desktop client after it retrieves the saved executable metadata; it is not yet a Core IPC command. The current Core protocol does not expose playtime tracking, download/install management, store catalogue queries, wishlists, platform account linking or settings mutation. Those features need real services before they can be exposed as functional controls.
+### Recommendations and promotions
+- The “Pour vous” feed is derived from distinct games in the local library, using canonical catalogue IDs first and normalized title fallbacks only when no reliable ID is available.
+- Already-owned games are excluded from recommendations. A generic alphabetical catalogue list is not presented as personalized when no genre match exists.
+- Recommendation cards currently show the game's catalogue genres, not the exact genres that contributed to its score. Exposing precise matching reasons requires a small internal IPC response extension and is deliberately kept separate from the current UI work.
+- Promotions are displayed only when the catalogue contains verified records with a source, official storefront identity, currency, validity window and recent verification timestamp.
+- Expired, stale or invalid offers are hidden. An empty promotions page is an expected honest state when no sufficiently fresh offers are published; no price or discount is invented.
 
-The library is loaded at startup and can be refreshed manually. GUI import is now available for platforms covered by `amethys-discovery`, and discovery runs outside the UI thread. Playtime tracking, live synchronization, and broader library management remain to be implemented. The existing CLI remains available.
+### Other desktop behavior
+- The layout adapts to the actual resizable window. Automated layout coverage includes narrow, standard and ultrawide dimensions; it does not replace manual validation on a user's PC.
+- Search, catalogue requests, discovery, library refreshes and Core mutations run asynchronously so network or filesystem work does not block the window thread.
+- Errors and successful mutations are reported in the interface instead of silently leaving stale data visible.
+
+## Not part of release 0.3
+
+The following capabilities are intentionally outside the current 0.3 scope and must not be represented as implemented:
+
+- Amethys accounts, authentication, two-factor authentication, cloud profiles or cloud library synchronization.
+- Platform account linking or private partner APIs.
+- Payments, wallet, purchases or direct game sales.
+- Amethys-managed game downloads, installation, updates or repairs.
+- Cloud saves, playtime tracking, friends, chat, social features or cloud gaming.
+- Real-time multi-store price comparison or a complete price history without authorized, sufficiently fresh sources.
+- macOS support; Windows and Linux are the 0.3 targets.
+
+Official platform clients remain responsible for protected downloads, licenses, DRM, anti-cheat and their own updates. Amethys does not bypass those systems.
 
 ## Temporary GhostEngine boundary
 
