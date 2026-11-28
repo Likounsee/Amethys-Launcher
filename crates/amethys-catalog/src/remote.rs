@@ -1774,7 +1774,7 @@ fn prune_cached_index_generations(
             .and_then(|metadata| metadata.modified())
             .ok()
             .and_then(|modified| modified.elapsed().ok())
-            .is_some_and(|age| age > max_age);
+            .is_some_and(|age| age >= max_age);
         if expired {
             // Cache cleanup must never turn a successful catalogue sync into
             // a failure; the active manifest and index are already durable.
