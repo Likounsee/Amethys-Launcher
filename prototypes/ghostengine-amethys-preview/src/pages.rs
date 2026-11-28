@@ -1563,10 +1563,9 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 if view.recommended { 2 } else { 3 },
             );
             if view.recommended && !featured.genres.is_empty() {
-                // These are the game's catalogue genres, not the exact scoring
-                // reasons. Keep the label factual until the IPC response exposes
-                // matched recommendation reasons.
-                let genres = format!("Genres : {}", featured.genres.join(" · "));
+                // Core places only the genres that actually contributed to this
+                // recommendation's score in this response field.
+                let genres = format!("Correspondances : {}", featured.genres.join(" · "));
                 p.text_fit(
                     tx,
                     y + 148,
@@ -1711,7 +1710,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         chip(p, x + 12, cy + 12, "PC", card_w - 24);
         p.paragraph(x + 14, cy + art_h + 10, card_w - 28, 21, &game.name, 14.0, W::Semi, TXT, 2);
         if view.recommended && !game.genres.is_empty() {
-            let reasons = format!("Genres : {}", game.genres.join(" · "));
+            let reasons = format!("Correspondances : {}", game.genres.join(" · "));
             p.text_fit(
                 x + 14,
                 cy + art_h + 56,
