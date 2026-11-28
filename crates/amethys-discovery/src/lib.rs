@@ -242,15 +242,12 @@ fn parse_ea_registry_output(contents: &str) -> Vec<DetectedGame> {
             });
             continue;
         }
-        let Some((_, value)) = trimmed
-            .split_once("REG_SZ")
-            .filter(|(name, _)| {
-                matches!(
-                    name.trim().to_ascii_lowercase().as_str(),
-                    "install dir" | "installdir"
-                )
-            })
-        else {
+        let Some((_, value)) = trimmed.split_once("REG_SZ").filter(|(name, _)| {
+            matches!(
+                name.trim().to_ascii_lowercase().as_str(),
+                "install dir" | "installdir"
+            )
+        }) else {
             continue;
         };
         let expanded = expand_windows_environment_variables(value.trim().trim_matches('"'));
