@@ -113,6 +113,22 @@ fn page_after_selected_game_refresh(
     }
 }
 
+fn ready_game_count_for_selected_installations(
+    games: &[IpcGameEntry],
+    selected_paths: &HashMap<String, String>,
+) -> usize {
+    games
+        .iter()
+        .filter(|game| {
+            let selected_path = selected_paths
+                .get(&game.id)
+                .map(String::as_str)
+                .unwrap_or(&game.install_path);
+            status::status_for_installation(game, selected_path).is_ready()
+        })
+        .count()
+}
+
 fn selected_game_index_after_refresh(
     previous_games: &[IpcGameEntry],
     selected_index: Option<usize>,
@@ -1336,7 +1352,10 @@ impl App {
                     core_loading: self.library_loading,
                     core_refreshing: self.library_refreshing,
                     game_count: self.games.len(),
-                    ready_count: self.statuses.iter().filter(|s| s.is_ready()).count(),
+                    ready_count: ready_game_count_for_selected_installations(
+                        &self.games,
+                        &self.selected_install_locations,
+                    ),
                     media_root: self.media_store.map(|store| store.root()),
                     library_sort: self.library_sort,
                     scanning: self.scan_in_progress,
@@ -2576,6 +2595,53 @@ mod tests {
             0,
             "an invalid filter must not hide every game",
         );
+    }
+
+    #[test]
+    fn settings_ready_count_uses_the_selected_installation_location() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-selected-ready-{}-{nonce}",
+            std::process::id()
+        ));
+        let primary = root.join("primary");
+        let secondary = root.join("secondary");
+        std::fs::create_dir_all(&primary).expect("create primary installation");
+        std::fs::create_dir_all(&secondary).expect("create secondary installation");
+        std::fs::write(secondary.join("game.exe"), b"fixture").expect("create secondary executable");
+        let game = IpcGameEntry {
+            id: "selected-game".to_owned(),
+            name: "Selected Game".to_owned(),
+            platform: "Manual".to_owned(),
+            platform_id: None,
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: primary.to_string_lossy().into_owned(),
+            install_locations: vec![
+                primary.to_string_lossy().into_owned(),
+                secondary.to_string_lossy().into_owned(),
+            ],
+            executable: Some("game.exe".to_owned()),
+        };
+
+        assert_eq!(
+            ready_game_count_for_selected_installations(std::slice::from_ref(&game), &HashMap::new()),
+            0,
+            "the primary installation has no configured executable file",
+        );
+        let selected = HashMap::from([(
+            game.id.clone(),
+            secondary.to_string_lossy().into_owned(),
+        )]);
+        assert_eq!(
+            ready_game_count_for_selected_installations(std::slice::from_ref(&game), &selected),
+            1,
+            "Settings must report the selected secondary installation as launch-ready",
+        );
+        std::fs::remove_dir_all(root).expect("remove installation fixture");
     }
 
     #[test]
