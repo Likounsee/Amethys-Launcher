@@ -2023,7 +2023,30 @@ fn protobuf_varint(bytes: &[u8]) -> Option<(u64, usize)> {
 }
 
 /// Scans Riot Client installation metadata for installed Riot games.
-pub fn scan_riot_client_installs(installs_json: &Path) -> Vec<DetectedGame> {
+pub fn scan_riot_client_installs_with_report(installs_json: &Path) -> DiscoverySourceScan {
+    let Some(contents) = read_bounded_text(installs_json) else {
+        return DiscoverySourceScan {
+            games: Vec::new(),
+            status: if installs_json.is_file() {
+                "degraded"
+            } else {
+                "unavailable"
+            },
+            issues: if installs_json.is_file() { 1 } else { 0 },
+        };
+    };
+    let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
+    if serde_json::from_str::<serde_json::Value>(contents).is_err() {
+        return DiscoverySourceScan {
+            games: Vec::new(),
+            status: "invalid_data",
+            issues: 1,
+        };
+    }
+    DiscoverySourceScan::completed(scan_riot_client_installs(installs_json))
+}
+
+fn scan_riot_client_installs(installs_json: &Path) -> Vec<DetectedGame> {
     let Some(contents) = read_bounded_text(installs_json) else {
         return Vec::new();
     };
@@ -2421,7 +2444,7 @@ pub fn discover_all_games_with_progress(
             stages.push((
                 "Riot Games".to_owned(),
                 Box::new(move || {
-                    DiscoverySourceScan::completed(scan_riot_client_installs(&installs_file))
+                    scan_riot_client_installs_with_report(&installs_file)
                 }),
             ));
         }
@@ -5301,6 +5324,20 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         );
         assert!(games.iter().any(|game| game.name == "League of Legends"));
         assert!(games.iter().all(|game| game.platform == "Riot Games"));
+        let report = super::scan_riot_client_installs_with_report(&metadata);
+        assert_eq!(report.status, "completed");
+        assert_eq!(report.games.len(), 2);
+
+        let invalid = root.join("invalid.json");
+        std::fs::write(&invalid, "{not-json").expect("write invalid metadata");
+        let invalid_report = super::scan_riot_client_installs_with_report(&invalid);
+        assert_eq!(invalid_report.status, "invalid_data");
+        assert_eq!(invalid_report.issues, 1);
+
+        let missing = root.join("missing.json");
+        let unavailable = super::scan_riot_client_installs_with_report(&missing);
+        assert_eq!(unavailable.status, "unavailable");
+        assert_eq!(unavailable.issues, 0);
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 
