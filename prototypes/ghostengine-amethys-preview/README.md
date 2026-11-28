@@ -63,7 +63,7 @@ If the agent is not running or the IPC connection fails, the UI reports the conn
 ### Recommendations and promotions
 - The “Pour vous” feed is derived from distinct games in the local library, using canonical catalogue IDs first and normalized title fallbacks only when no reliable ID is available.
 - Already-owned games are excluded from recommendations. A generic alphabetical catalogue list is not presented as personalized when no genre match exists.
-- Recommendation cards currently show the game's catalogue genres, not the exact genres that contributed to its score. Exposing precise matching reasons requires a small internal IPC response extension and is deliberately kept separate from the current UI work.
+- Recommendation responses carry only the genres that actually contributed to each game's personalized score. The desktop labels them as `Correspondances` so the player can see why a title was suggested; this is not a generic list of every catalogue genre.
 - Promotions are displayed only when the catalogue contains verified records with a source, official storefront identity, currency, validity window and recent verification timestamp.
 - Expired, stale or invalid offers are hidden. An empty promotions page is an expected honest state when no sufficiently fresh offers are published; no price or discount is invented.
 
