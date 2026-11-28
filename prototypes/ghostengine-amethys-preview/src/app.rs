@@ -600,6 +600,7 @@ pub struct App {
     pub page: Page,
     pub st: State,
     library_sort: usize,
+    library_status_filter: usize,
     library_limit: usize,
     keyboard_focus: Option<usize>,
     pub games: Vec<IpcGameEntry>,
@@ -728,6 +729,7 @@ impl App {
             page: Page::Library,
             st: State::default(),
             library_sort,
+            library_status_filter: 0,
             library_limit: PAGE_SIZE,
             keyboard_focus: None,
             games,
@@ -1342,6 +1344,7 @@ impl App {
                         progress: self.scan_progress.as_ref(),
                         scan_found: self.scan_found,
                         filter: self.st.lib_filter,
+                        status_filter: self.library_status_filter,
                         sort: self.library_sort,
                         query: &self.search_query,
                         search_focused: self.search_focused,
@@ -1615,6 +1618,11 @@ impl App {
             }
             Action::LibFilter(i) => {
                 self.st.lib_filter = i;
+                self.library_limit = PAGE_SIZE;
+                self.render(false);
+            }
+            Action::LibStatusFilter(i) => {
+                self.library_status_filter = i.min(4);
                 self.library_limit = PAGE_SIZE;
                 self.render(false);
             }
