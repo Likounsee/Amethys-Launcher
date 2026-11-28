@@ -918,11 +918,18 @@ async fn resolve_missing_game_executables_on_startup(database: Arc<Mutex<Databas
                     ) else {
                         continue;
                     };
+                    let executable = executable.to_string_lossy().into_owned();
+                    // A filename match is not enough on Unix: skip candidates
+                    // that are not regular executable files and keep checking
+                    // the remaining registered installations.
+                    if !configured_executable_is_usable(install_path, &executable) {
+                        continue;
+                    }
                     return Some((
                         id,
                         previous_executable,
                         install_path.clone(),
-                        executable.to_string_lossy().into_owned(),
+                        executable,
                     ));
                 }
                 tracing::debug!(
