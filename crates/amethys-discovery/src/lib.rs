@@ -1497,16 +1497,37 @@ pub fn gog_galaxy_databases() -> Vec<PathBuf> {
 /// The database is opened read-only. Rows without a valid title, product ID,
 /// installed directory, or existing directory are ignored.
 pub fn scan_amazon_games(database: &Path) -> Vec<DetectedGame> {
+    scan_amazon_games_with_report(database).games
+}
+
+/// Reads Amazon Games metadata read-only and reports invalid rows without losing valid games.
+fn scan_amazon_games_with_report(database: &Path) -> DiscoverySourceScan {
     use rusqlite::{Connection, OpenFlags};
 
     let connection = match Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY) {
         Ok(connection) => connection,
-        Err(_) => return Vec::new(),
+        Err(_) => {
+            return DiscoverySourceScan {
+                games: Vec::new(),
+                status: if database.is_file() {
+                    "invalid_data"
+                } else {
+                    "unavailable"
+                },
+                issues: if database.is_file() { 1 } else { 0 },
+            };
+        }
     };
     let mut statement =
         match connection.prepare("SELECT Id, ProductTitle, InstallDirectory FROM DbSet") {
             Ok(statement) => statement,
-            Err(_) => return Vec::new(),
+            Err(_) => {
+                return DiscoverySourceScan {
+                    games: Vec::new(),
+                    status: "invalid_data",
+                    issues: 1,
+                };
+            }
         };
     let rows = match statement.query_map([], |row| {
         Ok((
@@ -1516,28 +1537,43 @@ pub fn scan_amazon_games(database: &Path) -> Vec<DetectedGame> {
         ))
     }) {
         Ok(rows) => rows,
-        Err(_) => return Vec::new(),
+        Err(_) => {
+            return DiscoverySourceScan {
+                games: Vec::new(),
+                status: "degraded",
+                issues: 1,
+            };
+        }
     };
 
     let mut games = Vec::new();
+    let mut issues = 0usize;
     let mut seen_products = BTreeSet::new();
     let mut seen_paths = BTreeSet::new();
-    for row in rows.flatten() {
-        let (platform_id, name, install_location) = row;
+    for row in rows {
+        let (platform_id, name, install_location) = match row {
+            Ok(row) => row,
+            Err(_) => {
+                issues += 1;
+                continue;
+            }
+        };
         let platform_id = platform_id.trim();
         let name = name.trim();
         let install_location = install_location.trim();
         if platform_id.is_empty() || name.is_empty() || install_location.is_empty() {
+            issues += 1;
             continue;
         }
         let install_path = PathBuf::from(install_location);
+        if !is_existing_absolute_directory(&install_path) {
+            issues += 1;
+            continue;
+        }
         let product_key = platform_id.to_owned();
         let path_key = install_path_key(&install_path);
-        if is_existing_absolute_directory(&install_path)
-            && !seen_products.contains(&product_key)
-            && !seen_paths.contains(&path_key)
-        {
-            // Do not reserve an ID when its path is rejected as a duplicate.
+        if !seen_products.contains(&product_key) && !seen_paths.contains(&path_key) {
+            // Reserve IDs and paths only after all metadata and filesystem checks pass.
             seen_products.insert(product_key);
             seen_paths.insert(path_key);
             games.push(DetectedGame {
@@ -1555,381 +1591,11 @@ pub fn scan_amazon_games(database: &Path) -> Vec<DetectedGame> {
             game.platform_id.clone(),
         )
     });
-    games
-}
-
-/// Expands Windows-style %NAME% references without invoking a shell.
-/// Unknown variables are preserved so an unresolved path cannot become a false hit.
-fn expand_windows_environment_variables_with<F>(value: &str, mut lookup: F) -> String
-where
-    F: FnMut(&str) -> Option<String>,
-{
-    let mut expanded = String::with_capacity(value.len());
-    let mut remaining = value;
-    while let Some(start) = remaining.find('%') {
-        expanded.push_str(&remaining[..start]);
-        let after_start = &remaining[start + 1..];
-        let Some(end) = after_start.find('%') else {
-            expanded.push_str(&remaining[start..]);
-            return expanded;
-        };
-        let variable = &after_start[..end];
-        if variable.is_empty() {
-            expanded.push_str("%%");
-        } else if let Some(replacement) = lookup(variable) {
-            expanded.push_str(&replacement);
-        } else {
-            expanded.push('%');
-            expanded.push_str(variable);
-            expanded.push('%');
-        }
-        remaining = &after_start[end + 1..];
+    DiscoverySourceScan {
+        games,
+        status: if issues > 0 { "degraded" } else { "completed" },
+        issues,
     }
-    expanded.push_str(remaining);
-    expanded
-}
-
-fn expand_windows_environment_variables(value: &str) -> String {
-    expand_windows_environment_variables_with(value, |name| std::env::var(name).ok())
-}
-
-/// Parses EA app registry installation records and validates each game's installer metadata.
-///
-/// EA app stores per-game install locations under HKLM\\SOFTWARE\\EA Games.
-/// A registry path alone is not enough: the install directory must exist and
-/// contain EA's installerdata.xml before it is reported.
-pub fn parse_ea_registry_output(contents: &str) -> Vec<DetectedGame> {
-    let mut games = Vec::new();
-    let mut current_id: Option<String> = None;
-    let mut seen_ids = BTreeSet::new();
-    let mut seen_paths = BTreeSet::new();
-    let prefixes = [
-        r"HKEY_LOCAL_MACHINE\SOFTWARE\EA Games\",
-        r"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\EA Games\",
-    ];
-
-    for line in contents.lines() {
-        let trimmed = line.trim();
-        if trimmed
-            .get(..5)
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("HKEY_"))
-        {
-            // Recursive registry output can contain unrelated vendors between
-            // EA keys. Clear the current ID so their Install Dir values cannot
-            // inherit the previous EA product identifier.
-            current_id = prefixes
-                .iter()
-                .find_map(|prefix| strip_prefix_ignore_ascii_case(trimmed, prefix))
-                .map(|id| id.trim().to_owned());
-            continue;
-        }
-        let Some((name, value)) = trimmed
-            .split_once("REG_SZ")
-            .or_else(|| trimmed.split_once("REG_EXPAND_SZ"))
-        else {
-            continue;
-        };
-        if !["Install Dir", "InstallDir"]
-            .iter()
-            .any(|candidate| name.trim().eq_ignore_ascii_case(candidate))
-        {
-            continue;
-        }
-        let expanded_path = expand_windows_environment_variables(value.trim().trim_matches('"'));
-        let install_path = PathBuf::from(expanded_path);
-        if !install_path.is_dir() || !install_path.join("__Installer/installerdata.xml").is_file() {
-            continue;
-        }
-        let Some(metadata) = read_bounded_text(&install_path.join("__Installer/installerdata.xml"))
-        else {
-            continue;
-        };
-        let name = xml_element_text(&metadata, "gameTitle")
-            .filter(|value| !value.trim().is_empty())
-            .or_else(|| {
-                install_path
-                    .file_name()
-                    .and_then(|value| value.to_str())
-                    .map(str::to_owned)
-            });
-        let Some(name) = name.filter(|value| !value.trim().is_empty()) else {
-            continue;
-        };
-        let platform_id = xml_element_text(&metadata, "contentID")
-            .filter(|value| !value.trim().is_empty())
-            .or_else(|| current_id.clone().filter(|value| !value.is_empty()));
-        let path_key = install_path_key(&install_path);
-        if platform_id.as_ref().is_some_and(|id| seen_ids.contains(id))
-            || seen_paths.contains(&path_key)
-        {
-            continue;
-        }
-        // Reserve identifiers and paths only after the record passes both
-        // deduplication checks, so a rejected alias cannot hide a later install.
-        if let Some(id) = &platform_id {
-            seen_ids.insert(id.clone());
-        }
-        seen_paths.insert(path_key);
-        games.push(DetectedGame {
-            platform_id,
-            name,
-            install_path,
-            platform: "EA app",
-        });
-    }
-
-    let mut seen_paths = BTreeSet::new();
-    games.retain(|game| insert_unique_install_path(&mut seen_paths, &game.install_path));
-    games.sort_by_key(|game| {
-        (
-            game.name.to_lowercase(),
-            game.install_path.clone(),
-            game.platform_id.clone(),
-        )
-    });
-    games
-}
-
-/// Reads EA app's machine-wide registry records, including custom game locations.
-#[cfg(windows)]
-pub fn discover_ea_games() -> Vec<DetectedGame> {
-    const INSTALL_KEYS: [&str; 2] = [
-        r"HKLM\SOFTWARE\EA Games",
-        r"HKLM\SOFTWARE\WOW6432Node\EA Games",
-    ];
-    let mut games = Vec::new();
-    for key in INSTALL_KEYS {
-        let output = match std::process::Command::new("reg")
-            .args(["query", key, "/s"])
-            .output()
-        {
-            Ok(output) if output.status.success() => output,
-            _ => continue,
-        };
-        games.extend(parse_ea_registry_output(&String::from_utf8_lossy(
-            &output.stdout,
-        )));
-    }
-    let mut seen_paths = BTreeSet::new();
-    games.retain(|game| insert_unique_install_path(&mut seen_paths, &game.install_path));
-    games.sort_by_key(|game| {
-        (
-            game.name.to_lowercase(),
-            game.install_path.clone(),
-            game.platform_id.clone(),
-        )
-    });
-    games
-}
-
-/// Parses optional custom EA game-library roots from
-/// AMETHYS_EA_LIBRARY_ROOTS (semicolon-separated on every platform).
-#[cfg(any(windows, test))]
-fn parse_ea_library_roots(value: &str) -> Vec<PathBuf> {
-    let mut roots = BTreeSet::new();
-    for entry in value.split(';') {
-        let entry = entry.trim().trim_matches('"');
-        if entry.is_empty() {
-            continue;
-        }
-        let path = PathBuf::from(entry);
-        if is_absolute_metadata_path(&path) {
-            roots.insert(path);
-        }
-    }
-    roots.into_iter().collect()
-}
-
-/// Returns user-configured EA library roots without probing arbitrary drives.
-/// This supports libraries outside EA's default Program Files locations.
-#[cfg(windows)]
-fn configured_ea_library_roots() -> Vec<PathBuf> {
-    std::env::var("AMETHYS_EA_LIBRARY_ROOTS")
-        .map(|value| parse_ea_library_roots(&value))
-        .unwrap_or_default()
-}
-
-/// Reads EA app installations using the installer metadata shipped with each game.
-pub fn scan_ea_games(roots: &[PathBuf]) -> Vec<DetectedGame> {
-    let mut games = Vec::new();
-    let mut seen_paths = BTreeSet::new();
-
-    for root in roots {
-        let entries = match fs::read_dir(root) {
-            Ok(entries) => entries,
-            Err(_) => continue,
-        };
-        for entry in entries.flatten() {
-            let install_path = entry.path();
-            if !is_existing_absolute_directory(&install_path) {
-                continue;
-            }
-            let metadata = install_path.join("__Installer/installerdata.xml");
-            let Some(contents) = read_bounded_text(&metadata) else {
-                continue;
-            };
-            let name = xml_element_text(&contents, "gameTitle")
-                .filter(|value| !value.trim().is_empty())
-                .unwrap_or_else(|| {
-                    install_path
-                        .file_name()
-                        .and_then(|value| value.to_str())
-                        .unwrap_or_default()
-                        .to_owned()
-                });
-            if name.trim().is_empty() {
-                continue;
-            }
-            let platform_id =
-                xml_element_text(&contents, "contentID").filter(|value| !value.trim().is_empty());
-            if insert_unique_install_path(&mut seen_paths, &install_path) {
-                games.push(DetectedGame {
-                    platform_id,
-                    name,
-                    install_path,
-                    platform: "EA app",
-                });
-            }
-        }
-    }
-    games.sort_by_key(|game| {
-        (
-            game.name.to_lowercase(),
-            game.install_path.clone(),
-            game.platform_id.clone(),
-        )
-    });
-    games
-}
-
-fn xml_element_text(contents: &str, element: &str) -> Option<String> {
-    // EA metadata may contain tag-looking text in comments or CDATA. Empty
-    // self-closing elements are skipped so a later populated element remains
-    // discoverable, without pairing it with the wrong closing tag.
-    let mut search_from = 0;
-    let (_open_start, open_end) = loop {
-        let open_start = find_xml_tag(contents, element, false, search_from)?;
-        let open_end = find_xml_tag_end(contents, open_start)?;
-        let opening_tag = contents.get(open_start..open_end)?.trim_end();
-        if !opening_tag.strip_suffix('>')?.trim_end().ends_with('/') {
-            break (open_start, open_end);
-        }
-        search_from = open_end;
-    };
-    let close_start = find_xml_tag(contents, element, true, open_end)?;
-    let raw = contents[open_end..close_start].trim();
-    if raw.is_empty() {
-        return None;
-    }
-    Some(decode_xml_entities(raw))
-}
-
-/// Finds an exact opening or closing tag while skipping comments, CDATA and
-/// processing instructions. This is a focused metadata reader, not a full XML parser.
-fn find_xml_tag(contents: &str, element: &str, closing: bool, mut from: usize) -> Option<usize> {
-    let tag = if closing {
-        format!("</{element}")
-    } else {
-        format!("<{element}")
-    };
-
-    while let Some(relative) = contents.get(from..)?.find('<') {
-        let start = from + relative;
-        let remaining = &contents[start..];
-        let skip_marker = if remaining.starts_with("<!--") {
-            Some("-->")
-        } else if remaining.starts_with("<![CDATA[") {
-            Some("]]>")
-        } else if remaining.starts_with("<?") {
-            Some("?>")
-        } else {
-            None
-        };
-        if let Some(marker) = skip_marker {
-            from = start + remaining.find(marker)? + marker.len();
-            continue;
-        }
-        if remaining.starts_with(&tag) {
-            let after_name = start + tag.len();
-            let next = *contents.as_bytes().get(after_name)?;
-            if next == b'>' || (!closing && next.is_ascii_whitespace()) {
-                return Some(start);
-            }
-        }
-        from = start + 1;
-    }
-    None
-}
-
-/// Finds the end of an opening tag without treating '>' inside attributes as markup.
-fn find_xml_tag_end(contents: &str, start: usize) -> Option<usize> {
-    let mut quote = None;
-    for (offset, character) in contents.get(start..)?.char_indices() {
-        match (quote, character) {
-            (Some(delimiter), current) if delimiter == current => quote = None,
-            (None, '"' | '\'') => quote = Some(character),
-            (None, '>') => return Some(start + offset + 1),
-            _ => {}
-        }
-    }
-    None
-}
-
-/// Decodes the five predefined XML entities and valid numeric character references.
-/// Unknown or invalid entities are preserved rather than silently corrupted.
-fn decode_xml_entities(raw: &str) -> String {
-    let mut decoded = String::with_capacity(raw.len());
-    let mut remaining = raw;
-
-    while let Some(start) = remaining.find('&') {
-        decoded.push_str(&remaining[..start]);
-        let after_ampersand = &remaining[start + 1..];
-        let Some(end) = after_ampersand.find(';') else {
-            decoded.push_str(&remaining[start..]);
-            return decoded;
-        };
-        let entity = &after_ampersand[..end];
-        let character = match entity {
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            "amp" => Some('&'),
-            _ => {
-                let numeric = entity
-                    .strip_prefix("#x")
-                    .or_else(|| entity.strip_prefix("#X"))
-                    .and_then(|value| u32::from_str_radix(value, 16).ok())
-                    .or_else(|| {
-                        entity
-                            .strip_prefix('#')
-                            .and_then(|value| value.parse::<u32>().ok())
-                    });
-                numeric.and_then(xml_char_from_reference)
-            }
-        };
-
-        if let Some(character) = character {
-            decoded.push(character);
-        } else {
-            decoded.push('&');
-            decoded.push_str(entity);
-            decoded.push(';');
-        }
-        remaining = &after_ampersand[end + 1..];
-    }
-
-    decoded.push_str(remaining);
-    decoded
-}
-
-/// Converts a numeric XML character reference only when it is legal in XML 1.0.
-fn xml_char_from_reference(value: u32) -> Option<char> {
-    let is_valid = matches!(value, 0x9 | 0xA | 0xD)
-        || (0x20..=0xD7FF).contains(&value)
-        || (0xE000..=0xFFFD).contains(&value)
-        || (0x10000..=0x10FFFF).contains(&value);
-    is_valid.then(|| char::from_u32(value)).flatten()
 }
 
 /// Returns the standard Amazon Games install metadata database on Windows.
@@ -2730,7 +2396,7 @@ pub fn discover_all_games_with_progress(
     if let Some(database) = amazon_games_database() {
         stages.push((
             "Amazon Games".to_owned(),
-            Box::new(move || DiscoverySourceScan::completed(scan_amazon_games(&database))),
+            Box::new(move || scan_amazon_games_with_report(&database)),
         ));
     }
 
@@ -4772,6 +4438,10 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].platform_id.as_deref(), Some("amzn.valid"));
         assert_eq!(games[0].name, "Valid Game");
+        let report = super::scan_amazon_games_with_report(&database);
+        assert_eq!(report.status, "degraded");
+        assert_eq!(report.issues, 1);
+        assert_eq!(report.games.len(), 1);
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 
