@@ -687,6 +687,23 @@ pub struct App {
     bench: Option<Bench>,
 }
 
+fn partition_bulk_import_results(
+    results: Vec<(amethys_discovery::DetectedGame, Result<IpcGameEntry, String>)>,
+) -> (
+    Vec<amethys_discovery::DetectedGame>,
+    Vec<(amethys_discovery::DetectedGame, String)>,
+) {
+    let mut imported = Vec::new();
+    let mut failed = Vec::new();
+    for (detected, result) in results {
+        match result {
+            Ok(_) => imported.push(detected),
+            Err(error) => failed.push((detected, error)),
+        }
+    }
+    (imported, failed)
+}
+
 fn take_pending_store_sync(requested: bool, pending: &mut bool) -> bool {
     let synchronize = requested || *pending;
     *pending = false;
@@ -1142,32 +1159,28 @@ impl App {
                 }
             },
             CoreMutationResult::ImportedMany(results) => {
-                let mut imported = 0usize;
-                let mut failed = Vec::new();
-                for (detected, result) in results {
-                    match result {
-                        Ok(_) => {
-                            imported += 1;
-                            self.detected_games.retain(|candidate| {
-                                !(candidate.name == detected.name
-                                    && candidate.platform == detected.platform
-                                    && candidate.install_path == detected.install_path)
-                            });
-                        }
-                        Err(error) => failed.push(format!("{} ({}) : {error}", detected.name, detected.platform)),
-                    }
+                let (imported, failed) = partition_bulk_import_results(results);
+                for detected in &imported {
+                    self.detected_games.retain(|candidate| {
+                        !(candidate.name == detected.name
+                            && candidate.platform == detected.platform
+                            && candidate.install_path == detected.install_path)
+                    });
                 }
                 if self.detected_games.is_empty() {
                     self.scan_found = Some(0);
                 }
-                if imported > 0 {
+                let imported_count = imported.len();
+                if imported_count > 0 {
                     self.notify(
                         if failed.is_empty() { ToastKind::Success } else { ToastKind::Info },
-                        format!("{imported} installation(s) importée(s), {} échec(s).", failed.len()),
+                        format!("{imported_count} installation(s) importée(s), {} échec(s).", failed.len()),
                     );
                     self.start_library_refresh();
                 } else {
-                    let detail = failed.first().map(String::as_str).unwrap_or("Aucune installation importée.");
+                    let detail = failed.first()
+                        .map(|(detected, error)| format!("{} ({}) : {error}", detected.name, detected.platform))
+                        .unwrap_or_else(|| "Aucune installation importée.".to_owned());
                     self.notify(ToastKind::Error, format!("Import groupé impossible : {detail}"));
                 }
             }
@@ -2647,6 +2660,37 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bulk_import_keeps_failed_installations_available_for_retry() {
+        let detected = |name: &str| amethys_discovery::DetectedGame {
+            platform_id: Some(name.to_owned()),
+            name: name.to_owned(),
+            install_path: std::path::PathBuf::from(format!("/games/{name}")),
+            platform: "Tests",
+        };
+        let success = IpcGameEntry {
+            id: "imported".to_owned(),
+            name: "Imported".to_owned(),
+            platform: "Tests".to_owned(),
+            platform_id: None,
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: "/games/one".to_owned(),
+            install_locations: Vec::new(),
+            executable: None,
+        };
+        let (imported, failed) = partition_bulk_import_results(vec![
+            (detected("one"), Ok(success)),
+            (detected("two"), Err("database unavailable".to_owned())),
+            (detected("three"), Err("invalid path".to_owned())),
+        ]);
+        assert_eq!(imported.len(), 1);
+        assert_eq!(imported[0].name, "one");
+        assert_eq!(failed.len(), 2);
+        assert_eq!(failed[0].0.name, "two");
+        assert_eq!(failed[1].0.name, "three");
+    }
 
     #[test]
     fn store_navigation_retries_pending_refresh_after_leaving_the_store() {
