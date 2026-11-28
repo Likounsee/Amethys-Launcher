@@ -2674,7 +2674,11 @@ fn scan_epic_manifests_with_report(root: &Path) -> DiscoverySourceScan {
                 } else {
                     "degraded"
                 },
-                issues: usize::from(error.kind() != std::io::ErrorKind::NotFound),
+                issues: if error.kind() == std::io::ErrorKind::NotFound {
+                    0
+                } else {
+                    1
+                },
             };
         }
     };
@@ -2725,7 +2729,7 @@ fn scan_heroic_with_report(path: &Path) -> DiscoverySourceScan {
             return DiscoverySourceScan {
                 games: Vec::new(),
                 status,
-                issues: usize::from(status == "degraded"),
+                issues: if status == "degraded" { 1 } else { 0 },
             };
         }
     };
