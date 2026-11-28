@@ -1318,6 +1318,16 @@ mod tests {
     use std::sync::{Arc, atomic::AtomicU8};
     use tokio::{io::duplex, sync::Mutex};
 
+    #[cfg(unix)]
+    fn mark_test_executable(path: &std::path::Path) {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = std::fs::metadata(path)
+            .expect("executable fixture metadata")
+            .permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(path, permissions).expect("set executable fixture permissions");
+    }
+
     #[tokio::test]
     async fn importing_game_after_core_start_wakes_background_executable_discovery() {
         let root = std::env::temp_dir().join(format!(
@@ -1329,7 +1339,10 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&root).expect("create install directory");
-        std::fs::write(root.join("Sample Game.exe"), b"fixture").expect("create game executable");
+        let executable = root.join("Sample Game.exe");
+        std::fs::write(&executable, b"fixture").expect("create game executable");
+        #[cfg(unix)]
+        mark_test_executable(&executable);
 
         let database = Arc::new(Mutex::new(
             Database::open(":memory:").expect("database opens"),
@@ -1403,7 +1416,10 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&root).expect("create install directory");
-        std::fs::write(root.join("Sample Game.exe"), b"fixture").expect("create game executable");
+        let executable = root.join("Sample Game.exe");
+        std::fs::write(&executable, b"fixture").expect("create game executable");
+        #[cfg(unix)]
+        mark_test_executable(&executable);
 
         let database = Arc::new(Mutex::new(
             Database::open(":memory:").expect("database opens"),
@@ -1444,7 +1460,10 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&root).expect("create install directory");
-        std::fs::write(root.join("Sample Game.exe"), b"fixture").expect("create game executable");
+        let executable = root.join("Sample Game.exe");
+        std::fs::write(&executable, b"fixture").expect("create game executable");
+        #[cfg(unix)]
+        mark_test_executable(&executable);
 
         let database = Arc::new(Mutex::new(
             Database::open(":memory:").expect("database opens"),
