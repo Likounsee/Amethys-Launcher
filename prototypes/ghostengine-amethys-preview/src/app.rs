@@ -640,6 +640,8 @@ pub struct App {
     store_receiver: Option<std::sync::mpsc::Receiver<StoreTaskResult>>,
     /// A library change landed while a store request was using the previous profile.
     store_refresh_pending: bool,
+    /// A catalogue synchronization requested while another Store task was running.
+    store_sync_pending: bool,
     executable_draft: String,
     editing_executable: bool,
     executable_focused: bool,
@@ -663,6 +665,12 @@ pub struct App {
     page_ms: f64,
     last_frame: Option<Instant>,
     bench: Option<Bench>,
+}
+
+fn take_pending_store_sync(requested: bool, pending: &mut bool) -> bool {
+    let synchronize = requested || *pending;
+    *pending = false;
+    synchronize
 }
 
 impl App {
@@ -756,6 +764,7 @@ impl App {
             store_error: None,
             store_receiver: None,
             store_refresh_pending: false,
+            store_sync_pending: false,
             executable_draft: String::new(),
             editing_executable: false,
             executable_focused: false,
@@ -815,8 +824,10 @@ impl App {
     fn start_store_task(&mut self, synchronize: bool) {
         if self.store_loading {
             self.store_refresh_pending = true;
+            self.store_sync_pending |= synchronize;
             return;
         }
+        let synchronize = take_pending_store_sync(synchronize, &mut self.store_sync_pending);
         self.store_refresh_pending = false;
         let (sender, receiver) = std::sync::mpsc::channel();
         let query = self.store_query.trim().to_owned();
@@ -2663,6 +2674,17 @@ mod tests {
             "Settings must report the selected secondary installation as launch-ready",
         );
         std::fs::remove_dir_all(root).expect("remove installation fixture");
+    }
+
+    #[test]
+    fn deferred_catalogue_sync_is_not_downgraded_to_a_plain_search() {
+        let mut pending = false;
+        // A sync request arriving during an active search is queued.
+        pending |= true;
+        assert!(take_pending_store_sync(false, &mut pending));
+        assert!(!pending, "the queued sync is consumed exactly once");
+        assert!(!take_pending_store_sync(false, &mut pending));
+        assert!(take_pending_store_sync(true, &mut pending));
     }
 
     #[test]
