@@ -29,6 +29,7 @@ COMMANDES:
     catalog sync                      Télécharge et vérifie l'index catalogue mondial
     catalog search <terme>            Recherche hors ligne dans le catalogue mondial
     catalog show <amethys-id>         Affiche la fiche détaillée d'un jeu du catalogue
+    catalog promotions [limite]        Liste les promotions officielles vérifiées
 
 OPTIONS:
     -h, --help                        Affiche cette aide
@@ -88,6 +89,27 @@ async fn request_core(command: IpcCommand) -> Result<amethys_ipc::IpcResponse, B
     Ok(response)
 }
 
+/// Formats a price from the currency's minor unit without converting currencies.
+fn format_catalog_price(minor: u64, currency: &str) -> String {
+    let decimals = match currency {
+        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG"
+        | "RWF" | "UGX" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
+        "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
+        _ => 2,
+    };
+    let divisor = 10_u64.pow(decimals);
+    let whole = minor / divisor;
+    if decimals == 0 {
+        format!("{whole} {currency}")
+    } else {
+        format!(
+            "{whole}.{:0width$} {currency}",
+            minor % divisor,
+            width = decimals as usize
+        )
+    }
+}
+
 fn status_label(status: IpcCoreStatus) -> &'static str {
     match status {
         IpcCoreStatus::Created => "créé, mais pas encore démarré",
@@ -103,6 +125,18 @@ fn parse_arguments(arguments: &[String]) -> Result<IpcCommand, &'static str> {
         [group, action] if group == "games" && action == "list" => Ok(IpcCommand::ListGames),
         [group, action] if group == "catalog" && action == "sync" => {
             Ok(IpcCommand::SyncMasterCatalog)
+        }
+        [group, action] if group == "catalog" && action == "promotions" => {
+            Ok(IpcCommand::SearchPromotionsCatalog { limit: 50 })
+        }
+        [group, action, limit] if group == "catalog" && action == "promotions" => {
+            let limit = limit
+                .parse::<usize>()
+                .map_err(|_| "La limite doit être un entier entre 1 et 500.")?;
+            if !(1..=500).contains(&limit) {
+                return Err("La limite doit être un entier entre 1 et 500.");
+            }
+            Ok(IpcCommand::SearchPromotionsCatalog { limit })
         }
         [group, action, query] if group == "catalog" && action == "search" => {
             Ok(IpcCommand::SearchMasterCatalog {
@@ -1187,6 +1221,28 @@ async fn main() -> Result<(), Box<dyn Error>> {
             if let Some(cover) = game.cover_url {
                 println!("\\nCouverture : {cover}");
             }
+            if !game.promotions.is_empty() {
+                println!("\\nPromotions vérifiées :");
+                for promotion in &game.promotions {
+                    let current = format_catalog_price(
+                        promotion.current_price_minor,
+                        &promotion.currency,
+                    );
+                    let regular = format_catalog_price(
+                        promotion.regular_price_minor,
+                        &promotion.currency,
+                    );
+                    println!(
+                        "- {} : {} au lieu de {} (jusqu'au {}, vérifié {})\\n  {}",
+                        promotion.store,
+                        current,
+                        regular,
+                        promotion.valid_until.get(..10).unwrap_or(&promotion.valid_until),
+                        promotion.checked_at.get(..10).unwrap_or(&promotion.checked_at),
+                        promotion.source_url,
+                    );
+                }
+            }
             if !game.stores.is_empty() {
                 println!("\\nBoutiques :");
                 for store in game.stores {
@@ -1196,6 +1252,39 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         .unwrap_or_default();
                     let url = store.url.map(|url| format!(" — {url}")).unwrap_or_default();
                     println!("- {}{}{}", store.name.unwrap_or(store.store), identity, url);
+                }
+            }
+            Ok(())
+        }
+        Ok(IpcResponsePayload::CatalogSearchResults { games })
+            if matches!(command, IpcCommand::SearchPromotionsCatalog { .. }) =>
+        {
+            if games.is_empty() {
+                println!("Aucune promotion officielle vérifiée actuellement.");
+            } else {
+                println!("Promotions officielles vérifiées :");
+                for game in games {
+                    for promotion in game.promotions {
+                        println!(
+                            "- {} — {} : {} au lieu de {}",
+                            game.name,
+                            promotion.store,
+                            format_catalog_price(
+                                promotion.current_price_minor,
+                                &promotion.currency,
+                            ),
+                            format_catalog_price(
+                                promotion.regular_price_minor,
+                                &promotion.currency,
+                            ),
+                        );
+                        println!(
+                            "  Valable jusqu'au {} · vérifié {}",
+                            promotion.valid_until.get(..10).unwrap_or(&promotion.valid_until),
+                            promotion.checked_at.get(..10).unwrap_or(&promotion.checked_at),
+                        );
+                        println!("  Source officielle : {}", promotion.source_url);
+                    }
                 }
             }
             Ok(())
@@ -1225,6 +1314,35 @@ mod tests {
         same_install_location, status_label,
     };
     use amethys_ipc::{IpcCommand, IpcCoreStatus};
+
+    #[test]
+    fn catalog_promotions_command_accepts_a_bounded_optional_limit() {
+        assert_eq!(
+            parse_arguments(&["catalog".into(), "promotions".into()]),
+            Ok(IpcCommand::SearchPromotionsCatalog { limit: 50 })
+        );
+        assert_eq!(
+            parse_arguments(&["catalog".into(), "promotions".into(), "125".into()]),
+            Ok(IpcCommand::SearchPromotionsCatalog { limit: 125 })
+        );
+        assert!(parse_arguments(&[
+            "catalog".into(),
+            "promotions".into(),
+            "0".into()
+        ]).is_err());
+        assert!(parse_arguments(&[
+            "catalog".into(),
+            "promotions".into(),
+            "501".into()
+        ]).is_err());
+    }
+
+    #[test]
+    fn catalog_price_format_respects_zero_and_three_decimal_currencies() {
+        assert_eq!(format_catalog_price(1299, "EUR"), "12.99 EUR");
+        assert_eq!(format_catalog_price(1299, "JPY"), "1299 JPY");
+        assert_eq!(format_catalog_price(1299, "KWD"), "1.299 KWD");
+    }
 
     #[test]
     fn matches_imported_games_by_platform_and_platform_identifier() {
