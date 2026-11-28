@@ -5140,9 +5140,32 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         let valid_path = root.join("valid.db");
         std::fs::write(&valid_path, [0x0a, 0x00]).expect("write valid empty product record");
         let valid = super::scan_battlenet_product_db_with_report(&valid_path);
-        assert_eq!(valid.status, "completed");
-        assert_eq!(valid.issues, 0);
+        assert_eq!(valid.status, "degraded");
+        assert_eq!(valid.issues, 1);
         assert!(valid.games.is_empty());
+
+        let install = root.join("World of Warcraft");
+        std::fs::create_dir_all(&install).expect("create valid game install");
+        let settings = encode_bytes_field(1, install.to_string_lossy().as_bytes());
+        let base_state = encode_varint(8)
+            .into_iter()
+            .chain(encode_varint(1))
+            .collect::<Vec<_>>();
+        let cached_state = encode_bytes_field(1, &base_state);
+        let mut valid_product = encode_bytes_field(2, b"wow");
+        valid_product.extend(encode_bytes_field(3, &settings));
+        valid_product.extend(encode_bytes_field(4, &cached_state));
+        let malformed_product = encode_bytes_field(2, b"broken");
+        let mut mixed_database = encode_bytes_field(1, &valid_product);
+        mixed_database.extend(encode_bytes_field(1, &malformed_product));
+        let mixed_path = root.join("mixed.db");
+        std::fs::write(&mixed_path, mixed_database).expect("write mixed product database");
+
+        let mixed = super::scan_battlenet_product_db_with_report(&mixed_path);
+        assert_eq!(mixed.status, "degraded");
+        assert_eq!(mixed.issues, 1);
+        assert_eq!(mixed.games.len(), 1);
+        assert_eq!(mixed.games[0].platform_id.as_deref(), Some("wow"));
 
         std::fs::remove_dir_all(root).expect("cleanup");
     }
