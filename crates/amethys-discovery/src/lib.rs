@@ -3929,6 +3929,40 @@ HKEY_CURRENT_USER\Software\Valve\Steam
     }
 
     #[test]
+    fn epic_source_report_marks_malformed_manifests_without_discarding_valid_games() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-epic-report-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let manifests = root.join("Manifests");
+        let install = root.join("Installed Game");
+        std::fs::create_dir_all(&manifests).expect("create manifests");
+        std::fs::create_dir_all(&install).expect("create install");
+        let valid = format!(
+            r#"{{"AppName":"Valid","DisplayName":"Valid Game","InstallLocation":{}}}"#,
+            serde_json::to_string(&install.to_string_lossy()).expect("encode install path")
+        );
+        std::fs::write(manifests.join("valid.item"), valid).expect("write valid manifest");
+        std::fs::write(manifests.join("broken.item"), "{broken").expect("write broken manifest");
+
+        let report = super::scan_epic_manifests_with_report(&manifests);
+        assert_eq!(report.status, "degraded");
+        assert_eq!(report.issues, 1);
+        assert_eq!(report.games.len(), 1);
+        assert_eq!(report.games[0].name, "Valid Game");
+
+        let missing = super::scan_epic_manifests_with_report(&root.join("missing"));
+        assert_eq!(missing.status, "unavailable");
+        assert_eq!(missing.issues, 0);
+        assert!(missing.games.is_empty());
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
     fn reads_epic_manifests_with_uppercase_item_extension() {
         let root = std::env::temp_dir().join(format!(
             "amethys-epic-extension-{}-{}",
@@ -5144,6 +5178,37 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         assert!(games.iter().all(|game| game.platform_id.is_none()));
         assert!(!games.iter().any(|game| game.name == "Game Data"));
 
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn heroic_source_report_distinguishes_missing_and_invalid_metadata() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-heroic-report-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).expect("create fixture root");
+        let missing = super::scan_heroic_with_report(&root.join("missing.json"));
+        assert_eq!(missing.status, "unavailable");
+        assert_eq!(missing.issues, 0);
+
+        let invalid_path = root.join("invalid.json");
+        std::fs::write(&invalid_path, "{invalid").expect("write invalid JSON");
+        let invalid = super::scan_heroic_with_report(&invalid_path);
+        assert_eq!(invalid.status, "invalid_data");
+        assert_eq!(invalid.issues, 1);
+        assert!(invalid.games.is_empty());
+
+        let valid_path = root.join("valid.json");
+        std::fs::write(&valid_path, r#"{"installed":{}}"#).expect("write valid JSON");
+        let valid = super::scan_heroic_with_report(&valid_path);
+        assert_eq!(valid.status, "completed");
+        assert_eq!(valid.issues, 0);
+        assert!(valid.games.is_empty());
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 
