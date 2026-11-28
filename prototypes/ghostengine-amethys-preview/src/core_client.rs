@@ -134,10 +134,31 @@ fn resolve_launch_executable(game: &IpcGameEntry) -> Result<(std::path::PathBuf,
     if !resolved.starts_with(&root) {
         return Err("L'exécutable se trouve en dehors du dossier du jeu ; démarrage refusé.".to_owned());
     }
-    if !resolved.is_file() {
-        return Err("Le chemin configuré ne désigne pas un fichier exécutable.".to_owned());
+    if !is_executable_file(&resolved)? {
+        return Err("Le fichier configuré n'a pas les droits d'exécution nécessaires.".to_owned());
     }
     Ok((root, resolved))
+}
+
+/// Checks the operating-system execute bit on Unix instead of treating every
+/// regular file as launchable. Windows process creation uses its own executable
+/// resolution rules, so the regular-file check above remains authoritative there.
+fn is_executable_file(path: &Path) -> Result<bool, String> {
+    let metadata = std::fs::metadata(path)
+        .map_err(|error| format!("Impossible de vérifier l'exécutable : {error}"))?;
+    if !metadata.is_file() {
+        return Ok(false);
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        Ok(metadata.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(true)
+    }
 }
 
 /// Returns the reason a game cannot currently be launched, using the exact
@@ -596,6 +617,14 @@ mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    #[cfg(unix)]
+    fn mark_executable(path: &std::path::Path) {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = std::fs::metadata(path).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(path, permissions).unwrap();
+    }
+
     fn fixture() -> (std::path::PathBuf, IpcGameEntry) {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -604,6 +633,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("amethys-launch-check-{}-{nonce}", std::process::id()));
         std::fs::create_dir_all(root.join("bin")).unwrap();
         std::fs::write(root.join("bin/game.exe"), b"test executable").unwrap();
+        #[cfg(unix)]
+        mark_executable(&root.join("bin/game.exe"));
         let game = IpcGameEntry {
             id: "test-game".to_owned(),
             name: "Test Game".to_owned(),
@@ -628,6 +659,11 @@ mod tests {
         std::fs::create_dir_all(secondary.join("bin")).unwrap();
         std::fs::write(primary.join("bin/game.exe"), b"primary").unwrap();
         std::fs::write(secondary.join("bin/game.exe"), b"secondary").unwrap();
+        #[cfg(unix)]
+        {
+            mark_executable(&primary.join("bin/game.exe"));
+            mark_executable(&secondary.join("bin/game.exe"));
+        }
 
         let game = IpcGameEntry {
             id: "multi-install".to_owned(),
@@ -661,6 +697,8 @@ mod tests {
         let secondary = base.join("secondary");
         std::fs::create_dir_all(secondary.join("bin")).unwrap();
         std::fs::write(secondary.join("bin/game.exe"), b"secondary").unwrap();
+        #[cfg(unix)]
+        mark_executable(&secondary.join("bin/game.exe"));
 
         let game = IpcGameEntry {
             id: "recoverable".to_owned(),
@@ -785,6 +823,22 @@ mod tests {
         assert!(resolve_launch_executable(&game).is_err());
         std::fs::remove_dir_all(root).unwrap();
         std::fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_regular_file_without_execute_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let (root, game) = fixture();
+        let executable = root.join("bin/game.exe");
+        let mut permissions = std::fs::metadata(&executable).unwrap().permissions();
+        permissions.set_mode(0o644);
+        std::fs::set_permissions(&executable, permissions).unwrap();
+
+        let error = launch_block_reason(&game).expect("non-executable file must be rejected");
+        assert!(error.contains("droits d'exécution"));
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
