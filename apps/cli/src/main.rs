@@ -1318,8 +1318,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        PathCheck, inspect_path, parse_arguments, parse_command, resolve_launch_executable,
-        same_install_location, status_label,
+        PathCheck, format_catalog_price, inspect_path, parse_arguments, parse_command,
+        resolve_launch_executable, same_install_location, status_label,
     };
     use amethys_ipc::{IpcCommand, IpcCoreStatus};
 
