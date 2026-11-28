@@ -57,12 +57,12 @@ impl GameStatus {
 pub fn classify(directory_exists: bool, executable_configured: bool, block_reason: Option<String>) -> GameStatus {
     let kind = if !directory_exists {
         StatusKind::FolderMissing
+    } else if !executable_configured {
+        StatusKind::NeedsExecutable
     } else if block_reason.is_none() {
         StatusKind::Ready
-    } else if executable_configured {
-        StatusKind::InvalidExecutable
     } else {
-        StatusKind::NeedsExecutable
+        StatusKind::InvalidExecutable
     };
     GameStatus { kind, directory_exists, block_reason }
 }
@@ -157,6 +157,11 @@ mod tests {
     #[test]
     fn unconfigured_and_invalid_executables_are_distinguished() {
         assert_eq!(classify(true, false, Some("none".into())).kind, StatusKind::NeedsExecutable);
+        assert_eq!(
+            classify(true, false, None).kind,
+            StatusKind::NeedsExecutable,
+            "a missing executable can never be launch-ready even if no block reason was supplied",
+        );
         assert_eq!(classify(true, true, Some("bad".into())).kind, StatusKind::InvalidExecutable);
     }
 
