@@ -2724,6 +2724,7 @@ mod tests {
         assert_eq!(value, "été 🎮");
         assert!(!append_text_bounded(&mut value, "overflow", 5));
         assert_eq!(value, "été 🎮");
+    }
 
     #[test]
     fn text_input_limits_search_and_executable_fields_independently() {
