@@ -102,6 +102,7 @@ fn normalized_path(path: &str) -> std::path::PathBuf {
     normalized
 }
 
+#[cfg(windows)]
 fn windows_paths_equal(left: &std::path::Path, right: &std::path::Path) -> bool {
     left.to_string_lossy().to_lowercase() == right.to_string_lossy().to_lowercase()
 }
@@ -173,6 +174,7 @@ mod tests {
         assert_eq!(kinds[3], StatusKind::FolderMissing);
     }
 
+    #[cfg(windows)]
     #[test]
     fn windows_path_comparison_handles_non_ascii_case_variants() {
         assert!(windows_paths_equal(
