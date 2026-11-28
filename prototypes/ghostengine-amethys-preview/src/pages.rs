@@ -746,12 +746,19 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         let cta = if view.scanning { None } else { Some(("Détecter les jeux", Action::ScanGames, Btn::Primary)) };
         y += empty_state(p, mx, y, mw, Icon::Gem, "Votre bibliothèque est vide", "Lancez la détection pour retrouver les jeux déjà installés sur vos plateformes prises en charge. Rien n'est modifié sur votre disque.", cta) + GAP;
     } else if !games.is_empty() && visible.is_empty() {
-        let (title, desc, cta) = if !view.query.trim().is_empty() {
-            ("Aucun résultat", "Aucun jeu ne correspond à votre recherche. Essayez un autre nom ou une autre plateforme.", ("Effacer la recherche", Action::ClearSearch))
-        } else if view.status_filter != 0 {
-            ("Aucun jeu dans cet état", "Aucun jeu enregistré ne correspond à ce niveau de disponibilité.", ("Tous les états", Action::LibStatusFilter(0)))
+        let filters_active = !view.query.trim().is_empty() || view.status_filter != 0 || view.filter != 0;
+        let (title, desc, cta) = if filters_active {
+            (
+                "Aucun résultat",
+                "Aucun jeu ne correspond à l'ensemble de vos critères. Réinitialisez la recherche et les filtres pour retrouver toute votre bibliothèque.",
+                ("Réinitialiser les filtres", Action::ClearLibraryFilters),
+            )
         } else {
-            ("Aucun jeu pour ce filtre", "Aucun jeu enregistré ne correspond à cette plateforme.", ("Afficher tous les jeux", Action::LibFilter(0)))
+            (
+                "Aucun jeu pour ce filtre",
+                "Aucun jeu enregistré ne correspond à cette sélection.",
+                ("Afficher tous les jeux", Action::LibFilter(0)),
+            )
         };
         y += empty_state(p, mx, y, mw, Icon::Search, title, desc, Some((cta.0, cta.1, Btn::Secondary))) + GAP;
     } else if !visible.is_empty() {
