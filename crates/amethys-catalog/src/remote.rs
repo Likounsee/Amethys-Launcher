@@ -578,9 +578,10 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
 
         let mut genre_weights = std::collections::HashMap::<String, usize>::new();
         for genre in owned_genres {
-            *genre_weights
-                .entry(genre.trim().to_lowercase())
-                .or_default() += 1;
+            let key = normalize_game_title(genre);
+            if !key.is_empty() {
+                *genre_weights.entry(key).or_default() += 1;
+            }
         }
         let owned_ids = owned_ids
             .iter()
@@ -602,9 +603,9 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             // raw metadata value, so duplicate tags cannot distort ranking.
             let mut seen_genres = std::collections::HashSet::new();
             for genre in &entry.genres {
-                let genre = genre.trim().to_lowercase();
-                if !genre.is_empty() && seen_genres.insert(genre.clone()) {
-                    *genre_weights.entry(genre).or_default() += 1;
+                let key = normalize_game_title(genre);
+                if !key.is_empty() && seen_genres.insert(key.clone()) {
+                    *genre_weights.entry(key).or_default() += 1;
                 }
             }
         }
@@ -622,13 +623,10 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                     .iter()
                     .map(|genre| genre.trim())
                     .filter(|genre| {
-                        !genre.is_empty()
-                            && seen.insert(genre.to_lowercase())
-                            && genre_weights
-                                .get(&genre.to_lowercase())
-                                .copied()
-                                .unwrap_or(0)
-                                > 0
+                        let key = normalize_game_title(genre);
+                        !key.is_empty()
+                            && seen.insert(key.clone())
+                            && genre_weights.get(&key).copied().unwrap_or(0) > 0
                     })
                     .map(|genre| (*genre).to_owned())
                     .collect::<Vec<_>>();
@@ -636,7 +634,7 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                     .iter()
                     .map(|genre| {
                         genre_weights
-                            .get(&genre.to_lowercase())
+                            .get(&normalize_game_title(genre))
                             .copied()
                             .unwrap_or(0)
                     })
@@ -2478,6 +2476,53 @@ mod tests {
         );
         assert_eq!(results[0].1, vec!["Adventure"]);
         assert_eq!(results[1].1, vec!["RPG"]);
+    }
+
+    #[test]
+    fn recommendation_genres_match_across_punctuation_and_spacing_variants() {
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            std::env::temp_dir().join("amethys-normalized-genres-test"),
+        )
+        .unwrap();
+        let entries = vec![
+            CatalogSearchEntry {
+                amethys_id: 1,
+                name: "Owned".into(),
+                slug: None,
+                genres: vec!["Sci-Fi".into(), "sci fi".into(), "Action RPG".into()],
+                cover_url: None,
+                promotions: Vec::new(),
+            },
+            CatalogSearchEntry {
+                amethys_id: 2,
+                name: "Alpha Space".into(),
+                slug: None,
+                genres: vec!["SCI FI".into()],
+                cover_url: None,
+                promotions: Vec::new(),
+            },
+            CatalogSearchEntry {
+                amethys_id: 3,
+                name: "Beta Tactics".into(),
+                slug: None,
+                genres: vec!["Action-RPG".into()],
+                cover_url: None,
+                promotions: Vec::new(),
+            },
+        ];
+
+        let results = client
+            .recommend_cached_with_reasons(&entries, &[], &[1], &[], 10)
+            .unwrap();
+
+        assert_eq!(
+            results.iter().map(|(game, _)| game.amethys_id).collect::<Vec<_>>(),
+            vec![2, 3],
+            "genre punctuation variants must contribute the same single ownership signal",
+        );
+        assert_eq!(results[0].1, vec!["SCI FI"]);
+        assert_eq!(results[1].1, vec!["Action-RPG"]);
     }
 
     #[test]
