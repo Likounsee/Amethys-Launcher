@@ -4523,6 +4523,12 @@ HKEY_CURRENT_USER\Software\Valve\Steam
             .expect("create unrelated table");
         assert!(super::scan_amazon_games(&unknown).is_empty());
         assert!(super::scan_amazon_games(&root.join("missing.sqlite")).is_empty());
+        let invalid = super::scan_amazon_games_with_report(&unknown);
+        assert_eq!(invalid.status, "invalid_data");
+        assert_eq!(invalid.issues, 1);
+        let unavailable = super::scan_amazon_games_with_report(&root.join("missing.sqlite"));
+        assert_eq!(unavailable.status, "unavailable");
+        assert_eq!(unavailable.issues, 0);
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 
