@@ -1240,6 +1240,85 @@ impl Database {
         Ok(changed != 0)
     }
 
+    /// Promotes a previously recorded installation directory to the primary path.
+    ///
+    /// The game row and location flags are changed in one transaction. The local
+    /// library ID, platform identity, metadata and configured executable remain
+    /// untouched; callers are responsible for verifying the target before promotion.
+    pub fn set_primary_game_location(
+        &self,
+        game_id: &str,
+        path: &str,
+    ) -> Result<bool, AmethysError> {
+        let game_id = validate_game_id(game_id)?;
+        let path = path.trim();
+        if path.is_empty() || path.len() > MAX_GAME_PATH_BYTES || path.contains('\0') {
+            return Err(storage_error("Game location path is invalid."));
+        }
+
+        let transaction = self.connection.unchecked_transaction().map_err(|error| {
+            storage_error(format!("Could not begin primary location update: {error}"))
+        })?;
+        let exists: bool = transaction
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM local_game_locations WHERE game_id = ?1 AND path = ?2)",
+                params![game_id, path],
+                |row| row.get(0),
+            )
+            .map_err(|error| storage_error(format!("Could not find game location: {error}")))?;
+        if !exists {
+            transaction.rollback().map_err(|error| {
+                storage_error(format!("Could not rollback missing game location: {error}"))
+            })?;
+            return Ok(false);
+        }
+
+        transaction
+            .execute(
+                "UPDATE local_game_locations SET is_primary = 0 WHERE game_id = ?1",
+                [game_id],
+            )
+            .map_err(|error| storage_error(format!("Could not clear primary game location: {error}")))?;
+        transaction
+            .execute(
+                "UPDATE local_game_locations SET is_primary = 1 WHERE game_id = ?1 AND path = ?2",
+                params![game_id, path],
+            )
+            .map_err(|error| storage_error(format!("Could not promote game location: {error}")))?;
+        transaction
+            .execute(
+                "UPDATE games SET install_path = ?1 WHERE id = ?2",
+                params![path, game_id],
+            )
+            .map_err(|error| storage_error(format!("Could not update primary installation path: {error}")))?;
+        transaction.commit().map_err(|error| {
+            storage_error(format!("Could not commit primary location update: {error}"))
+        })?;
+        Ok(true)
+    }
+
+    /// Removes a secondary installation path without touching the primary path.
+    ///
+    /// Primary locations cannot be removed through this method: promote another
+    /// known location first, or remove the entire game entry explicitly.
+    pub fn remove_secondary_game_location(
+        &self,
+        game_id: &str,
+        path: &str,
+    ) -> Result<bool, AmethysError> {
+        let game_id = validate_game_id(game_id)?;
+        let path = path.trim();
+        if path.is_empty() || path.len() > MAX_GAME_PATH_BYTES || path.contains('\0') {
+            return Err(storage_error("Game location path is invalid."));
+        }
+        let changed = self.connection.execute(
+            "DELETE FROM local_game_locations
+             WHERE game_id = ?1 AND path = ?2 AND is_primary = 0",
+            params![game_id, path],
+        ).map_err(|error| storage_error(format!("Could not remove secondary game location: {error}")))?;
+        Ok(changed != 0)
+    }
+
     /// Removes a game. Returns false when its identifier was not present.
     pub fn remove_game(&self, id: &str) -> Result<bool, AmethysError> {
         let id = validate_game_id(id)?;
@@ -1815,6 +1894,30 @@ mod tests {
                 ("/games/secondary".to_owned(), 0)
             ]
         );
+    }
+
+    #[test]
+    fn promoting_and_removing_secondary_locations_keeps_primary_game_path_consistent() {
+        let database = Database::open(":memory:").expect("database opens");
+        let game = database
+            .add_game_with_platform_id("Example", "Steam", Some("123"), "/games/primary", Some("game.exe"))
+            .expect("game is added");
+        database.add_game_location(&game.id, "/games/secondary-a").expect("add secondary a");
+        database.add_game_location(&game.id, "/games/secondary-b").expect("add secondary b");
+
+        assert!(database.set_primary_game_location(&game.id, "/games/secondary-a").expect("promote secondary"));
+        let refreshed = database.get_game(&game.id).expect("lookup succeeds").expect("game exists");
+        assert_eq!(refreshed.install_path, "/games/secondary-a");
+        assert_eq!(refreshed.id, game.id);
+        assert_eq!(refreshed.platform_id.as_deref(), Some("123"));
+        assert_eq!(refreshed.executable.as_deref(), Some("game.exe"));
+
+        assert!(!database.remove_secondary_game_location(&game.id, "/games/secondary-a").expect("primary cannot be removed"));
+        assert!(database.remove_secondary_game_location(&game.id, "/games/primary").expect("old primary is now secondary"));
+        assert!(!database.set_primary_game_location(&game.id, "/games/missing").expect("missing location is ignored"));
+
+        let locations = database.list_game_locations(&game.id).expect("locations are listed");
+        assert_eq!(locations, vec!["/games/secondary-a", "/games/secondary-b"]);
     }
 
     #[test]
