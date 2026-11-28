@@ -388,11 +388,12 @@ fn parse_games_search_arguments(
     }
 
     let values = &arguments[2..];
-    let json_at_start = values.first().is_some_and(|value| value == "--json");
-    let json_at_end = values.last().is_some_and(|value| value == "--json");
-    if json_at_start && json_at_end {
+    let json_flag_count = values.iter().filter(|value| *value == "--json").count();
+    if json_flag_count > 1 {
         return Err("L'option --json ne doit être indiquée qu'une seule fois.");
     }
+    let json_at_start = values.first().is_some_and(|value| value == "--json");
+    let json_at_end = values.last().is_some_and(|value| value == "--json");
 
     let (query_parts, json) = if json_at_start {
         (&values[1..], true)
@@ -421,11 +422,12 @@ fn parse_catalog_search_arguments(
     }
 
     let values = &arguments[2..];
-    let json_at_start = values.first().is_some_and(|value| value == "--json");
-    let json_at_end = values.last().is_some_and(|value| value == "--json");
-    if json_at_start && json_at_end {
+    let json_flag_count = values.iter().filter(|value| *value == "--json").count();
+    if json_flag_count > 1 {
         return Err("L'option --json ne doit être indiquée qu'une seule fois.");
     }
+    let json_at_start = values.first().is_some_and(|value| value == "--json");
+    let json_at_end = values.last().is_some_and(|value| value == "--json");
 
     let (query_parts, json) = if json_at_start {
         (&values[1..], true)
