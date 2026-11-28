@@ -22,6 +22,234 @@ fn read_bounded_text(path: &Path) -> Option<String> {
     (contents.len() as u64 <= MAX_METADATA_FILE_SIZE).then_some(contents)
 }
 
+/// Finds a non-comment XML element tag, respecting quoted attributes and CDATA.
+fn find_xml_tag(contents: &str, element: &str, closing: bool, from: usize) -> Option<usize> {
+    let bytes = contents.as_bytes();
+    let mut cursor = from;
+    while cursor < bytes.len() {
+        let relative = contents.get(cursor..)?.find('<')?;
+        let start = cursor + relative;
+        if contents.get(start..)?.starts_with("<!--") {
+            cursor = start + contents.get(start..)?.find("-->")? + 3;
+            continue;
+        }
+        if contents.get(start..)?.starts_with("<![CDATA[") {
+            cursor = start + contents.get(start..)?.find("]]>")? + 3;
+            continue;
+        }
+        if contents.get(start..)?.starts_with("<?") || contents.get(start..)?.starts_with("<!") {
+            cursor = find_xml_tag_end(contents, start)? + 1;
+            continue;
+        }
+        let name_start = start + 1 + usize::from(bytes.get(start + 1) == Some(&b'/'));
+        let is_closing = name_start != start + 1;
+        if is_closing == closing {
+            if let Some(name) = contents.get(name_start..).and_then(|tail| tail.split(|ch: char| ch.is_whitespace() || ch == '/' || ch == '>').next()) {
+                if name.eq_ignore_ascii_case(element) {
+                    return Some(start);
+                }
+            }
+        }
+        cursor = find_xml_tag_end(contents, start)? + 1;
+    }
+    None
+}
+
+fn find_xml_tag_end(contents: &str, start: usize) -> Option<usize> {
+    let bytes = contents.as_bytes();
+    let mut quote = None;
+    for (offset, byte) in bytes.iter().enumerate().skip(start + 1) {
+        if let Some(active) = quote {
+            if *byte == active { quote = None; }
+        } else if *byte == b'"' || *byte == b'\'' {
+            quote = Some(*byte);
+        } else if *byte == b'>' {
+            return Some(offset);
+        }
+    }
+    None
+}
+
+fn decode_xml_entities(value: &str) -> String {
+    let mut output = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(index) = rest.find('&') {
+        output.push_str(&rest[..index]);
+        rest = &rest[index..];
+        let Some(end) = rest.find(';') else {
+            output.push_str(rest);
+            return output;
+        };
+        let entity = &rest[1..end];
+        let decoded = match entity {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                u32::from_str_radix(&entity[2..], 16).ok().and_then(char::from_u32)
+            }
+            _ if entity.starts_with('#') => entity[1..].parse::<u32>().ok().and_then(char::from_u32),
+            _ => None,
+        };
+        if let Some(character) = decoded.filter(|ch| {
+            let code = *ch as u32;
+            code == 0x9 || code == 0xA || code == 0xD || (0x20..=0xD7FF).contains(&code)
+                || (0xE000..=0xFFFD).contains(&code) || (0x10000..=0x10FFFF).contains(&code)
+        }) {
+            output.push(character);
+        } else {
+            output.push_str(&rest[..=end]);
+        }
+        rest = &rest[end + 1..];
+    }
+    output.push_str(rest);
+    output
+}
+
+fn xml_element_text(contents: &str, element: &str) -> Option<String> {
+    let mut cursor = 0;
+    while let Some(start) = find_xml_tag(contents, element, false, cursor) {
+        let tag_end = find_xml_tag_end(contents, start)?;
+        if contents.get(start..tag_end)?.trim_end().ends_with('/') {
+            cursor = tag_end + 1;
+            continue;
+        }
+        let content_start = tag_end + 1;
+        let end = find_xml_tag(contents, element, true, content_start)?;
+        let value = contents.get(content_start..end)?.trim();
+        if !value.is_empty() {
+            return Some(decode_xml_entities(value));
+        }
+        cursor = end + 1;
+    }
+    None
+}
+
+fn expand_windows_environment_variables_with(
+    value: &str,
+    mut lookup: impl FnMut(&str) -> Option<String>,
+) -> String {
+    let mut output = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(start) = rest.find('%') {
+        output.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('%') else {
+            output.push_str(&rest[start..]);
+            return output;
+        };
+        let name = &after[..end];
+        if let Some(replacement) = lookup(name) {
+            output.push_str(&replacement);
+        } else {
+            output.push('%');
+            output.push_str(name);
+            output.push('%');
+        }
+        rest = &after[end + 1..];
+    }
+    output.push_str(rest);
+    output
+}
+
+fn expand_windows_environment_variables(value: &str) -> String {
+    expand_windows_environment_variables_with(value, |name| std::env::var(name).ok())
+}
+
+fn parse_ea_library_roots(value: &str) -> Vec<PathBuf> {
+    let mut roots = BTreeSet::new();
+    for raw in value.split(';') {
+        let trimmed = raw.trim().trim_matches('"');
+        if trimmed.is_empty() { continue; }
+        let path = PathBuf::from(trimmed);
+        if is_absolute_metadata_path(&path) { roots.insert(path); }
+    }
+    roots.into_iter().collect()
+}
+
+#[cfg(windows)]
+fn configured_ea_library_roots() -> Vec<PathBuf> {
+    std::env::var("AMETHYS_EA_LIBRARY_ROOTS")
+        .map(|value| parse_ea_library_roots(&value))
+        .unwrap_or_default()
+}
+
+fn ea_game_from_install_path(path: &Path, platform_id: Option<String>) -> Option<DetectedGame> {
+    if !is_existing_absolute_directory(path) { return None; }
+    let metadata_path = path.join("__Installer").join("installerdata.xml");
+    let metadata = read_bounded_text(&metadata_path)?;
+    let title = xml_element_text(&metadata, "gameTitle")
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| path.file_name().and_then(|value| value.to_str()).map(str::to_owned))?;
+    let content_id = xml_element_text(&metadata, "contentID")
+        .or_else(|| xml_element_text(&metadata, "contentIDs"));
+    Some(DetectedGame {
+        platform_id: platform_id.or(content_id),
+        name: title,
+        install_path: path.to_path_buf(),
+        platform: "EA app",
+    })
+}
+
+fn parse_ea_registry_output(contents: &str) -> Vec<DetectedGame> {
+    let prefixes = [
+        r"HKEY_LOCAL_MACHINE\SOFTWARE\EA Games\",
+        r"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\EA Games\",
+    ];
+    let mut current_id: Option<String> = None;
+    let mut games = Vec::new();
+    let mut seen = BTreeSet::new();
+    for line in contents.lines() {
+        let trimmed = line.trim();
+        if trimmed.get(..5).is_some_and(|prefix| prefix.eq_ignore_ascii_case("HKEY_")) {
+            current_id = prefixes.iter().find_map(|prefix| {
+                strip_prefix_ignore_ascii_case(trimmed, prefix).map(str::trim).map(str::to_owned)
+            });
+            continue;
+        }
+        let Some((_, value)) = trimmed.split_once("REG_SZ")
+            .filter(|(name, _)| name.trim().eq_ignore_ascii_case("install dir")) else { continue; };
+        let expanded = expand_windows_environment_variables(value.trim().trim_matches('"'));
+        let path = PathBuf::from(expanded);
+        let Some(game) = ea_game_from_install_path(&path, current_id.clone()) else { continue; };
+        if insert_unique_install_path(&mut seen, &game.install_path) { games.push(game); }
+    }
+    games.sort_by_key(|game| (game.name.to_lowercase(), game.install_path.clone()));
+    games
+}
+
+fn scan_ea_games(roots: &[PathBuf]) -> Vec<DetectedGame> {
+    let mut games = Vec::new();
+    let mut seen = BTreeSet::new();
+    for root in roots {
+        if !is_existing_absolute_directory(root) { continue; }
+        let Ok(entries) = fs::read_dir(root) else { continue; };
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let path = entry.path();
+            if !path.is_dir() { continue; }
+            let game = ea_game_from_install_path(&path, None).or_else(|| {
+                // Incomplete but readable installer metadata still establishes
+                // a known EA installation folder; use its directory name.
+                let metadata = path.join("__Installer").join("installerdata.xml");
+                if read_bounded_text(&metadata).is_some() {
+                    path.file_name().and_then(|name| name.to_str()).map(|name| DetectedGame {
+                        platform_id: None, name: name.to_owned(), install_path: path.clone(), platform: "EA app"
+                    })
+                } else { None }
+            });
+            if let Some(game) = game {
+                if insert_unique_install_path(&mut seen, &game.install_path) { games.push(game); }
+            }
+        }
+    }
+    games.sort_by_key(|game| (game.name.to_lowercase(), game.install_path.clone()));
+    games
+}
+
 /// A game found in Steam's local installation metadata.
 /// Discovery is read-only: it never changes platform files or the game library.
 #[derive(Debug, Clone, PartialEq, Eq)]
