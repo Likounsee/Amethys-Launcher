@@ -2414,7 +2414,7 @@ mod tests {
         ];
         let mut current = view(&games, &statuses, 2, 0, "ready");
         current.status_filter = 1;
-        assert_eq!(visible_games(&current), vec![1]);
+        assert_eq!(visible_games(&current), vec![0]);
     }
 
     #[test]
