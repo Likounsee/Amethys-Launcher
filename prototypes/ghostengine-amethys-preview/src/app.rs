@@ -373,7 +373,7 @@ fn inset(r: Rect, d: u32) -> Rect {
 
 /// Loads the user's persisted desktop preferences. Unknown or malformed values
 /// safely fall back to the default sort order.
-fn load_library_sort(path: &std::path::Path) -> usize {
+fn load_library_preferences(path: &std::path::Path) -> (usize, usize) {
     // On Windows, replacing an existing file with std::fs::rename is not
     // supported. If the process was interrupted between moving the old file
     // aside and installing the new one, restore the last known-good copy.
@@ -382,26 +382,40 @@ fn load_library_sort(path: &std::path::Path) -> usize {
         let _ = std::fs::rename(&backup, path);
     }
     let Ok(contents) = std::fs::read_to_string(path) else {
-        return 0;
+        return (0, 0);
     };
     let mut schema = None;
     let mut sort = None;
+    let mut status_filter = None;
     for line in contents.lines() {
         if let Some(value) = line.strip_prefix("schema=") {
             schema = value.parse::<u32>().ok();
         } else if let Some(value) = line.strip_prefix("library_sort=") {
             sort = value.parse::<usize>().ok();
+        } else if let Some(value) = line.strip_prefix("library_status_filter=") {
+            status_filter = value.parse::<usize>().ok();
         }
     }
-    if schema == Some(1) {
-        sort.filter(|value| *value < 3).unwrap_or(0)
-    } else {
-        0
+    match schema {
+        Some(1) => (sort.filter(|value| *value < 3).unwrap_or(0), 0),
+        Some(2) => (
+            sort.filter(|value| *value < 3).unwrap_or(0),
+            status_filter.filter(|value| *value <= 4).unwrap_or(0),
+        ),
+        _ => (0, 0),
     }
 }
 
+fn load_library_sort(path: &std::path::Path) -> usize {
+    load_library_preferences(path).0
+}
+
 /// Saves preferences through a synced sibling file before replacing the old one.
-fn save_library_sort(path: &std::path::Path, sort: usize) -> std::io::Result<()> {
+fn save_library_preferences(
+    path: &std::path::Path,
+    sort: usize,
+    status_filter: usize,
+) -> std::io::Result<()> {
     use std::io::Write as _;
     let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty())
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "preference path has no parent"))?;
@@ -412,7 +426,11 @@ fn save_library_sort(path: &std::path::Path, sort: usize) -> std::io::Result<()>
         .as_nanos();
     let temporary = path.with_extension(format!("{}-{nonce}.tmp", std::process::id()));
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
-    let contents = format!("schema=1\nlibrary_sort={}\n", sort.min(2));
+    let contents = format!(
+        "schema=2\nlibrary_sort={}\nlibrary_status_filter={}\n",
+        sort.min(2),
+        status_filter.min(4),
+    );
     if let Err(error) = file.write_all(contents.as_bytes()).and_then(|()| file.sync_all()) {
         drop(file);
         let _ = std::fs::remove_file(&temporary);
@@ -446,6 +464,9 @@ fn save_library_sort(path: &std::path::Path, sort: usize) -> std::io::Result<()>
     Ok(())
 }
 
+fn save_library_sort(path: &std::path::Path, sort: usize) -> std::io::Result<()> {
+    save_library_preferences(path, sort, 0)
+}
 
 /// Returns distinct installation paths, keeping the primary location first.
 fn known_install_locations(game: &IpcGameEntry) -> Vec<String> {
@@ -698,9 +719,9 @@ impl App {
             Ok(games) => (games, None),
             Err(error) => (Vec::new(), Some(error)),
         };
-        let library_sort = media_store
-            .map(|store| load_library_sort(&store.root().join(DESKTOP_PREFERENCES_FILE)))
-            .unwrap_or(0);
+        let (library_sort, library_status_filter) = media_store
+            .map(|store| load_library_preferences(&store.root().join(DESKTOP_PREFERENCES_FILE)))
+            .unwrap_or((0, 0));
         let selected_install_locations = games
             .iter()
             .map(|game| {
@@ -729,7 +750,7 @@ impl App {
             page: Page::Library,
             st: State::default(),
             library_sort,
-            library_status_filter: 0,
+            library_status_filter,
             library_limit: PAGE_SIZE,
             keyboard_focus: None,
             games,
@@ -1624,13 +1645,21 @@ impl App {
             Action::LibStatusFilter(i) => {
                 self.library_status_filter = i.min(4);
                 self.library_limit = PAGE_SIZE;
+                if let Some(store) = self.media_store {
+                    let path = store.root().join(DESKTOP_PREFERENCES_FILE);
+                    if let Err(error) = save_library_preferences(&path, self.library_sort, self.library_status_filter) {
+                        self.notify(ToastKind::Error, format!("Filtre de disponibilité non enregistré : {error}"));
+                    }
+                } else {
+                    self.notify(ToastKind::Error, "Stockage des préférences indisponible : le filtre ne sera pas conservé.");
+                }
                 self.render(false);
             }
             Action::SetLibrarySort(i) => {
                 self.library_sort = i % 3;
                 if let Some(store) = self.media_store {
                     let path = store.root().join(DESKTOP_PREFERENCES_FILE);
-                    if let Err(error) = save_library_sort(&path, self.library_sort) {
+                    if let Err(error) = save_library_preferences(&path, self.library_sort, self.library_status_filter) {
                         self.notify(ToastKind::Error, format!("Préférence de tri non enregistrée : {error}"));
                     } else {
                         self.notify(ToastKind::Success, "Ordre de tri enregistré sur cet appareil.");
@@ -2942,11 +2971,24 @@ mod tests {
         let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos();
         let root = std::env::temp_dir().join(format!("amethys-prefs-{}-{nonce}", std::process::id()));
         let path = root.join("launcher-preferences-v1");
-        save_library_sort(&path, 2).expect("preferences save");
-        assert_eq!(load_library_sort(&path), 2);
-        save_library_sort(&path, 1).expect("preferences replacement");
-        assert_eq!(load_library_sort(&path), 1);
+        save_library_preferences(&path, 2, 4).expect("preferences save");
+        assert_eq!(load_library_preferences(&path), (2, 4));
+        save_library_preferences(&path, 1, 2).expect("preferences replacement");
+        assert_eq!(load_library_preferences(&path), (1, 2));
         assert!(!path.with_extension("bak").exists(), "successful replacement cleans up its backup");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn legacy_desktop_preferences_keep_sort_and_default_new_filters() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos();
+        let root = std::env::temp_dir().join(format!("amethys-prefs-v1-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("test directory");
+        let path = root.join("launcher-preferences-v1");
+        std::fs::write(&path, "schema=1\nlibrary_sort=2\n").expect("legacy preferences");
+        assert_eq!(load_library_preferences(&path), (2, 0));
+        save_library_preferences(&path, 2, 4).expect("upgrade preferences");
+        assert_eq!(load_library_preferences(&path), (2, 4));
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -2956,8 +2998,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("amethys-prefs-recovery-{}-{nonce}", std::process::id()));
         std::fs::create_dir_all(&root).expect("test directory");
         let path = root.join("launcher-preferences-v1");
-        std::fs::write(path.with_extension("bak"), "schema=1\nlibrary_sort=2\n").expect("backup");
-        assert_eq!(load_library_sort(&path), 2);
+        std::fs::write(path.with_extension("bak"), "schema=2\nlibrary_sort=2\nlibrary_status_filter=3\n").expect("backup");
+        assert_eq!(load_library_preferences(&path), (2, 3));
         assert!(path.exists(), "the backup is restored to the primary preference path");
         let _ = std::fs::remove_dir_all(root);
     }
