@@ -213,8 +213,12 @@ fn parse_ea_registry_output(contents: &str) -> Vec<DetectedGame> {
             .filter(|(name, _)| name.trim().eq_ignore_ascii_case("install dir")) else { continue; };
         let expanded = expand_windows_environment_variables(value.trim().trim_matches('"'));
         let path = PathBuf::from(expanded);
-        let Some(game) = ea_game_from_install_path(&path, current_id.clone()) else { continue; };
-        if insert_unique_install_path(&mut seen, &game.install_path) { games.push(game); }
+        let Some(game) = ea_game_from_install_path(&path, current_id.clone()) else {
+            continue;
+        };
+        if insert_unique_install_path(&mut seen, &game.install_path) {
+            games.push(game);
+        }
     }
     games.sort_by_key(|game| (game.name.to_lowercase(), game.install_path.clone()));
     games
@@ -267,7 +271,11 @@ fn scan_ea_games_with_report(roots: &[PathBuf]) -> DiscoverySourceScan {
             };
             let title = xml_element_text(&metadata, "gameTitle")
                 .filter(|value| !value.trim().is_empty())
-                .or_else(|| path.file_name().and_then(|name| name.to_str()).map(str::to_owned));
+                .or_else(|| {
+                    path.file_name()
+                        .and_then(|name| name.to_str())
+                        .map(str::to_owned)
+                });
             let Some(name) = title else {
                 issues += 1;
                 continue;
