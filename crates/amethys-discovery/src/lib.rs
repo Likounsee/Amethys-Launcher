@@ -1714,6 +1714,62 @@ pub fn discover_ubisoft_games() -> Vec<DetectedGame> {
     games
 }
 
+/// Builds a truthful Ubisoft source report from the two supported registry views.
+/// Successful views retain their valid games even when the other registry view fails.
+fn ubisoft_scan_from_registry_outputs(outputs: &[Result<String, ()>]) -> DiscoverySourceScan {
+    let mut games = Vec::new();
+    let mut issues = 0usize;
+    let mut successful_sources = 0usize;
+    for output in outputs {
+        match output {
+            Ok(contents) => {
+                successful_sources += 1;
+                games.extend(parse_ubisoft_registry_output(contents));
+            }
+            Err(()) => issues += 1,
+        }
+    }
+
+    let mut seen_paths = BTreeSet::new();
+    games.retain(|game| insert_unique_install_path(&mut seen_paths, &game.install_path));
+    games.sort_by_key(|game| (
+        game.name.to_lowercase(),
+        game.install_path.clone(),
+        game.platform_id.clone(),
+    ));
+
+    DiscoverySourceScan {
+        games,
+        status: if issues > 0 {
+            if successful_sources == 0 { "unavailable" } else { "degraded" }
+        } else if successful_sources == 0 {
+            "unavailable"
+        } else {
+            "completed"
+        },
+        issues,
+    }
+}
+
+/// Reads both Ubisoft Connect registry views and reports inaccessible views.
+#[cfg(windows)]
+fn discover_ubisoft_games_with_report() -> DiscoverySourceScan {
+    const INSTALLS_KEYS: [&str; 2] = [
+        r"HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs",
+        r"HKLM\SOFTWARE\Ubisoft\Launcher\Installs",
+    ];
+    let outputs = INSTALLS_KEYS.map(|key| {
+        std::process::Command::new("reg")
+            .args(["query", key, "/s"])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+            .ok_or(())
+    });
+    ubisoft_scan_from_registry_outputs(&outputs)
+}
+
 /// Finds game folders inside known libraries for launchers without a stable,
 /// documented local manifest format. Only immediate child folders are considered.
 pub fn scan_game_folders(platform: &'static str, roots: &[PathBuf]) -> Vec<DetectedGame> {
@@ -2500,7 +2556,7 @@ pub fn discover_all_games_with_progress(
         ));
         stages.push((
             "Ubisoft Connect".to_owned(),
-            Box::new(|| DiscoverySourceScan::completed(discover_ubisoft_games())),
+            Box::new(discover_ubisoft_games_with_report),
         ));
         if let Some(installs_file) = riot_client_installs_file() {
             stages.push((
@@ -4766,6 +4822,28 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].install_path, ea_install);
         std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn ubisoft_source_report_preserves_successful_registry_view_when_other_view_fails() {
+        let report = super::ubisoft_scan_from_registry_outputs(&[
+            Ok(String::new()),
+            Err(()),
+        ]);
+        assert_eq!(report.status, "degraded");
+        assert_eq!(report.issues, 1);
+        assert!(report.games.is_empty());
+
+        let unavailable = super::ubisoft_scan_from_registry_outputs(&[Err(()), Err(())]);
+        assert_eq!(unavailable.status, "unavailable");
+        assert_eq!(unavailable.issues, 2);
+
+        let completed = super::ubisoft_scan_from_registry_outputs(&[
+            Ok(String::new()),
+            Ok(String::new()),
+        ]);
+        assert_eq!(completed.status, "completed");
+        assert_eq!(completed.issues, 0);
     }
 
     #[test]
