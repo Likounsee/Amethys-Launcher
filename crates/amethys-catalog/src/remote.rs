@@ -232,9 +232,7 @@ fn is_owned_title_variant(catalogue_title: &str, owned_title: &str) -> bool {
     let has_installment_number = shorter
         .iter()
         .any(|token| token.chars().all(|character| character.is_ascii_digit()));
-    has_installment_number
-        && shorter.len() >= 2
-        && shorter.is_subset(longer)
+    has_installment_number && shorter.len() >= 2 && shorter.is_subset(longer)
 }
 
 #[derive(Clone)]
@@ -2692,7 +2690,10 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            results.iter().map(|game| game.amethys_id).collect::<Vec<_>>(),
+            results
+                .iter()
+                .map(|game| game.amethys_id)
+                .collect::<Vec<_>>(),
             vec![3],
             "numbered editions of an owned title are excluded, but a related franchise name is not enough to hide another game",
         );
