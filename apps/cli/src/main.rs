@@ -1546,7 +1546,12 @@ mod tests {
             Ok(Some(("smoke game".into(), true)))
         );
 
-        let plain = vec!["games".into(), "search".into(), "smoke".into(), "game".into()];
+        let plain = vec![
+            "games".into(),
+            "search".into(),
+            "smoke".into(),
+            "game".into(),
+        ];
         assert_eq!(
             super::parse_games_search_arguments(&plain),
             Ok(Some(("smoke game".into(), false)))
