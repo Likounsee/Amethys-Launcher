@@ -109,12 +109,19 @@ impl CoverStore {
 
     /// Validates an image before it is copied into the user's media directory.
     pub fn validate_image(&self, path: &Path) -> Result<(), String> {
-        let ext = path.extension().and_then(|value| value.to_str()).unwrap_or_default();
-        if !matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "bmp") {
+        let ext = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default();
+        if !matches!(
+            ext.to_ascii_lowercase().as_str(),
+            "png" | "jpg" | "jpeg" | "bmp"
+        ) {
             return Err("format non pris en charge (PNG, JPEG ou BMP uniquement)".to_owned());
         }
         let bytes = read_cover_bytes(path)?;
-        let texture = decode_texture(&bytes).map_err(|error| format!("image illisible : {error:?}"))?;
+        let texture =
+            decode_texture(&bytes).map_err(|error| format!("image illisible : {error:?}"))?;
         MipmapChain::new(&texture).map_err(|error| format!("image invalide : {error:?}"))?;
         Ok(())
     }
@@ -127,10 +134,16 @@ impl CoverStore {
 
     /// Removes a user cover and restores the bundled/generated placeholder.
     /// Only the four known cover filenames inside this game's media directory are touched.
-    pub fn reset_library_cover(&mut self, game_id: &str, library_dir: &Path) -> Result<bool, String> {
+    pub fn reset_library_cover(
+        &mut self,
+        game_id: &str,
+        library_dir: &Path,
+    ) -> Result<bool, String> {
         if game_id.is_empty()
             || game_id.len() > 128
-            || !game_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+            || !game_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
         {
             return Err("identifiant de jeu invalide".to_owned());
         }
@@ -139,7 +152,10 @@ impl CoverStore {
         match std::fs::symlink_metadata(&game_dir) {
             Ok(metadata) if metadata.file_type().is_dir() => {}
             Ok(_) => {
-                return Err("le dossier des jaquettes ne doit pas être un lien symbolique ou un fichier".to_owned());
+                return Err(
+                    "le dossier des jaquettes ne doit pas être un lien symbolique ou un fichier"
+                        .to_owned(),
+                );
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
             Err(error) => return Err(format!("{} : {error}", game_dir.display())),
@@ -158,7 +174,10 @@ impl CoverStore {
         if removed {
             self.mips.remove(game_id);
             self.files = self.files.saturating_sub(1);
-            if std::fs::read_dir(&game_dir).map(|mut entries| entries.next().is_none()).unwrap_or(false) {
+            if std::fs::read_dir(&game_dir)
+                .map(|mut entries| entries.next().is_none())
+                .unwrap_or(false)
+            {
                 let _ = std::fs::remove_dir(&game_dir);
             }
         }
@@ -208,7 +227,10 @@ impl CoverStore {
 #[cfg(test)]
 mod tests {
     use super::{slug, CoverStore, MAX_COVER_FILE_BYTES};
-    use std::{fs, time::{SystemTime, UNIX_EPOCH}};
+    use std::{
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
 
     #[test]
     fn title_slug_is_stable() {
@@ -230,14 +252,20 @@ mod tests {
         drop(file);
 
         let store = CoverStore::empty();
-        assert!(store.validate_image(&path).unwrap_err().contains("32 Mio"));
+        assert!(store
+            .validate_image(&path)
+            .unwrap_err()
+            .contains("32 Mio"));
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn reset_library_cover_refuses_a_non_directory_game_path() {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("amethys-cover-file-{}-{nonce}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "amethys-cover-file-{}-{nonce}",
+            std::process::id()
+        ));
         fs::create_dir_all(&root).unwrap();
         let game_path = root.join("3000");
         fs::write(&game_path, b"not a directory").unwrap();
@@ -254,7 +282,10 @@ mod tests {
     fn reset_library_cover_refuses_a_game_directory_symlink() {
         use std::os::unix::fs::symlink;
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("amethys-cover-symlink-{}-{nonce}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "amethys-cover-symlink-{}-{nonce}",
+            std::process::id()
+        ));
         let library = root.join("library");
         let outside = root.join("outside");
         fs::create_dir_all(&library).unwrap();
