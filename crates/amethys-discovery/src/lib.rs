@@ -23,7 +23,6 @@ fn read_bounded_text(path: &Path) -> Option<String> {
 }
 
 /// Finds a non-comment XML element tag, respecting quoted attributes and CDATA.
-#[cfg(any(windows, test))]
 fn find_xml_tag(contents: &str, element: &str, closing: bool, from: usize) -> Option<usize> {
     let bytes = contents.as_bytes();
     let mut cursor = from;
@@ -59,7 +58,6 @@ fn find_xml_tag(contents: &str, element: &str, closing: bool, from: usize) -> Op
     None
 }
 
-#[cfg(any(windows, test))]
 fn find_xml_tag_end(contents: &str, start: usize) -> Option<usize> {
     let bytes = contents.as_bytes();
     let mut quote = None;
@@ -77,7 +75,6 @@ fn find_xml_tag_end(contents: &str, start: usize) -> Option<usize> {
     None
 }
 
-#[cfg(any(windows, test))]
 fn decode_xml_entities(value: &str) -> String {
     let mut output = String::with_capacity(value.len());
     let mut rest = value;
@@ -2439,7 +2436,6 @@ pub fn battlenet_product_database() -> Option<PathBuf> {
 ///
 /// The decoder is intentionally bounded by the source slice and rejects malformed
 /// tags, overflowing lengths, unsupported wire types, and truncated values.
-#[cfg(any(windows, test))]
 fn protobuf_length_delimited_fields(bytes: &[u8], wanted: u32) -> Option<Vec<&[u8]>> {
     let mut offset = 0usize;
     let mut values = Vec::new();
@@ -2480,7 +2476,6 @@ fn protobuf_length_delimited_fields(bytes: &[u8], wanted: u32) -> Option<Vec<&[u
     Some(values)
 }
 
-#[cfg(any(windows, test))]
 fn protobuf_varint_field(bytes: &[u8], wanted: u32) -> Option<u64> {
     let mut offset = 0usize;
     let mut found = None;
@@ -2516,7 +2511,6 @@ fn protobuf_varint_field(bytes: &[u8], wanted: u32) -> Option<u64> {
     found
 }
 
-#[cfg(any(windows, test))]
 fn protobuf_varint(bytes: &[u8]) -> Option<(u64, usize)> {
     let mut value = 0u64;
     for (index, byte) in bytes.iter().copied().take(10).enumerate() {
