@@ -1652,8 +1652,7 @@ mod tests {
         PathCheck, build_catalog_promotions_report, build_catalog_search_report,
         build_games_list_report, build_games_search_report, format_catalog_price, inspect_path,
         parse_arguments, parse_catalog_promotions_arguments, parse_catalog_search_arguments,
-        parse_command, resolve_launch_executable,
-        same_install_location, status_label,
+        parse_command, resolve_launch_executable, same_install_location, status_label,
     };
     use amethys_ipc::{IpcCommand, IpcCoreStatus};
 
@@ -1916,7 +1915,12 @@ mod tests {
             Ok(Some(("clair obscur".into(), true)))
         );
 
-        let plain = vec!["catalog".into(), "search".into(), "clair".into(), "obscur".into()];
+        let plain = vec![
+            "catalog".into(),
+            "search".into(),
+            "clair".into(),
+            "obscur".into(),
+        ];
         assert_eq!(
             parse_catalog_search_arguments(&plain),
             Ok(Some(("clair obscur".into(), false)))
@@ -1969,10 +1973,7 @@ mod tests {
         assert_eq!(report["total_results"], 1);
         assert_eq!(report["games"][0]["amethys_id"], 1001);
         assert_eq!(report["games"][0]["genres"][0], "RPG");
-        assert_eq!(
-            report["games"][0]["slug"],
-            "clair-obscur-expedition-33"
-        );
+        assert_eq!(report["games"][0]["slug"], "clair-obscur-expedition-33");
     }
 
     #[test]
