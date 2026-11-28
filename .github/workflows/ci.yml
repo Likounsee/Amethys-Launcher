@@ -66,6 +66,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "CLI status request failed." }
             & "$PWD/target/release/amethysctl.exe" games
             if ($LASTEXITCODE -ne 0) { throw "CLI game-list request failed." }
+            $emptyList = & "$PWD/target/release/amethysctl.exe" games list --json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $emptyList.schema_version -ne 1 -or $emptyList.read_only -ne $true -or $emptyList.total_games -ne 0 -or $emptyList.games.Count -ne 0) {
+              throw "CLI JSON game list did not return the expected empty read-only schema."
+            }
             & "$PWD/target/release/amethysctl.exe" games verify
             if ($LASTEXITCODE -ne 0) { throw "CLI game verification failed for an empty library." }
             $verify = & "$PWD/target/release/amethysctl.exe" games verify --json | ConvertFrom-Json
@@ -109,6 +113,14 @@ jobs:
             if ($LASTEXITCODE -ne 0 -or ($search -join " ") -notmatch "Smoke Game") { throw "CLI game search failed." }
             & "$PWD/target/release/amethysctl.exe" games list --platform CI
             if ($LASTEXITCODE -ne 0) { throw "CLI platform-filtered game list failed." }
+            $populatedList = & "$PWD/target/release/amethysctl.exe" games list --json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $populatedList.total_games -ne 1 -or $populatedList.games[0].name -ne "Smoke Game" -or $populatedList.games[0].install_path -ne $installDir) {
+              throw "CLI JSON game list did not return the registered installation."
+            }
+            $filteredList = & "$PWD/target/release/amethysctl.exe" games list --platform CI --json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $filteredList.total_games -ne 1 -or $filteredList.games[0].platform -ne "CI") {
+              throw "CLI JSON platform-filtered game list failed."
+            }
             $populatedVerify = & "$PWD/target/release/amethysctl.exe" games verify --json | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0 -or $populatedVerify.total_games -ne 1 -or $populatedVerify.healthy -ne 1 -or $populatedVerify.games[0].executable_status -ne "available" -or $populatedVerify.launch_ready -ne 1 -or $populatedVerify.games[0].launch_ready -ne $true) {
               throw "CLI verification did not recognize the healthy smoke-test installation."
@@ -155,6 +167,8 @@ jobs:
           fi
           target/release/amethysctl status
           target/release/amethysctl games
+          empty_list_json="$(target/release/amethysctl games list --json)"
+          printf '%s' "$empty_list_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["schema_version"] == 1 and d["read_only"] is True and d["total_games"] == 0 and d["games"] == []'
           target/release/amethysctl games verify
           verify_json="$(target/release/amethysctl games verify --json)"
           printf '%s' "$verify_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["schema_version"] == 5 and d["read_only"] is True and d["total_games"] == 0 and d["issues"] == 0 and d["launch_ready"] == 0'
@@ -187,6 +201,10 @@ jobs:
           search_output="$(target/release/amethysctl games search "smoke game")"
           printf '%s' "$search_output" | grep -q "Smoke Game"
           target/release/amethysctl games list --platform CI
+          populated_list_json="$(target/release/amethysctl games list --json)"
+          printf '%s' "$populated_list_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["schema_version"] == 1 and d["read_only"] is True and d["total_games"] == 1 and d["games"][0]["name"] == "Smoke Game"'
+          filtered_list_json="$(target/release/amethysctl games list --platform CI --json)"
+          printf '%s' "$filtered_list_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["total_games"] == 1 and d["games"][0]["platform"] == "CI"'
           populated_verify="$(target/release/amethysctl games verify --json)"
           printf '%s' "$populated_verify" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["total_games"] == 1 and d["healthy"] == 1 and d["games"][0]["executable_status"] == "available" and d["launch_ready"] == 1 and d["games"][0]["launch_ready"] is True'
           target/release/amethysctl games remove "$game_id"
