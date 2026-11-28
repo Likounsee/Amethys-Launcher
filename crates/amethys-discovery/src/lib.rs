@@ -2630,21 +2630,27 @@ pub fn discover_all_games_with_progress(
         if let Some(installs_file) = riot_client_installs_file() {
             stages.push((
                 "Riot Games".to_owned(),
-                Box::new(move || DiscoverySourceScan::completed(scan_riot_client_installs(&installs_file))),
+                Box::new(move || {
+                    DiscoverySourceScan::completed(scan_riot_client_installs(&installs_file))
+                }),
             ));
         }
         if let Some(program_data) = std::env::var_os("ProgramData").map(PathBuf::from) {
             stages.push((
                 "Riot Games · product settings".to_owned(),
-                Box::new(move || DiscoverySourceScan::completed(
-                    scan_riot_product_settings(&program_data.join("Riot Games/Metadata"))
-                )),
+                Box::new(move || {
+                    DiscoverySourceScan::completed(scan_riot_product_settings(
+                        &program_data.join("Riot Games/Metadata"),
+                    ))
+                }),
             ));
         }
         if let Some(database) = battlenet_product_database() {
             stages.push((
                 "Battle.net".to_owned(),
-                Box::new(move || DiscoverySourceScan::completed(scan_battlenet_product_db(&database))),
+                Box::new(move || {
+                    DiscoverySourceScan::completed(scan_battlenet_product_db(&database))
+                }),
             ));
         }
         stages.push((
