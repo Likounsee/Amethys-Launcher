@@ -826,38 +826,73 @@ fn configured_executable_is_usable(install_path: &str, executable: &str) -> bool
     })
 }
 
+/// Checks a saved executable against every registered installation.
+///
+/// Absolute paths from the primary installation are translated to the same
+/// relative path in each secondary installation before validation.
+fn configured_executable_is_usable_in_locations(
+    locations: &[String],
+    executable: &str,
+) -> bool {
+    let configured = std::path::Path::new(executable);
+    let absolute = configured.is_absolute();
+    locations.iter().any(|location| {
+        let candidate = if absolute {
+            locations
+                .iter()
+                .find_map(|known| configured.strip_prefix(std::path::Path::new(known)).ok())
+                .map(|relative| relative.to_string_lossy().into_owned())
+                .unwrap_or_else(|| executable.to_owned())
+        } else {
+            executable.to_owned()
+        };
+        configured_executable_is_usable(location, &candidate)
+    })
+}
+
 /// Retries executable discovery for every library entry with a missing or unusable path.
 ///
 /// The filesystem scan runs on Tokio's blocking pool and never holds the
 /// database mutex. Successful results are persisted only if the entry is
-/// still present and still has the same missing or stale path when the scan completes.
+/// still present, its previous executable is unchanged, and the scanned
+/// installation is still registered when the result is committed.
 async fn resolve_missing_game_executables_on_startup(database: Arc<Mutex<Database>>) {
     let missing_games = {
         let database = database.lock().await;
-        match database.list_games() {
-            Ok(games) => games
-                .into_iter()
-                .filter(|game| {
-                    game.executable.as_deref().is_none_or(|executable| {
-                        !configured_executable_is_usable(&game.install_path, executable)
-                    })
-                })
-                .map(|game| {
-                    (
-                        game.id,
-                        game.name,
-                        game.platform,
-                        game.platform_id,
-                        game.install_path,
-                        game.executable,
-                    )
-                })
-                .collect::<Vec<_>>(),
+        let games = match database.list_games() {
+            Ok(games) => games,
             Err(error) => {
                 tracing::warn!(%error, "Unable to list games for startup executable discovery");
                 return;
             }
+        };
+        let mut candidates = Vec::new();
+        for game in games {
+            let mut locations = match database.list_game_locations(&game.id) {
+                Ok(locations) => locations,
+                Err(error) => {
+                    tracing::warn!(game_id = %game.id, %error, "Unable to list game installation locations");
+                    continue;
+                }
+            };
+            if !locations.iter().any(|path| same_install_path(path, &game.install_path)) {
+                locations.insert(0, game.install_path.clone());
+            }
+            if game.executable.as_deref().is_some_and(|executable| {
+                configured_executable_is_usable_in_locations(&locations, executable)
+            }) {
+                continue;
+            }
+            candidates.push((
+                game.id,
+                game.name,
+                game.platform,
+                game.platform_id,
+                locations,
+                game.executable,
+            ));
         }
+        candidates
     };
 
     if missing_games.is_empty() {
@@ -873,28 +908,30 @@ async fn resolve_missing_game_executables_on_startup(database: Arc<Mutex<Databas
     let scanned = tokio::task::spawn_blocking(move || {
         missing_games
             .into_iter()
-            .filter_map(
-                |(id, name, platform, platform_id, install_path, previous_executable)| {
+            .filter_map(|(id, name, platform, platform_id, locations, previous_executable)| {
+                for install_path in &locations {
                     let Some(executable) = amethys_discovery::resolve_game_executable_for(
                         &platform,
                         platform_id.as_deref(),
-                        std::path::Path::new(&install_path),
+                        std::path::Path::new(install_path),
                         &name,
                     ) else {
-                        tracing::debug!(
-                            game = %name,
-                            install_path = %install_path,
-                            "No unambiguous executable candidate found for game"
-                        );
-                        return None;
+                        continue;
                     };
-                    Some((
+                    return Some((
                         id,
                         previous_executable,
+                        install_path.clone(),
                         executable.to_string_lossy().into_owned(),
-                    ))
-                },
-            )
+                    ));
+                }
+                tracing::debug!(
+                    game = %name,
+                    locations = locations.len(),
+                    "No unambiguous executable candidate found in any registered installation"
+                );
+                None
+            })
             .collect::<Vec<_>>()
     })
     .await;
@@ -908,10 +945,25 @@ async fn resolve_missing_game_executables_on_startup(database: Arc<Mutex<Databas
     };
 
     let mut saved = 0usize;
-    for (id, previous_executable, executable) in resolved {
+    for (id, previous_executable, scanned_installation, executable) in resolved {
         let database = database.lock().await;
         match database.get_game(&id) {
             Ok(Some(game)) if game.executable == previous_executable => {
+                let still_registered = database
+                    .list_game_locations(&id)
+                    .is_ok_and(|locations| {
+                        locations.iter().any(|path| same_install_path(path, &scanned_installation))
+                    });
+                if !still_registered
+                    || !configured_executable_is_usable(&scanned_installation, &executable)
+                {
+                    tracing::debug!(
+                        game_id = %id,
+                        install_path = %scanned_installation,
+                        "Discarding executable discovery result for a changed installation"
+                    );
+                    continue;
+                }
                 match database.set_game_executable(&id, &executable) {
                     Ok(Some(_)) => saved += 1,
                     Ok(None) => {
@@ -1180,6 +1232,44 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn startup_executable_validation_recognizes_secondary_installation_copies() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-agent-secondary-executable-{}-{nonce}",
+            std::process::id()
+        ));
+        let primary = root.join("primary");
+        let secondary = root.join("secondary");
+        std::fs::create_dir_all(primary.join("bin")).expect("create primary");
+        std::fs::create_dir_all(secondary.join("bin")).expect("create secondary");
+        let executable = secondary.join("bin/game");
+        std::fs::write(&executable, b"fixture").expect("write executable");
+        let mut permissions = std::fs::metadata(&executable)
+            .expect("executable metadata")
+            .permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&executable, permissions).expect("set execute permissions");
+
+        let locations = vec![
+            primary.to_string_lossy().into_owned(),
+            secondary.to_string_lossy().into_owned(),
+        ];
+        let configured_from_primary = primary.join("bin/game").to_string_lossy().into_owned();
+        assert!(
+            super::configured_executable_is_usable_in_locations(&locations, &configured_from_primary),
+            "an executable saved under the primary path should resolve to the same relative path in a secondary copy",
+        );
+
+        std::fs::remove_dir_all(root).expect("remove fixture");
+    }
+
     #[cfg(unix)]
     #[test]
     fn startup_executable_validation_rejects_files_without_execute_permissions() {
