@@ -258,15 +258,6 @@ pub(super) fn discover_xbox_games_with_report() -> DiscoverySourceScan {
     scan_xbox_game_roots_with_report(&roots)
 }
 
-#[cfg(not(windows))]
-pub fn discover_xbox_games_with_report() -> DiscoverySourceScan {
-    DiscoverySourceScan {
-        games: Vec::new(),
-        status: "unavailable",
-        issues: 0,
-    }
-}
-
 #[cfg(windows)]
 pub fn discover_xbox_games() -> Vec<DetectedGame> {
     discover_xbox_games_with_report().games

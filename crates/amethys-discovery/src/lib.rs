@@ -23,6 +23,7 @@ fn read_bounded_text(path: &Path) -> Option<String> {
 }
 
 /// Finds a non-comment XML element tag, respecting quoted attributes and CDATA.
+#[cfg(any(windows, test))]
 fn find_xml_tag(contents: &str, element: &str, closing: bool, from: usize) -> Option<usize> {
     let bytes = contents.as_bytes();
     let mut cursor = from;
@@ -58,6 +59,7 @@ fn find_xml_tag(contents: &str, element: &str, closing: bool, from: usize) -> Op
     None
 }
 
+#[cfg(any(windows, test))]
 fn find_xml_tag_end(contents: &str, start: usize) -> Option<usize> {
     let bytes = contents.as_bytes();
     let mut quote = None;
@@ -75,6 +77,7 @@ fn find_xml_tag_end(contents: &str, start: usize) -> Option<usize> {
     None
 }
 
+#[cfg(any(windows, test))]
 fn decode_xml_entities(value: &str) -> String {
     let mut output = String::with_capacity(value.len());
     let mut rest = value;
@@ -121,6 +124,7 @@ fn decode_xml_entities(value: &str) -> String {
     output
 }
 
+#[cfg(any(windows, test))]
 fn xml_element_text(contents: &str, element: &str) -> Option<String> {
     let mut cursor = 0;
     while let Some(start) = find_xml_tag(contents, element, false, cursor) {
@@ -171,6 +175,7 @@ fn expand_windows_environment_variables(value: &str) -> String {
     expand_windows_environment_variables_with(value, |name| std::env::var(name).ok())
 }
 
+#[cfg(any(windows, test))]
 fn parse_ea_library_roots(value: &str) -> Vec<PathBuf> {
     let mut roots = BTreeSet::new();
     for raw in value.split(';') {
@@ -193,6 +198,7 @@ fn configured_ea_library_roots() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+#[cfg(test)]
 fn ea_game_from_install_path(path: &Path, platform_id: Option<String>) -> Option<DetectedGame> {
     if !is_existing_absolute_directory(path) {
         return None;
@@ -216,6 +222,7 @@ fn ea_game_from_install_path(path: &Path, platform_id: Option<String>) -> Option
     })
 }
 
+#[cfg(test)]
 fn parse_ea_registry_output(contents: &str) -> Vec<DetectedGame> {
     let prefixes = [
         r"HKEY_LOCAL_MACHINE\SOFTWARE\EA Games\",
@@ -256,10 +263,12 @@ fn parse_ea_registry_output(contents: &str) -> Vec<DetectedGame> {
     games
 }
 
+#[cfg(test)]
 fn scan_ea_games(roots: &[PathBuf]) -> Vec<DetectedGame> {
     scan_ea_games_with_report(roots).games
 }
 
+#[cfg(any(windows, test))]
 fn scan_ea_games_with_report(roots: &[PathBuf]) -> DiscoverySourceScan {
     let mut games = Vec::new();
     let mut seen = BTreeSet::new();
@@ -606,8 +615,6 @@ fn scan_steam_with_report(libraries: &[PathBuf]) -> DiscoverySourceScan {
             }
             let install_path = manifests.join("common").join(install_dir);
             if !install_path.is_dir() {
-                issues += 1;
-            } else if app_id.trim().is_empty() || name.trim().is_empty() {
                 issues += 1;
             }
         }
@@ -2032,6 +2039,7 @@ pub fn discover_ubisoft_games() -> Vec<DetectedGame> {
 
 /// Builds a truthful Ubisoft source report from the two supported registry views.
 /// Successful views retain their valid games even when the other registry view fails.
+#[cfg(any(windows, test))]
 fn ubisoft_scan_from_registry_outputs(outputs: &[Result<String, ()>]) -> DiscoverySourceScan {
     let mut games = Vec::new();
     let mut issues = 0usize;
@@ -2270,6 +2278,7 @@ pub fn scan_battlenet_product_db(database: &Path) -> Vec<DetectedGame> {
 }
 
 /// Validates the Battle.net Agent database container and reports its health.
+#[cfg(any(windows, test))]
 fn scan_battlenet_product_db_with_report(database: &Path) -> DiscoverySourceScan {
     const MAX_DATABASE_SIZE: u64 = 16 * 1024 * 1024;
     let metadata = match fs::metadata(database) {
@@ -2430,6 +2439,7 @@ pub fn battlenet_product_database() -> Option<PathBuf> {
 ///
 /// The decoder is intentionally bounded by the source slice and rejects malformed
 /// tags, overflowing lengths, unsupported wire types, and truncated values.
+#[cfg(any(windows, test))]
 fn protobuf_length_delimited_fields(bytes: &[u8], wanted: u32) -> Option<Vec<&[u8]>> {
     let mut offset = 0usize;
     let mut values = Vec::new();
@@ -2470,6 +2480,7 @@ fn protobuf_length_delimited_fields(bytes: &[u8], wanted: u32) -> Option<Vec<&[u
     Some(values)
 }
 
+#[cfg(any(windows, test))]
 fn protobuf_varint_field(bytes: &[u8], wanted: u32) -> Option<u64> {
     let mut offset = 0usize;
     let mut found = None;
@@ -2505,6 +2516,7 @@ fn protobuf_varint_field(bytes: &[u8], wanted: u32) -> Option<u64> {
     found
 }
 
+#[cfg(any(windows, test))]
 fn protobuf_varint(bytes: &[u8]) -> Option<(u64, usize)> {
     let mut value = 0u64;
     for (index, byte) in bytes.iter().copied().take(10).enumerate() {
@@ -2520,7 +2532,8 @@ fn protobuf_varint(bytes: &[u8]) -> Option<(u64, usize)> {
 }
 
 /// Scans Riot Client installation metadata for installed Riot games.
-pub fn scan_riot_client_installs_with_report(installs_json: &Path) -> DiscoverySourceScan {
+#[cfg(any(windows, test))]
+pub(crate) fn scan_riot_client_installs_with_report(installs_json: &Path) -> DiscoverySourceScan {
     let Some(contents) = read_bounded_text(installs_json) else {
         return DiscoverySourceScan {
             games: Vec::new(),
@@ -2789,7 +2802,8 @@ pub struct DiscoverySourceReport {
     pub issues: usize,
 }
 
-struct DiscoverySourceScan {
+#[derive(Debug)]
+pub(crate) struct DiscoverySourceScan {
     games: Vec<DetectedGame>,
     status: &'static str,
     issues: usize,
