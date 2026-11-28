@@ -18,7 +18,7 @@ COMMANDES:
     games list --platform <nom>       Filtre la bibliothèque par plateforme
     games list [--json]                Exporte la bibliothèque au format JSON versionné
     games list --platform <nom> --json Exporte un filtre de plateforme au format JSON
-    games search <terme>              Recherche dans la bibliothèque Amethys
+    games search <terme> [--json]     Recherche dans la bibliothèque Amethys
     games scan [--verbose|--json]      Détecte les jeux sans les importer
     games import <appid>              Importe un jeu Steam par son App ID
     games import <plateforme> <id>    Importe un jeu détecté par plateforme et ID
@@ -376,6 +376,39 @@ fn search_saved_games<'a>(
         .iter()
         .filter(|game| amethys_ipc::game_matches_search_query(game, query))
         .collect()
+}
+
+fn build_games_search_report(
+    games: &[&amethys_ipc::IpcGameEntry],
+    query: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "schema_version": 1,
+        "read_only": true,
+        "query": query,
+        "total_results": games.len(),
+        "games": games,
+    })
+}
+
+fn print_games_search_json(
+    games: &[&amethys_ipc::IpcGameEntry],
+    query: &str,
+) -> Result<(), Box<dyn Error>> {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&build_games_search_report(games, query))?
+    );
+    Ok(())
+}
+
+async fn search_library_json(query: &str) -> Result<(), Box<dyn Error>> {
+    if query.trim().is_empty() {
+        return Err("Indique un terme à rechercher : amethysctl games search <terme> --json.".into());
+    }
+    let games = load_saved_games().await?;
+    let matches = search_saved_games(&games, query);
+    print_games_search_json(&matches, query.trim())
 }
 
 async fn search_library(query: &str) -> Result<(), Box<dyn Error>> {
@@ -1088,6 +1121,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
     {
         return Err("Indique une plateforme : amethysctl games list --platform <nom>.".into());
     }
+    if arguments.len() >= 4
+        && arguments[0] == "games"
+        && arguments[1] == "search"
+        && arguments.last().is_some_and(|argument| argument == "--json")
+    {
+        return search_library_json(&arguments[2..arguments.len() - 1].join(" ")).await;
+    }
     if arguments.len() >= 2 && arguments[0] == "games" && arguments[1] == "search" {
         return search_library(&arguments[2..].join(" ")).await;
     }
@@ -1367,8 +1407,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        PathCheck, build_games_list_report, format_catalog_price, inspect_path, parse_arguments,
-        parse_command, resolve_launch_executable, same_install_location, status_label,
+        PathCheck, build_games_list_report, build_games_search_report, format_catalog_price,
+        inspect_path, parse_arguments, parse_command, resolve_launch_executable,
+        same_install_location, status_label,
     };
     use amethys_ipc::{IpcCommand, IpcCoreStatus};
 
@@ -1406,6 +1447,40 @@ mod tests {
         assert_eq!(report["schema_version"], 1);
         assert_eq!(report["read_only"], true);
         assert_eq!(report["total_games"], 0);
+        assert_eq!(report["games"].as_array().map(Vec::len), Some(0));
+    }
+
+    #[test]
+    fn games_search_json_report_is_versioned_read_only_and_preserves_query_and_results() {
+        let game = amethys_ipc::IpcGameEntry {
+            id: "local-game-1".to_owned(),
+            name: "Example Game".to_owned(),
+            platform: "Steam".to_owned(),
+            platform_id: Some("570".to_owned()),
+            catalogue_game_id: Some("42".to_owned()),
+            catalogue_metadata: None,
+            install_path: "/games/example".to_owned(),
+            install_locations: vec!["/games/example-copy".to_owned()],
+            executable: Some("bin/game".to_owned()),
+        };
+        let matches = vec![&game];
+
+        let report = build_games_search_report(&matches, "example game");
+        assert_eq!(report["schema_version"], 1);
+        assert_eq!(report["read_only"], true);
+        assert_eq!(report["query"], "example game");
+        assert_eq!(report["total_results"], 1);
+        assert_eq!(report["games"][0]["id"], "local-game-1");
+        assert_eq!(report["games"][0]["install_locations"][0], "/games/example-copy");
+    }
+
+    #[test]
+    fn games_search_json_report_handles_no_matches() {
+        let report = build_games_search_report(&[], "missing");
+        assert_eq!(report["schema_version"], 1);
+        assert_eq!(report["read_only"], true);
+        assert_eq!(report["query"], "missing");
+        assert_eq!(report["total_results"], 0);
         assert_eq!(report["games"].as_array().map(Vec::len), Some(0));
     }
 
