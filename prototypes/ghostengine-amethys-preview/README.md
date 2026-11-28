@@ -84,4 +84,4 @@ Create a portable Windows x64 package from the repository root with:
 powershell -ExecutionPolicy Bypass -File scripts/package-desktop-windows.ps1
 ```
 
-The script builds the desktop launcher, Core agent and `amethysctl` CLI, stages the fonts/covers beside the launcher and creates `dist/Amethys-Windows-x64.zip`. The GUI can detect and import installations covered by the discovery service. This is a portable ZIP, not an MSI installer. The prototype has not yet been built or run on the user's PC. Its fixed 1600×900 page layout is still a limitation; responsive layout is a follow-up task.
+The script builds the desktop launcher, Core agent and `amethysctl` CLI, stages the fonts/covers beside the launcher and creates `dist/Amethys-Windows-x64.zip`. The GUI can detect and import installations covered by the discovery service. This is a portable ZIP, not an MSI installer. The layout adapts to the actual window size; CI captures smoke-test snapshots at 360×420, 1920×1080 and 3840×2160. Automated layout coverage does not replace manual validation on the user's PC.
