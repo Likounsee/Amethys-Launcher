@@ -2840,6 +2840,26 @@ pub struct DiscoveryOutcome {
 /// filesystem/database operation.
 type DiscoveryStage = (String, Box<dyn FnOnce() -> DiscoverySourceScan>);
 
+fn finalize_discovery_games(mut games: Vec<DetectedGame>) -> Vec<DetectedGame> {
+    games.sort_by_key(|game| {
+        (
+            game.platform,
+            game.name.to_lowercase(),
+            game.install_path.clone(),
+            game.platform_id.clone(),
+        )
+    });
+    let mut seen_installations = BTreeSet::new();
+    games.retain(|game| {
+        insert_unique_platform_install_path(
+            &mut seen_installations,
+            game.platform,
+            &game.install_path,
+        )
+    });
+    games
+}
+
 fn run_discovery_stages(
     stages: Vec<DiscoveryStage>,
     cancel: &std::sync::atomic::AtomicBool,
@@ -2848,16 +2868,12 @@ fn run_discovery_stages(
     let total = stages.len();
     let mut games = Vec::new();
     let mut sources = Vec::with_capacity(total);
+    let mut cancelled = false;
 
     for (index, (source, scan)) in stages.into_iter().enumerate() {
         if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-            return DiscoveryOutcome {
-                games,
-                cancelled: true,
-                completed_sources: sources.len(),
-                total_sources: total,
-                sources,
-            };
+            cancelled = true;
+            break;
         }
 
         let result = scan();
@@ -2877,26 +2893,9 @@ fn run_discovery_stages(
         });
     }
 
-    games.sort_by_key(|game| {
-        (
-            game.platform,
-            game.name.to_lowercase(),
-            game.install_path.clone(),
-            game.platform_id.clone(),
-        )
-    });
-    let mut seen_installations = BTreeSet::new();
-    games.retain(|game| {
-        insert_unique_platform_install_path(
-            &mut seen_installations,
-            game.platform,
-            &game.install_path,
-        )
-    });
-
     DiscoveryOutcome {
-        games,
-        cancelled: false,
+        games: finalize_discovery_games(games),
+        cancelled,
         completed_sources: sources.len(),
         total_sources: total,
         sources,
@@ -3420,6 +3419,57 @@ mod tests {
         assert_eq!(outcome.sources.len(), 1);
         assert_eq!(outcome.sources[0].source, "Available source");
         assert_eq!(outcome.sources[0].found, 1);
+    }
+
+    #[test]
+    fn cancelled_discovery_still_sorts_and_deduplicates_partial_results() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let cancel = AtomicBool::new(false);
+        let stages: Vec<super::DiscoveryStage> = vec![
+            (
+                "Partial source".to_owned(),
+                Box::new(|| {
+                    super::DiscoverySourceScan::completed(vec![
+                        super::DetectedGame {
+                            platform_id: Some("z".to_owned()),
+                            name: "Zulu".to_owned(),
+                            install_path: std::path::PathBuf::from("/games/zulu"),
+                            platform: "Test Store",
+                        },
+                        super::DetectedGame {
+                            platform_id: Some("duplicate".to_owned()),
+                            name: "Alpha duplicate".to_owned(),
+                            install_path: std::path::PathBuf::from("/games/alpha"),
+                            platform: "Test Store",
+                        },
+                        super::DetectedGame {
+                            platform_id: Some("a".to_owned()),
+                            name: "Alpha".to_owned(),
+                            install_path: std::path::PathBuf::from("/games/alpha"),
+                            platform: "Test Store",
+                        },
+                    ])
+                }),
+            ),
+            (
+                "Not reached".to_owned(),
+                Box::new(|| super::DiscoverySourceScan::completed(Vec::new())),
+            ),
+        ];
+
+        let outcome = super::run_discovery_stages(stages, &cancel, |_| {
+            cancel.store(true, Ordering::Relaxed);
+        });
+
+        assert!(outcome.cancelled);
+        assert_eq!(
+            outcome.games.iter().map(|game| game.name.as_str()).collect::<Vec<_>>(),
+            vec!["Alpha", "Zulu"],
+            "partial results must use the same deterministic ordering and path deduplication as complete scans",
+        );
+        assert_eq!(outcome.completed_sources, 1);
+        assert_eq!(outcome.total_sources, 2);
     }
 
     #[test]
