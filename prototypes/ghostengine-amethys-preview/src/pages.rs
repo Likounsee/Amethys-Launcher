@@ -527,12 +527,14 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
     let (mx, mw) = (lay.mx, lay.mw);
     let compact = lay.compact();
     let games = view.games;
-    let selected_statuses = games.iter().map(|game| {
-        let selected = view.selected_install_paths.get(&game.id).map(String::as_str).unwrap_or(&game.install_path);
-        crate::status::status_for_installation(game, selected)
-    }).collect::<Vec<_>>();
-    let ready = selected_statuses.iter().filter(|s| s.kind == StatusKind::Ready).count();
-    let visible = visible_games_with_statuses(view, &selected_statuses);
+    // The App refreshes these filesystem-backed statuses when library data or
+    // the selected installation changes. Rendering must remain filesystem-free.
+    let ready = view
+        .statuses
+        .iter()
+        .filter(|status| status.kind == StatusKind::Ready)
+        .count();
+    let visible = visible_games_with_statuses(view, view.statuses);
 
     // ---- header
     p.text(mx, 28, 42, "Bibliothèque", 34.0, W::Disp, TXT);
