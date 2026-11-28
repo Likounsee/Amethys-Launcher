@@ -92,8 +92,8 @@ async fn request_core(command: IpcCommand) -> Result<amethys_ipc::IpcResponse, B
 /// Formats a price from the currency's minor unit without converting currencies.
 fn format_catalog_price(minor: u64, currency: &str) -> String {
     let decimals = match currency {
-        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG"
-        | "RWF" | "UGX" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
+        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX"
+        | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
         "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
         _ => 2,
     };
@@ -1224,21 +1224,23 @@ async fn main() -> Result<(), Box<dyn Error>> {
             if !game.promotions.is_empty() {
                 println!("\nPromotions vérifiées :");
                 for promotion in &game.promotions {
-                    let current = format_catalog_price(
-                        promotion.current_price_minor,
-                        &promotion.currency,
-                    );
-                    let regular = format_catalog_price(
-                        promotion.regular_price_minor,
-                        &promotion.currency,
-                    );
+                    let current =
+                        format_catalog_price(promotion.current_price_minor, &promotion.currency);
+                    let regular =
+                        format_catalog_price(promotion.regular_price_minor, &promotion.currency);
                     println!(
                         "- {} : {} au lieu de {} (jusqu'au {}, vérifié {})\\n  {}",
                         promotion.store,
                         current,
                         regular,
-                        promotion.valid_until.get(..10).unwrap_or(&promotion.valid_until),
-                        promotion.checked_at.get(..10).unwrap_or(&promotion.checked_at),
+                        promotion
+                            .valid_until
+                            .get(..10)
+                            .unwrap_or(&promotion.valid_until),
+                        promotion
+                            .checked_at
+                            .get(..10)
+                            .unwrap_or(&promotion.checked_at),
                         promotion.source_url,
                     );
                 }
@@ -1280,8 +1282,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         );
                         println!(
                             "  Valable jusqu'au {} · vérifié {}",
-                            promotion.valid_until.get(..10).unwrap_or(&promotion.valid_until),
-                            promotion.checked_at.get(..10).unwrap_or(&promotion.checked_at),
+                            promotion
+                                .valid_until
+                                .get(..10)
+                                .unwrap_or(&promotion.valid_until),
+                            promotion
+                                .checked_at
+                                .get(..10)
+                                .unwrap_or(&promotion.checked_at),
                         );
                         println!("  Source officielle : {}", promotion.source_url);
                     }
@@ -1325,16 +1333,8 @@ mod tests {
             parse_arguments(&["catalog".into(), "promotions".into(), "125".into()]),
             Ok(IpcCommand::SearchPromotionsCatalog { limit: 125 })
         );
-        assert!(parse_arguments(&[
-            "catalog".into(),
-            "promotions".into(),
-            "0".into()
-        ]).is_err());
-        assert!(parse_arguments(&[
-            "catalog".into(),
-            "promotions".into(),
-            "501".into()
-        ]).is_err());
+        assert!(parse_arguments(&["catalog".into(), "promotions".into(), "0".into()]).is_err());
+        assert!(parse_arguments(&["catalog".into(), "promotions".into(), "501".into()]).is_err());
     }
 
     #[test]
