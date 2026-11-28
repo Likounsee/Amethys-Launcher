@@ -29,7 +29,7 @@ COMMANDES:
     games add <nom> <plateforme> <dossier> [exécutable]
     games remove <id>                 Retire un jeu de la bibliothèque Amethys
     catalog sync                      Télécharge et vérifie l'index catalogue mondial
-    catalog search <terme> [--json]   Recherche hors ligne dans le catalogue mondial
+    catalog search <terme> [--limit N] [--json] Recherche catalogue (1 à 500 résultats)
     catalog show <amethys-id> [--json] Affiche une fiche détaillée (texte ou JSON)
     catalog promotions [limite] [--json] Liste les promotions officielles vérifiées
 
@@ -537,38 +537,54 @@ async fn show_catalog_game_json(amethys_id: u64) -> Result<(), Box<dyn Error>> {
     }
 }
 
-/// Parses a multi-word master-catalogue search and its optional JSON flag.
+/// Parses a multi-word catalogue query, bounded result limit and JSON output flag.
 fn parse_catalog_search_arguments(
     arguments: &[String],
-) -> Result<Option<(String, bool)>, &'static str> {
+) -> Result<Option<(String, usize, bool)>, &'static str> {
     if arguments.len() < 2 || arguments[0] != "catalog" || arguments[1] != "search" {
         return Ok(None);
     }
 
-    let values = &arguments[2..];
-    let json_flag_count = values.iter().filter(|value| *value == "--json").count();
-    if json_flag_count > 1 {
-        return Err("L'option --json ne doit être indiquée qu'une seule fois.");
-    }
-    let json_at_start = values.first().is_some_and(|value| value == "--json");
-    let json_at_end = values.last().is_some_and(|value| value == "--json");
+    let mut query_parts = Vec::new();
+    let mut limit = 50usize;
+    let mut json = false;
+    let mut limit_seen = false;
+    let mut index = 2;
 
-    let (query_parts, json) = if json_at_start {
-        (&values[1..], true)
-    } else if json_at_end {
-        (&values[..values.len() - 1], true)
-    } else {
-        if values.iter().any(|value| value == "--json") {
-            return Err("Place l'option --json au début ou à la fin de la recherche.");
+    while index < arguments.len() {
+        match arguments[index].as_str() {
+            "--json" => {
+                if json {
+                    return Err("L'option --json ne doit être indiquée qu'une seule fois.");
+                }
+                json = true;
+            }
+            "--limit" => {
+                if limit_seen || index + 1 >= arguments.len() {
+                    return Err("Utilisation : amethysctl catalog search <terme> [--limit 1..500] [--json].");
+                }
+                limit_seen = true;
+                index += 1;
+                limit = arguments[index]
+                    .parse::<usize>()
+                    .map_err(|_| "La limite doit être un entier entre 1 et 500.")?;
+                if !(1..=500).contains(&limit) {
+                    return Err("La limite doit être un entier entre 1 et 500.");
+                }
+            }
+            value if value.starts_with("--") => {
+                return Err("Option inconnue pour catalog search. Consulte --help.");
+            }
+            value => query_parts.push(value),
         }
-        (values, false)
-    };
+        index += 1;
+    }
+
     let query = query_parts.join(" ");
     if query.trim().is_empty() {
-        return Err("Indique un terme : amethysctl catalog search <terme> [--json].");
+        return Err("Indique un terme : amethysctl catalog search <terme> [--limit 1..500] [--json].");
     }
-
-    Ok(Some((query.trim().to_owned(), json)))
+    Ok(Some((query.trim().to_owned(), limit, json)))
 }
 
 fn build_catalog_search_report(
@@ -584,10 +600,14 @@ fn build_catalog_search_report(
     })
 }
 
-async fn search_catalog(query: &str, json_output: bool) -> Result<(), Box<dyn Error>> {
+async fn search_catalog(
+    query: &str,
+    limit: usize,
+    json_output: bool,
+) -> Result<(), Box<dyn Error>> {
     let response = request_core(IpcCommand::SearchMasterCatalog {
         query: query.to_owned(),
-        limit: 50,
+        limit,
     })
     .await?;
 
@@ -1428,8 +1448,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let Some((limit, json)) = parse_catalog_promotions_arguments(&arguments)? {
         return list_catalog_promotions(limit, json).await;
     }
-    if let Some((query, json)) = parse_catalog_search_arguments(&arguments)? {
-        return search_catalog(&query, json).await;
+    if let Some((query, limit, json)) = parse_catalog_search_arguments(&arguments)? {
+        return search_catalog(&query, limit, json).await;
     }
     if let [group, action, id] = arguments.as_slice() {
         if group == "games" && action == "launch" {
@@ -1958,7 +1978,7 @@ mod tests {
         ];
         assert_eq!(
             parse_catalog_search_arguments(&trailing),
-            Ok(Some(("clair obscur".into(), true)))
+            Ok(Some(("clair obscur".into(), 50, true)))
         );
 
         let leading = vec![
@@ -1981,8 +2001,31 @@ mod tests {
         ];
         assert_eq!(
             parse_catalog_search_arguments(&plain),
-            Ok(Some(("clair obscur".into(), false)))
+            Ok(Some(("clair obscur".into(), 50, false)))
         );
+    }
+
+    #[test]
+    fn catalog_search_arguments_support_custom_bounded_limits_and_option_order() {
+        for arguments in [
+            vec!["catalog".into(), "search".into(), "clair".into(), "--limit".into(), "125".into(), "--json".into()],
+            vec!["catalog".into(), "search".into(), "--json".into(), "--limit".into(), "125".into(), "clair".into()],
+            vec!["catalog".into(), "search".into(), "clair".into(), "--json".into(), "--limit".into(), "125".into()],
+        ] {
+            assert_eq!(
+                parse_catalog_search_arguments(&arguments),
+                Ok(Some(("clair".into(), 125, true))),
+            );
+        }
+        for limit in ["0", "501", "many"] {
+            let arguments = vec![
+                "catalog".into(), "search".into(), "clair".into(), "--limit".into(), limit.into()
+            ];
+            assert!(parse_catalog_search_arguments(&arguments).is_err());
+        }
+        assert!(parse_catalog_search_arguments(&[
+            "catalog".into(), "search".into(), "clair".into(), "--limit".into(), "10".into(), "--limit".into(), "20".into()
+        ]).is_err());
     }
 
     #[test]

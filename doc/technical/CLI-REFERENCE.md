@@ -54,11 +54,13 @@ amethysctl games verify --json
 amethysctl catalog sync
 amethysctl catalog search "clair obscur"
 amethysctl catalog search expedition 33
+amethysctl catalog search expedition 33 --limit 100
+amethysctl catalog search --json --limit 100 expedition 33
 amethysctl catalog search --json expedition 33
 amethysctl catalog search expedition 33 --json
 ```
 
-La recherche catalogue utilise le dernier index synchronisé et fonctionne hors ligne. Une première synchronisation nécessite une connexion HTTPS et un catalogue distant compatible. Le résultat JSON contient `schema_version`, `read_only`, `query`, `total_results` et `games`, avec les identifiants Amethys, titres, slugs, genres et références de jaquette disponibles.
+La recherche accepte une limite facultative de 1 à 500 résultats (50 par défaut) via `--limit N`, positionnable avant ou après les termes et `--json`. La recherche catalogue utilise le dernier index synchronisé et fonctionne hors ligne. Une première synchronisation nécessite une connexion HTTPS et un catalogue distant compatible. Le résultat JSON contient `schema_version`, `read_only`, `query`, `total_results` et `games`, avec les identifiants Amethys, titres, slugs, genres et références de jaquette disponibles.
 
 ### Lire une fiche et consulter les promotions
 
