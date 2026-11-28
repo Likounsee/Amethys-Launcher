@@ -16,6 +16,8 @@ COMMANDES:
     status                            Affiche l'état du cœur
     games                             Liste la bibliothèque Amethys
     games list --platform <nom>       Filtre la bibliothèque par plateforme
+    games list [--json]                Exporte la bibliothèque au format JSON versionné
+    games list --platform <nom> --json Exporte un filtre de plateforme au format JSON
     games search <terme>              Recherche dans la bibliothèque Amethys
     games scan [--verbose|--json]      Détecte les jeux sans les importer
     games import <appid>              Importe un jeu Steam par son App ID
@@ -287,6 +289,35 @@ fn format_install_locations(game: &amethys_ipc::IpcGameEntry) -> String {
         })
         .collect::<Vec<_>>()
         .join(" | ")
+}
+
+fn build_games_list_report(games: &[amethys_ipc::IpcGameEntry]) -> serde_json::Value {
+    serde_json::json!({
+        "schema_version": 1,
+        "read_only": true,
+        "total_games": games.len(),
+        "games": games,
+    })
+}
+
+fn print_games_json(games: &[amethys_ipc::IpcGameEntry]) -> Result<(), Box<dyn Error>> {
+    println!("{}", serde_json::to_string_pretty(&build_games_list_report(games))?);
+    Ok(())
+}
+
+async fn list_games_json(platform: Option<&str>) -> Result<(), Box<dyn Error>> {
+    let games = load_saved_games().await?;
+    if let Some(platform) = platform {
+        if platform.trim().is_empty() {
+            return Err("Indique une plateforme : amethysctl games list --platform <nom> --json.".into());
+        }
+        let matches = filter_games_by_platform(&games, platform)
+            .into_iter()
+            .cloned()
+            .collect::<Vec<_>>();
+        return print_games_json(&matches);
+    }
+    print_games_json(&games)
 }
 
 async fn list_games_for_platform(platform: &str) -> Result<(), Box<dyn Error>> {
@@ -1027,6 +1058,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
         println!("Amethys Launcher {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    if arguments.as_slice() == ["games", "list", "--json"] {
+        return list_games_json(None).await;
+    }
+    if arguments.len() == 5
+        && arguments[0] == "games"
+        && arguments[1] == "list"
+        && arguments[2] == "--platform"
+        && arguments[4] == "--json"
+    {
+        return list_games_json(Some(&arguments[3])).await;
+    }
     if arguments.len() == 4
         && arguments[0] == "games"
         && arguments[1] == "list"
@@ -1320,10 +1362,44 @@ async fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        PathCheck, format_catalog_price, inspect_path, parse_arguments, parse_command,
-        resolve_launch_executable, same_install_location, status_label,
+        PathCheck, build_games_list_report, format_catalog_price, inspect_path, parse_arguments,
+        parse_command, resolve_launch_executable, same_install_location, status_label,
     };
     use amethys_ipc::{IpcCommand, IpcCoreStatus};
+
+    #[test]
+    fn games_list_json_report_is_versioned_read_only_and_preserves_all_installation_fields() {
+        let game = amethys_ipc::IpcGameEntry {
+            id: "local-game-1".to_owned(),
+            name: "Example Game".to_owned(),
+            platform: "Steam".to_owned(),
+            platform_id: Some("570".to_owned()),
+            catalogue_game_id: Some("42".to_owned()),
+            catalogue_metadata: None,
+            install_path: "/games/example".to_owned(),
+            install_locations: vec!["/games/example-copy".to_owned()],
+            executable: Some("bin/game".to_owned()),
+        };
+
+        let report = build_games_list_report(std::slice::from_ref(&game));
+        assert_eq!(report["schema_version"], 1);
+        assert_eq!(report["read_only"], true);
+        assert_eq!(report["total_games"], 1);
+        assert_eq!(report["games"][0]["id"], "local-game-1");
+        assert_eq!(report["games"][0]["platform_id"], "570");
+        assert_eq!(report["games"][0]["catalogue_game_id"], "42");
+        assert_eq!(report["games"][0]["install_locations"][0], "/games/example-copy");
+        assert_eq!(report["games"][0]["executable"], "bin/game");
+    }
+
+    #[test]
+    fn games_list_json_report_handles_an_empty_library() {
+        let report = build_games_list_report(&[]);
+        assert_eq!(report["schema_version"], 1);
+        assert_eq!(report["read_only"], true);
+        assert_eq!(report["total_games"], 0);
+        assert_eq!(report["games"].as_array().map(Vec::len), Some(0));
+    }
 
     #[test]
     fn catalog_promotions_command_accepts_a_bounded_optional_limit() {
