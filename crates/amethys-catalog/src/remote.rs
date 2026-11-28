@@ -524,9 +524,7 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                         search_token_matches(token, &entry.name, &normalized_name)
                             || search_token_matches(token, &slug, &normalized_slug)
                             || entry.genres.iter().zip(&normalized_genres).any(
-                                |(raw, normalized)| {
-                                    search_token_matches(token, raw, normalized)
-                                },
+                                |(raw, normalized)| search_token_matches(token, raw, normalized),
                             )
                             || fuzzy_token_matches(token, &entry.name)
                             || fuzzy_token_matches(token, &slug)
