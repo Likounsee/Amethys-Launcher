@@ -1360,7 +1360,11 @@ fn scan_gog_galaxy_with_report(database: &Path) -> DiscoverySourceScan {
         Err(_) => {
             return DiscoverySourceScan {
                 games: Vec::new(),
-                status: if database.is_file() { "invalid_data" } else { "unavailable" },
+                status: if database.is_file() {
+                    "invalid_data"
+                } else {
+                    "unavailable"
+                },
                 issues: if database.is_file() { 1 } else { 0 },
             };
         }
