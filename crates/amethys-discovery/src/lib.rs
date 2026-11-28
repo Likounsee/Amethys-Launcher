@@ -1891,6 +1891,68 @@ pub fn scan_battlenet_product_db(database: &Path) -> Vec<DetectedGame> {
     games
 }
 
+/// Validates the Battle.net Agent database container and reports its health.
+fn scan_battlenet_product_db_with_report(database: &Path) -> DiscoverySourceScan {
+    const MAX_DATABASE_SIZE: u64 = 16 * 1024 * 1024;
+    let metadata = match fs::metadata(database) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return DiscoverySourceScan {
+                games: Vec::new(),
+                status: "unavailable",
+                issues: 0,
+            };
+        }
+        Err(_) => {
+            return DiscoverySourceScan {
+                games: Vec::new(),
+                status: "invalid_data",
+                issues: 1,
+            };
+        }
+    };
+    if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_DATABASE_SIZE {
+        return DiscoverySourceScan {
+            games: Vec::new(),
+            status: "invalid_data",
+            issues: 1,
+        };
+    }
+    let Ok(file) = fs::File::open(database) else {
+        return DiscoverySourceScan {
+            games: Vec::new(),
+            status: "invalid_data",
+            issues: 1,
+        };
+    };
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    if file.take(MAX_DATABASE_SIZE + 1).read_to_end(&mut bytes).is_err()
+        || bytes.is_empty()
+        || bytes.len() as u64 > MAX_DATABASE_SIZE
+    {
+        return DiscoverySourceScan {
+            games: Vec::new(),
+            status: "invalid_data",
+            issues: 1,
+        };
+    }
+    let top_level = protobuf_length_delimited_fields(&bytes, 1);
+    let is_valid_container = top_level.is_some()
+        || protobuf_length_delimited_fields(&bytes, 2).is_some();
+    if !is_valid_container {
+        return DiscoverySourceScan {
+            games: Vec::new(),
+            status: "invalid_data",
+            issues: 1,
+        };
+    }
+    DiscoverySourceScan {
+        games: scan_battlenet_product_db(database),
+        status: "completed",
+        issues: 0,
+    }
+}
+
 fn battlenet_product_name(code: &str) -> Option<&'static str> {
     match code {
         "wow" => Some("World of Warcraft"),
@@ -2459,9 +2521,7 @@ pub fn discover_all_games_with_progress(
         if let Some(database) = battlenet_product_database() {
             stages.push((
                 "Battle.net".to_owned(),
-                Box::new(move || {
-                    DiscoverySourceScan::completed(scan_battlenet_product_db(&database))
-                }),
+                Box::new(move || scan_battlenet_product_db_with_report(&database)),
             ));
         }
         stages.push((
