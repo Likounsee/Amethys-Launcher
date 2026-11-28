@@ -283,34 +283,26 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         verify_size(descriptor.compressed_size, compressed.len())?;
         let decoded = decompress_bounded(&compressed)?;
         let entries = parse_search_index_rows(&decoded, manifest.game_count)?;
-        let cache_path = self.cache_dir.join("index").join("games-index.json");
         let json = serde_json::to_vec(&entries)
             .map_err(|error| RemoteCatalogError::InvalidData(error.to_string()))?;
-        atomic_write(&cache_path, &json)?;
-
-        // Commit the manifest only after its index has passed checksum,
-        // decompression, row-count and metadata validation. A failed index
-        // download therefore leaves the previous offline manifest intact.
         let manifest_json = serde_json::to_vec(manifest)
             .map_err(|error| RemoteCatalogError::InvalidData(error.to_string()))?;
+        // Each manifest gets an immutable index path. Writing a new generation
+        // cannot overwrite the index referenced by the currently active
+        // manifest, so an interrupted sync always leaves a usable offline pair.
+        let cache_path = cached_index_path(&self.cache_dir, manifest)?;
+        atomic_write(&cache_path, &json)?;
+
+        // Publish the manifest last: it is the single atomic pointer to the
+        // fully written and validated index generation.
         atomic_write(&self.cache_dir.join("manifest.json"), &manifest_json)?;
         Ok(entries)
     }
 
     /// Loads the offline search index if a previous verified sync exists.
     pub fn load_cached_index(&self) -> RemoteCatalogResult<Vec<CatalogSearchEntry>> {
-        let path = self.cache_dir.join("index").join("games-index.json");
-        let bytes = read_bounded_cache(&path, MAX_DECOMPRESSED_FILE_BYTES, "cached search index")?;
-        let entries: Vec<CatalogSearchEntry> = serde_json::from_slice(&bytes).map_err(|error| {
-            RemoteCatalogError::InvalidData(format!("cached index JSON: {error}"))
-        })?;
-        validate_cached_search_entries(&entries)?;
-
-        // The index and manifest are committed as separate atomic files. If a
-        // process or disk error interrupts the second write, never expose an
-        // index whose record count belongs to a different catalogue version.
         let manifest_path = self.cache_dir.join("manifest.json");
-        if manifest_path.exists() {
+        let manifest = if manifest_path.exists() {
             let manifest_bytes =
                 read_bounded_cache(&manifest_path, MAX_MANIFEST_BYTES, "cached manifest")?;
             let manifest: CatalogManifest =
@@ -318,6 +310,32 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                     RemoteCatalogError::InvalidData(format!("cached manifest JSON: {error}"))
                 })?;
             validate_manifest(&manifest)?;
+            Some(manifest)
+        } else {
+            None
+        };
+
+        // New cache generations are immutable and selected by the active
+        // manifest. Fall back to the original flat path only for caches created
+        // by launcher versions that predate generation-based storage.
+        let legacy_path = self.cache_dir.join("index").join("games-index.json");
+        let path = if let Some(manifest) = manifest.as_ref() {
+            let versioned_path = cached_index_path(&self.cache_dir, manifest)?;
+            if versioned_path.is_file() {
+                versioned_path
+            } else {
+                legacy_path
+            }
+        } else {
+            legacy_path
+        };
+        let bytes = read_bounded_cache(&path, MAX_DECOMPRESSED_FILE_BYTES, "cached search index")?;
+        let entries: Vec<CatalogSearchEntry> = serde_json::from_slice(&bytes).map_err(|error| {
+            RemoteCatalogError::InvalidData(format!("cached index JSON: {error}"))
+        })?;
+        validate_cached_search_entries(&entries)?;
+
+        if let Some(manifest) = manifest {
             if entries.len() as u64 != manifest.game_count {
                 return Err(RemoteCatalogError::InvalidData(format!(
                     "cached search index contains {} games but cached manifest declares {}",
@@ -1511,6 +1529,19 @@ fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+/// Returns the immutable local index path associated with one exact manifest.
+fn cached_index_path(
+    cache_dir: &Path,
+    manifest: &CatalogManifest,
+) -> RemoteCatalogResult<PathBuf> {
+    let manifest_json = serde_json::to_vec(manifest)
+        .map_err(|error| RemoteCatalogError::InvalidData(error.to_string()))?;
+    Ok(cache_dir
+        .join("index")
+        .join(sha256_hex(&manifest_json))
+        .join("games-index.json"))
+}
+
 fn atomic_write(path: &Path, bytes: &[u8]) -> RemoteCatalogResult<()> {
     let parent = path
         .parent()
@@ -1990,6 +2021,61 @@ mod tests {
 
         fs::write(&cache_path, b"not json").unwrap();
         assert!(client.load_cached_index().is_err());
+    }
+
+    #[test]
+    fn cached_index_keeps_previous_generation_when_new_sync_is_interrupted() {
+        let directory = tempfile::tempdir().unwrap();
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            directory.path(),
+        )
+        .unwrap();
+        let manifest: CatalogManifest = serde_json::from_str(
+            r#"{
+                "manifest_schema_version":2,"catalog_schema_version":1,
+                "catalog_version":"2026-11-28T13:00:00Z","generated_at":"2026-11-28T13:00:00Z",
+                "source":"Amethys","platform":"windows-pc","game_count":1,"store_identity_count":0,
+                "search_index":{"file":"index/games-index.json.zst","compressed_size":10,
+                    "compressed_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+                "shards":{"scheme":"amethys-id-range-v1","bucket_size":1000,
+                    "path_template":"shards/{bucket:06d}.json.zst","game_count":1,
+                    "files":[{"file":"shards/000001.json.zst","compressed_size":10,
+                        "compressed_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                        "bucket":1,"game_count":1}]},
+                "metadata":{"genres":{"file":"metadata/genres.json","size":10,
+                    "sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}}
+            }"#,
+        )
+        .unwrap();
+        validate_manifest(&manifest).unwrap();
+
+        let old_index = r#"[{"amethys_id":1001,"name":"Old catalogue","slug":null,"genres":[],"cover_url":null}]"#;
+        let old_path = cached_index_path(directory.path(), &manifest).unwrap();
+        fs::create_dir_all(old_path.parent().unwrap()).unwrap();
+        fs::write(&old_path, old_index).unwrap();
+        fs::write(
+            directory.path().join("manifest.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        // Simulate a process stopping after the next index was written but
+        // before its manifest could become the active cache pointer.
+        let mut next_manifest = manifest;
+        next_manifest.catalog_version = "2026-11-29T13:00:00Z".into();
+        next_manifest.generated_at = "2026-11-29T13:00:00Z".into();
+        let next_path = cached_index_path(directory.path(), &next_manifest).unwrap();
+        fs::create_dir_all(next_path.parent().unwrap()).unwrap();
+        fs::write(
+            next_path,
+            r#"[{"amethys_id":1001,"name":"New catalogue","slug":null,"genres":[],"cover_url":null}]"#,
+        )
+        .unwrap();
+
+        let loaded = client.load_cached_index().unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].name, "Old catalogue");
     }
 
     #[test]
