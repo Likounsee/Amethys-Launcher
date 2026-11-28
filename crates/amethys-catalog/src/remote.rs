@@ -199,6 +199,44 @@ fn normalize_game_title(value: &str) -> String {
         .collect()
 }
 
+/// Recognizes the conservative title variants that commonly occur between a
+/// local launcher and the master catalogue. We only accept exact token sets or
+/// a prefix/suffix extension when the shorter title contains a numeric
+/// installment marker (for example "The Witcher 3" vs "The Witcher 3: Wild
+/// Hunt"). This deliberately avoids treating broad franchise names such as
+/// "Star Wars" or "Call of Duty" as proof that a particular game is owned.
+fn is_owned_title_variant(catalogue_title: &str, owned_title: &str) -> bool {
+    let catalogue_normalized = normalize_game_title(catalogue_title);
+    let owned_normalized = normalize_game_title(owned_title);
+    if catalogue_normalized.is_empty() || owned_normalized.is_empty() {
+        return false;
+    }
+    if catalogue_normalized == owned_normalized {
+        return true;
+    }
+
+    let tokens = |value: &str| {
+        value
+            .split(|character: char| !character.is_alphanumeric())
+            .filter(|token| !token.is_empty())
+            .map(str::to_lowercase)
+            .collect::<std::collections::HashSet<_>>()
+    };
+    let catalogue_tokens = tokens(catalogue_title);
+    let owned_tokens = tokens(owned_title);
+    let (shorter, longer) = if catalogue_tokens.len() <= owned_tokens.len() {
+        (&catalogue_tokens, &owned_tokens)
+    } else {
+        (&owned_tokens, &catalogue_tokens)
+    };
+    let has_installment_number = shorter
+        .iter()
+        .any(|token| token.chars().all(|character| character.is_ascii_digit()));
+    has_installment_number
+        && shorter.len() >= 2
+        && shorter.is_subset(longer)
+}
+
 #[derive(Clone)]
 pub struct RemoteCatalogClient<P> {
     provider: P,
@@ -589,15 +627,21 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             .collect::<std::collections::HashSet<_>>();
         let owned_names = owned_names
             .iter()
-            .map(|name| normalize_game_title(name))
-            .collect::<std::collections::HashSet<_>>();
+            .map(|name| name.trim())
+            .filter(|name| !name.is_empty())
+            .collect::<Vec<_>>();
+
+        let is_owned = |entry: &CatalogSearchEntry| {
+            owned_ids.contains(&entry.amethys_id)
+                || owned_names
+                    .iter()
+                    .any(|name| is_owned_title_variant(&entry.name, name))
+        };
 
         // A locally installed game may not have been linked to an Amethys ID yet.
-        // Exact title matches let the catalogue itself supply its genres anyway.
-        for entry in entries.iter().filter(|entry| {
-            owned_ids.contains(&entry.amethys_id)
-                || owned_names.contains(&normalize_game_title(&entry.name))
-        }) {
+        // Conservative title-variant matching lets the catalogue supply its
+        // genres without excluding unrelated games from the same franchise.
+        for entry in entries.iter().filter(|entry| is_owned(entry)) {
             // Metadata providers can repeat a genre with different casing or
             // whitespace. Count each genre once per owned game, not once per
             // raw metadata value, so duplicate tags cannot distort ranking.
@@ -612,10 +656,7 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
 
         let mut ranked = entries
             .iter()
-            .filter(|entry| {
-                !owned_ids.contains(&entry.amethys_id)
-                    && !owned_names.contains(&normalize_game_title(&entry.name))
-            })
+            .filter(|entry| !is_owned(entry))
             .map(|entry| {
                 let mut seen = std::collections::HashSet::new();
                 let matched_genres = entry
@@ -2609,6 +2650,51 @@ mod tests {
                 .map(|game| game.amethys_id)
                 .collect::<Vec<_>>(),
             vec![11],
+        );
+    }
+
+    #[test]
+    fn recommendation_excludes_numbered_title_variants_without_hiding_franchise_neighbors() {
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            std::env::temp_dir().join("amethys-recommendation-title-variants-test"),
+        )
+        .unwrap();
+        let entries = vec![
+            CatalogSearchEntry {
+                amethys_id: 1,
+                name: "The Witcher 3: Wild Hunt".into(),
+                slug: None,
+                genres: vec!["RPG".into(), "Adventure".into()],
+                cover_url: None,
+                promotions: Vec::new(),
+            },
+            CatalogSearchEntry {
+                amethys_id: 2,
+                name: "The Witcher 3: Complete Edition".into(),
+                slug: None,
+                genres: vec!["RPG".into()],
+                cover_url: None,
+                promotions: Vec::new(),
+            },
+            CatalogSearchEntry {
+                amethys_id: 3,
+                name: "Star Wars Jedi: Survivor".into(),
+                slug: None,
+                genres: vec!["Action".into(), "Adventure".into()],
+                cover_url: None,
+                promotions: Vec::new(),
+            },
+        ];
+
+        let results = client
+            .recommend_cached(&entries, &[], &[], &["The Witcher 3".into()], 10)
+            .unwrap();
+
+        assert_eq!(
+            results.iter().map(|game| game.amethys_id).collect::<Vec<_>>(),
+            vec![3],
+            "numbered editions of an owned title are excluded, but a related franchise name is not enough to hide another game",
         );
     }
 
