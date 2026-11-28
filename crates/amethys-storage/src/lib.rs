@@ -1278,7 +1278,9 @@ impl Database {
                 "UPDATE local_game_locations SET is_primary = 0 WHERE game_id = ?1",
                 [game_id],
             )
-            .map_err(|error| storage_error(format!("Could not clear primary game location: {error}")))?;
+            .map_err(|error| {
+                storage_error(format!("Could not clear primary game location: {error}"))
+            })?;
         transaction
             .execute(
                 "UPDATE local_game_locations SET is_primary = 1 WHERE game_id = ?1 AND path = ?2",
@@ -1290,7 +1292,11 @@ impl Database {
                 "UPDATE games SET install_path = ?1 WHERE id = ?2",
                 params![path, game_id],
             )
-            .map_err(|error| storage_error(format!("Could not update primary installation path: {error}")))?;
+            .map_err(|error| {
+                storage_error(format!(
+                    "Could not update primary installation path: {error}"
+                ))
+            })?;
         transaction.commit().map_err(|error| {
             storage_error(format!("Could not commit primary location update: {error}"))
         })?;
@@ -1311,11 +1317,16 @@ impl Database {
         if path.is_empty() || path.len() > MAX_GAME_PATH_BYTES || path.contains('\0') {
             return Err(storage_error("Game location path is invalid."));
         }
-        let changed = self.connection.execute(
-            "DELETE FROM local_game_locations
-             WHERE game_id = ?1 AND path = ?2 AND is_primary = 0",
-            params![game_id, path],
-        ).map_err(|error| storage_error(format!("Could not remove secondary game location: {error}")))?;
+        let changed = self
+            .connection
+            .execute(
+                "DELETE FROM local_game_locations
+                 WHERE game_id = ?1 AND path = ?2 AND is_primary = 0",
+                params![game_id, path],
+            )
+            .map_err(|error| {
+                storage_error(format!("Could not remove secondary game location: {error}"))
+            })?;
         Ok(changed != 0)
     }
 
@@ -1900,23 +1911,54 @@ mod tests {
     fn promoting_and_removing_secondary_locations_keeps_primary_game_path_consistent() {
         let database = Database::open(":memory:").expect("database opens");
         let game = database
-            .add_game_with_platform_id("Example", "Steam", Some("123"), "/games/primary", Some("game.exe"))
+            .add_game_with_platform_id(
+                "Example",
+                "Steam",
+                Some("123"),
+                "/games/primary",
+                Some("game.exe"),
+            )
             .expect("game is added");
-        database.add_game_location(&game.id, "/games/secondary-a").expect("add secondary a");
-        database.add_game_location(&game.id, "/games/secondary-b").expect("add secondary b");
+        database
+            .add_game_location(&game.id, "/games/secondary-a")
+            .expect("add secondary a");
+        database
+            .add_game_location(&game.id, "/games/secondary-b")
+            .expect("add secondary b");
 
-        assert!(database.set_primary_game_location(&game.id, "/games/secondary-a").expect("promote secondary"));
-        let refreshed = database.get_game(&game.id).expect("lookup succeeds").expect("game exists");
+        assert!(
+            database
+                .set_primary_game_location(&game.id, "/games/secondary-a")
+                .expect("promote secondary")
+        );
+        let refreshed = database
+            .get_game(&game.id)
+            .expect("lookup succeeds")
+            .expect("game exists");
         assert_eq!(refreshed.install_path, "/games/secondary-a");
         assert_eq!(refreshed.id, game.id);
         assert_eq!(refreshed.platform_id.as_deref(), Some("123"));
         assert_eq!(refreshed.executable.as_deref(), Some("game.exe"));
 
-        assert!(!database.remove_secondary_game_location(&game.id, "/games/secondary-a").expect("primary cannot be removed"));
-        assert!(database.remove_secondary_game_location(&game.id, "/games/primary").expect("old primary is now secondary"));
-        assert!(!database.set_primary_game_location(&game.id, "/games/missing").expect("missing location is ignored"));
+        assert!(
+            !database
+                .remove_secondary_game_location(&game.id, "/games/secondary-a")
+                .expect("primary cannot be removed")
+        );
+        assert!(
+            database
+                .remove_secondary_game_location(&game.id, "/games/primary")
+                .expect("old primary is now secondary")
+        );
+        assert!(
+            !database
+                .set_primary_game_location(&game.id, "/games/missing")
+                .expect("missing location is ignored")
+        );
 
-        let locations = database.list_game_locations(&game.id).expect("locations are listed");
+        let locations = database
+            .list_game_locations(&game.id)
+            .expect("locations are listed");
         assert_eq!(locations, vec!["/games/secondary-a", "/games/secondary-b"]);
     }
 
