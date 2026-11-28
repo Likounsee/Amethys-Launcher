@@ -236,7 +236,6 @@ fn scan_steam_with_report(libraries: &[PathBuf]) -> DiscoverySourceScan {
     let games = scan_steam_libraries(libraries);
     let mut issues = 0usize;
     let mut readable_directories = 0usize;
-    let mut unavailable_directories = 0usize;
 
     for library in libraries {
         let manifests = library.join("steamapps");
@@ -246,7 +245,6 @@ fn scan_steam_with_report(libraries: &[PathBuf]) -> DiscoverySourceScan {
                 entries
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                unavailable_directories += 1;
                 continue;
             }
             Err(_) => {
@@ -306,7 +304,6 @@ fn scan_steam_with_report(libraries: &[PathBuf]) -> DiscoverySourceScan {
     } else {
         "completed"
     };
-    let _ = unavailable_directories;
     DiscoverySourceScan {
         games,
         status,
