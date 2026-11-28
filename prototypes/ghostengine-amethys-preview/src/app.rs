@@ -1731,6 +1731,19 @@ impl App {
                 self.library_limit = PAGE_SIZE;
                 self.render(false);
             }
+            Action::ClearLibraryFilters => {
+                self.search_query.clear();
+                self.st.lib_filter = 0;
+                self.library_status_filter = 0;
+                self.library_limit = PAGE_SIZE;
+                if let Some(store) = self.media_store {
+                    let path = store.root().join(DESKTOP_PREFERENCES_FILE);
+                    if let Err(error) = save_library_preferences(&path, self.library_sort, 0) {
+                        self.notify(ToastKind::Error, format!("Filtres réinitialisés, mais non enregistrés : {error}"));
+                    }
+                }
+                self.render(false);
+            }
             Action::ChangeGameCover => {
                 match self.selected_artwork() {
                     Some((game_id, game_name)) => match crate::file_dialog::pick_image() {
