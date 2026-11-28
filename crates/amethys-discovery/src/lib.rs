@@ -4532,6 +4532,43 @@ HKEY_CURRENT_USER\Software\Valve\Steam
     }
 
     #[test]
+    fn ea_source_report_preserves_valid_installs_when_other_metadata_is_unreadable() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-ea-report-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let valid = root.join("EA Games/Valid Game");
+        let invalid = root.join("EA Games/Unreadable Game");
+        std::fs::create_dir_all(valid.join("__Installer")).expect("create valid metadata");
+        std::fs::create_dir_all(invalid.join("__Installer")).expect("create invalid metadata");
+        std::fs::write(
+            valid.join("__Installer/installerdata.xml"),
+            "<DiPManifest><gameTitle>Valid Game</gameTitle><contentID>EA:valid</contentID></DiPManifest>",
+        )
+        .expect("write valid metadata");
+        std::fs::write(
+            invalid.join("__Installer/installerdata.xml"),
+            vec![b'x'; 4 * 1024 * 1024 + 1],
+        )
+        .expect("write oversized metadata");
+
+        let report = super::scan_ea_games_with_report(&[root.join("EA Games")]);
+        assert_eq!(report.status, "degraded");
+        assert_eq!(report.issues, 1);
+        assert_eq!(report.games.len(), 1);
+        assert_eq!(report.games[0].platform_id.as_deref(), Some("EA:valid"));
+
+        let unavailable = super::scan_ea_games_with_report(&[root.join("missing")]);
+        assert_eq!(unavailable.status, "unavailable");
+        assert_eq!(unavailable.issues, 0);
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
     fn detects_ea_games_from_installer_metadata_and_reads_title_and_content_id() {
         let root = std::env::temp_dir().join(format!(
             "amethys-ea-discovery-{}-{}",
