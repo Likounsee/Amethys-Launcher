@@ -237,6 +237,22 @@ const PANEL_W: i32 = 520;
 const PANEL_H: i32 = 500;
 /// Cards added each time "Afficher plus" is used.
 const PAGE_SIZE: usize = 48;
+/// Search input is intentionally bounded so pasted text cannot trigger huge IPC
+/// payloads or expensive per-frame layout work.
+const MAX_SEARCH_QUERY_CHARS: usize = 256;
+/// Executable paths may be long on supported filesystems, but remain bounded.
+const MAX_EXECUTABLE_PATH_CHARS: usize = 4_096;
+
+/// Appends printable Unicode text without exceeding a field's character limit.
+fn append_text_bounded(target: &mut String, text: &str, max_chars: usize) -> bool {
+    let remaining = max_chars.saturating_sub(target.chars().count());
+    let mut changed = false;
+    for character in text.chars().filter(|character| !character.is_control()).take(remaining) {
+        target.push(character);
+        changed = true;
+    }
+    changed
+}
 const DESKTOP_PREFERENCES_FILE: &str = "launcher-preferences-v1";
 /// Target frame time while something is animating (about 60 images/s).
 const FRAME_BUDGET: Duration = Duration::from_millis(16);
@@ -2415,36 +2431,32 @@ impl App {
         let mut changed = false;
         let searching = self.search_focused;
         let store_searching = self.store_search_focused;
+        let max_chars = if searching || store_searching {
+            MAX_SEARCH_QUERY_CHARS
+        } else {
+            MAX_EXECUTABLE_PATH_CHARS
+        };
         let target = if searching { &mut self.search_query } else if store_searching { &mut self.store_query } else { &mut self.executable_draft };
         if input.backspace_pressed {
             changed |= target.pop().is_some();
         }
         if input.paste_pressed {
             if let Some(text) = input.clipboard_text.as_deref() {
-                if !text.is_empty() {
-                    target.push_str(text);
-                    changed = true;
-                }
+                changed |= append_text_bounded(target, text, max_chars);
             }
         }
         if !input.text_events.is_empty() {
             for event in &input.text_events {
                 match event {
                     ghostengine::TextInputEvent::Insert(text) | ghostengine::TextInputEvent::CompositionCommit(text) => {
-                        if !text.is_empty() {
-                            target.push_str(text);
-                            changed = true;
-                        }
+                        changed |= append_text_bounded(target, text, max_chars);
                     }
                     ghostengine::TextInputEvent::CompositionUpdate(_) | ghostengine::TextInputEvent::CompositionCancel => {}
                 }
             }
         } else {
             for character in &input.pressed_characters {
-                if !character.is_control() {
-                    target.push(*character);
-                    changed = true;
-                }
+                changed |= append_text_bounded(target, &character.to_string(), max_chars);
             }
         }
         if searching && changed {
@@ -2704,6 +2716,31 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_input_rejects_control_characters_and_respects_unicode_character_limits() {
+        let mut value = String::new();
+        assert!(append_text_bounded(&mut value, "été\\n\u{0000} 🎮", 6));
+        assert_eq!(value, "été 🎮");
+        assert!(!append_text_bounded(&mut value, "overflow", 6));
+        assert_eq!(value, "été 🎮");
+    }
+
+    #[test]
+    fn text_input_limits_search_and_executable_fields_independently() {
+        let mut query = String::new();
+        assert!(append_text_bounded(&mut query, &"q".repeat(300), MAX_SEARCH_QUERY_CHARS));
+        assert_eq!(query.chars().count(), 256);
+        assert!(!append_text_bounded(&mut query, "extra", MAX_SEARCH_QUERY_CHARS));
+
+        let mut executable = String::new();
+        assert!(append_text_bounded(
+            &mut executable,
+            &"x".repeat(MAX_EXECUTABLE_PATH_CHARS + 100),
+            MAX_EXECUTABLE_PATH_CHARS,
+        ));
+        assert_eq!(executable.chars().count(), 4_096);
+    }
 
     #[test]
     fn bulk_import_keeps_failed_installations_available_for_retry() {
