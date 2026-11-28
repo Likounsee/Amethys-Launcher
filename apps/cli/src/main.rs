@@ -29,7 +29,7 @@ COMMANDES:
     games add <nom> <plateforme> <dossier> [exécutable]
     games remove <id>                 Retire un jeu de la bibliothèque Amethys
     catalog sync                      Télécharge et vérifie l'index catalogue mondial
-    catalog search <terme>            Recherche hors ligne dans le catalogue mondial
+    catalog search <terme> [--json]   Recherche hors ligne dans le catalogue mondial
     catalog show <amethys-id>         Affiche la fiche détaillée d'un jeu du catalogue
     catalog promotions [limite]        Liste les promotions officielles vérifiées
 
@@ -410,6 +410,90 @@ fn parse_games_search_arguments(
     }
 
     Ok(Some((query.trim().to_owned(), json)))
+}
+
+/// Parses a multi-word master-catalogue search and its optional JSON flag.
+fn parse_catalog_search_arguments(
+    arguments: &[String],
+) -> Result<Option<(String, bool)>, &'static str> {
+    if arguments.len() < 2 || arguments[0] != "catalog" || arguments[1] != "search" {
+        return Ok(None);
+    }
+
+    let values = &arguments[2..];
+    let json_at_start = values.first().is_some_and(|value| value == "--json");
+    let json_at_end = values.last().is_some_and(|value| value == "--json");
+    if json_at_start && json_at_end {
+        return Err("L'option --json ne doit être indiquée qu'une seule fois.");
+    }
+
+    let (query_parts, json) = if json_at_start {
+        (&values[1..], true)
+    } else if json_at_end {
+        (&values[..values.len() - 1], true)
+    } else {
+        if values.iter().any(|value| value == "--json") {
+            return Err("Place l'option --json au début ou à la fin de la recherche.");
+        }
+        (values, false)
+    };
+    let query = query_parts.join(" ");
+    if query.trim().is_empty() {
+        return Err("Indique un terme : amethysctl catalog search <terme> [--json].");
+    }
+
+    Ok(Some((query.trim().to_owned(), json)))
+}
+
+fn build_catalog_search_report(
+    games: &[amethys_ipc::IpcCatalogSearchEntry],
+    query: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "schema_version": 1,
+        "read_only": true,
+        "query": query,
+        "total_results": games.len(),
+        "games": games,
+    })
+}
+
+async fn search_catalog(
+    query: &str,
+    json_output: bool,
+) -> Result<(), Box<dyn Error>> {
+    let response = request_core(IpcCommand::SearchMasterCatalog {
+        query: query.to_owned(),
+        limit: 50,
+    })
+    .await?;
+
+    match response.result {
+        Ok(IpcResponsePayload::CatalogSearchResults { games }) if json_output => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&build_catalog_search_report(&games, query))?
+            );
+            Ok(())
+        }
+        Ok(IpcResponsePayload::CatalogSearchResults { games }) if games.is_empty() => {
+            println!("Aucun résultat dans le catalogue mondial pour « {query} ».");
+            Ok(())
+        }
+        Ok(IpcResponsePayload::CatalogSearchResults { games }) => {
+            println!("Résultats du catalogue mondial pour « {query} » :");
+            for game in games {
+                println!("- {} (Amethys ID: {})", game.name, game.amethys_id);
+            }
+            Ok(())
+        }
+        Err(error) => Err(format!(
+            "Recherche du catalogue impossible ({}): {}",
+            error.code, error.message
+        )
+        .into()),
+        Ok(_) => Err("Amethys a envoyé une réponse inattendue pour la recherche catalogue.".into()),
+    }
 }
 
 fn build_games_search_report(
@@ -1164,6 +1248,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
             search_library(&query).await
         };
     }
+    if let Some((query, json)) = parse_catalog_search_arguments(&arguments)? {
+        return search_catalog(&query, json).await;
+    }
     if let [group, action, id] = arguments.as_slice() {
         if group == "games" && action == "launch" {
             return launch_saved_game(id).await;
@@ -1440,8 +1527,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        PathCheck, build_games_list_report, build_games_search_report, format_catalog_price,
-        inspect_path, parse_arguments, parse_command, resolve_launch_executable,
+        PathCheck, build_catalog_search_report, build_games_list_report,
+        build_games_search_report, format_catalog_price, inspect_path, parse_arguments,
+        parse_catalog_search_arguments, parse_command, resolve_launch_executable,
         same_install_location, status_label,
     };
     use amethys_ipc::{IpcCommand, IpcCoreStatus};
@@ -1583,6 +1671,101 @@ mod tests {
                 "arguments should be rejected: {arguments:?}"
             );
         }
+    }
+
+    #[test]
+    fn catalog_search_arguments_accept_multiple_terms_and_json_flag_positions() {
+        let trailing = vec![
+            "catalog".into(),
+            "search".into(),
+            "clair".into(),
+            "obscur".into(),
+            "--json".into(),
+        ];
+        assert_eq!(
+            parse_catalog_search_arguments(&trailing),
+            Ok(Some(("clair obscur".into(), true)))
+        );
+
+        let leading = vec![
+            "catalog".into(),
+            "search".into(),
+            "--json".into(),
+            "clair".into(),
+            "obscur".into(),
+        ];
+        assert_eq!(
+            parse_catalog_search_arguments(&leading),
+            Ok(Some(("clair obscur".into(), true)))
+        );
+
+        let plain = vec!["catalog".into(), "search".into(), "clair".into(), "obscur".into()];
+        assert_eq!(
+            parse_catalog_search_arguments(&plain),
+            Ok(Some(("clair obscur".into(), false)))
+        );
+    }
+
+    #[test]
+    fn catalog_search_arguments_reject_empty_and_ambiguous_queries() {
+        for arguments in [
+            vec!["catalog".into(), "search".into()],
+            vec!["catalog".into(), "search".into(), "--json".into()],
+            vec![
+                "catalog".into(),
+                "search".into(),
+                "clair".into(),
+                "--json".into(),
+                "obscur".into(),
+            ],
+            vec![
+                "catalog".into(),
+                "search".into(),
+                "--json".into(),
+                "clair".into(),
+                "--json".into(),
+            ],
+        ] {
+            assert!(
+                parse_catalog_search_arguments(&arguments).is_err(),
+                "arguments should be rejected: {arguments:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn catalog_search_json_report_is_versioned_read_only_and_preserves_metadata() {
+        let game = amethys_ipc::IpcCatalogSearchEntry {
+            amethys_id: 1001,
+            name: "Clair Obscur: Expedition 33".into(),
+            slug: Some("clair-obscur-expedition-33".into()),
+            genres: vec!["RPG".into(), "Adventure".into()],
+            cover_url: Some("https://catalog.example/covers/1001.jpg".into()),
+            cover_cache_path: None,
+            promotions: Vec::new(),
+        };
+
+        let report = build_catalog_search_report(std::slice::from_ref(&game), "clair obscur");
+        assert_eq!(report["schema_version"], 1);
+        assert_eq!(report["read_only"], true);
+        assert_eq!(report["query"], "clair obscur");
+        assert_eq!(report["total_results"], 1);
+        assert_eq!(report["games"][0]["amethys_id"], 1001);
+        assert_eq!(report["games"][0]["genres"][0], "RPG");
+        assert_eq!(
+            report["games"][0]["slug"],
+            "clair-obscur-expedition-33"
+        );
+    }
+
+    #[test]
+    fn catalog_search_json_report_handles_no_results() {
+        let report = build_catalog_search_report(&[], "missing");
+        assert_eq!(report["schema_version"], 1);
+        assert_eq!(report["read_only"], true);
+        assert_eq!(report["query"], "missing");
+        assert_eq!(report["total_results"], 0);
+        assert_eq!(report["games"].as_array().map(Vec::len), Some(0));
     }
 
     #[test]
