@@ -933,10 +933,7 @@ impl App {
                 }
             }
         }
-        if self.store_refresh_pending
-            && self.page == Page::Store
-            && !self.store_promotions
-        {
+        if self.store_refresh_pending && self.page == Page::Store {
             self.start_store_task(false);
             return;
         }
@@ -1473,7 +1470,7 @@ impl App {
                 self.page = Page::Store;
                 self.keyboard_focus = None;
                 self.start_page_fade();
-                if self.store_refresh_pending && !self.store_promotions {
+                if self.store_refresh_pending {
                     self.start_store_task(false);
                 } else {
                     self.render(true);
