@@ -464,10 +464,6 @@ fn save_library_preferences(
     Ok(())
 }
 
-fn save_library_sort(path: &std::path::Path, sort: usize) -> std::io::Result<()> {
-    save_library_preferences(path, sort, 0)
-}
-
 /// Returns distinct installation paths, keeping the primary location first.
 fn known_install_locations(game: &IpcGameEntry) -> Vec<String> {
     let mut locations = vec![game.install_path.clone()];
