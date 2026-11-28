@@ -24,6 +24,20 @@ Amethys discovery is read-only. A scan reports installed games; it does not add 
 | Amazon Games | `GameInstallInfo.sqlite` (`DbSet`) | Read-only metadata detection; returns installed rows only when the directory exists. Windows path discovery is implemented. |
 | Riot Games | Riot Client `RiotClientInstalls.json` and per-product `product_settings.yaml` | Initial metadata adapter for installed Riot products; validates absolute existing install roots and ignores Riot Client itself. Validate additional product formats against real installations. |
 
+## Discovery source health
+
+`amethysctl games scan --verbose` reports the number of detected games and a health status for each metadata source. The JSON form (`amethysctl games scan --json`) uses schema version 2 and includes `completed_sources`, `total_sources`, `cancelled`, and a `sources` array with `status` and `issues` fields.
+
+The statuses currently have these meanings:
+
+- `completed`: the adapter completed without an error it currently tracks.
+- `degraded`: at least one source entry could not be read or inspected.
+- `invalid_data`: the metadata file was readable but did not contain the expected JSON object.
+- `unavailable`: the expected source file or directory was not present when inspected.
+
+Detailed error counting is currently implemented for Epic Games `.item` manifests and Heroic/Legendary `installed.json`. Other adapters still use compatibility reports and may not yet expose errors swallowed internally; their `completed` status means only that their scanner returned. A complete scan therefore does not yet certify that every supported launcher's metadata was readable. Do not interpret zero detected games as proof that a platform is not installed.
+
+A degraded or unavailable source must never be treated as an instruction to delete or uninstall games already in the Amethys library. Discovery remains read-only, and importing remains an explicit user action.
 ## Importing into the Amethys library
 
 Detected games are imported only when the user explicitly requests
