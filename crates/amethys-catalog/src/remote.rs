@@ -2517,7 +2517,10 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            results.iter().map(|(game, _)| game.amethys_id).collect::<Vec<_>>(),
+            results
+                .iter()
+                .map(|(game, _)| game.amethys_id)
+                .collect::<Vec<_>>(),
             vec![2, 3],
             "genre punctuation variants must contribute the same single ownership signal",
         );
