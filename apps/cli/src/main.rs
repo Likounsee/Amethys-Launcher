@@ -452,6 +452,7 @@ async fn import_detected_games(
 }
 
 /// Lists the launcher adapters enabled for the current operating system.
+#[cfg(test)]
 fn supported_platforms() -> &'static [&'static str] {
     #[cfg(windows)]
     {
