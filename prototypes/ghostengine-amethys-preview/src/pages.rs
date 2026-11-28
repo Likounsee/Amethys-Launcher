@@ -1699,7 +1699,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         chip(p, x + 12, cy + 12, "PC", card_w - 24);
         p.paragraph(x + 14, cy + art_h + 10, card_w - 28, 21, &game.name, 14.0, W::Semi, TXT, 2);
         if view.recommended && !game.genres.is_empty() {
-            let reasons = format!("Correspondance : {}", game.genres.join(" · "));
+            let reasons = format!("Genres : {}", game.genres.join(" · "));
             p.text_fit(
                 x + 14,
                 cy + art_h + 56,
