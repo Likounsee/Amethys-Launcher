@@ -74,3 +74,11 @@ Le stockage expose deux opérations transactionnelles complémentaires :
 - `remove_secondary_game_location(game_id, path)` retire uniquement un emplacement secondaire. Un emplacement principal ne peut pas être supprimé par cette opération ; il faut d'abord promouvoir un autre emplacement connu.
 
 Ces opérations ne vérifient pas elles-mêmes les chemins sur le disque. L'appelant doit effectuer une vérification d'installation avant de promouvoir un emplacement, afin qu'une ancienne copie ou un chemin inaccessible ne devienne pas principal par accident.
+
+
+Les opérations sont également disponibles via le protocole IPC du Core et le CLI :
+
+- `amethysctl games set-primary-location <id> <chemin>` : promeut un emplacement déjà enregistré, après vérification que le dossier existe encore.
+- `amethysctl games remove-location <id> <chemin>` : retire une copie secondaire ; le Core refuse de retirer le chemin principal.
+
+La réponse IPC renvoie la fiche de bibliothèque mise à jour. Ces commandes ne déplacent, ne copient et ne suppriment aucun fichier du jeu sur le disque.
