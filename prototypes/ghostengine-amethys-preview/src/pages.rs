@@ -535,6 +535,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         .filter(|status| status.kind == StatusKind::Ready)
         .count();
     let visible = visible_games_with_statuses(view, view.statuses);
+    let selected_statuses = view.statuses;
 
     // ---- header
     p.text(mx, 28, 42, "Bibliothèque", 34.0, W::Disp, TXT);
