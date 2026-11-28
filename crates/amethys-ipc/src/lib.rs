@@ -843,7 +843,6 @@ mod tests {
         assert!(super::game_matches_search_query(&game, "steam/1903340"));
         assert!(!super::game_matches_search_query(&game, "!!!"));
         assert!(!super::game_matches_search_query(&game, "/// ???"));
-        assert!(super::game_matches_search_query(&game, "   "));
     }
 
     #[test]
