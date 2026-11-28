@@ -5364,7 +5364,7 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         std::fs::create_dir_all(common.join("Dota 2")).expect("create valid game install");
         std::fs::write(
             steamapps.join("appmanifest_570.acf"),
-            "\"AppState\" { \"appid\" \"570\" \"name\" \"Dota 2\" \"installdir\" \"Dota 2\" }",
+            "\\\"AppState\\\"\\n{\\n    \\\"appid\\\" \\\"570\\\"\\n    \\\"name\\\" \\\"Dota 2\\\"\\n    \\\"installdir\\\" \\\"Dota 2\\\"\\n}",
         )
         .expect("write valid manifest");
         std::fs::write(steamapps.join("appmanifest_10.acf"), "not valid VDF")
