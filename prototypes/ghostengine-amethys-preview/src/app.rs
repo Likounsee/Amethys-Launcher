@@ -3329,11 +3329,10 @@ mod tests {
             std::process::id()
         ));
         assert_eq!(
-            save_install_choice(&root, "bounded", ""),
-            Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "selected installation path is empty or exceeds the supported size",
-            )),
+            save_install_choice(&root, "bounded", "")
+                .expect_err("empty path is rejected")
+                .kind(),
+            std::io::ErrorKind::InvalidInput,
         );
         assert_eq!(
             save_install_choice(&root, "bounded", &"x".repeat(MAX_INSTALL_CHOICE_BYTES as usize + 1))
