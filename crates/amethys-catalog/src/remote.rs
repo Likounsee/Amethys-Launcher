@@ -1013,11 +1013,11 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             .ok_or_else(|| {
                 RemoteCatalogError::InvalidData(format!("no shard for Amethys ID {amethys_id}"))
             })?;
-        let cache_path = self.cache_dir.join("shards").join(format!(
-            "{:06}-{}.json",
+        let cache_path = detail_shard_cache_path(
+            &self.cache_dir,
             bucket,
-            &descriptor.compressed_sha256[..12]
-        ));
+            &descriptor.compressed_sha256,
+        );
         let cached_records = load_cached_detail_shard(
             &cache_path,
             bucket,
@@ -1919,6 +1919,15 @@ fn prune_cached_index_generations(
     }
 }
 
+/// Returns a detail-shard cache path keyed by the complete content checksum.
+/// A short hash prefix is not sufficient: two different valid shards could share
+/// a prefix and otherwise cause one manifest to reuse another manifest's data.
+fn detail_shard_cache_path(cache_dir: &Path, bucket: u64, compressed_sha256: &str) -> PathBuf {
+    cache_dir
+        .join("shards")
+        .join(format!("{bucket:06}-{compressed_sha256}.json"))
+}
+
 /// Returns the immutable local index path associated with one exact manifest.
 fn cached_index_path(cache_dir: &Path, manifest: &CatalogManifest) -> RemoteCatalogResult<PathBuf> {
     let manifest_json = serde_json::to_vec(manifest)
@@ -2034,6 +2043,28 @@ mod tests {
         let mut future_checked = promotion;
         future_checked.checked_at = "2026-11-28T12:00:01Z".into();
         assert!(!promotion_is_current(&future_checked, now, fresh_after));
+    }
+
+    #[test]
+    fn detail_shard_cache_keys_use_the_complete_checksum() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = format!("{}{}", "a".repeat(12), "b".repeat(52));
+        let second = format!("{}{}", "a".repeat(12), "c".repeat(52));
+
+        let first_path = detail_shard_cache_path(directory.path(), 42, &first);
+        let second_path = detail_shard_cache_path(directory.path(), 42, &second);
+
+        assert_ne!(
+            first_path, second_path,
+            "different shard checksums must never share a cache entry"
+        );
+        assert!(
+            first_path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .contains(&first)
+        );
     }
 
     #[test]
