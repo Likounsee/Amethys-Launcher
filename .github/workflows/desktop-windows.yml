@@ -108,6 +108,16 @@ jobs:
             }
             if (-not $ready) { throw "Amethys Core did not become ready for page snapshots." }
 
+            # Seed one harmless local game so the same App::frame replay also
+            # exercises a real library card and the full local game-detail page.
+            $fixtureDir = Join-Path $dataDir "GhostEngine Snapshot Fixture"
+            New-Item -ItemType Directory -Force (Join-Path $fixtureDir "bin") | Out-Null
+            Set-Content -Path (Join-Path $fixtureDir "bin/game.exe") -Value "snapshot-fixture"
+            $addOutput = & "$target/amethysctl.exe" games add "GhostEngine Snapshot Fixture" "CI" $fixtureDir "bin/game.exe"
+            if ($LASTEXITCODE -ne 0 -or $addOutput -notmatch 'identifiant : ([^)]+)') {
+              throw "Could not seed the local game fixture for GhostEngine page snapshots: $addOutput"
+            }
+
             foreach ($size in @("360x420", "720x520", "1440x900", "1920x1080")) {
               $snapshotDir = Join-Path $snapshotRoot $size
               & "$target/amethys-launcher.exe" --snapshot $snapshotDir --size $size
