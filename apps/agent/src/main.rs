@@ -427,13 +427,14 @@ where
             write_message(stream, &response).await?;
             return Ok(());
         }
-        IpcCommand::SearchMasterCatalogFiltered { query, genre, sort_by_name, limit } => {
-            let response = match search_master_catalog(
-                query,
-                *limit,
-                genre.as_deref(),
-                *sort_by_name,
-            ).await {
+        IpcCommand::SearchMasterCatalogFiltered {
+            query,
+            genre,
+            sort_by_name,
+            limit,
+        } => {
+            let response =
+                match search_master_catalog(query, *limit, genre.as_deref(), *sort_by_name).await {
                 Ok(payload) => IpcResponse::success(request.request_id, payload),
                 Err(message) => IpcResponse::failure(
                     request.request_id,

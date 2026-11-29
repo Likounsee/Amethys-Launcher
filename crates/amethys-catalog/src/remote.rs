@@ -18,8 +18,8 @@ use url::Url;
 const MAX_MANIFEST_BYTES: usize = 2 * 1024 * 1024;
 const MAX_COMPRESSED_FILE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_DECOMPRESSED_FILE_BYTES: usize = 128 * 1024 * 1024;
-const MAX_SEARCH_RESULTS: usize = 100_000;
-const MAX_VISIBLE_SEARCH_RESULTS: usize = 500;
+const MAX_SEARCH_RESULTS: usize = 500;
+const MAX_CATALOG_SEARCH_SCAN_RESULTS: usize = 100_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RemoteCatalogError {
@@ -476,7 +476,17 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         query: &str,
         limit: usize,
     ) -> RemoteCatalogResult<Vec<CatalogSearchEntry>> {
-        if query.len() > 256 || limit == 0 || limit > MAX_SEARCH_RESULTS {
+        self.search_cached_with_limit(entries, query, limit, MAX_SEARCH_RESULTS)
+    }
+
+    fn search_cached_with_limit(
+        &self,
+        entries: &[CatalogSearchEntry],
+        query: &str,
+        limit: usize,
+        maximum_limit: usize,
+    ) -> RemoteCatalogResult<Vec<CatalogSearchEntry>> {
+        if query.len() > 256 || limit == 0 || limit > maximum_limit {
             return Err(RemoteCatalogError::InvalidData(
                 "search query or result limit is outside allowed bounds".into(),
             ));
@@ -640,12 +650,17 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         sort_by_name: bool,
         limit: usize,
     ) -> RemoteCatalogResult<Vec<CatalogSearchEntry>> {
-        if limit == 0 || limit > MAX_VISIBLE_SEARCH_RESULTS {
+        if limit == 0 || limit > MAX_SEARCH_RESULTS {
             return Err(RemoteCatalogError::InvalidData(
                 "search result limit is outside allowed bounds".into(),
             ));
         }
-        let mut results = self.search_cached(entries, query, MAX_SEARCH_RESULTS)?;
+        let mut results = self.search_cached_with_limit(
+            entries,
+            query,
+            MAX_CATALOG_SEARCH_SCAN_RESULTS,
+            MAX_CATALOG_SEARCH_SCAN_RESULTS,
+        )?;
         if let Some(genre) = genre {
             let genre = genre.trim();
             if genre.is_empty() || genre.len() > 128 {
@@ -654,9 +669,10 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 ));
             }
             results.retain(|entry| {
-                entry.genres.iter().any(|candidate| {
-                    candidate.trim().eq_ignore_ascii_case(genre)
-                })
+                entry
+                    .genres
+                    .iter()
+                    .any(|candidate| candidate.trim().eq_ignore_ascii_case(genre))
             });
         }
         if sort_by_name {
@@ -3291,7 +3307,10 @@ mod tests {
             .collect::<Vec<_>>();
 
         // The matching Action game sorts after the first 500 unfiltered rows.
-        assert_eq!(client.search_cached(&entries, "game", 500).unwrap().len(), 500);
+        assert_eq!(
+            client.search_cached(&entries, "game", 500).unwrap().len(),
+            500
+        );
         let filtered = client
             .search_cached_filtered(&entries, "game", Some(" action "), false, 20)
             .unwrap();
@@ -3302,7 +3321,10 @@ mod tests {
             .search_cached_filtered(&entries, "game", None, true, 3)
             .unwrap();
         assert_eq!(
-            sorted.iter().map(|entry| entry.amethys_id).collect::<Vec<_>>(),
+            sorted
+                .iter()
+                .map(|entry| entry.amethys_id)
+                .collect::<Vec<_>>(),
             vec![1, 2, 3]
         );
         assert!(
