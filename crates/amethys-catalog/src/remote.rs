@@ -716,27 +716,25 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 if active.is_empty() {
                     return None;
                 }
-                active.sort_by(|left, right| {
-                    promotion_discount_basis_points(right)
-                        .cmp(&promotion_discount_basis_points(left))
-                        .then_with(|| left.valid_until.cmp(&right.valid_until))
-                        .then_with(|| left.store.cmp(&right.store))
+                active.sort_by_cached_key(|promotion| {
+                    (
+                        std::cmp::Reverse(promotion_discount_basis_points(promotion)),
+                        promotion.valid_until.clone(),
+                        promotion.store.clone(),
+                    )
                 });
                 let mut result = entry.clone();
                 result.promotions = active;
                 Some(result)
             })
             .collect::<Vec<_>>();
-        results.sort_by(|left, right| {
-            promotion_discount_basis_points(&right.promotions[0])
-                .cmp(&promotion_discount_basis_points(&left.promotions[0]))
-                .then_with(|| {
-                    left.promotions[0]
-                        .valid_until
-                        .cmp(&right.promotions[0].valid_until)
-                })
-                .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
-                .then_with(|| left.amethys_id.cmp(&right.amethys_id))
+        results.sort_by_cached_key(|entry| {
+            (
+                std::cmp::Reverse(promotion_discount_basis_points(&entry.promotions[0])),
+                entry.promotions[0].valid_until.clone(),
+                entry.name.to_lowercase(),
+                entry.amethys_id,
+            )
         });
         results.truncate(limit);
         Ok(results)
@@ -863,12 +861,12 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         // recommendation. Do not present arbitrary alphabetical results as
         // recommendations when none of the player's genres match.
         ranked.retain(|(score, _, _)| *score > 0);
-        ranked.sort_by(|left, right| {
-            right
-                .0
-                .cmp(&left.0)
-                .then_with(|| left.2.name.to_lowercase().cmp(&right.2.name.to_lowercase()))
-                .then_with(|| left.2.amethys_id.cmp(&right.2.amethys_id))
+        ranked.sort_by_cached_key(|(score, _, entry)| {
+            (
+                std::cmp::Reverse(*score),
+                entry.name.to_lowercase(),
+                entry.amethys_id,
+            )
         });
         Ok(ranked
             .into_iter()
