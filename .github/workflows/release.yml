@@ -48,16 +48,22 @@ jobs:
         run: |
           # Enforce SemVer 2.0.0, including numeric leading-zero rules and
           # non-empty dot-separated prerelease/build identifiers.
-          $semverPattern = '^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:[.](?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:[+]([0-9A-Za-z-]+(?:[.][0-9A-Za-z-]+)*))?
+          $semverPattern = '^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:[.](?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:[+]([0-9A-Za-z-]+(?:[.][0-9A-Za-z-]+)*))?$'
+          $validSemverExamples = @('v1.2.3', 'v1.2.3-rc.1', 'v1.2.3+build.5', 'v1.2.3-rc.1+build.5')
+          foreach ($example in $validSemverExamples) {
+            if ($example -notmatch $semverPattern) { throw "Internal SemVer validator rejected valid example $example." }
+          }
+          $invalidSemverExamples = @('v01.2.3', 'v1.2.3-', 'v1.2.3+', 'v1.2.3-01', 'v1.2.3+meta..build', 'v1.2.3-rc..1')
+          foreach ($example in $invalidSemverExamples) {
+            if ($example -match $semverPattern) { throw "Internal SemVer validator accepted invalid example $example." }
+          }
+          if ($env:RELEASE_TAG -notmatch $semverPattern) {
+            throw "Release tag must be a valid SemVer 2.0.0 tag such as v0.1.0."
+          }
           git check-ref-format "refs/tags/$($env:RELEASE_TAG)"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Release tag is not a valid Git reference."
-          }
+          if ($LASTEXITCODE -ne 0) { throw "Release tag is not a valid Git reference." }
           git rev-parse --verify "refs/tags/$($env:RELEASE_TAG)^{commit}" | Out-Null
-          if ($LASTEXITCODE -ne 0) {
-            throw "The requested release tag does not exist in the checkout."
-          }
-
+          if ($LASTEXITCODE -ne 0) { throw "The requested release tag does not exist in the checkout." }
           $manifest = Get-Content Cargo.toml -Raw
           if ($manifest -notmatch '(?ms)^\[workspace\.package\]\s*.*?^version\s*=\s*"([^"]+)"') {
             throw "Could not read the workspace package version from Cargo.toml."
@@ -69,9 +75,7 @@ jobs:
               -not $env:RELEASE_TAG.StartsWith("$stableTag+")) {
             throw "Release tag $($env:RELEASE_TAG) must match workspace version $stableTag, optionally followed by a prerelease or build-metadata suffix."
           }
-
-          # SemVer build metadata may contain hyphens; it must not make a
-          # stable release look like a prerelease.
+          # Build metadata may contain hyphens; it must not make a stable tag a prerelease.
           $tagWithoutBuildMetadata = $env:RELEASE_TAG.Split('+')[0]
           $isPrerelease = $tagWithoutBuildMetadata.Contains('-').ToString().ToLowerInvariant()
           "prerelease=$isPrerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
