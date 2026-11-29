@@ -1378,7 +1378,7 @@ fn promotion_discount_label(current: u64, regular: u64) -> String {
 
 fn format_promotion_price(minor: u64, currency: &str) -> String {
     let decimals = match currency {
-        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
+        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX" | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
         "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
         "CLF" | "UYW" => 4,
         _ => 2,
@@ -2393,10 +2393,15 @@ mod tests {
     }
 
     #[test]
-    fn promotion_prices_format_zero_two_and_three_decimal_currencies() {
+    fn promotion_prices_format_zero_two_three_and_four_decimal_currencies() {
         assert_eq!(format_promotion_price(1_234, "EUR"), "12,34 EUR");
         assert_eq!(format_promotion_price(1_234, "JPY"), "1234 JPY");
+        assert_eq!(format_promotion_price(1_234, "UYI"), "1234 UYI");
         assert_eq!(format_promotion_price(12_345, "KWD"), "12,345 KWD");
+        assert_eq!(format_promotion_price(12_345, "CLF"), "1,2345 CLF");
+        assert_eq!(format_promotion_price(12_345, "UYW"), "1,2345 UYW");
+        // Unknown codes retain the safe two-decimal fallback.
+        assert_eq!(format_promotion_price(1_234, "XXX"), "12,34 XXX");
     }
 
     #[test]
