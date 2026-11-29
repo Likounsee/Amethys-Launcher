@@ -1448,9 +1448,14 @@ impl App {
                             status::status_for_installation(&updated, &selected);
                     }
                     self.selected_install_locations.insert(id.clone(), selected.clone());
-                    let preference_error = self.media_store.and_then(|store| {
-                        save_install_choice(store.root(), &id, &selected).err()
-                    });
+                    let preference_error = match self.media_store {
+                        Some(store) => save_install_choice(store.root(), &id, &selected)
+                            .err()
+                            .map(|error| error.to_string()),
+                        None => Some(
+                            "Le stockage local des préférences est indisponible.".to_owned(),
+                        ),
+                    };
                     if let Some(error) = preference_error {
                         self.notify(
                             ToastKind::Info,

@@ -1166,9 +1166,10 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
         }
     }
     if install_locations.len() > 1 {
-        // Two action rows keep long installation paths readable even in the
-        // narrowest supported window, without hiding primary-location control.
-        let row_h = 82;
+        // Stack the actions on narrow cards; keep them side by side when
+        // there is enough room so long installation paths remain readable.
+        let narrow_locations = main_w < 440;
+        let row_h = if narrow_locations { 112 } else { 82 };
         let h = 58 + install_locations.len() as i32 * row_h + 8;
         panel(p, lx, ly, main_w, h, 18);
         p.text(lx + 24, ly + 18, 24, "Choisir l'installation à lancer", 16.0, W::Semi, TXT);
@@ -1190,8 +1191,8 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             if index > 0 {
                 button(
                     p,
-                    lx + 144,
-                    row_y + 30,
+                    if narrow_locations { lx + 24 } else { lx + 144 },
+                    row_y + if narrow_locations { 62 } else { 30 },
                     Some(154),
                     "Définir principale",
                     Some(Icon::Check),
