@@ -409,16 +409,96 @@ fn read_bounded_text_file(path: &std::path::Path, max_bytes: u64) -> Option<Stri
 const MAX_DESKTOP_PREFERENCES_BYTES: u64 = 4 * 1024;
 const MAX_INSTALL_CHOICE_BYTES: u64 = 32 * 1024;
 
+/// Restores a sibling backup left by an interrupted Windows replacement.
+fn restore_backup_if_missing(path: &std::path::Path) {
+    let backup = path.with_extension("bak");
+    if !path.exists() && backup.exists() {
+        let _ = std::fs::rename(backup, path);
+    }
+}
+
+/// Writes a small text setting through a synced sibling file.
+///
+/// Unix can atomically replace an existing file with rename. Windows cannot,
+/// so the fallback keeps a recoverable backup until the new file is installed.
+fn write_atomic_text_file(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "settings path has no parent directory",
+            )
+        })?;
+    std::fs::create_dir_all(parent)?;
+
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temporary = path.with_extension(format!("{}-{nonce}.tmp", std::process::id()));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    if let Err(error) = file
+        .write_all(contents.as_bytes())
+        .and_then(|()| file.sync_all())
+    {
+        drop(file);
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    drop(file);
+
+    if let Err(first_error) = std::fs::rename(&temporary, path) {
+        if !path.exists() {
+            let _ = std::fs::remove_file(&temporary);
+            return Err(first_error);
+        }
+
+        let backup = path.with_extension("bak");
+        if backup.exists() {
+            if let Err(error) = std::fs::remove_file(&backup) {
+                let _ = std::fs::remove_file(&temporary);
+                return Err(error);
+            }
+        }
+        if let Err(error) = std::fs::rename(path, &backup) {
+            let _ = std::fs::remove_file(&temporary);
+            return Err(error);
+        }
+        if let Err(replace_error) = std::fs::rename(&temporary, path) {
+            let restore_result = std::fs::rename(&backup, path);
+            let _ = std::fs::remove_file(&temporary);
+            return match restore_result {
+                Ok(()) => Err(replace_error),
+                Err(restore_error) => Err(std::io::Error::new(
+                    restore_error.kind(),
+                    format!(
+                        "settings replacement failed ({replace_error}); previous settings remain recoverable at {} ({restore_error})",
+                        backup.display()
+                    ),
+                )),
+            };
+        }
+        // The new file is already installed. A stale backup is recoverable and
+        // must not turn a successful save into a reported failure.
+        let _ = std::fs::remove_file(&backup);
+    }
+
+    #[cfg(unix)]
+    std::fs::File::open(parent)?.sync_all()?;
+    Ok(())
+}
+
 /// Loads the user's persisted desktop preferences. Unknown or malformed values
 /// safely fall back to the default sort order.
 fn load_library_preferences(path: &std::path::Path) -> (usize, usize) {
-    // On Windows, replacing an existing file with std::fs::rename is not
-    // supported. If the process was interrupted between moving the old file
-    // aside and installing the new one, restore the last known-good copy.
-    let backup = path.with_extension("bak");
-    if !path.exists() && backup.exists() {
-        let _ = std::fs::rename(&backup, path);
-    }
+    restore_backup_if_missing(path);
     let Some(contents) = read_bounded_text_file(path, MAX_DESKTOP_PREFERENCES_BYTES) else {
         return (0, 0);
     };
@@ -450,52 +530,12 @@ fn save_library_preferences(
     sort: usize,
     status_filter: usize,
 ) -> std::io::Result<()> {
-    use std::io::Write as _;
-    let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty())
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "preference path has no parent"))?;
-    std::fs::create_dir_all(parent)?;
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let temporary = path.with_extension(format!("{}-{nonce}.tmp", std::process::id()));
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
     let contents = format!(
         "schema=2\nlibrary_sort={}\nlibrary_status_filter={}\n",
         sort.min(2),
         status_filter.min(4),
     );
-    if let Err(error) = file.write_all(contents.as_bytes()).and_then(|()| file.sync_all()) {
-        drop(file);
-        let _ = std::fs::remove_file(&temporary);
-        return Err(error);
-    }
-    drop(file);
-    if let Err(first_error) = std::fs::rename(&temporary, path) {
-        // Unix rename replaces an existing destination atomically. Windows
-        // does not, so keep a recoverable backup while replacing the file.
-        if !path.exists() {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(first_error);
-        }
-        let backup = path.with_extension("bak");
-        if backup.exists() {
-            std::fs::remove_file(&backup)?;
-        }
-        if let Err(error) = std::fs::rename(path, &backup) {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(error);
-        }
-        if let Err(error) = std::fs::rename(&temporary, path) {
-            let _ = std::fs::rename(&backup, path);
-            let _ = std::fs::remove_file(&temporary);
-            return Err(error);
-        }
-        let _ = std::fs::remove_file(&backup);
-    }
-    #[cfg(unix)]
-    std::fs::File::open(parent)?.sync_all()?;
-    Ok(())
+    write_atomic_text_file(path, &contents)
 }
 
 /// Returns distinct installation paths, keeping the primary location first.
@@ -519,10 +559,9 @@ fn install_choice_file(root: &std::path::Path, game_id: &str) -> std::path::Path
 }
 
 fn load_install_choice(root: &std::path::Path, game: &IpcGameEntry) -> String {
-    let Some(path) = read_bounded_text_file(
-        &install_choice_file(root, &game.id),
-        MAX_INSTALL_CHOICE_BYTES,
-    ) else {
+    let choice_file = install_choice_file(root, &game.id);
+    restore_backup_if_missing(&choice_file);
+    let Some(path) = read_bounded_text_file(&choice_file, MAX_INSTALL_CHOICE_BYTES) else {
         return game.install_path.clone();
     };
     let locations = known_install_locations(game);
@@ -533,44 +572,16 @@ fn load_install_choice(root: &std::path::Path, game: &IpcGameEntry) -> String {
 }
 
 fn save_install_choice(root: &std::path::Path, game_id: &str, install_path: &str) -> std::io::Result<()> {
-    use std::io::Write as _;
-    std::fs::create_dir_all(root)?;
-    let target = install_choice_file(root, game_id);
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let temporary = target.with_extension(format!("{}-{nonce}.tmp", std::process::id()));
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
-    if let Err(error) = file.write_all(install_path.as_bytes()).and_then(|()| file.sync_all()) {
-        drop(file);
-        let _ = std::fs::remove_file(&temporary);
-        return Err(error);
+    if install_path.is_empty() || install_path.len() as u64 > MAX_INSTALL_CHOICE_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "selected installation path is empty or exceeds the supported size",
+        ));
     }
-    drop(file);
-    if let Err(first_error) = std::fs::rename(&temporary, &target) {
-        if !target.exists() {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(first_error);
-        }
-        let backup = target.with_extension("bak");
-        if backup.exists() {
-            std::fs::remove_file(&backup)?;
-        }
-        if let Err(error) = std::fs::rename(&target, &backup) {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(error);
-        }
-        if let Err(error) = std::fs::rename(&temporary, &target) {
-            let _ = std::fs::rename(&backup, &target);
-            let _ = std::fs::remove_file(&temporary);
-            return Err(error);
-        }
-        let _ = std::fs::remove_file(&backup);
-    }
-    #[cfg(unix)]
-    std::fs::File::open(root)?.sync_all()?;
-    Ok(())
+    write_atomic_text_file(
+        &install_choice_file(root, game_id),
+        install_path,
+    )
 }
 
 /// Applies the same identity-first duplicate rules as the CLI import path.
@@ -3270,6 +3281,67 @@ mod tests {
         save_install_choice(&root, &game.id, "/games/primary").expect("existing choice replaced");
         assert_eq!(load_install_choice(&root, &game), "/games/primary");
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn interrupted_install_choice_replacement_restores_the_previous_selection() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-install-choice-recovery-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("create settings directory");
+        let game = IpcGameEntry {
+            id: "recover-choice".to_owned(),
+            name: "Example".to_owned(),
+            platform: "Manual".to_owned(),
+            platform_id: None,
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: "/games/primary".to_owned(),
+            install_locations: vec![
+                "/games/primary".to_owned(),
+                "/games/secondary".to_owned(),
+            ],
+            executable: None,
+        };
+        let target = install_choice_file(&root, &game.id);
+        std::fs::write(target.with_extension("bak"), "/games/secondary")
+            .expect("write previous selection backup");
+
+        assert_eq!(load_install_choice(&root, &game), "/games/secondary");
+        assert!(target.exists(), "the previous selection is restored");
+        assert!(!target.with_extension("bak").exists(), "the backup is moved back");
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn install_choice_rejects_empty_and_oversized_paths() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-install-choice-bounds-{}-{nonce}",
+            std::process::id()
+        ));
+        assert_eq!(
+            save_install_choice(&root, "bounded", ""),
+            Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "selected installation path is empty or exceeds the supported size",
+            )),
+        );
+        assert_eq!(
+            save_install_choice(&root, "bounded", &"x".repeat(MAX_INSTALL_CHOICE_BYTES as usize + 1))
+                .expect_err("oversized path is rejected")
+                .kind(),
+            std::io::ErrorKind::InvalidInput,
+        );
+        assert!(!root.exists(), "invalid choices do not create settings files");
     }
 
     #[test]

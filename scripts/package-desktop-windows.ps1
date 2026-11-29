@@ -23,23 +23,23 @@ try {
         # The desktop prototype is checked and tested separately below. Its
         # current sources predate the workspace formatting baseline, so do not
         # make packaging depend on a second, currently noisy fmt gate.
-        cargo clippy --workspace --all-targets -- -D warnings
+        cargo clippy --locked --workspace --all-targets -- -D warnings
         if ($LASTEXITCODE -ne 0) { throw "Workspace Clippy checks failed." }
-        cargo clippy --manifest-path $Manifest --all-targets -- -D warnings
+        cargo clippy --locked --manifest-path $Manifest --all-targets -- -D warnings
         if ($LASTEXITCODE -ne 0) { throw "Desktop Clippy checks failed." }
-        cargo test --workspace --all-targets
+        cargo test --locked --workspace --all-targets
         if ($LASTEXITCODE -ne 0) { throw "Workspace tests failed." }
-        cargo test --manifest-path $Manifest --all-targets
+        cargo test --locked --manifest-path $Manifest --all-targets
         if ($LASTEXITCODE -ne 0) { throw "Desktop tests failed." }
     }
 
-    cargo build --release -p amethys-agent
+    cargo build --locked --release -p amethys-agent
     if ($LASTEXITCODE -ne 0) { throw "Building amethys-agent failed." }
 
-    cargo build --release -p amethys-cli --bin amethysctl
+    cargo build --locked --release -p amethys-cli --bin amethysctl
     if ($LASTEXITCODE -ne 0) { throw "Building amethysctl failed." }
 
-    cargo build --release --manifest-path $Manifest --bin amethys-launcher
+    cargo build --locked --release --manifest-path $Manifest --bin amethys-launcher
     if ($LASTEXITCODE -ne 0) { throw "Building the GhostEngine desktop application failed." }
 
     if (Test-Path $StageDir) {

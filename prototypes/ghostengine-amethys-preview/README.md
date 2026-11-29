@@ -28,8 +28,8 @@ From a PowerShell terminal in the Amethys-Launcher repository, build the agent a
 
 ```powershell
 $env:CARGO_TARGET_DIR = "$PWD/target"
-cargo build --release -p amethys-agent
-cargo run --release --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --bin amethys-launcher
+cargo build --locked --release -p amethys-agent
+cargo run --locked --release --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --bin amethys-launcher
 ```
 
 The desktop application first tries the existing Core IPC endpoint. If it cannot connect, it starts the bundled `amethys-agent.exe` beside itself and waits for the agent to become ready.
@@ -99,10 +99,10 @@ From the Amethys-Launcher repository root:
 
 ```powershell
 cargo fmt --all -- --check
-cargo test --workspace --all-targets
-cargo check --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml
-cargo test --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --lib
-cargo run --release --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml
+cargo test --locked --workspace --all-targets
+cargo check --locked --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml
+cargo test --locked --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --lib
+cargo run --locked --release --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml
 ```
 
 Create a portable Windows x64 package from the repository root with:
