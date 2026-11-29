@@ -17,7 +17,7 @@ use amethys_desktop::gfx::{save_png, Action, Fonts, Page, BG};
 use ghostengine::prelude::{
     DesktopHost, Framebuffer, HostEvent, HostRunControl, InputState, Point,
 };
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Instant};
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets");
 
@@ -114,11 +114,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     _ => None,
                 })
                 .unwrap_or_default();
+            let frame_started = Instant::now();
             let outcome = app.frame(fb, &input);
             if outcome.should_quit {
                 HostRunControl::Exit
             } else if outcome.redraw_soon {
-                HostRunControl::RedrawAfter(amethys_desktop::app::FRAME_INTERVAL)
+                HostRunControl::RedrawAfter(
+                    amethys_desktop::app::FRAME_INTERVAL.saturating_sub(frame_started.elapsed()),
+                )
             } else {
                 HostRunControl::Wait
             }
