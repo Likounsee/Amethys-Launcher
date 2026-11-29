@@ -1940,8 +1940,10 @@ fn cached_index_path(cache_dir: &Path, manifest: &CatalogManifest) -> RemoteCata
 }
 
 fn cover_cache_stem(amethys_id: u64, cover_url: &str) -> String {
+    // A short prefix is convenient but not a safe cache identity: two distinct
+    // artwork URLs can share it and cause one game to display another game's cover.
     let source_hash = sha256_hex(cover_url.as_bytes());
-    format!("{amethys_id}-{}", &source_hash[..12])
+    format!("{amethys_id}-{source_hash}")
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> RemoteCatalogResult<()> {
@@ -2078,6 +2080,19 @@ mod tests {
             original,
             cover_cache_stem(42, "https://images.igdb.com/cover/original.jpg")
         );
+    }
+
+    #[test]
+    fn cover_cache_keys_do_not_collide_on_a_shared_short_hash_prefix() {
+        let prefix = "a".repeat(12);
+        let first = format!("{prefix}{}", "b".repeat(52));
+        let second = format!("{prefix}{}", "c".repeat(52));
+        let first_key = cover_cache_stem(42, &format!("https://example.test/{first}"));
+        let second_key = cover_cache_stem(42, &format!("https://example.test/{second}"));
+
+        assert_ne!(first_key, second_key);
+        assert!(first_key.ends_with(&first));
+        assert!(second_key.ends_with(&second));
     }
 
     #[test]
