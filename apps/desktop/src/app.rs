@@ -3364,7 +3364,10 @@ mod tests {
             sync_error: "network unavailable".to_owned(),
             result: Err("no verified local cache".to_owned()),
         };
-        assert!(!store_offline_after_result(true, &no_cache));
+        assert!(
+            store_offline_after_result(true, &no_cache),
+            "a failed synchronization must keep the Store offline without a verified cache",
+        );
     }
 
     #[test]
