@@ -479,23 +479,59 @@ where
     }
 }
 
+struct BoundedJsonBuffer {
+    bytes: Vec<u8>,
+}
+
+impl std::io::Write for BoundedJsonBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.bytes.len().saturating_add(bytes.len()) > MAX_FRAME_SIZE {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WriteZero,
+                "IPC frame exceeds the configured limit.",
+            ));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 pub async fn write_message<W, T>(writer: &mut W, message: &T) -> Result<(), AmethysError>
 where
     W: AsyncWrite + Unpin,
     T: Serialize,
 {
-    let payload = serde_json::to_vec(message)
-        .map_err(|error| AmethysError::new(ErrorCode::IpcSerialization, error.to_string()))?;
-    if payload.is_empty() || payload.len() > MAX_FRAME_SIZE {
+    // Serialize into a capped buffer. Checking the size after serialization
+    // would still let an oversized local IPC payload allocate arbitrary memory first.
+    let mut payload = BoundedJsonBuffer {
+        bytes: Vec::with_capacity(8 * 1024),
+    };
+    if let Err(error) = serde_json::to_writer(&mut payload, message) {
+        if error.io_error_kind() == Some(std::io::ErrorKind::WriteZero) {
+            return Err(AmethysError::new(
+                ErrorCode::IpcFrameTooLarge,
+                "IPC frame exceeds the configured limit.",
+            ));
+        }
+        return Err(AmethysError::new(
+            ErrorCode::IpcSerialization,
+            error.to_string(),
+        ));
+    }
+    if payload.bytes.is_empty() {
         return Err(AmethysError::new(
             ErrorCode::IpcFrameTooLarge,
             "IPC frame size is outside the accepted range.",
         ));
     }
-    let length = u32::try_from(payload.len())
+    let length = u32::try_from(payload.bytes.len())
         .map_err(|error| AmethysError::new(ErrorCode::IpcFrameTooLarge, error.to_string()))?;
     writer.write_u32(length).await.map_err(io_error)?;
-    writer.write_all(&payload).await.map_err(io_error)?;
+    writer.write_all(&payload.bytes).await.map_err(io_error)?;
     writer.flush().await.map_err(io_error)?;
     Ok(())
 }
@@ -808,6 +844,16 @@ mod tests {
         .expect_err("a peer that stops reading must not block the writer forever");
         assert_eq!(error.code(), ErrorCode::IpcIo);
         assert!(error.message().contains("Timed out"));
+    }
+
+    #[tokio::test]
+    async fn writer_rejects_oversized_json_before_writing_a_frame() {
+        let payload = "x".repeat(super::MAX_FRAME_SIZE + 1);
+        let mut writer = tokio::io::sink();
+        let error = super::write_message(&mut writer, &payload)
+            .await
+            .expect_err("oversized payload must be rejected");
+        assert_eq!(error.code(), ErrorCode::IpcFrameTooLarge);
     }
 
     #[tokio::test]
