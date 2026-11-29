@@ -1763,14 +1763,24 @@ fn is_valid_store_url(value: &str) -> bool {
 
 fn validate_relative_path(value: &str) -> RemoteCatalogResult<()> {
     let path = Path::new(value);
+    // URL::join treats percent-encoded dot segments (for example %2e%2e)
+    // as traversal components. Validate the URL representation as well as
+    // the native path so a manifest cannot escape the configured base path.
+    let segments_are_safe = value.split('/').all(|segment| {
+        !segment.is_empty()
+            && segment != "."
+            && segment != ".."
+            && segment
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    });
     if value.is_empty()
         || value.len() > 512
         || path.is_absolute()
         || path
             .components()
             .any(|component| !matches!(component, Component::Normal(_)))
-        || value.contains('\\')
-        || value.contains(':')
+        || !segments_are_safe
     {
         return Err(RemoteCatalogError::InvalidData(
             "catalogue file path is not a safe relative path".into(),
@@ -2035,7 +2045,16 @@ mod tests {
         assert!(validate_relative_path("../secret").is_err());
         assert!(validate_relative_path("/manifest.json").is_err());
         assert!(validate_relative_path("shards/../../secret").is_err());
+        assert!(validate_relative_path("shards/%2e%2e/secret").is_err());
+        assert!(validate_relative_path("shards/%2E%2E/secret").is_err());
+        assert!(validate_relative_path("shards/%2fsecret").is_err());
+        assert!(validate_relative_path("shards//secret").is_err());
+        assert!(validate_relative_path("shards/./secret").is_err());
+        assert!(validate_relative_path("shards/file name.json").is_err());
+        assert!(validate_relative_path("shards/file.json?download=1").is_err());
+        assert!(validate_relative_path("shards/file.json#fragment").is_err());
         assert!(validate_relative_path("shards/000001.json.zst").is_ok());
+        assert!(validate_relative_path("index/games-index.json.zst").is_ok());
     }
 
     #[test]
