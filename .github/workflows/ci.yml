@@ -344,7 +344,25 @@ jobs:
             echo "Packaged Linux agent did not become ready within 30 seconds."
             exit 1
           fi
-          archive-check/amethysctl status
+          status_ready=false
+          for attempt in 1 2 3; do
+            if status_output="$(archive-check/amethysctl status 2>&1)"; then
+              printf '%s\n' "$status_output"
+              status_ready=true
+              break
+            fi
+            printf 'Packaged CLI status attempt %s failed: %s\n' "$attempt" "$status_output"
+            if ! kill -0 "$agent_pid" 2>/dev/null; then
+              echo "Packaged Linux agent exited before the status request."
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$status_ready" != true ]; then
+            echo "Packaged Linux agent did not answer the status request."
+            ls -la "$data_dir"
+            exit 1
+          fi
 
   desktop-linux-unit-tests:
     name: Desktop library tests (Linux)
