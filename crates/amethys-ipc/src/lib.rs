@@ -400,7 +400,7 @@ where
 {
     let envelope = IpcEnvelope::new(request);
     let request_id = envelope.request_id;
-    write_message(stream, &envelope).await?;
+    write_message_with_timeout(stream, &envelope, IPC_RESPONSE_TIMEOUT).await?;
 
     let response: IpcResponse = read_message_with_timeout(stream, IPC_RESPONSE_TIMEOUT).await?;
     if response.request_id != request_id {
@@ -437,7 +437,7 @@ where
     let request: IpcEnvelope<IpcRequest> =
         read_envelope_with_timeout(stream, IPC_REQUEST_TIMEOUT).await?;
     let response = dispatch_request_with_games(request, state, games);
-    write_message(stream, &response).await
+    write_message_with_timeout(stream, &response, IPC_RESPONSE_TIMEOUT).await
 }
 
 /// Maximum time an accepted local client may spend sending one complete request.
@@ -457,6 +457,24 @@ where
         Err(_) => Err(AmethysError::new(
             ErrorCode::IpcIo,
             "Timed out while waiting for a complete IPC request.",
+        )),
+    }
+}
+
+async fn write_message_with_timeout<W, T>(
+    writer: &mut W,
+    message: &T,
+    timeout: std::time::Duration,
+) -> Result<(), AmethysError>
+where
+    W: AsyncWrite + Unpin,
+    T: Serialize,
+{
+    match tokio::time::timeout(timeout, write_message(writer, message)).await {
+        Ok(result) => result,
+        Err(_) => Err(AmethysError::new(
+            ErrorCode::IpcIo,
+            "Timed out while writing the IPC message.",
         )),
     }
 }
@@ -775,6 +793,21 @@ mod tests {
         .await
         .expect_err("partial frame must time out");
         assert_eq!(error.code(), ErrorCode::IpcIo);
+    }
+
+    #[tokio::test]
+    async fn ipc_writer_times_out_when_the_peer_stops_reading() {
+        let (mut writer, _reader) = duplex(8);
+        let payload = vec!["large-frame".repeat(16); 16];
+        let error = super::write_message_with_timeout(
+            &mut writer,
+            &payload,
+            std::time::Duration::from_millis(10),
+        )
+        .await
+        .expect_err("a peer that stops reading must not block the writer forever");
+        assert_eq!(error.code(), ErrorCode::IpcIo);
+        assert!(error.message().contains("Timed out"));
     }
 
     #[tokio::test]
