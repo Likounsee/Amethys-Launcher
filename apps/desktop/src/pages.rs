@@ -2740,8 +2740,8 @@ mod tests {
 
     #[test]
     fn store_genre_filter_indices_are_bounded_by_the_available_genres() {
-        assert_eq!(STORE_GENRE_FILTERS.get(0), Some(&"Action"));
-        assert_eq!(STORE_GENRE_FILTERS.get(STORE_GENRE_FILTERS.len() - 1), Some(&"Strategy"));
+        assert_eq!(STORE_GENRE_FILTERS.first(), Some(&"Action"));
+        assert_eq!(STORE_GENRE_FILTERS.last(), Some(&"Strategy"));
         assert!(STORE_GENRE_FILTERS.get(STORE_GENRE_FILTERS.len()).is_none());
     }
 

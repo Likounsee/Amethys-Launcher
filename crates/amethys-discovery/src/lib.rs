@@ -5880,9 +5880,13 @@ HKEY_CURRENT_USER\Software\Valve\Steam
     fn rejects_non_numeric_and_zero_steam_app_ids() {
         for app_id in ["0", "not-a-number", "-1", "4294967296"] {
             let contents = format!(
-                r#""appid" "{app_id}" "name" "Invalid Game" "installdir" "InvalidGame""#,
+                r#""appid" "{app_id}" "name" "Invalid Game" "installdir" "InvalidGame""#
             );
-            assert_eq!(parse_app_manifest(&contents), None, "accepted AppID {app_id}");
+            assert_eq!(
+                parse_app_manifest(&contents),
+                None,
+                "accepted AppID {app_id}"
+            );
         }
     }
 

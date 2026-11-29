@@ -218,7 +218,7 @@ fn normalize_game_title(value: &str) -> String {
             'æ' => normalized.push_str("ae"),
             'œ' => normalized.push_str("oe"),
             'ß' => normalized.push_str("ss"),
-            '\\u{0300}'..='\\u{036f}' => {}
+            '\u{0300}'..='\u{036f}' => {}
             character if character.is_alphanumeric() => normalized.push(character),
             _ => {}
         }

@@ -57,8 +57,7 @@ fn resolve_data_directory(
         let base = app_data
             .filter(|value| !value.is_empty() && Path::new(value).is_absolute())
             .or_else(|| {
-                local_app_data
-                    .filter(|value| !value.is_empty() && Path::new(value).is_absolute())
+                local_app_data.filter(|value| !value.is_empty() && Path::new(value).is_absolute())
             })
             .ok_or_else(|| {
                 io::Error::new(
