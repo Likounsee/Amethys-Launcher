@@ -28,8 +28,23 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Generate the Core workspace lockfile during lockfile bootstrap
-        run: cargo generate-lockfile --manifest-path Cargo.toml
+      - name: Generate the Core workspace lockfile only when absent
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "Cargo.lock")) {
+            cargo generate-lockfile --manifest-path Cargo.toml
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          }
+      - name: Upload the bootstrapped Core lockfile for review
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: amethys-core-lockfile
+          path: Cargo.lock
+          if-no-files-found: error
+          retention-days: 2
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:
