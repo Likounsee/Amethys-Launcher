@@ -109,20 +109,87 @@ This is a portable development package, not an MSI installer or a production rel
     $VerifyDir = Join-Path $DistDir ("Amethys-verify-" + [guid]::NewGuid())
     try {
         Expand-Archive -LiteralPath $Archive -DestinationPath $VerifyDir
-        foreach ($Line in Get-Content -LiteralPath (Join-Path $StageDir "SHA256SUMS.txt")) {
-            $Parts = $Line -split '  ', 2
-            if ($Parts.Count -ne 2) {
+
+        $StagedManifest = Join-Path $StageDir "SHA256SUMS.txt"
+        $ArchivedManifest = Join-Path $VerifyDir "SHA256SUMS.txt"
+        if (-not (Test-Path -LiteralPath $ArchivedManifest -PathType Leaf)) {
+            throw "Portable archive is missing SHA256SUMS.txt."
+        }
+        if ((Get-FileHash -LiteralPath $StagedManifest -Algorithm SHA256).Hash -ne
+            (Get-FileHash -LiteralPath $ArchivedManifest -Algorithm SHA256).Hash) {
+            throw "Portable archive checksum manifest differs from the staged manifest."
+        }
+
+        # Validate each manifest path before joining it to the extraction root.
+        # This also prevents a malformed manifest from making the verifier read
+        # files outside its temporary directory.
+        $ExpectedFiles = [System.Collections.Generic.HashSet[string]]::new(
+            [System.StringComparer]::OrdinalIgnoreCase
+        )
+        foreach ($Line in Get-Content -LiteralPath $StagedManifest) {
+            if ($Line -notmatch '^([0-9a-fA-F]{64})  (.+)
+    }
+    finally {
+        if (Test-Path -LiteralPath $VerifyDir) {
+            Remove-Item -LiteralPath $VerifyDir -Recurse -Force
+        }
+    }
+
+    $ArchiveHash = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    [System.IO.File]::WriteAllText(
+        "$Archive.sha256",
+        "$ArchiveHash  $(Split-Path -Leaf $Archive)" + [Environment]::NewLine,
+        [System.Text.UTF8Encoding]::new($false)
+    )
+    Write-Host "Package created: $Archive"
+    Write-Host "SHA-256: $ArchiveHash"
+}
+finally {
+    Pop-Location
+}
+) {
                 throw "Malformed staged checksum entry: $Line"
             }
-            $VerifiedFile = Join-Path $VerifyDir $Parts[1]
-            if (-not (Test-Path -LiteralPath $VerifiedFile -PathType Leaf)) {
-                throw "Portable archive is missing $($Parts[1])."
+            $ExpectedHash = $Matches[1].ToLowerInvariant()
+            $RelativePath = $Matches[2].Replace("/", "\\")
+            if ([System.IO.Path]::IsPathRooted($RelativePath) -or
+                $RelativePath.Split("\\") -contains ".." -or
+                $RelativePath -eq "." -or
+                $RelativePath -eq "SHA256SUMS.txt") {
+                throw "Unsafe or unexpected staged checksum path: $RelativePath"
             }
-            $VerifiedHash = (Get-FileHash -LiteralPath $VerifiedFile -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($VerifiedHash -ne $Parts[0]) {
-                throw "Portable archive checksum mismatch: $($Parts[1])."
+            if (-not $ExpectedFiles.Add($RelativePath)) {
+                throw "Duplicate staged checksum entry: $RelativePath"
+            }
+
+            $VerifiedFile = Join-Path $VerifyDir $RelativePath
+            $VerifiedFullPath = [System.IO.Path]::GetFullPath($VerifiedFile)
+            $VerifyRoot = [System.IO.Path]::GetFullPath($VerifyDir).TrimEnd("\\") + "\\"
+            if (-not $VerifiedFullPath.StartsWith($VerifyRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw "Staged checksum path escapes the verification directory: $RelativePath"
+            }
+            if (-not (Test-Path -LiteralPath $VerifiedFullPath -PathType Leaf)) {
+                throw "Portable archive is missing $RelativePath."
+            }
+            $VerifiedHash = (Get-FileHash -LiteralPath $VerifiedFullPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($VerifiedHash -ne $ExpectedHash) {
+                throw "Portable archive checksum mismatch: $RelativePath."
             }
         }
+
+        # The checksum manifest is intentionally not self-referential. Apart
+        # from that one file, the archive must contain exactly the files listed.
+        $ActualFiles = Get-ChildItem -LiteralPath $VerifyDir -File -Recurse |
+            ForEach-Object { $_.FullName.Substring($VerifyDir.Length + 1) }
+        if ($ActualFiles.Count -ne ($ExpectedFiles.Count + 1)) {
+            throw "Portable archive contains missing or unexpected files."
+        }
+        foreach ($ActualFile in $ActualFiles) {
+            if ($ActualFile -ne "SHA256SUMS.txt" -and -not $ExpectedFiles.Contains($ActualFile)) {
+                throw "Portable archive contains an unexpected file: $ActualFile."
+            }
+        }
+
         foreach ($Binary in @("amethys-agent.exe", "amethysctl.exe", "amethys-launcher.exe")) {
             if (-not (Test-Path -LiteralPath (Join-Path $VerifyDir $Binary) -PathType Leaf)) {
                 throw "Portable archive is missing required binary $Binary."
