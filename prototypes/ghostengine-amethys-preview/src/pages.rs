@@ -412,13 +412,18 @@ pub fn library_matches_query(game: &IpcGameEntry, query: &str) -> bool {
 
 /// Returns distinct, non-empty platform names in case-insensitive display order.
 pub fn library_platforms(games: &[IpcGameEntry]) -> Vec<String> {
-    let mut platforms = Vec::new();
-    for platform in games.iter().map(|game| game.platform.trim()).filter(|value| !value.is_empty()) {
-        if !platforms.iter().any(|known: &String| known.eq_ignore_ascii_case(platform)) {
-            platforms.push(platform.to_owned());
-        }
-    }
-    platforms.sort_by_key(|platform| platform.to_lowercase());
+    // Discovery can return thousands of installations. A Vec scan for every
+    // platform made building the filter list quadratic as the number of
+    // distinct storefronts grew; a normalized set keeps deduplication linear.
+    let mut seen = std::collections::HashSet::new();
+    let mut platforms = games
+        .iter()
+        .map(|game| game.platform.trim())
+        .filter(|platform| !platform.is_empty())
+        .filter(|platform| seen.insert(platform.to_lowercase()))
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    platforms.sort_by_cached_key(|platform| platform.to_lowercase());
     platforms
 }
 
