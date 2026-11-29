@@ -819,7 +819,9 @@ fn bounded_toast_detail(value: &str, max_chars: usize) -> String {
     let compact = value.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut characters = compact.chars();
     let mut bounded = characters.by_ref().take(max_chars).collect::<String>();
-    if characters.next().is_some() {
+    if characters.next().is_some() && max_chars > 0 {
+        // Keep the ellipsis inside the advertised character budget.
+        bounded.pop();
         bounded.push('…');
     }
     bounded
