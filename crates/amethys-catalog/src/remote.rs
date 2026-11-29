@@ -3175,6 +3175,41 @@ mod tests {
     }
 
     #[test]
+    fn recommendation_owned_title_matching_ignores_latin_diacritics() {
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            std::env::temp_dir().join("amethys-accented-owned-title-test"),
+        )
+        .unwrap();
+        let entries = vec![
+            CatalogSearchEntry {
+                amethys_id: 20,
+                name: "Pokémon Écarlate".into(),
+                slug: None,
+                genres: vec!["RPG".into()],
+                cover_url: None,
+                promotions: Vec::new(),
+            },
+            CatalogSearchEntry {
+                amethys_id: 21,
+                name: "Another RPG".into(),
+                slug: None,
+                genres: vec!["RPG".into()],
+                cover_url: None,
+                promotions: Vec::new(),
+            },
+        ];
+
+        let results = client
+            .recommend_cached(&entries, &[], &[], &["Pokemon Ecarlate".into()], 10)
+            .unwrap();
+        assert_eq!(
+            results.iter().map(|game| game.amethys_id).collect::<Vec<_>>(),
+            vec![21],
+        );
+    }
+
+    #[test]
     fn recommendation_excludes_numbered_title_variants_without_hiding_franchise_neighbors() {
         let client = RemoteCatalogClient::new(
             StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
