@@ -23,6 +23,8 @@ COMMANDES:
     games import <appid>              Importe un jeu Steam par son App ID
     games import <plateforme> <id>    Importe un jeu détecté par plateforme et ID
     games import-all                  Importe les jeux détectés non encore enregistrés
+    games import-all --dry-run        Prévisualise les ajouts sans modifier la bibliothèque
+    games import-all --dry-run --json Exporte le plan d'import au format JSON versionné
     games verify [--json]             Vérifie les chemins sans modifier les installations
     games launch <id>                 Démarre un exécutable configuré et vérifié
     games set-executable <id> <chemin> Configure l'exécutable d'un jeu importé
@@ -41,6 +43,32 @@ ENVIRONNEMENT:
     AMETHYS_DATA_DIR                  Remplace le dossier de données par défaut
     AMETHYS_EA_LIBRARY_ROOTS          Racines EA personnalisées séparées par des points-virgules"
     );
+}
+
+/// Parses the optional, read-only import-plan mode for a batch import.
+fn parse_import_all_arguments(
+    arguments: &[String],
+) -> Result<Option<(bool, bool)>, &'static str> {
+    if arguments.len() < 2 || arguments[0] != "games" || arguments[1] != "import-all" {
+        return Ok(None);
+    }
+
+    let mut dry_run = false;
+    let mut json = false;
+    for argument in &arguments[2..] {
+        match argument.as_str() {
+            "--dry-run" if !dry_run => dry_run = true,
+            "--json" if !json => json = true,
+            "--dry-run" => return Err("L'option --dry-run ne doit être indiquée qu'une seule fois."),
+            "--json" => return Err("L'option --json ne doit être indiquée qu'une seule fois."),
+            _ => return Err("Utilisation : amethysctl games import-all [--dry-run [--json]]."),
+        }
+    }
+    if json && !dry_run {
+        return Err("L'option --json nécessite --dry-run pour éviter de mélanger JSON et messages d'import.");
+    }
+
+    Ok(Some((dry_run, json)))
 }
 
 fn parse_command(argument: Option<&str>) -> Result<IpcCommand, &'static str> {
@@ -898,6 +926,99 @@ fn build_scan_report(outcome: &amethys_discovery::DiscoveryOutcome) -> serde_jso
     })
 }
 
+/// Builds a read-only import plan from real discovery results and the saved library.
+fn build_import_plan_report(
+    outcome: &amethys_discovery::DiscoveryOutcome,
+    saved_games: &[amethys_ipc::IpcGameEntry],
+) -> serde_json::Value {
+    let games = outcome
+        .games
+        .iter()
+        .map(|game| {
+            let already_imported = game_is_already_imported(saved_games, game);
+            serde_json::json!({
+                "name": game.name,
+                "platform": game.platform,
+                "platform_id": game.platform_id,
+                "install_path": game.install_path.to_string_lossy(),
+                "status": if already_imported { "already_imported" } else { "ready_to_import" },
+            })
+        })
+        .collect::<Vec<_>>();
+    let already_imported = games
+        .iter()
+        .filter(|game| game["status"] == "already_imported")
+        .count();
+    let ready_to_import = games.len() - already_imported;
+    let source_issues = outcome.sources.iter().map(|source| source.issues).sum::<usize>();
+    let incomplete_sources = outcome
+        .sources
+        .iter()
+        .filter(|source| source.status != "completed")
+        .count();
+
+    serde_json::json!({
+        "schema_version": 1,
+        "read_only": true,
+        "scan_complete": !outcome.cancelled
+            && outcome.completed_sources == outcome.total_sources
+            && incomplete_sources == 0,
+        "cancelled": outcome.cancelled,
+        "completed_sources": outcome.completed_sources,
+        "total_sources": outcome.total_sources,
+        "incomplete_sources": incomplete_sources,
+        "source_issues": source_issues,
+        "total_detected": games.len(),
+        "already_imported": already_imported,
+        "ready_to_import": ready_to_import,
+        "games": games,
+        "sources": outcome.sources.iter().map(|source| serde_json::json!({
+            "source": source.source,
+            "status": source.status,
+            "found": source.found,
+            "issues": source.issues,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+async fn preview_import_plan(
+    outcome: amethys_discovery::DiscoveryOutcome,
+    json_output: bool,
+) -> Result<(), Box<dyn Error>> {
+    let saved_games = load_saved_games().await?;
+    let report = build_import_plan_report(&outcome, &saved_games);
+    if json_output {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+
+    println!(
+        "Prévisualisation sans modification : {} ajout(s) possible(s), {} déjà présent(s), {} jeu(x) détecté(s).",
+        report["ready_to_import"].as_u64().unwrap_or(0),
+        report["already_imported"].as_u64().unwrap_or(0),
+        report["total_detected"].as_u64().unwrap_or(0),
+    );
+    for game in report["games"].as_array().into_iter().flatten() {
+        println!(
+            "- [{}] {} ({}) — {}",
+            if game["status"] == "already_imported" { "DÉJÀ PRÉSENT" } else { "À IMPORTER" },
+            game["name"].as_str().unwrap_or("Jeu inconnu"),
+            game["platform"].as_str().unwrap_or("Plateforme inconnue"),
+            game["install_path"].as_str().unwrap_or(""),
+        );
+    }
+    if report["scan_complete"] != true {
+        println!(
+            "Attention : détection partielle ({}/{} sources terminées, {} anomalie(s)). Le plan ne couvre que les résultats détectés.",
+            report["completed_sources"].as_u64().unwrap_or(0),
+            report["total_sources"].as_u64().unwrap_or(0),
+            report["source_issues"].as_u64().unwrap_or(0),
+        );
+    }
+    println!("Aucun jeu n'a été importé et aucune installation n'a été modifiée.");
+    Ok(())
+}
+
 fn print_scan_json(outcome: &amethys_discovery::DiscoveryOutcome) -> Result<(), Box<dyn Error>> {
     let report = build_scan_report(outcome);
     println!("{}", serde_json::to_string_pretty(&report)?);
@@ -1518,7 +1639,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
             };
         }
     }
-    if arguments.as_slice() == ["games", "import-all"] {
+    if let Some((dry_run, json_output)) = parse_import_all_arguments(&arguments)? {
+        if dry_run {
+            let outcome = amethys_discovery::discover_all_games_with_progress(
+                &std::sync::atomic::AtomicBool::new(false),
+                |_| {},
+            );
+            return preview_import_plan(outcome, json_output).await;
+        }
         return import_detected_games(amethys_discovery::discover_all_games()).await;
     }
     if arguments.as_slice() == ["games", "verify"] {
@@ -1737,6 +1865,7 @@ mod tests {
         build_catalog_search_report, build_games_list_report, build_games_search_report,
         format_catalog_price, inspect_path, parse_arguments, parse_catalog_promotions_arguments,
         parse_catalog_search_arguments, parse_catalog_show_arguments, parse_command,
+        parse_import_all_arguments,
         resolve_launch_executable, same_install_location, status_label,
     };
     use amethys_ipc::{IpcCommand, IpcCoreStatus};
@@ -2220,6 +2349,150 @@ mod tests {
         assert_eq!(format_catalog_price(1299, "JPY"), "1299 JPY");
         assert_eq!(format_catalog_price(1299, "KWD"), "1.299 KWD");
         assert_eq!(format_catalog_price(12345, "CLF"), "1.2345 CLF");
+    }
+
+    #[test]
+    fn import_all_arguments_support_a_safe_dry_run_and_json_output() {
+        assert_eq!(
+            parse_import_all_arguments(&["games".into(), "import-all".into()]),
+            Ok(Some((false, false)))
+        );
+        assert_eq!(
+            parse_import_all_arguments(&[
+                "games".into(),
+                "import-all".into(),
+                "--dry-run".into(),
+            ]),
+            Ok(Some((true, false)))
+        );
+        assert_eq!(
+            parse_import_all_arguments(&[
+                "games".into(),
+                "import-all".into(),
+                "--json".into(),
+                "--dry-run".into(),
+            ]),
+            Ok(Some((true, true)))
+        );
+        assert_eq!(
+            parse_import_all_arguments(&[
+                "games".into(),
+                "import-all".into(),
+                "--dry-run".into(),
+                "--json".into(),
+            ]),
+            Ok(Some((true, true)))
+        );
+    }
+
+    #[test]
+    fn import_all_arguments_reject_json_without_dry_run_and_unknown_or_repeated_flags() {
+        for arguments in [
+            vec!["games".into(), "import-all".into(), "--json".into()],
+            vec![
+                "games".into(),
+                "import-all".into(),
+                "--dry-run".into(),
+                "--dry-run".into(),
+            ],
+            vec![
+                "games".into(),
+                "import-all".into(),
+                "--dry-run".into(),
+                "--json".into(),
+                "--json".into(),
+            ],
+            vec![
+                "games".into(),
+                "import-all".into(),
+                "--force".into(),
+            ],
+        ] {
+            assert!(
+                parse_import_all_arguments(&arguments).is_err(),
+                "arguments should be rejected: {arguments:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn import_plan_report_is_read_only_and_counts_existing_and_new_games() {
+        let saved = amethys_ipc::IpcGameEntry {
+            id: "saved-1".into(),
+            name: "Existing Game".into(),
+            platform: "Steam".into(),
+            platform_id: Some("10".into()),
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: "/games/existing".into(),
+            install_locations: Vec::new(),
+            executable: None,
+        };
+        let outcome = amethys_discovery::DiscoveryOutcome {
+            games: vec![
+                amethys_discovery::DetectedGame {
+                    name: "Existing Game".into(),
+                    platform: "Steam",
+                    platform_id: Some("10".into()),
+                    install_path: std::path::PathBuf::from("/another/path"),
+                },
+                amethys_discovery::DetectedGame {
+                    name: "New Game".into(),
+                    platform: "Epic Games",
+                    platform_id: Some("20".into()),
+                    install_path: std::path::PathBuf::from("/games/new"),
+                },
+            ],
+            cancelled: false,
+            completed_sources: 2,
+            total_sources: 2,
+            sources: vec![
+                amethys_discovery::DiscoverySourceReport {
+                    source: "Steam".into(),
+                    found: 1,
+                    status: "completed",
+                    issues: 0,
+                },
+                amethys_discovery::DiscoverySourceReport {
+                    source: "Epic Games".into(),
+                    found: 1,
+                    status: "completed",
+                    issues: 0,
+                },
+            ],
+        };
+
+        let report = super::build_import_plan_report(&outcome, &[saved]);
+        assert_eq!(report["schema_version"], 1);
+        assert_eq!(report["read_only"], true);
+        assert_eq!(report["scan_complete"], true);
+        assert_eq!(report["total_detected"], 2);
+        assert_eq!(report["already_imported"], 1);
+        assert_eq!(report["ready_to_import"], 1);
+        assert_eq!(report["games"][0]["status"], "already_imported");
+        assert_eq!(report["games"][1]["status"], "ready_to_import");
+    }
+
+    #[test]
+    fn import_plan_report_marks_partial_discovery_instead_of_claiming_completeness() {
+        let outcome = amethys_discovery::DiscoveryOutcome {
+            games: Vec::new(),
+            cancelled: false,
+            completed_sources: 1,
+            total_sources: 2,
+            sources: vec![amethys_discovery::DiscoverySourceReport {
+                source: "Steam".into(),
+                found: 0,
+                status: "unavailable",
+                issues: 1,
+            }],
+        };
+
+        let report = super::build_import_plan_report(&outcome, &[]);
+        assert_eq!(report["read_only"], true);
+        assert_eq!(report["scan_complete"], false);
+        assert_eq!(report["incomplete_sources"], 1);
+        assert_eq!(report["source_issues"], 1);
     }
 
     #[test]
