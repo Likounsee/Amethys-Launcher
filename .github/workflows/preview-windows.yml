@@ -16,7 +16,8 @@ name: Windows desktop preview
 
 concurrency:
   group: windows-preview-${{ github.ref }}
-  cancel-in-progress: true
+  # Do not discard the Windows packaging run whenever main advances.
+  cancel-in-progress: false
 
 permissions:
   contents: read

@@ -887,6 +887,10 @@ impl CatalogRepository {
              INNER JOIN catalogue_games AS master
                 ON master.id = csg.catalogue_game_id AND master.retired = 0
              WHERE instr(lower(csg.title), lower(?1)) > 0
+                OR instr(lower(COALESCE(csg.description, '')), lower(?1)) > 0
+                OR instr(lower(COALESCE(csg.developer, '')), lower(?1)) > 0
+                OR instr(lower(COALESCE(csg.publisher, '')), lower(?1)) > 0
+                OR instr(lower(csg.genres_json), lower(?1)) > 0
              ORDER BY csg.title COLLATE NOCASE, csg.source_id
              LIMIT ?2",
             )
@@ -1141,8 +1145,8 @@ mod tests {
                 title: "Example Game".into(),
                 description: Some("A test fixture, not a real store listing.".into()),
                 genres: vec!["Puzzle".into()],
-                developer: None,
-                publisher: None,
+                developer: Some("Example Studio".into()),
+                publisher: Some("Example Publisher".into()),
                 release_date: None,
                 cover_ref: None,
                 banner_ref: None,
@@ -1250,6 +1254,19 @@ mod tests {
         let found = CatalogRepository::search_games(&database, "example", 10).unwrap();
         assert_eq!(found.len(), 1);
         assert!(found[0].amethys_id > 0);
+
+        // Store search must cover the catalogue metadata shown on product
+        // pages, not only the title. Otherwise users cannot find a game by
+        // developer, publisher, genre or a phrase from its description.
+        for query in ["puzzle", "studio", "publisher", "test fixture"] {
+            assert_eq!(
+                CatalogRepository::search_games(&database, query, 10)
+                    .unwrap()
+                    .len(),
+                1,
+                "catalogue search should match metadata query: {query}",
+            );
+        }
         assert_eq!(
             CatalogRepository::amethys_id_for_game(&database, "amethys-game-10001").unwrap(),
             Some(found[0].amethys_id)

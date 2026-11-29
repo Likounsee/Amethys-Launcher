@@ -9,7 +9,9 @@ name: CI
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep a validation run alive while newer commits arrive. Cancelling every
+  # queued build made it impossible to get a trustworthy final CI result.
+  cancel-in-progress: false
 
 permissions:
   contents: read
