@@ -473,7 +473,12 @@ pub fn parse_app_manifest(contents: &str) -> Option<(String, String, String)> {
     let name = find_vdf_value(contents, "name")?.trim().to_owned();
     let install_dir = find_vdf_value(contents, "installdir")?.trim().to_owned();
 
-    if app_id.is_empty() || name.is_empty() || install_dir.is_empty() {
+    if app_id
+        .parse::<u32>()
+        .is_err_or(|value| value == 0)
+        || name.is_empty()
+        || install_dir.is_empty()
+    {
         return None;
     }
 
@@ -5870,6 +5875,16 @@ HKEY_CURRENT_USER\Software\Valve\Steam
             parse_app_manifest(contents),
             Some(("570".to_owned(), "Dota 2".to_owned(), "Dota 2".to_owned()))
         );
+    }
+
+    #[test]
+    fn rejects_non_numeric_and_zero_steam_app_ids() {
+        for app_id in ["0", "not-a-number", "-1", "4294967296"] {
+            let contents = format!(
+                r#""appid" "{app_id}" "name" "Invalid Game" "installdir" "InvalidGame""#,
+            );
+            assert_eq!(parse_app_manifest(&contents), None, "accepted AppID {app_id}");
+        }
     }
 
     #[test]
