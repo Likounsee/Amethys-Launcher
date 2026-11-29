@@ -68,6 +68,15 @@ try {
     Copy-Item (Join-Path $RepoRoot "LICENSE") $StageDir
     Copy-Item (Join-Path $RepoRoot "doc/technical/RELEASES.md") $StageDir
 
+    @'
+Amethys Launcher — Windows x64 (development build)
+
+Run amethys-launcher.exe. It starts amethys-agent.exe automatically when the agent is not already running.
+Use amethysctl.exe from PowerShell to import and manage games (run amethysctl.exe --help for commands).
+Your local Amethys database and configuration remain in the normal per-user Amethys data directory.
+This is a portable development package, not an MSI installer or a production release.
+'@ | Set-Content -Encoding UTF8 (Join-Path $StageDir "LIRE-MOI.txt")
+
     $ManifestLines = Get-ChildItem -LiteralPath $StageDir -File -Recurse |
         Sort-Object FullName |
         ForEach-Object {
