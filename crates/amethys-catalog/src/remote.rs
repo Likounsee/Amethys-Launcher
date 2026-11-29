@@ -678,9 +678,7 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         if sort_by_name {
             // Cache each normalized key once: a large filtered catalogue can
             // contain tens of thousands of matches before the result limit.
-            results.sort_by_cached_key(|entry| {
-                (entry.name.to_lowercase(), entry.amethys_id)
-            });
+            results.sort_by_cached_key(|entry| (entry.name.to_lowercase(), entry.amethys_id));
         }
         results.truncate(limit);
         Ok(results)
@@ -2084,7 +2082,10 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            results.iter().map(|game| game.amethys_id).collect::<Vec<_>>(),
+            results
+                .iter()
+                .map(|game| game.amethys_id)
+                .collect::<Vec<_>>(),
             vec![3, 7, 5]
         );
     }
