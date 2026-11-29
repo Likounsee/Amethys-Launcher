@@ -2565,7 +2565,10 @@ mod tests {
         current.status_filter = 4;
         assert_eq!(visible_games(&current), vec![3]);
         current.status_filter = 99;
-        assert_eq!(visible_games(&current).len(), 4, "unknown future filter values fail open to all games");
+        assert!(
+            visible_games(&current).is_empty(),
+            "unknown persisted or IPC status filters must fail closed instead of showing every game",
+        );
     }
 
     #[test]
