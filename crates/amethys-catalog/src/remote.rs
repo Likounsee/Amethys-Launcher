@@ -2101,16 +2101,21 @@ mod tests {
     }
 
     #[test]
-    fn cover_cache_keys_do_not_collide_on_a_shared_short_hash_prefix() {
-        let prefix = "a".repeat(12);
-        let first = format!("{prefix}{}", "b".repeat(52));
-        let second = format!("{prefix}{}", "c".repeat(52));
-        let first_key = cover_cache_stem(42, &format!("https://example.test/{first}"));
-        let second_key = cover_cache_stem(42, &format!("https://example.test/{second}"));
+    fn cover_cache_keys_include_the_complete_sha256_digest() {
+        let first_url = "https://example.test/first-cover.jpg";
+        let second_url = "https://example.test/second-cover.jpg";
+        let first_key = cover_cache_stem(42, first_url);
+        let second_key = cover_cache_stem(42, second_url);
 
         assert_ne!(first_key, second_key);
-        assert!(first_key.ends_with(&first));
-        assert!(second_key.ends_with(&second));
+        assert_eq!(
+            first_key,
+            format!("42-{}", sha256_hex(first_url.as_bytes()))
+        );
+        assert_eq!(
+            second_key,
+            format!("42-{}", sha256_hex(second_url.as_bytes()))
+        );
     }
 
     #[test]
