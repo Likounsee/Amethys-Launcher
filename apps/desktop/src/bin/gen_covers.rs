@@ -5,8 +5,8 @@
 //! The launcher loads these files like any real cover. Replace one by dropping a real
 //! PNG/JPG with the same name (slug of the title) in `assets/covers/`.
 
-use amethyst_preview::covers::{placeholder_cover_colors, slug};
-use amethyst_preview::gfx::{hex, save_png, Fonts, Painter};
+use amethys_desktop::covers::{placeholder_cover_colors, slug};
+use amethys_desktop::gfx::{hex, save_png, Fonts, Painter};
 use ghostengine::Color;
 use std::path::PathBuf;
 

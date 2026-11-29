@@ -14,6 +14,9 @@ impl Color {
     pub const RED: Self = Self::rgb(255, 0, 0);
     pub const GREEN: Self = Self::rgb(0, 255, 0);
     pub const BLUE: Self = Self::rgb(0, 0, 255);
+    pub const YELLOW: Self = Self::rgb(255, 255, 0);
+    pub const CYAN: Self = Self::rgb(0, 255, 255);
+    pub const MAGENTA: Self = Self::rgb(255, 0, 255);
 
     #[must_use]
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
@@ -23,6 +26,17 @@ impl Color {
     #[must_use]
     pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
         Self { r, g, b, a }
+    }
+
+    /// Converts straight-alpha RGBA to packed `0x00RRGGBB`, compositing over black.
+    ///
+    /// Native desktop presentation surfaces used by GhostEngine expose RGB
+    /// pixels without an alpha channel. This conversion therefore preserves
+    /// translucent colors by compositing them over an opaque black backdrop.
+    #[must_use]
+    pub fn to_rgb24(self) -> u32 {
+        let opaque = self.blend_over(Self::BLACK);
+        (u32::from(opaque.r) << 16) | (u32::from(opaque.g) << 8) | u32::from(opaque.b)
     }
 
     /// Composites this foreground color over a background using source-over alpha.

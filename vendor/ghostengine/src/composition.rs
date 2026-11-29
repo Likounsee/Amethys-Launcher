@@ -1,19 +1,81 @@
 //! Ordered CPU layer composition with offsets, visibility, and opacity.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::texture::sample_pixels_bilinear;
 use crate::{Color, Framebuffer, FramebufferError, Rect, TextureFilter, Transform2D, Vector};
 
+// Subtracts the intersection with the cutter while preserving exact coverage.
+fn subtract_rect(source: Rect, cutter: Rect, output: &mut Vec<Rect>) {
+    let Some(intersection) = source.intersection(cutter) else {
+        output.push(source);
+        return;
+    };
+
+    let source_right = u64::from(source.x) + u64::from(source.width);
+    let source_bottom = u64::from(source.y) + u64::from(source.height);
+    let intersection_right = u64::from(intersection.x) + u64::from(intersection.width);
+    let intersection_bottom = u64::from(intersection.y) + u64::from(intersection.height);
+
+    if intersection.y > source.y {
+        output.push(Rect::new(
+            source.x,
+            source.y,
+            source.width,
+            intersection.y - source.y,
+        ));
+    }
+    if intersection_bottom < source_bottom {
+        output.push(Rect::new(
+            source.x,
+            intersection_bottom as u32,
+            source.width,
+            (source_bottom - intersection_bottom) as u32,
+        ));
+    }
+    if intersection.x > source.x {
+        output.push(Rect::new(
+            source.x,
+            intersection.y,
+            intersection.x - source.x,
+            intersection.height,
+        ));
+    }
+    if intersection_right < source_right {
+        output.push(Rect::new(
+            intersection_right as u32,
+            intersection.y,
+            (source_right - intersection_right) as u32,
+            intersection.height,
+        ));
+    }
+}
+
+/// Failure returned when a damage region cannot reserve storage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DamageRegionError {
+    AllocationFailed,
+}
+
+impl core::fmt::Display for DamageRegionError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str("could not allocate damage-region storage")
+    }
+}
+
+impl std::error::Error for DamageRegionError {}
+
 /// A bounded collection of framebuffer regions that need recomposition.
 ///
 /// Added rectangles are clipped to the dimensions supplied at construction.
-/// Overlapping rectangles are coalesced into conservative bounding rectangles.
+/// Overlapping rectangles are represented as an exact, disjoint union.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DamageRegion {
     width: u32,
     height: u32,
     rectangles: Vec<Rect>,
+    pending: Vec<Rect>,
+    remaining: Vec<Rect>,
 }
 
 impl DamageRegion {
@@ -24,20 +86,48 @@ impl DamageRegion {
             width,
             height,
             rectangles: Vec::new(),
+            pending: Vec::new(),
+            remaining: Vec::new(),
         }
     }
 
     /// Creates an empty damage region with storage reserved for the requested number of rectangles.
-    #[must_use]
-    pub fn with_capacity(width: u32, height: u32, capacity: usize) -> Self {
-        Self {
+    /// Creates a damage region with reserved storage, reporting allocation failure.
+    pub fn try_with_capacity(
+        width: u32,
+        height: u32,
+        capacity: usize,
+    ) -> Result<Self, DamageRegionError> {
+        let mut rectangles = Vec::new();
+        rectangles
+            .try_reserve_exact(capacity)
+            .map_err(|_| DamageRegionError::AllocationFailed)?;
+        Ok(Self {
             width,
             height,
-            rectangles: Vec::with_capacity(capacity),
-        }
+            rectangles,
+            pending: Vec::new(),
+            remaining: Vec::new(),
+        })
+    }
+
+    /// Creates a damage region with reserved storage.
+    #[must_use]
+    pub fn with_capacity(width: u32, height: u32, capacity: usize) -> Self {
+        Self::try_with_capacity(width, height, capacity)
+            .expect("failed to allocate damage-region storage")
+    }
+
+    /// Reserves additional storage without panicking on allocation failure.
+    pub fn try_reserve(&mut self, additional: usize) -> Result<(), DamageRegionError> {
+        self.rectangles
+            .try_reserve(additional)
+            .map_err(|_| DamageRegionError::AllocationFailed)
     }
 
     /// Reserves additional storage for at least the requested number of more rectangles.
+    ///
+    /// This convenience method follows Vec::reserve and may panic if allocation fails.
     pub fn reserve(&mut self, additional: usize) {
         self.rectangles.reserve(additional);
     }
@@ -66,46 +156,167 @@ impl DamageRegion {
 
     /// Adds a rectangle, clipping it to the configured framebuffer bounds.
     ///
-    /// Overlapping entries are merged. The resulting rectangles remain disjoint,
-    /// so a damaged pixel is never composited twice.
+    /// Overlapping coverage is split into disjoint rectangles before insertion.
+    /// Only rectangles sharing a complete edge are coalesced, so the stored
+    /// region remains an exact representation of damaged pixels.
+    ///
+    /// This convenience method may panic if allocation fails. Use try_add when
+    /// the caller needs to handle memory pressure explicitly.
     pub fn add(&mut self, rectangle: Rect) {
+        self.try_add(rectangle)
+            .expect("failed to allocate damage-region storage");
+    }
+
+    /// Fallibly adds a rectangle while preserving the region on allocation failure.
+    ///
+    /// All temporary and destination capacity is reserved before the stored
+    /// rectangles are changed. This makes it suitable for applications that
+    /// need to handle memory pressure without unwinding.
+    pub fn try_add(&mut self, rectangle: Rect) -> Result<(), DamageRegionError> {
         let bounds = Rect::new(0, 0, self.width, self.height);
-        let Some(mut merged) = rectangle.intersection(bounds) else {
-            return;
+        let Some(clipped) = rectangle.intersection(bounds) else {
+            return Ok(());
         };
 
+        // The common first-damage case needs no temporary vector. Reserve the
+        // destination first so allocation failure leaves the region untouched.
+        if self.rectangles.is_empty() {
+            self.rectangles
+                .try_reserve(1)
+                .map_err(|_| DamageRegionError::AllocationFailed)?;
+            self.rectangles.push(clipped);
+            return Ok(());
+        }
+
+        // Keep both work lists on the region itself. Repeated invalidation
+        // updates then reuse their allocations instead of creating two fresh
+        // vectors for every existing rectangle.
+        self.pending.clear();
+        self.pending
+            .try_reserve(1)
+            .map_err(|_| DamageRegionError::AllocationFailed)?;
+        self.pending.push(clipped);
+
+        for existing in &self.rectangles {
+            let capacity = self
+                .pending
+                .len()
+                .checked_mul(4)
+                .ok_or(DamageRegionError::AllocationFailed)?;
+            self.remaining.clear();
+            self.remaining
+                .try_reserve(capacity)
+                .map_err(|_| DamageRegionError::AllocationFailed)?;
+            for candidate in self.pending.drain(..) {
+                subtract_rect(candidate, *existing, &mut self.remaining);
+            }
+            core::mem::swap(&mut self.pending, &mut self.remaining);
+            if self.pending.is_empty() {
+                return Ok(());
+            }
+        }
+
+        self.rectangles
+            .try_reserve(self.pending.len())
+            .map_err(|_| DamageRegionError::AllocationFailed)?;
+        self.rectangles.append(&mut self.pending);
+
+        // Coalesce only exact full-edge neighbors. This cannot fill an
+        // undamaged gap in an L-shaped or diagonal region.
         let mut index = 0;
         while index < self.rectangles.len() {
-            let current = self.rectangles[index];
-            let overlaps = merged.intersection(current).is_some();
-            let shares_full_horizontal_edge = merged.y == current.y
-                && merged.height == current.height
-                && (u64::from(merged.x) + u64::from(merged.width) == u64::from(current.x)
-                    || u64::from(current.x) + u64::from(current.width) == u64::from(merged.x));
-            let shares_full_vertical_edge = merged.x == current.x
-                && merged.width == current.width
-                && (u64::from(merged.y) + u64::from(merged.height) == u64::from(current.y)
-                    || u64::from(current.y) + u64::from(current.height) == u64::from(merged.y));
-            if overlaps || shares_full_horizontal_edge || shares_full_vertical_edge {
-                let current = self.rectangles.swap_remove(index);
-                let left = merged.x.min(current.x);
-                let top = merged.y.min(current.y);
-                let right = (u64::from(merged.x) + u64::from(merged.width))
-                    .max(u64::from(current.x) + u64::from(current.width));
-                let bottom = (u64::from(merged.y) + u64::from(merged.height))
-                    .max(u64::from(current.y) + u64::from(current.height));
-                merged = Rect::new(
-                    left,
-                    top,
-                    (right - u64::from(left)) as u32,
-                    (bottom - u64::from(top)) as u32,
-                );
-                index = 0;
-            } else {
+            let mut other = index + 1;
+            let mut merged = false;
+            while other < self.rectangles.len() {
+                let first = self.rectangles[index];
+                let second = self.rectangles[other];
+                let horizontal = first.y == second.y
+                    && first.height == second.height
+                    && (u64::from(first.x) + u64::from(first.width) == u64::from(second.x)
+                        || u64::from(second.x) + u64::from(second.width) == u64::from(first.x));
+                let vertical = first.x == second.x
+                    && first.width == second.width
+                    && (u64::from(first.y) + u64::from(first.height) == u64::from(second.y)
+                        || u64::from(second.y) + u64::from(second.height) == u64::from(first.y));
+                if horizontal || vertical {
+                    let left = first.x.min(second.x);
+                    let top = first.y.min(second.y);
+                    let right = (u64::from(first.x) + u64::from(first.width))
+                        .max(u64::from(second.x) + u64::from(second.width));
+                    let bottom = (u64::from(first.y) + u64::from(first.height))
+                        .max(u64::from(second.y) + u64::from(second.height));
+                    self.rectangles[index] = Rect::new(
+                        left,
+                        top,
+                        (right - u64::from(left)) as u32,
+                        (bottom - u64::from(top)) as u32,
+                    );
+                    self.rectangles.swap_remove(other);
+                    merged = true;
+                    break;
+                }
+                other += 1;
+            }
+            if !merged {
                 index += 1;
             }
         }
-        self.rectangles.push(merged);
+        Ok(())
+    }
+
+    /// Returns the logical heap capacity retained by all damage-region buffers.
+    /// This excludes allocator metadata and process RSS.
+    #[must_use]
+    pub fn allocated_bytes(&self) -> usize {
+        self.rectangles
+            .capacity()
+            .saturating_add(self.pending.capacity())
+            .saturating_add(self.remaining.capacity())
+            .saturating_mul(core::mem::size_of::<Rect>())
+    }
+
+    /// Clears damage while retaining storage for the next frame.
+    pub fn clear(&mut self) {
+        self.rectangles.clear();
+        self.pending.clear();
+        self.remaining.clear();
+    }
+
+    /// Releases excess storage while preserving the currently damaged rectangles.
+    ///
+    /// Use clear when the caller intends to discard pending damage. A memory
+    /// trim must never make dirty pixels disappear from the next composition.
+    pub fn release(&mut self) {
+        self.pending.clear();
+        self.remaining.clear();
+        self.rectangles.shrink_to_fit();
+        self.pending.shrink_to_fit();
+        self.remaining.shrink_to_fit();
+    }
+
+    /// Releases temporary work storage first, preserving the primary damage
+    /// list's warmed capacity whenever it fits within the requested budget.
+    ///
+    /// If the primary list alone exceeds the budget, it is shrunk to its live
+    /// length. Live damage is never discarded, even when that minimum exceeds
+    /// the requested budget.
+    pub fn trim_to_budget(&mut self, budget_bytes: usize) {
+        if self.allocated_bytes() <= budget_bytes {
+            return;
+        }
+
+        self.pending.clear();
+        self.pending.shrink_to_fit();
+        self.remaining.clear();
+        self.remaining.shrink_to_fit();
+
+        let rectangle_bytes = self
+            .rectangles
+            .capacity()
+            .saturating_mul(core::mem::size_of::<Rect>());
+        if rectangle_bytes > budget_bytes {
+            self.rectangles.shrink_to_fit();
+        }
     }
 
     /// Returns the disjoint rectangles currently marked for recomposition.
@@ -166,9 +377,31 @@ impl DamageRegion {
             && self.area() == u64::from(self.width) * u64::from(self.height)
     }
 
-    /// Removes all accumulated damage rectangles.
-    pub fn clear(&mut self) {
+    /// Replaces the current damage set with the complete framebuffer bounds.
+    ///
+    /// Storage is reserved before existing rectangles are discarded, so an
+    /// allocation failure preserves the previous damage set. This also
+    /// collapses fragmented damage into one rectangle without temporary storage.
+    pub fn try_set_full(&mut self) -> Result<(), DamageRegionError> {
+        if self.width == 0 || self.height == 0 {
+            self.rectangles.clear();
+            return Ok(());
+        }
+        self.rectangles
+            .try_reserve(1usize.saturating_sub(self.rectangles.len()))
+            .map_err(|_| DamageRegionError::AllocationFailed)?;
         self.rectangles.clear();
+        self.rectangles
+            .push(Rect::new(0, 0, self.width, self.height));
+        Ok(())
+    }
+
+    /// Replaces the current damage set with the complete framebuffer bounds.
+    ///
+    /// This convenience method may panic if storage cannot be reserved.
+    pub fn set_full(&mut self) {
+        self.try_set_full()
+            .expect("failed to allocate full damage-region storage");
     }
 
     /// Resets the tracked framebuffer bounds and clears pending damage.
@@ -230,12 +463,19 @@ impl LayerGroupDamageTracker {
     /// Use `Some(bounds)` when it is visible. The first appearance damages
     /// only the new bounds; removal damages only the old bounds.
     pub fn update(&mut self, id: LayerGroupId, current: Option<Rect>, damage: &mut DamageRegion) {
-        let previous = self.bounds.remove(&id);
+        let previous = self.bounds.get(&id).copied();
         if previous != current {
             damage.add_transition(previous, current);
         }
-        if let Some(current) = current {
-            self.bounds.insert(id, current);
+        match current {
+            Some(bounds) => {
+                // Update the existing tree node in place. Removing first would
+                // free the node and force a fresh allocation on every frame.
+                self.bounds.insert(id, bounds);
+            }
+            None => {
+                self.bounds.remove(&id);
+            }
         }
     }
 
@@ -401,17 +641,35 @@ pub fn compose_layers_auto(target: &mut Framebuffer, layers: &[Layer]) {
     // Base the decision on the pixels a transformed layer can actually touch,
     // not the full target size. A small sprite on a large framebuffer should
     // not pay the cost of spawning scoped worker threads.
-    let has_large_transformed_layer = layers.iter().any(|layer| {
-        if !layer.visible || layer.opacity == 0 || layer.transform == Transform2D::IDENTITY {
+    let has_large_layer = layers.iter().any(|layer| {
+        if !layer.visible || layer.opacity == 0 {
             return false;
         }
-        let Some(prepared) = prepare_transformed_layer(target, layer) else {
-            return false;
+        let bounds = if layer.transform == Transform2D::IDENTITY {
+            let left = i64::from(layer.x).max(0);
+            let top = i64::from(layer.y).max(0);
+            let right = (i64::from(layer.x) + i64::from(layer.framebuffer.width()))
+                .min(i64::from(target.width()));
+            let bottom = (i64::from(layer.y) + i64::from(layer.framebuffer.height()))
+                .min(i64::from(target.height()));
+            if left >= right || top >= bottom {
+                return false;
+            }
+            Rect::new(
+                left as u32,
+                top as u32,
+                (right - left) as u32,
+                (bottom - top) as u32,
+            )
+        } else {
+            let Some(prepared) = prepare_transformed_layer(target, layer) else {
+                return false;
+            };
+            prepared.bounds
         };
-        u64::from(prepared.bounds.width) * u64::from(prepared.bounds.height)
-            >= PARALLEL_PIXEL_THRESHOLD
+        u64::from(bounds.width) * u64::from(bounds.height) >= PARALLEL_PIXEL_THRESHOLD
     });
-    if !has_large_transformed_layer {
+    if !has_large_layer {
         compose_layers(target, layers);
         return;
     }
@@ -457,7 +715,23 @@ pub fn compose_layers_parallel_with_threads(
             continue;
         }
         if layer.transform == Transform2D::IDENTITY {
-            compose_layer_clipped(target, layer, target_bounds, None);
+            std::thread::scope(|scope| {
+                for (worker_index, pixels) in target.pixels_mut().chunks_mut(chunk_len).enumerate()
+                {
+                    let row_origin = (worker_index * rows_per_worker) as u32;
+                    let row_end = (row_origin as usize + pixels.len() / width) as u32;
+                    scope.spawn(move || {
+                        compose_identity_layer_rows(
+                            pixels,
+                            width,
+                            layer,
+                            target_bounds,
+                            row_origin,
+                            row_end,
+                        );
+                    });
+                }
+            });
             continue;
         }
         let Some(prepared) = prepare_transformed_layer(target, layer) else {
@@ -561,7 +835,7 @@ fn compose_layers_clipped(target: &mut Framebuffer, layers: &[Layer], clip: Opti
         let transformed = if layer.transform == Transform2D::IDENTITY {
             None
         } else {
-            prepare_transformed_layer(target, layer)
+            prepare_transformed_layer_with_clip(target, layer, Some(clip))
         };
         if layer.transform != Transform2D::IDENTITY && transformed.is_none() {
             continue;
@@ -580,10 +854,17 @@ fn prepare_transformed_layer(
     target: &Framebuffer,
     layer: &Layer,
 ) -> Option<PreparedTransformedLayer> {
+    prepare_transformed_layer_with_clip(target, layer, None)
+}
+
+fn prepare_transformed_layer_with_clip(
+    target: &Framebuffer,
+    layer: &Layer,
+    clip: Option<Rect>,
+) -> Option<PreparedTransformedLayer> {
     if target.width() == 0 || target.height() == 0 {
         return None;
     }
-    let inverse = layer.transform.inverse()?;
     let width = layer.framebuffer.width() as f32;
     let height = layer.framebuffer.height() as f32;
     let corners = [
@@ -630,10 +911,16 @@ fn prepare_transformed_layer(
         return None;
     }
 
-    Some(PreparedTransformedLayer {
-        inverse,
-        bounds: Rect::new(left, top, right - left, bottom - top),
-    })
+    let mut bounds = Rect::new(left, top, right - left, bottom - top);
+    if let Some(clip) = clip {
+        bounds = bounds.intersection(clip)?;
+    }
+
+    // Inversion is more expensive than the four forward corner transforms.
+    // Delay it until the transformed bounds are known to overlap the active
+    // clip, so damage-limited composition can reject off-clip layers cheaply.
+    let inverse = layer.transform.inverse()?;
+    Some(PreparedTransformedLayer { inverse, bounds })
 }
 
 fn compose_layer_clipped(
@@ -649,6 +936,19 @@ fn compose_layer_clipped(
         return;
     }
 
+    let width = target.width() as usize;
+    let height = target.height();
+    compose_identity_layer_rows(target.pixels_mut(), width, layer, clip, 0, height);
+}
+
+fn compose_identity_layer_rows(
+    target_pixels: &mut [Color],
+    target_width: usize,
+    layer: &Layer,
+    clip: Rect,
+    row_origin: u32,
+    row_end: u32,
+) {
     let destination_left = i64::from(layer.x).max(i64::from(clip.x));
     let destination_right = (i64::from(layer.x) + i64::from(layer.framebuffer.width()))
         .min(i64::from(clip.x) + i64::from(clip.width));
@@ -659,34 +959,33 @@ fn compose_layer_clipped(
     let source_right = source_left + (destination_right - destination_left) as usize;
     let source_width = layer.framebuffer.width() as usize;
 
-    let destination_top = i64::from(layer.y).max(i64::from(clip.y));
+    let destination_top = i64::from(layer.y)
+        .max(i64::from(clip.y))
+        .max(i64::from(row_origin));
     let destination_bottom = (i64::from(layer.y) + i64::from(layer.framebuffer.height()))
-        .min(i64::from(clip.y) + i64::from(clip.height));
+        .min(i64::from(clip.y) + i64::from(clip.height))
+        .min(i64::from(row_end));
     if destination_top >= destination_bottom {
         return;
     }
-    let source_top = (destination_top - i64::from(layer.y)) as usize;
-    let source_bottom = (destination_bottom - i64::from(layer.y)) as usize;
 
-    // These layer-wide properties do not change between scanlines. Hoist
-    // them out of both the row classifier and the per-pixel composition loop.
     let source_over = layer.blend_mode == BlendMode::SourceOver;
     let full_opacity = layer.opacity == u8::MAX;
     let can_copy_opaque = source_over && full_opacity;
 
-    for source_y in source_top..source_bottom {
-        let destination_y = (i64::from(layer.y) + source_y as i64) as u32;
+    for destination_y in destination_top..destination_bottom {
+        let source_y = (destination_y - i64::from(layer.y)) as usize;
         let source_start = source_y * source_width + source_left;
         let source_row =
             &layer.framebuffer.pixels()[source_start..source_y * source_width + source_right];
-        let Some(destination_row) = target.row_mut(destination_y) else {
+        let row_offset = (destination_y - i64::from(row_origin)) as usize * target_width;
+        let Some(destination_row) = target_pixels.get_mut(row_offset..row_offset + target_width)
+        else {
             continue;
         };
         let destination =
             &mut destination_row[destination_left as usize..destination_right as usize];
 
-        // Classify the row in one pass. This avoids scanning every pixel
-        // twice for transparent and opaque fast paths.
         let mut has_visible_pixel = false;
         let mut fully_opaque = can_copy_opaque;
         for pixel in source_row {
@@ -1313,19 +1612,39 @@ impl LayerGroup {
     }
 
     /// Creates an isolated group surface with capacity reserved for its children.
-    pub fn with_capacity(
+    pub fn try_with_capacity(
         width: u32,
         height: u32,
         child_capacity: usize,
     ) -> Result<Self, FramebufferError> {
         let mut group = Self::new(width, height)?;
-        group.children.reserve(child_capacity);
+        group
+            .children
+            .try_reserve_exact(child_capacity)
+            .map_err(|_| FramebufferError::AllocationFailed)?;
         Ok(group)
+    }
+
+    /// Creates an isolated group surface with capacity reserved for its children.
+    pub fn with_capacity(
+        width: u32,
+        height: u32,
+        child_capacity: usize,
+    ) -> Result<Self, FramebufferError> {
+        Self::try_with_capacity(width, height, child_capacity)
+    }
+
+    /// Fallibly reserves space for additional child layers or nested groups.
+    pub fn try_reserve_children(&mut self, additional: usize) -> Result<(), FramebufferError> {
+        self.children
+            .try_reserve(additional)
+            .map_err(|_| FramebufferError::AllocationFailed)
     }
 
     /// Reserves space for additional child layers or nested groups.
     pub fn reserve_children(&mut self, additional: usize) {
-        self.children.reserve(additional);
+        self.try_reserve_children(additional)
+            .expect("failed to reserve layer-group children");
     }
 
     /// Returns the number of children currently stored in this group.
@@ -1340,14 +1659,34 @@ impl LayerGroup {
         self.children.capacity()
     }
 
+    /// Fallibly adds a framebuffer-backed child layer, preserving insertion order.
+    pub fn try_add_layer(&mut self, layer: Layer) -> Result<(), FramebufferError> {
+        self.children
+            .try_reserve(1)
+            .map_err(|_| FramebufferError::AllocationFailed)?;
+        self.children.push(LayerGroupChild::Layer(layer));
+        Ok(())
+    }
+
     /// Adds a framebuffer-backed child layer, preserving insertion order.
     pub fn add_layer(&mut self, layer: Layer) {
-        self.children.push(LayerGroupChild::Layer(layer));
+        self.try_add_layer(layer)
+            .expect("failed to allocate layer-group child storage");
+    }
+
+    /// Fallibly adds a nested group, preserving insertion order.
+    pub fn try_add_group(&mut self, group: LayerGroup) -> Result<(), FramebufferError> {
+        self.children
+            .try_reserve(1)
+            .map_err(|_| FramebufferError::AllocationFailed)?;
+        self.children.push(LayerGroupChild::Group(group));
+        Ok(())
     }
 
     /// Adds a nested group, preserving insertion order.
     pub fn add_group(&mut self, group: LayerGroup) {
-        self.children.push(LayerGroupChild::Group(group));
+        self.try_add_group(group)
+            .expect("failed to allocate layer-group child storage");
     }
 
     /// Returns the children in back-to-front composition order.
@@ -1421,23 +1760,156 @@ impl LayerGroup {
 ///
 /// Keep one scratch value alongside a scene and pass it to
 /// `compose_layer_groups_with_scratch` on every frame to retain allocations.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct LayerGroupScratch {
     layers: Vec<Layer>,
+    budget_bytes: usize,
+}
+
+impl Default for LayerGroupScratch {
+    fn default() -> Self {
+        Self {
+            layers: Vec::new(),
+            budget_bytes: usize::MAX,
+        }
+    }
 }
 
 impl LayerGroupScratch {
     /// Creates reusable group surfaces with room for the requested nesting depth.
+    pub fn try_with_capacity(surface_capacity: usize) -> Result<Self, FramebufferError> {
+        Self::try_with_budget_and_capacity(usize::MAX, surface_capacity)
+    }
+
+    /// Creates reusable group surfaces constrained by a pixel-buffer memory budget.
+    #[must_use]
+    pub fn with_budget_bytes(budget_bytes: usize) -> Self {
+        Self {
+            layers: Vec::new(),
+            budget_bytes,
+        }
+    }
+
+    /// Creates a budgeted scratch pool and fallibly reserves its surface slots.
+    pub fn try_with_budget_and_capacity(
+        budget_bytes: usize,
+        surface_capacity: usize,
+    ) -> Result<Self, FramebufferError> {
+        let mut layers = Vec::new();
+        layers
+            .try_reserve_exact(surface_capacity)
+            .map_err(|_| FramebufferError::AllocationFailed)?;
+        Ok(Self {
+            layers,
+            budget_bytes,
+        })
+    }
+
+    /// Returns the maximum pixel-buffer memory retained by this scratch pool.
+    #[must_use]
+    pub const fn budget_bytes(&self) -> usize {
+        self.budget_bytes
+    }
+
+    /// Changes the memory budget, releasing deepest surfaces first.
+    ///
+    /// The pool keeps the shallowest surfaces for the most common composition
+    /// path. A zero budget releases every framebuffer while retaining vector capacity.
+    pub fn set_budget_bytes(&mut self, budget_bytes: usize) {
+        self.budget_bytes = budget_bytes;
+        while self.allocated_pixel_bytes() > budget_bytes {
+            if self.layers.pop().is_none() {
+                break;
+            }
+        }
+    }
+
+    /// Ensures a depth slot has the requested framebuffer without exceeding the budget.
+    ///
+    /// Active ancestors are never evicted. If a deeper allocation must be
+    /// reclaimed, the deepest reusable surfaces are dropped first. The new
+    /// framebuffer is allocated before the existing pool is modified.
+    fn ensure_surface(
+        &mut self,
+        depth: usize,
+        width: u32,
+        height: u32,
+    ) -> Result<(), FramebufferError> {
+        if depth > self.layers.len() {
+            return Err(FramebufferError::AllocationFailed);
+        }
+        if self.layers.get(depth).is_some_and(|layer| {
+            layer.framebuffer().width() == width && layer.framebuffer().height() == height
+        }) {
+            return Ok(());
+        }
+
+        let pixel_count = (width as usize)
+            .checked_mul(height as usize)
+            .ok_or(FramebufferError::SizeOverflow)?;
+        let new_bytes = pixel_count
+            .checked_mul(std::mem::size_of::<Color>())
+            .ok_or(FramebufferError::SizeOverflow)?;
+        let old_bytes = self.layers.get(depth).map_or(0, |layer| {
+            std::mem::size_of_val(layer.framebuffer().pixels())
+        });
+        let mut projected_bytes = self
+            .allocated_pixel_bytes()
+            .saturating_sub(old_bytes)
+            .checked_add(new_bytes)
+            .ok_or(FramebufferError::SizeOverflow)?;
+        let mut evict_count = 0usize;
+        for layer in self.layers.iter().skip(depth + 1).rev() {
+            if projected_bytes <= self.budget_bytes {
+                break;
+            }
+            let bytes = std::mem::size_of_val(layer.framebuffer().pixels());
+            projected_bytes = projected_bytes.saturating_sub(bytes);
+            evict_count += 1;
+        }
+        if projected_bytes > self.budget_bytes {
+            return Err(FramebufferError::AllocationFailed);
+        }
+
+        // Reject over-budget dimensions before asking the allocator for pixels.
+        let framebuffer = Framebuffer::new(width, height, Color::TRANSPARENT)?;
+        debug_assert_eq!(framebuffer.pixels().len(), pixel_count);
+
+        if depth == self.layers.len() {
+            self.layers
+                .try_reserve(1)
+                .map_err(|_| FramebufferError::AllocationFailed)?;
+        }
+        if evict_count != 0 {
+            self.layers.truncate(self.layers.len() - evict_count);
+        }
+        let layer = Layer::from_framebuffer(framebuffer);
+        if depth == self.layers.len() {
+            self.layers.push(layer);
+        } else {
+            self.layers[depth] = layer;
+        }
+        Ok(())
+    }
+
+    /// Creates reusable group surfaces with room for the requested nesting depth.
     #[must_use]
     pub fn with_capacity(surface_capacity: usize) -> Self {
-        Self {
-            layers: Vec::with_capacity(surface_capacity),
-        }
+        Self::try_with_capacity(surface_capacity)
+            .expect("failed to allocate layer-group scratch storage")
+    }
+
+    /// Fallibly reserves reusable surfaces before entering a real-time render loop.
+    pub fn try_reserve_surfaces(&mut self, additional: usize) -> Result<(), FramebufferError> {
+        self.layers
+            .try_reserve(additional)
+            .map_err(|_| FramebufferError::AllocationFailed)
     }
 
     /// Reserves reusable surfaces before entering a real-time render loop.
     pub fn reserve_surfaces(&mut self, additional: usize) {
-        self.layers.reserve(additional);
+        self.try_reserve_surfaces(additional)
+            .expect("failed to reserve layer-group scratch storage");
     }
 
     /// Returns the number of reusable surface slots that fit without reallocating.
@@ -1475,9 +1947,11 @@ impl LayerGroupScratch {
  * changing local group content. Position, opacity, blend mode, and transform
  * are refreshed automatically and do not require rerendering local pixels.
  */
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct LayerGroupCache {
     entries: BTreeMap<LayerGroupId, LayerGroupCacheEntry>,
+    budget_bytes: usize,
+    clock: u64,
 }
 
 #[derive(Debug)]
@@ -1486,43 +1960,209 @@ struct LayerGroupCacheEntry {
     damage: DamageRegion,
     initialized: bool,
     render_count: u64,
+    last_used: u64,
+}
+
+impl Default for LayerGroupCache {
+    fn default() -> Self {
+        Self {
+            entries: BTreeMap::new(),
+            budget_bytes: usize::MAX,
+            clock: 0,
+        }
+    }
 }
 
 impl LayerGroupCache {
+    /// Creates an empty cache with a maximum retained pixel-buffer budget.
+    ///
+    /// The default cache is unbounded for backwards compatibility. The budget
+    /// counts framebuffer pixel storage, not allocator or map metadata.
+    #[must_use]
+    pub fn with_budget_bytes(budget_bytes: usize) -> Self {
+        Self {
+            entries: BTreeMap::new(),
+            budget_bytes,
+            clock: 0,
+        }
+    }
+
+    /// Returns the configured pixel-storage budget.
+    #[must_use]
+    pub const fn budget_bytes(&self) -> usize {
+        self.budget_bytes
+    }
+
+    /// Returns the pixel-buffer bytes currently retained by cached groups.
+    #[must_use]
+    pub fn allocated_pixel_bytes(&self) -> usize {
+        self.entries.values().fold(0usize, |total, entry| {
+            total.saturating_add(
+                entry
+                    .layer
+                    .framebuffer()
+                    .pixels()
+                    .len()
+                    .saturating_mul(std::mem::size_of::<Color>()),
+            )
+        })
+    }
+
+    /// Changes the budget, evicting least-recently-used surfaces when possible.
+    ///
+    /// Eviction candidates are ordered once, so reducing a cache containing many
+    /// entries does not repeatedly scan the entire map for every removed surface.
+    /// The candidate list is fully allocated and checked before any entry is
+    /// removed; allocation or budget failure therefore leaves the cache unchanged.
+    pub fn set_budget_bytes(&mut self, budget_bytes: usize) -> Result<(), FramebufferError> {
+        let used = self.allocated_pixel_bytes();
+        self.evict_lru_until(None, budget_bytes, used)?;
+        self.budget_bytes = budget_bytes;
+        Ok(())
+    }
+
+    fn ensure_budget_for(
+        &mut self,
+        protected_id: LayerGroupId,
+        incoming_bytes: usize,
+    ) -> Result<(), FramebufferError> {
+        if incoming_bytes > self.budget_bytes {
+            return Err(FramebufferError::AllocationFailed);
+        }
+        let used_without_protected = self
+            .entries
+            .iter()
+            .filter(|(id, _)| **id != protected_id)
+            .map(|(_, entry)| {
+                entry
+                    .layer
+                    .framebuffer()
+                    .pixels()
+                    .len()
+                    .saturating_mul(std::mem::size_of::<Color>())
+            })
+            .fold(0usize, usize::saturating_add);
+        self.evict_lru_until(
+            Some(protected_id),
+            self.budget_bytes - incoming_bytes,
+            used_without_protected,
+        )
+    }
+
+    /// Evicts the oldest eligible entries until the requested byte target fits.
+    ///
+    /// Sorting one candidate list changes repeated O(n) minimum searches into
+    /// one O(n log n) ordering pass when memory pressure removes many groups.
+    fn evict_lru_until(
+        &mut self,
+        protected_id: Option<LayerGroupId>,
+        target_bytes: usize,
+        used_bytes: usize,
+    ) -> Result<(), FramebufferError> {
+        let required_bytes = used_bytes.saturating_sub(target_bytes);
+        if required_bytes == 0 {
+            return Ok(());
+        }
+
+        let mut candidates = Vec::new();
+        candidates
+            .try_reserve_exact(self.entries.len())
+            .map_err(|_| FramebufferError::AllocationFailed)?;
+        for (&id, entry) in &self.entries {
+            if Some(id) == protected_id {
+                continue;
+            }
+            let bytes = entry
+                .layer
+                .framebuffer()
+                .pixels()
+                .len()
+                .saturating_mul(std::mem::size_of::<Color>());
+            if bytes > 0 {
+                candidates.push((entry.last_used, id, bytes));
+            }
+        }
+        candidates.sort_unstable_by_key(|(last_used, id, _)| (*last_used, *id));
+
+        let reclaimable = candidates
+            .iter()
+            .map(|(_, _, bytes)| *bytes)
+            .fold(0usize, usize::saturating_add);
+        if reclaimable < required_bytes {
+            return Err(FramebufferError::AllocationFailed);
+        }
+
+        let mut remaining = used_bytes;
+        for (_, id, bytes) in candidates {
+            if remaining <= target_bytes {
+                break;
+            }
+            self.entries.remove(&id);
+            remaining = remaining.saturating_sub(bytes);
+        }
+        debug_assert!(remaining <= target_bytes);
+        Ok(())
+    }
+
+    /// Fallibly marks a local-space rectangle dirty for the next cached composition.
+    ///
+    /// Returns false when the identity is not cached. Allocation failure leaves
+    /// that group's existing damage unchanged.
+    pub fn try_mark_dirty(
+        &mut self,
+        id: LayerGroupId,
+        rectangle: Rect,
+    ) -> Result<bool, DamageRegionError> {
+        let Some(entry) = self.entries.get_mut(&id) else {
+            return Ok(false);
+        };
+        entry.damage.try_add(rectangle)?;
+        Ok(true)
+    }
+
     /// Marks a local-space rectangle dirty for the next cached composition.
     /// Returns false when the identity has not been cached yet.
     pub fn mark_dirty(&mut self, id: LayerGroupId, rectangle: Rect) -> bool {
+        self.try_mark_dirty(id, rectangle)
+            .expect("failed to allocate cached layer damage")
+    }
+
+    /// Fallibly invalidates the complete cached surface for one group.
+    ///
+    /// Replaces any fragmented local damage with one full-surface rectangle.
+    pub fn try_invalidate(&mut self, id: LayerGroupId) -> Result<bool, DamageRegionError> {
         let Some(entry) = self.entries.get_mut(&id) else {
-            return false;
+            return Ok(false);
         };
-        entry.damage.add(rectangle);
-        true
+        entry.damage.try_set_full()?;
+        Ok(true)
     }
 
     /// Invalidates the complete cached surface for a group.
     pub fn invalidate(&mut self, id: LayerGroupId) -> bool {
-        let Some(entry) = self.entries.get_mut(&id) else {
-            return false;
-        };
-        entry.damage.add(Rect::new(
-            0,
-            0,
-            entry.layer.framebuffer().width(),
-            entry.layer.framebuffer().height(),
-        ));
-        true
+        self.try_invalidate(id)
+            .expect("failed to allocate full cached layer damage")
+    }
+
+    /// Fallibly invalidates every cached group without releasing pixel allocations.
+    ///
+    /// All required reservations are completed before any group's damage is
+    /// replaced, so a reservation failure leaves every group's logical damage
+    /// unchanged. Fragmented damage is collapsed to one full-surface rectangle.
+    pub fn try_invalidate_all(&mut self) -> Result<(), DamageRegionError> {
+        for entry in self.entries.values_mut() {
+            entry.damage.try_reserve(1)?;
+        }
+        for entry in self.entries.values_mut() {
+            entry.damage.try_set_full()?;
+        }
+        Ok(())
     }
 
     /// Invalidates every cached group without releasing its pixel allocations.
     pub fn invalidate_all(&mut self) {
-        for entry in self.entries.values_mut() {
-            entry.damage.add(Rect::new(
-                0,
-                0,
-                entry.layer.framebuffer().width(),
-                entry.layer.framebuffer().height(),
-            ));
-        }
+        self.try_invalidate_all()
+            .expect("failed to allocate full cached layer damage");
     }
 
     /// Removes a cached group and releases its off-screen surface.
@@ -1541,8 +2181,11 @@ impl LayerGroupCache {
     /// release surfaces that can no longer be reused. Hidden groups remain
     /// cached as long as their identities are supplied.
     pub fn retain_groups(&mut self, groups: &[(LayerGroupId, &LayerGroup)]) {
-        let live_ids: BTreeSet<_> = groups.iter().map(|(id, _)| *id).collect();
-        self.entries.retain(|id, _| live_ids.contains(id));
+        // Avoid allocating a temporary set during scene maintenance. This
+        // operation is not on the pixel hot path and the caller already owns
+        // the compact group slice.
+        self.entries
+            .retain(|id, _| groups.iter().any(|(live_id, _)| live_id == id));
     }
 
     /// Returns the number of persistent group surfaces.
@@ -1567,21 +2210,6 @@ impl LayerGroupCache {
     #[must_use]
     pub fn render_count(&self, id: LayerGroupId) -> Option<u64> {
         self.entries.get(&id).map(|entry| entry.render_count)
-    }
-
-    /// Returns the pixel-buffer memory retained by all cached groups.
-    #[must_use]
-    pub fn allocated_pixel_bytes(&self) -> usize {
-        self.entries.values().fold(0usize, |total, entry| {
-            total.saturating_add(
-                entry
-                    .layer
-                    .framebuffer()
-                    .pixels()
-                    .len()
-                    .saturating_mul(std::mem::size_of::<Color>()),
-            )
-        })
     }
 }
 
@@ -1626,35 +2254,64 @@ fn compose_layer_groups_cached_internal(
         if !group.visible || group.opacity == 0 {
             continue;
         }
-        let entry = match cache.entries.entry(id) {
-            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::btree_map::Entry::Vacant(slot) => {
-                let layer = Layer::new(group.width, group.height, Color::TRANSPARENT)?;
-                let mut damage = DamageRegion::new(group.width, group.height);
-                damage.add(Rect::new(0, 0, group.width, group.height));
-                slot.insert(LayerGroupCacheEntry {
+
+        if !cache.entries.contains_key(&id) {
+            let layer = Layer::new(group.width, group.height, Color::TRANSPARENT)?;
+            let incoming_bytes = layer
+                .framebuffer()
+                .pixels()
+                .len()
+                .checked_mul(std::mem::size_of::<Color>())
+                .ok_or(FramebufferError::SizeOverflow)?;
+            let mut damage = DamageRegion::new(group.width, group.height);
+            damage
+                .try_add(Rect::new(0, 0, group.width, group.height))
+                .map_err(|_| FramebufferError::AllocationFailed)?;
+            cache.ensure_budget_for(id, incoming_bytes)?;
+            cache.clock = cache.clock.saturating_add(1);
+            cache.entries.insert(
+                id,
+                LayerGroupCacheEntry {
                     layer,
                     damage,
                     initialized: false,
                     render_count: 0,
-                })
+                    last_used: cache.clock,
+                },
+            );
+        } else {
+            let dimensions_changed = cache.entries.get(&id).is_some_and(|entry| {
+                entry.layer.framebuffer().width() != group.width
+                    || entry.layer.framebuffer().height() != group.height
+            });
+            if dimensions_changed {
+                let replacement = Framebuffer::new(group.width, group.height, Color::TRANSPARENT)?;
+                let incoming_bytes = replacement
+                    .pixels()
+                    .len()
+                    .checked_mul(std::mem::size_of::<Color>())
+                    .ok_or(FramebufferError::SizeOverflow)?;
+                let mut replacement_damage = DamageRegion::new(group.width, group.height);
+                replacement_damage
+                    .try_add(Rect::new(0, 0, group.width, group.height))
+                    .map_err(|_| FramebufferError::AllocationFailed)?;
+                cache.ensure_budget_for(id, incoming_bytes)?;
+                let entry = cache.entries.get_mut(&id).expect("entry checked above");
+                entry.layer = Layer::from_framebuffer(replacement);
+                entry.damage = replacement_damage;
+                entry.initialized = false;
             }
-        };
-        if entry.layer.framebuffer().width() != group.width
-            || entry.layer.framebuffer().height() != group.height
-        {
-            entry.layer.framebuffer_mut().resize_and_clear(
-                group.width,
-                group.height,
-                Color::TRANSPARENT,
-            )?;
-            entry.damage.reset(group.width, group.height);
-            entry.damage.add(Rect::new(0, 0, group.width, group.height));
-            entry.initialized = false;
         }
 
+        cache.clock = cache.clock.saturating_add(1);
+        let entry = cache.entries.get_mut(&id).expect("entry inserted above");
+        entry.last_used = cache.clock;
+
         if !entry.damage.is_empty() {
-            let dirty = entry.damage.clone();
+            // Borrow the retained damage list directly. Cloning it here copied
+            // three Vec allocations on every partial cache update, even though
+            // the list is only cleared after a successful redraw.
+            let dirty = &entry.damage;
             if !entry.initialized || dirty.covers_entire_target() {
                 render_layer_group_into(group, scratch, 0)?;
                 entry
@@ -1673,7 +2330,7 @@ fn compose_layer_groups_cached_internal(
                     }
                     surface.copy_pixels_from(entry.layer.framebuffer().pixels())?;
                 }
-                render_layer_group_partial_into(group, scratch, 0, &dirty)?;
+                render_layer_group_partial_into(group, scratch, 0, dirty)?;
                 let source = scratch.layers[0].framebuffer().pixels();
                 let width = group.width as usize;
                 let destination = entry.layer.framebuffer_mut().pixels_mut();
@@ -1698,7 +2355,7 @@ fn compose_layer_groups_cached_internal(
         if let Some(damage) = target_damage {
             compose_layers_in_damage_regions(target, std::slice::from_ref(&entry.layer), damage);
         } else {
-            compose_layers(target, std::slice::from_ref(&entry.layer));
+            compose_layers_auto(target, std::slice::from_ref(&entry.layer));
         }
     }
     Ok(())
@@ -1730,7 +2387,7 @@ pub fn compose_layer_groups_with_scratch(
             continue;
         }
         render_layer_group_into(group, scratch, 0)?;
-        compose_layers(target, &scratch.layers[..1]);
+        compose_layers_auto(target, &scratch.layers[..1]);
     }
     Ok(())
 }
@@ -1766,7 +2423,7 @@ pub fn compose_layer_groups_in_damage_regions(
             group.x,
             group.y,
             group.transform,
-        ) {
+        )? {
             if local_damage.is_empty() {
                 continue;
             }
@@ -1793,12 +2450,16 @@ fn transformed_damage(
     offset_x: i32,
     offset_y: i32,
     transform: Transform2D,
-) -> Option<DamageRegion> {
+) -> Result<Option<DamageRegion>, FramebufferError> {
     if transform == Transform2D::IDENTITY {
-        return Some(translated_damage(source, width, height, offset_x, offset_y));
+        return Ok(Some(translated_damage(
+            source, width, height, offset_x, offset_y,
+        )?));
     }
 
-    let inverse = transform.inverse()?;
+    let Some(inverse) = transform.inverse() else {
+        return Ok(None);
+    };
     let mut local = DamageRegion::new(width, height);
 
     for rectangle in source.rectangles() {
@@ -1819,7 +2480,7 @@ fn transformed_damage(
             .iter()
             .any(|point| !point.x.is_finite() || !point.y.is_finite())
         {
-            return None;
+            return Ok(None);
         }
 
         let min_x = corners
@@ -1845,16 +2506,18 @@ fn transformed_damage(
         let local_bottom = (max_y.ceil() + 1.0).clamp(0.0, height as f32) as u32;
 
         if local_left < local_right && local_top < local_bottom {
-            local.add(Rect::new(
-                local_left,
-                local_top,
-                local_right - local_left,
-                local_bottom - local_top,
-            ));
+            local
+                .try_add(Rect::new(
+                    local_left,
+                    local_top,
+                    local_right - local_left,
+                    local_bottom - local_top,
+                ))
+                .map_err(|_| FramebufferError::AllocationFailed)?;
         }
     }
 
-    Some(local)
+    Ok(Some(local))
 }
 
 fn translated_damage(
@@ -1863,7 +2526,7 @@ fn translated_damage(
     height: u32,
     offset_x: i32,
     offset_y: i32,
-) -> DamageRegion {
+) -> Result<DamageRegion, FramebufferError> {
     let mut translated = DamageRegion::new(width, height);
     for rectangle in source.rectangles() {
         let left = i64::from(rectangle.x) - i64::from(offset_x);
@@ -1875,15 +2538,17 @@ fn translated_damage(
         let clipped_right = right.max(0).min(i64::from(width));
         let clipped_bottom = bottom.max(0).min(i64::from(height));
         if clipped_left < clipped_right && clipped_top < clipped_bottom {
-            translated.add(Rect::new(
-                clipped_left as u32,
-                clipped_top as u32,
-                (clipped_right - clipped_left) as u32,
-                (clipped_bottom - clipped_top) as u32,
-            ));
+            translated
+                .try_add(Rect::new(
+                    clipped_left as u32,
+                    clipped_top as u32,
+                    (clipped_right - clipped_left) as u32,
+                    (clipped_bottom - clipped_top) as u32,
+                ))
+                .map_err(|_| FramebufferError::AllocationFailed)?;
         }
     }
-    translated
+    Ok(translated)
 }
 
 fn render_layer_group_partial_into(
@@ -1892,25 +2557,17 @@ fn render_layer_group_partial_into(
     depth: usize,
     damage: &DamageRegion,
 ) -> Result<(), FramebufferError> {
-    let needs_full_initialization = if scratch.layers.len() <= depth {
-        scratch
-            .layers
-            .push(Layer::new(group.width, group.height, Color::TRANSPARENT)?);
-        true
-    } else {
-        let surface = scratch.layers[depth].framebuffer_mut();
-        if surface.width() != group.width || surface.height() != group.height {
-            surface.resize_and_clear(group.width, group.height, Color::TRANSPARENT)?;
-            true
-        } else {
-            false
-        }
-    };
+    let needs_full_initialization = scratch.layers.get(depth).is_none_or(|layer| {
+        layer.framebuffer().width() != group.width || layer.framebuffer().height() != group.height
+    });
+    scratch.ensure_surface(depth, group.width, group.height)?;
 
     let mut effective_damage;
     let damage = if needs_full_initialization {
         effective_damage = DamageRegion::new(group.width, group.height);
-        effective_damage.add(Rect::new(0, 0, group.width, group.height));
+        effective_damage
+            .try_add(Rect::new(0, 0, group.width, group.height))
+            .map_err(|_| FramebufferError::AllocationFailed)?;
         &effective_damage
     } else {
         damage
@@ -1948,7 +2605,7 @@ fn render_layer_group_partial_into(
                     nested.x,
                     nested.y,
                     nested.transform,
-                ) {
+                )? {
                     if nested_damage.is_empty() {
                         continue;
                     }
@@ -1981,23 +2638,15 @@ fn render_layer_group_into(
     scratch: &mut LayerGroupScratch,
     depth: usize,
 ) -> Result<(), FramebufferError> {
-    if scratch.layers.len() <= depth {
-        scratch
-            .layers
-            .push(Layer::new(group.width, group.height, Color::TRANSPARENT)?);
-    } else {
-        let surface = scratch.layers[depth].framebuffer_mut();
-        if surface.width() != group.width || surface.height() != group.height {
-            surface.resize_and_clear(group.width, group.height, Color::TRANSPARENT)?;
-        } else {
-            surface.clear(Color::TRANSPARENT);
-        }
-    }
+    scratch.ensure_surface(depth, group.width, group.height)?;
+    scratch.layers[depth]
+        .framebuffer_mut()
+        .clear(Color::TRANSPARENT);
 
     for child in &group.children {
         match child {
             LayerGroupChild::Layer(layer) => {
-                compose_layers(
+                compose_layers_auto(
                     scratch.layers[depth].framebuffer_mut(),
                     std::slice::from_ref(layer),
                 );
@@ -2008,7 +2657,7 @@ fn render_layer_group_into(
                 }
                 render_layer_group_into(nested, scratch, depth + 1)?;
                 let (parents, children) = scratch.layers.split_at_mut(depth + 1);
-                compose_layers(
+                compose_layers_auto(
                     parents[depth].framebuffer_mut(),
                     std::slice::from_ref(&children[0]),
                 );
@@ -2031,10 +2680,174 @@ mod tests {
         blend_bilinear_over_opaque, blend_bilinear_over_opaque_rows, blend_with_mode,
         compose_layer_groups, compose_layer_groups_cached,
         compose_layer_groups_cached_in_damage_regions, compose_layer_groups_with_scratch,
-        compose_layers, compose_layers_in_damage_regions, BlendMode, DamageRegion, Layer,
-        LayerGroup, LayerGroupCache, LayerGroupChild, LayerGroupScratch,
+        compose_layers, compose_layers_in_damage_regions, compose_layers_parallel_with_threads,
+        BlendMode, DamageRegion, Layer, LayerGroup, LayerGroupCache, LayerGroupChild,
+        LayerGroupScratch,
     };
-    use crate::{Color, Framebuffer, Rect, TextureFilter, Transform2D};
+    use crate::{Color, Framebuffer, FramebufferError, Rect, TextureFilter, Transform2D};
+
+    #[test]
+    fn full_damage_replaces_fragmented_regions_with_one_rectangle() {
+        let mut damage = DamageRegion::new(32, 24);
+        damage.add(Rect::new(1, 1, 3, 3));
+        damage.add(Rect::new(20, 15, 4, 4));
+        assert!(damage.rectangles().len() > 1);
+
+        damage.try_set_full().unwrap();
+
+        assert_eq!(damage.rectangles(), &[Rect::new(0, 0, 32, 24)]);
+        assert_eq!(damage.area(), 32 * 24);
+        assert!(damage.covers_entire_target());
+    }
+
+    #[test]
+    fn cached_group_fallible_invalidation_collapses_damage_and_handles_missing_ids() {
+        let group = LayerGroup::new(12, 9).unwrap();
+        let mut target = Framebuffer::new(16, 12, Color::BLACK).unwrap();
+        let mut cache = LayerGroupCache::default();
+        let mut scratch = LayerGroupScratch::default();
+        compose_layer_groups_cached(&mut target, &[(5, &group)], &mut cache, &mut scratch).unwrap();
+
+        assert!(!cache.try_mark_dirty(99, Rect::new(0, 0, 1, 1)).unwrap());
+        assert!(!cache.try_invalidate(99).unwrap());
+        assert!(cache.try_mark_dirty(5, Rect::new(1, 1, 2, 2)).unwrap());
+        assert!(cache.try_mark_dirty(5, Rect::new(8, 5, 2, 2)).unwrap());
+        assert!(cache.entries[&5].damage.rectangles().len() > 1);
+
+        assert!(cache.try_invalidate(5).unwrap());
+        assert_eq!(
+            cache.entries[&5].damage.rectangles(),
+            &[Rect::new(0, 0, 12, 9)]
+        );
+        assert_eq!(cache.render_count(5), Some(1));
+
+        cache.try_mark_dirty(5, Rect::new(2, 2, 1, 1)).unwrap();
+        cache.try_invalidate_all().unwrap();
+        assert_eq!(
+            cache.entries[&5].damage.rectangles(),
+            &[Rect::new(0, 0, 12, 9)]
+        );
+    }
+
+    #[test]
+    fn cached_group_budget_evicts_least_recently_used_surfaces() {
+        let small = LayerGroup::new(4, 4).unwrap();
+        let medium = LayerGroup::new(4, 4).unwrap();
+        let large = LayerGroup::new(4, 4).unwrap();
+        let mut cache = LayerGroupCache::with_budget_bytes(2 * 16 * 4);
+        let mut scratch = LayerGroupScratch::default();
+        let mut target = Framebuffer::new(4, 4, Color::BLACK).unwrap();
+
+        compose_layer_groups_cached(
+            &mut target,
+            &[(1, &small), (2, &medium)],
+            &mut cache,
+            &mut scratch,
+        )
+        .unwrap();
+        assert_eq!(cache.allocated_pixel_bytes(), 2 * 16 * 4);
+
+        // Reverse traversal so group 1 is newer than group 2.
+        compose_layer_groups_cached(
+            &mut target,
+            &[(2, &medium), (1, &small)],
+            &mut cache,
+            &mut scratch,
+        )
+        .unwrap();
+        compose_layer_groups_cached(
+            &mut target,
+            &[(2, &medium), (1, &small), (3, &large)],
+            &mut cache,
+            &mut scratch,
+        )
+        .unwrap();
+
+        assert!(cache.framebuffer(1).is_some());
+        assert!(cache.framebuffer(2).is_none());
+        assert!(cache.framebuffer(3).is_some());
+        assert_eq!(cache.allocated_pixel_bytes(), 2 * 16 * 4);
+        assert!(cache.allocated_pixel_bytes() <= cache.budget_bytes());
+    }
+
+    #[test]
+    fn cached_group_budget_rejects_oversized_surface_without_disturbing_cache() {
+        let existing = LayerGroup::new(2, 2).unwrap();
+        let oversized = LayerGroup::new(8, 8).unwrap();
+        let mut cache = LayerGroupCache::with_budget_bytes(4 * 4 * 4);
+        let mut scratch = LayerGroupScratch::default();
+        let mut target = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+
+        compose_layer_groups_cached(&mut target, &[(1, &existing)], &mut cache, &mut scratch)
+            .unwrap();
+        let before = cache.allocated_pixel_bytes();
+        let error = compose_layer_groups_cached(
+            &mut target,
+            &[(1, &existing), (2, &oversized)],
+            &mut cache,
+            &mut scratch,
+        );
+
+        assert_eq!(error, Err(FramebufferError::AllocationFailed));
+        assert_eq!(cache.allocated_pixel_bytes(), before);
+        assert!(cache.framebuffer(1).is_some());
+        assert!(cache.framebuffer(2).is_none());
+    }
+
+    #[test]
+    fn lowering_cached_group_budget_orders_many_evictions_once_and_keeps_recent_groups() {
+        let a = LayerGroup::new(4, 4).unwrap();
+        let b = LayerGroup::new(4, 4).unwrap();
+        let c = LayerGroup::new(4, 4).unwrap();
+        let d = LayerGroup::new(4, 4).unwrap();
+        let mut cache = LayerGroupCache::default();
+        let mut scratch = LayerGroupScratch::default();
+        let mut target = Framebuffer::new(4, 4, Color::BLACK).unwrap();
+
+        compose_layer_groups_cached(
+            &mut target,
+            &[(1, &a), (2, &b), (3, &c), (4, &d)],
+            &mut cache,
+            &mut scratch,
+        )
+        .unwrap();
+        // The last two groups visited become the most recently used entries.
+        compose_layer_groups_cached(
+            &mut target,
+            &[(2, &b), (4, &d), (1, &a), (3, &c)],
+            &mut cache,
+            &mut scratch,
+        )
+        .unwrap();
+
+        cache.set_budget_bytes(2 * 16 * 4).unwrap();
+
+        assert!(cache.framebuffer(1).is_some());
+        assert!(cache.framebuffer(3).is_some());
+        assert!(cache.framebuffer(2).is_none());
+        assert!(cache.framebuffer(4).is_none());
+        assert_eq!(cache.allocated_pixel_bytes(), 2 * 16 * 4);
+    }
+
+    #[test]
+    fn lowering_cached_group_budget_evicts_oldest_entries_transactionally() {
+        let a = LayerGroup::new(4, 4).unwrap();
+        let b = LayerGroup::new(4, 4).unwrap();
+        let mut cache = LayerGroupCache::default();
+        let mut scratch = LayerGroupScratch::default();
+        let mut target = Framebuffer::new(4, 4, Color::BLACK).unwrap();
+
+        compose_layer_groups_cached(&mut target, &[(1, &a), (2, &b)], &mut cache, &mut scratch)
+            .unwrap();
+        compose_layer_groups_cached(&mut target, &[(2, &b), (1, &a)], &mut cache, &mut scratch)
+            .unwrap();
+
+        cache.set_budget_bytes(16 * 4).unwrap();
+        assert!(cache.framebuffer(1).is_some());
+        assert!(cache.framebuffer(2).is_none());
+        assert_eq!(cache.allocated_pixel_bytes(), 16 * 4);
+        assert_eq!(cache.budget_bytes(), 16 * 4);
+    }
 
     #[test]
     fn cached_group_surfaces_survive_reordering_without_rerendering() {
@@ -2409,6 +3222,78 @@ mod tests {
     }
 
     #[test]
+    fn group_scratch_budget_accounts_for_nested_framebuffers() {
+        let mut nested = LayerGroup::new(2, 2).unwrap();
+        nested.add_layer(Layer::new(2, 2, Color::GREEN).unwrap());
+        let mut outer = LayerGroup::new(4, 4).unwrap();
+        outer.add_group(nested);
+        let required = 20 * std::mem::size_of::<Color>();
+        let mut scratch = LayerGroupScratch::with_budget_bytes(required);
+        let mut target = Framebuffer::new(4, 4, Color::BLACK).unwrap();
+
+        compose_layer_groups_with_scratch(&mut target, &[outer], &mut scratch).unwrap();
+
+        assert_eq!(scratch.budget_bytes(), required);
+        assert_eq!(scratch.allocated_pixel_bytes(), required);
+        assert_eq!(scratch.surface_count(), 2);
+        assert_eq!(target.get_pixel(0, 0), Some(Color::GREEN));
+    }
+
+    #[test]
+    fn group_scratch_budget_rejects_nested_growth_without_touching_target() {
+        let mut nested = LayerGroup::new(2, 2).unwrap();
+        nested.add_layer(Layer::new(2, 2, Color::GREEN).unwrap());
+        let mut outer = LayerGroup::new(4, 4).unwrap();
+        outer.add_group(nested);
+        let budget = 19 * std::mem::size_of::<Color>();
+        let mut scratch = LayerGroupScratch::with_budget_bytes(budget);
+        let mut target = Framebuffer::new(4, 4, Color::BLACK).unwrap();
+        let before = target.clone();
+
+        assert_eq!(
+            compose_layer_groups_with_scratch(&mut target, &[outer], &mut scratch),
+            Err(FramebufferError::AllocationFailed)
+        );
+
+        assert_eq!(target, before);
+        assert!(scratch.allocated_pixel_bytes() <= budget);
+    }
+
+    #[test]
+    fn lowering_group_scratch_budget_evicts_deepest_surfaces_first() {
+        let mut nested = LayerGroup::new(2, 2).unwrap();
+        nested.add_layer(Layer::new(2, 2, Color::GREEN).unwrap());
+        let mut outer = LayerGroup::new(4, 4).unwrap();
+        outer.add_group(nested);
+        let mut scratch = LayerGroupScratch::default();
+        let mut target = Framebuffer::new(4, 4, Color::BLACK).unwrap();
+        compose_layer_groups_with_scratch(&mut target, &[outer], &mut scratch).unwrap();
+        assert_eq!(scratch.surface_count(), 2);
+
+        let outer_bytes = 16 * std::mem::size_of::<Color>();
+        scratch.set_budget_bytes(outer_bytes);
+
+        assert_eq!(scratch.allocated_pixel_bytes(), outer_bytes);
+        assert_eq!(scratch.surface_count(), 1);
+        assert_eq!(scratch.budget_bytes(), outer_bytes);
+    }
+
+    #[test]
+    fn group_scratch_zero_budget_releases_all_pixel_surfaces() {
+        let mut scratch = LayerGroupScratch::with_budget_bytes(0);
+        let mut group = LayerGroup::new(2, 2).unwrap();
+        group.add_layer(Layer::new(2, 2, Color::RED).unwrap());
+        let mut target = Framebuffer::new(2, 2, Color::BLACK).unwrap();
+
+        assert_eq!(
+            compose_layer_groups_with_scratch(&mut target, &[group], &mut scratch),
+            Err(FramebufferError::AllocationFailed)
+        );
+        assert_eq!(scratch.surface_count(), 0);
+        assert_eq!(scratch.allocated_pixel_bytes(), 0);
+    }
+
+    #[test]
     fn group_opacity_is_applied_once_after_child_composition() {
         let mut group = LayerGroup::new(1, 1).unwrap();
         group.add_layer(Layer::new(1, 1, Color::rgba(255, 0, 0, 128)).unwrap());
@@ -2440,6 +3325,122 @@ mod tests {
             actual.get_pixel(0, 0),
             Some(per_child.get_pixel(0, 0).unwrap().blend_over(background))
         );
+    }
+
+    #[test]
+    fn parallel_identity_layer_composition_matches_serial_across_blend_modes() {
+        let mut layers = Vec::new();
+        let blend_modes = [
+            BlendMode::SourceOver,
+            BlendMode::Multiply,
+            BlendMode::Screen,
+            BlendMode::Overlay,
+            BlendMode::Difference,
+        ];
+        for index in 0..7_u32 {
+            let width = 53 + index * 7;
+            let height = 31 + index * 5;
+            let mut layer = Layer::new(width, height, Color::TRANSPARENT).unwrap();
+            for y in 0..height {
+                for x in 0..width {
+                    let alpha = ((x * 17 + y * 29 + index * 41) & 255) as u8;
+                    layer.framebuffer_mut().set_pixel(
+                        x,
+                        y,
+                        Color::rgba(
+                            (x * 11 + index * 13) as u8,
+                            (y * 19 + index * 7) as u8,
+                            (x * 3 + y * 5 + index * 23) as u8,
+                            alpha,
+                        ),
+                    );
+                }
+            }
+            layer.set_position(index as i32 * 13 - 24, index as i32 * 9 - 12);
+            layer.set_opacity((255 - index * 23) as u8);
+            layer.set_blend_mode(blend_modes[index as usize % blend_modes.len()]);
+            layers.push(layer);
+        }
+
+        let initial = Color::rgba(22, 34, 46, 190);
+        let mut serial = Framebuffer::new(128, 96, initial).unwrap();
+        compose_layers(&mut serial, &layers);
+
+        for threads in [2, 3, 4, 7, 16] {
+            let mut parallel = Framebuffer::new(128, 96, initial).unwrap();
+            compose_layers_parallel_with_threads(&mut parallel, &layers, threads);
+            assert_eq!(
+                parallel.pixels(),
+                serial.pixels(),
+                "identity composition differs with {threads} workers"
+            );
+        }
+    }
+
+    #[test]
+    fn nested_group_parallel_composition_matches_serial_pixel_reference() {
+        let mut transformed = Layer::new(512, 256, Color::TRANSPARENT).unwrap();
+        for y in 0..256 {
+            for x in 0..512 {
+                let checker = ((x / 16) + (y / 16)) % 2 == 0;
+                let color = if checker {
+                    Color::rgba(55, 145, 235, 230)
+                } else {
+                    Color::rgba(235, 105, 65, 190)
+                };
+                transformed.framebuffer_mut().set_pixel(x, y, color);
+            }
+        }
+        transformed.set_position(24, 18);
+        transformed.set_opacity(211);
+        transformed.set_transform(Transform2D::rotation(0.08).then(Transform2D::scale(1.35, 1.35)));
+        transformed.set_filter(TextureFilter::Bilinear);
+
+        let mut inner = LayerGroup::new(512, 256).unwrap();
+        inner.add_layer(transformed.clone());
+        inner.set_position(42, 28);
+        inner.set_opacity(190);
+        inner.set_blend_mode(BlendMode::Screen);
+
+        let mut background = Layer::new(640, 360, Color::rgba(35, 90, 155, 255)).unwrap();
+        background.set_position(0, 0);
+        let mut outer = LayerGroup::new(640, 360).unwrap();
+        outer.add_layer(background.clone());
+        outer.add_group(inner.clone());
+        outer.set_position(10, 8);
+        outer.set_opacity(230);
+        outer.set_blend_mode(BlendMode::Multiply);
+
+        let initial = Color::rgb(18, 24, 32);
+        let mut actual = Framebuffer::new(660, 380, initial).unwrap();
+        let mut scratch = LayerGroupScratch::with_capacity(2);
+        compose_layer_groups_with_scratch(&mut actual, std::slice::from_ref(&outer), &mut scratch)
+            .unwrap();
+
+        let mut inner_surface =
+            Framebuffer::new(inner.width, inner.height, Color::TRANSPARENT).unwrap();
+        compose_layers(&mut inner_surface, &[transformed]);
+        let mut inner_layer = Layer::from_framebuffer(inner_surface);
+        inner_layer.set_position(inner.x, inner.y);
+        inner_layer.set_opacity(inner.opacity);
+        inner_layer.set_blend_mode(inner.blend_mode);
+        inner_layer.set_transform(inner.transform);
+        inner_layer.set_filter(inner.filter);
+
+        let mut outer_surface =
+            Framebuffer::new(outer.width, outer.height, Color::TRANSPARENT).unwrap();
+        compose_layers(&mut outer_surface, &[background, inner_layer]);
+        let mut outer_layer = Layer::from_framebuffer(outer_surface);
+        outer_layer.set_position(outer.x, outer.y);
+        outer_layer.set_opacity(outer.opacity);
+        outer_layer.set_blend_mode(outer.blend_mode);
+        outer_layer.set_transform(outer.transform);
+        outer_layer.set_filter(outer.filter);
+
+        let mut expected = Framebuffer::new(660, 380, initial).unwrap();
+        compose_layers(&mut expected, &[outer_layer]);
+
+        assert_eq!(actual.pixels(), expected.pixels());
     }
 
     #[test]
@@ -2513,6 +3514,68 @@ mod tests {
     }
 
     #[test]
+    fn fallible_composition_storage_apis_reserve_and_report_capacity_errors() {
+        let damage = DamageRegion::try_with_capacity(16, 12, 4).unwrap();
+        assert!(damage.capacity() >= 4);
+        assert_eq!(
+            DamageRegion::try_with_capacity(16, 12, usize::MAX),
+            Err(super::DamageRegionError::AllocationFailed)
+        );
+
+        let mut group = LayerGroup::try_with_capacity(8, 8, 2).unwrap();
+        assert!(group.child_capacity() >= 2);
+        assert_eq!(
+            group.try_reserve_children(usize::MAX),
+            Err(crate::FramebufferError::AllocationFailed)
+        );
+        group
+            .try_add_layer(Layer::new(1, 1, Color::RED).unwrap())
+            .unwrap();
+        assert_eq!(group.child_count(), 1);
+
+        let scratch = LayerGroupScratch::try_with_capacity(3).unwrap();
+        assert!(scratch.surface_capacity() >= 3);
+        let mut scratch = scratch;
+        assert_eq!(
+            scratch.try_reserve_surfaces(usize::MAX),
+            Err(crate::FramebufferError::AllocationFailed)
+        );
+    }
+
+    #[test]
+    fn fallible_damage_region_updates_preserve_exact_coverage() {
+        let mut damage = DamageRegion::new(8, 6);
+        damage.try_add(Rect::new(0, 0, 4, 4)).unwrap();
+        damage.try_add(Rect::new(2, 2, 4, 4)).unwrap();
+
+        assert_eq!(damage.area(), 28);
+        assert_eq!(damage.bounding_rect(), Some(Rect::new(0, 0, 6, 6)));
+        for (index, first) in damage.rectangles().iter().enumerate() {
+            for second in damage.rectangles().iter().skip(index + 1) {
+                assert!(first.intersection(*second).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn fallible_damage_region_reservation_reports_capacity_overflow() {
+        let mut damage = DamageRegion::new(4, 4);
+        damage.add(Rect::new(0, 0, 2, 2));
+        let original = damage.clone();
+
+        assert_eq!(
+            damage.try_reserve(usize::MAX),
+            Err(super::DamageRegionError::AllocationFailed)
+        );
+        assert_eq!(damage, original);
+        assert_eq!(
+            damage.try_add(Rect::new(usize::MAX as u32, 0, 1, 1)),
+            Ok(())
+        );
+        assert_eq!(damage, original);
+    }
+
+    #[test]
     fn damage_region_reports_bounds_area_and_full_coverage() {
         let mut damage = DamageRegion::new(10, 8);
         assert_eq!(damage.bounding_rect(), None);
@@ -2553,6 +3616,28 @@ mod tests {
 
         assert_eq!(damage.rectangles(), &[Rect::new(0, 0, 5, 3)]);
         assert_eq!(damage.area(), 15);
+    }
+
+    #[test]
+    fn damage_region_preserves_exact_coverage_for_overlapping_l_shapes() {
+        let mut damage = DamageRegion::new(4, 4);
+        damage.add(Rect::new(0, 0, 2, 2));
+        damage.add(Rect::new(1, 1, 2, 2));
+
+        assert_eq!(damage.area(), 7);
+        assert!(!damage.covers_entire_target());
+        let mut covered = [[false; 4]; 4];
+        for rectangle in damage.rectangles() {
+            for y in rectangle.y..rectangle.y + rectangle.height {
+                for x in rectangle.x..rectangle.x + rectangle.width {
+                    assert!(!covered[y as usize][x as usize]);
+                    covered[y as usize][x as usize] = true;
+                }
+            }
+        }
+        assert!(covered[0][0] && covered[1][0] && covered[0][1]);
+        assert!(covered[1][1] && covered[2][1] && covered[1][2] && covered[2][2]);
+        assert!(!covered[0][2] && !covered[2][0] && !covered[3][3]);
     }
 
     #[test]
@@ -2603,9 +3688,24 @@ mod tests {
         damage.add(Rect::new(12, 12, 2, 2));
         damage.add(Rect::new(0, 9, 1, 1));
 
-        assert_eq!(damage.rectangles().len(), 2);
-        assert!(damage.rectangles().contains(&Rect::new(1, 1, 6, 6)));
-        assert!(damage.rectangles().contains(&Rect::new(0, 9, 1, 1)));
+        for y in 0..10 {
+            for x in 0..10 {
+                let expected = ((1..5).contains(&x) && (1..5).contains(&y))
+                    || ((3..7).contains(&x) && (3..7).contains(&y))
+                    || (x == 0 && y == 9);
+                let coverage = damage
+                    .rectangles()
+                    .iter()
+                    .filter(|rect| {
+                        x >= rect.x
+                            && y >= rect.y
+                            && x < rect.x + rect.width
+                            && y < rect.y + rect.height
+                    })
+                    .count();
+                assert_eq!(coverage, usize::from(expected), "coverage at ({x}, {y})");
+            }
+        }
 
         damage.clear();
         assert!(damage.is_empty());
@@ -2702,6 +3802,49 @@ mod tests {
         compose_layers(&mut target, &[background, foreground]);
 
         assert_eq!(target.get_pixel(0, 0), Some(Color::BLUE));
+    }
+
+    #[test]
+    fn layer_composition_opacity_and_blend_modes_match_exact_pixel_reference() {
+        let mut layers = Vec::new();
+
+        let mut source_over = Layer::new(1, 1, Color::RED).unwrap();
+        source_over.set_position(0, 0);
+        layers.push(source_over);
+
+        let mut multiply = Layer::new(1, 1, Color::RED).unwrap();
+        multiply.set_position(1, 0);
+        multiply.set_blend_mode(BlendMode::Multiply);
+        layers.push(multiply);
+
+        let mut screen = Layer::new(1, 1, Color::RED).unwrap();
+        screen.set_position(2, 0);
+        screen.set_blend_mode(BlendMode::Screen);
+        layers.push(screen);
+
+        let mut add = Layer::new(1, 1, Color::RED).unwrap();
+        add.set_position(3, 0);
+        add.set_blend_mode(BlendMode::Add);
+        layers.push(add);
+
+        let mut translucent = Layer::new(1, 1, Color::RED).unwrap();
+        translucent.set_position(4, 0);
+        translucent.set_opacity(128);
+        layers.push(translucent);
+
+        let mut target = Framebuffer::new(5, 1, Color::BLUE).unwrap();
+        compose_layers(&mut target, &layers);
+
+        assert_eq!(
+            target.pixels(),
+            &[
+                Color::RED,
+                Color::BLACK,
+                Color::rgb(255, 0, 255),
+                Color::rgb(255, 0, 255),
+                Color::rgb(128, 0, 127),
+            ],
+        );
     }
 
     #[test]
@@ -3246,5 +4389,77 @@ mod tests {
 
         let expected = Color::rgba(255, 255, 255, 128).blend_over(background);
         assert!(target.pixels().iter().all(|pixel| *pixel == expected));
+    }
+}
+
+#[cfg(test)]
+mod damage_region_memory_lifecycle_tests {
+    use super::DamageRegion;
+    use crate::Rect;
+
+    #[test]
+    fn damage_updates_reuse_work_buffers_and_release_them_on_demand() {
+        let mut damage = DamageRegion::with_capacity(64, 48, 4);
+        assert!(damage.allocated_bytes() >= 4 * core::mem::size_of::<Rect>());
+
+        damage.add(Rect::new(1, 1, 8, 8));
+        damage.add(Rect::new(20, 10, 7, 9));
+        damage.add(Rect::new(4, 4, 22, 18));
+        let retained = damage.allocated_bytes();
+        assert!(retained > 0);
+        let expected_area = damage.area();
+        let expected_rectangles = damage.rectangles().to_vec();
+
+        damage.clear();
+        assert!(damage.is_empty());
+        assert_eq!(damage.allocated_bytes(), retained);
+
+        damage.add(Rect::new(1, 1, 8, 8));
+        damage.add(Rect::new(20, 10, 7, 9));
+        damage.add(Rect::new(4, 4, 22, 18));
+        assert_eq!(damage.area(), expected_area);
+        assert_eq!(damage.rectangles(), expected_rectangles);
+        // Work lists can have different high-water capacities after their
+        // internal roles are swapped. They may grow during this warm-up pass,
+        // but the same workload must then reuse the warmed allocations.
+        let warmed = damage.allocated_bytes();
+        assert!(warmed >= retained);
+
+        damage.clear();
+        damage.add(Rect::new(1, 1, 8, 8));
+        damage.add(Rect::new(20, 10, 7, 9));
+        damage.add(Rect::new(4, 4, 22, 18));
+        assert_eq!(damage.area(), expected_area);
+        assert_eq!(damage.rectangles(), expected_rectangles);
+        assert_eq!(damage.allocated_bytes(), warmed);
+
+        damage.trim_to_budget(retained);
+        assert!(damage.allocated_bytes() <= retained);
+
+        // Trimming may release temporary work buffers, but it must preserve
+        // live damage so the next frame still knows which pixels to redraw.
+        let active_rectangles = damage.rectangles().to_vec();
+        damage.trim_to_budget(0);
+        assert_eq!(damage.rectangles(), active_rectangles);
+        assert!(damage.allocated_bytes() >= active_rectangles.len() * core::mem::size_of::<Rect>());
+
+        damage.clear();
+        damage.release();
+        assert_eq!(damage.allocated_bytes(), 0);
+        assert!(damage.is_empty());
+
+        damage.add(Rect::new(3, 5, 6, 7));
+        assert_eq!(damage.area(), 42);
+        let live_bytes = damage.allocated_bytes();
+        assert!(live_bytes >= core::mem::size_of::<Rect>());
+        // release() must preserve live damage; clearing is the explicit
+        // operation that discards it and permits a complete memory release.
+        damage.release();
+        assert_eq!(damage.rectangles(), &[Rect::new(3, 5, 6, 7)]);
+        assert!(damage.allocated_bytes() >= core::mem::size_of::<Rect>());
+        damage.clear();
+        damage.release();
+        assert_eq!(damage.allocated_bytes(), 0);
+        assert!(damage.is_empty());
     }
 }

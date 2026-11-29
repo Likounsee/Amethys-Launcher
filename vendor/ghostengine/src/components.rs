@@ -9,8 +9,8 @@ use crate::rasterizer::fill_rect;
 use crate::{
     draw_button, draw_checkbox, draw_combo_box, draw_label_clipped, draw_panel, draw_radio_button,
     draw_slider, draw_switch, draw_tabs, draw_text_input, ComboBoxState, FontFace, Framebuffer,
-    InteractionEvents, LayoutItem, ListOptions, ListState, Point, Rect, StackLayout, TabsState,
-    TextInputOptions, TextInputState, UiInteraction, UiTheme, WidgetState,
+    InteractionEvents, LayoutError, LayoutItem, ListOptions, ListState, Point, Rect, StackLayout,
+    TabsState, TextInputOptions, TextInputState, UiInteraction, UiTheme, WidgetState,
 };
 
 /// Stable caller-assigned identity for a component.
@@ -344,6 +344,8 @@ pub enum ComponentKey {
     WordRight,
     Home,
     End,
+    PageUp,
+    PageDown,
     Backspace,
     Delete,
     DeleteWordBackward,
@@ -456,6 +458,8 @@ struct ContextMenuState {
 pub struct ComponentEvents {
     pub activated: Option<ComponentId>,
     pub focus_changed: Option<ComponentId>,
+    /// Whether the previously focused component lost focus without a replacement.
+    pub focus_cleared: bool,
     /// Host clipboard operation requested by a keyboard shortcut.
     pub clipboard_action: Option<ClipboardAction>,
     /// Application-defined action selected from a context menu.
@@ -723,6 +727,48 @@ impl ComponentTree {
         self.placed.clear();
     }
 
+    /// Fallibly reserves per-frame layout storage for additional components.
+    ///
+    /// Call this during application setup when the expected visible component
+    /// count is known. Once the reserved capacity is sufficient, layout can
+    /// reuse these buffers without growing them on subsequent frames.
+    pub fn try_reserve_layout_capacity(
+        &mut self,
+        additional_components: usize,
+    ) -> Result<(), LayoutError> {
+        self.placed
+            .try_reserve(additional_components)
+            .map_err(|_| LayoutError::AllocationFailed)?;
+        self.focusable_ids
+            .try_reserve(additional_components)
+            .map_err(|_| LayoutError::AllocationFailed)?;
+        self.focusable_bounds
+            .try_reserve(additional_components)
+            .map_err(|_| LayoutError::AllocationFailed)?;
+        Ok(())
+    }
+
+    /// Computes visible component geometry after fallibly reserving all frame buffers.
+    ///
+    /// Unlike the infallible layout convenience method, this reports allocation
+    /// failure instead of allowing the per-frame output vectors to grow implicitly.
+    pub fn try_layout(&mut self, bounds: Rect) -> Result<&[PlacedComponent], LayoutError> {
+        fn count_visible(nodes: &[UiComponent]) -> usize {
+            nodes
+                .iter()
+                .filter(|node| node.visible)
+                .map(|node| 1_usize.saturating_add(count_visible(&node.children)))
+                .fold(0_usize, usize::saturating_add)
+        }
+
+        let visible_count = count_visible(&self.roots);
+        self.placed.clear();
+        self.focusable_ids.clear();
+        self.focusable_bounds.clear();
+        self.try_reserve_layout_capacity(visible_count)?;
+        Ok(self.layout(bounds))
+    }
+
     #[must_use]
     pub fn roots(&self) -> &[UiComponent] {
         &self.roots
@@ -745,46 +791,80 @@ impl ComponentTree {
         self.focusable_ids.clear();
         self.focusable_bounds.clear();
 
-        let roots: Vec<_> = self
-            .roots
-            .iter()
-            .filter(|node| node.visible)
-            .cloned()
-            .collect();
-        let root_items: Vec<_> = roots.iter().map(|node| node.layout_item).collect();
-        let root_rects = StackLayout::default().layout(bounds, &root_items);
-        for (node, rect) in roots.iter().zip(root_rects) {
-            self.place_node(node, rect, true);
-        }
+        // Keep the tree borrowed in place: cloning every visible root (and its
+        // descendants) on every frame made layout allocate and copy far more
+        // memory than the geometry calculation itself requires.
+        let roots = &self.roots;
+        let placed = &mut self.placed;
+        let focusable_ids = &mut self.focusable_ids;
+        let focusable_bounds = &mut self.focusable_bounds;
+        let interaction = self.interaction;
+        let mut visible_roots = roots.iter().filter(|node| node.visible);
+        StackLayout::default().for_each_layout(
+            bounds,
+            visible_roots.clone().map(|node| node.layout_item),
+            |rect| {
+                if let Some(node) = visible_roots.next() {
+                    Self::place_node_into(
+                        node,
+                        rect,
+                        true,
+                        placed,
+                        focusable_ids,
+                        focusable_bounds,
+                        interaction,
+                    );
+                }
+            },
+        );
         self.placed.as_slice()
     }
 
-    fn place_node(&mut self, node: &UiComponent, bounds: Rect, ancestors_enabled: bool) {
+    fn place_node_into(
+        node: &UiComponent,
+        bounds: Rect,
+        ancestors_enabled: bool,
+        placed: &mut Vec<PlacedComponent>,
+        focusable_ids: &mut Vec<ComponentId>,
+        focusable_bounds: &mut Vec<Rect>,
+        interaction: UiInteraction,
+    ) {
         let effectively_enabled = ancestors_enabled && node.enabled;
         let state = if node.is_focusable() && ancestors_enabled {
-            let index = self.focusable_ids.len();
-            self.focusable_ids.push(node.id);
-            self.focusable_bounds.push(bounds);
-            self.interaction.widget_state(index, true)
+            let index = focusable_ids.len();
+            focusable_ids.push(node.id);
+            focusable_bounds.push(bounds);
+            interaction.widget_state(index, true)
         } else if !effectively_enabled {
             WidgetState::Disabled
         } else {
             WidgetState::Normal
         };
-        self.placed.push(PlacedComponent {
+        placed.push(PlacedComponent {
             id: node.id,
             bounds,
             state,
         });
 
-        let children: Vec<_> = node.children.iter().filter(|child| child.visible).collect();
-        if !children.is_empty() {
-            let items: Vec<_> = children.iter().map(|child| child.layout_item).collect();
-            let child_rects = node.child_layout.layout(bounds, &items);
-            for (child, child_bounds) in children.into_iter().zip(child_rects) {
-                self.place_node(child, child_bounds, effectively_enabled);
-            }
-        }
+        let children = &node.children;
+        let mut visible_children = children.iter().filter(|child| child.visible);
+        node.child_layout.for_each_layout(
+            bounds,
+            visible_children.clone().map(|child| child.layout_item),
+            |child_bounds| {
+                if let Some(child) = visible_children.next() {
+                    Self::place_node_into(
+                        child,
+                        child_bounds,
+                        effectively_enabled,
+                        placed,
+                        focusable_ids,
+                        focusable_bounds,
+                        interaction,
+                    );
+                }
+            },
+        );
     }
 
     /// Updates pointer state and emits activation/focus events for visible controls.
@@ -1222,7 +1302,7 @@ impl ComponentTree {
         self.context_menu_state.is_some()
     }
 
-    #[cfg_attr(not(feature = "window"), allow(dead_code))]
+    #[allow(dead_code)]
     pub(crate) fn activate_context_menu_shortcut(
         &mut self,
         key: char,
@@ -1452,6 +1532,22 @@ impl ComponentTree {
                 }
             }
         }
+    }
+
+    /// Moves focus to the first visible enabled control in depth-first tab order.
+    pub fn focus_first(&mut self, bounds: Rect) -> ComponentEvents {
+        self.layout(bounds);
+        let enabled = vec![true; self.focusable_ids.len()];
+        let events = self.interaction.focus_first(&enabled);
+        self.translate_events(events)
+    }
+
+    /// Moves focus to the last visible enabled control in depth-first tab order.
+    pub fn focus_last(&mut self, bounds: Rect) -> ComponentEvents {
+        self.layout(bounds);
+        let enabled = vec![true; self.focusable_ids.len()];
+        let events = self.interaction.focus_last(&enabled);
+        self.translate_events(events)
     }
 
     /// Moves focus through visible enabled controls in depth-first tab order.
@@ -1734,6 +1830,282 @@ impl ComponentTree {
         self.list_states.get(&id).and_then(|state| state.selected())
     }
 
+    /// Returns the current pixel scroll offset of a retained list view.
+    #[must_use]
+    pub fn list_view_scroll_offset(&self, id: ComponentId) -> Option<u32> {
+        self.find(id).and_then(|component| match component.kind() {
+            ComponentKind::ListView { scroll_offset, .. } => Some(*scroll_offset),
+            _ => None,
+        })
+    }
+
+    /// Returns the rows currently stored in a retained list view.
+    #[must_use]
+    pub fn list_view_items(&self, id: ComponentId) -> Option<&[String]> {
+        self.find(id).and_then(|component| match component.kind() {
+            ComponentKind::ListView { items, .. } => Some(items.as_slice()),
+            _ => None,
+        })
+    }
+
+    /// Selects a row in a retained list view programmatically.
+    ///
+    /// Passing None clears the selection. An out-of-range row index is
+    /// rejected without changing the current selection.
+    pub fn set_list_view_selected(&mut self, id: ComponentId, selected: Option<usize>) -> bool {
+        let Some(item_count) = self.find(id).and_then(|component| match component.kind() {
+            ComponentKind::ListView { items, .. } => Some(items.len()),
+            _ => None,
+        }) else {
+            return false;
+        };
+        if selected.is_some_and(|index| index >= item_count) {
+            return false;
+        }
+        self.list_states
+            .entry(id)
+            .or_default()
+            .select(selected, item_count);
+        if selected.is_some() {
+            self.ensure_list_selection_visible(id);
+        }
+        true
+    }
+
+    /// Replaces the rows in a retained list view.
+    ///
+    /// Keeps the selected index when it still exists, otherwise selects the
+    /// new final row. An empty replacement clears the selection. The viewport
+    /// is clamped to the new content and follows the retained selection.
+    pub fn set_list_view_items(&mut self, id: ComponentId, items: Vec<String>) -> bool {
+        let selected = self.list_states.get(&id).and_then(|state| state.selected());
+        let Some((row_height, current_offset)) =
+            self.find_mut(id)
+                .and_then(|component| match &mut component.kind {
+                    ComponentKind::ListView {
+                        items: current_items,
+                        row_height,
+                        scroll_offset,
+                    } => {
+                        *current_items = items;
+                        Some((*row_height, *scroll_offset))
+                    }
+                    _ => None,
+                })
+        else {
+            return false;
+        };
+
+        let item_count = self
+            .find(id)
+            .and_then(|component| match component.kind() {
+                ComponentKind::ListView { items, .. } => Some(items.len()),
+                _ => None,
+            })
+            .unwrap_or(0);
+        let selected = selected
+            .filter(|index| *index < item_count)
+            .or_else(|| item_count.checked_sub(1));
+        self.list_states
+            .entry(id)
+            .or_default()
+            .select(selected, item_count);
+
+        let viewport_height = self
+            .placed
+            .iter()
+            .find(|placement| placement.id == id)
+            .map_or(0, |placement| placement.bounds.height);
+        let content_height = (item_count as u32).saturating_mul(row_height);
+        if let Some(ComponentKind::ListView { scroll_offset, .. }) =
+            self.find_mut(id).map(|component| &mut component.kind)
+        {
+            *scroll_offset = current_offset.min(content_height.saturating_sub(viewport_height));
+        }
+
+        if selected.is_some() {
+            self.ensure_list_selection_visible(id);
+        }
+        true
+    }
+
+    /// Inserts a row at the given index in a retained list view.
+    ///
+    /// Existing selection follows its row when insertion happens before it.
+    /// The index may equal the current row count to append an item.
+    pub fn insert_list_view_item(
+        &mut self,
+        id: ComponentId,
+        index: usize,
+        item: impl Into<String>,
+    ) -> bool {
+        let selected = self.list_states.get(&id).and_then(|state| state.selected());
+        let Some((row_height, current_offset)) =
+            self.find_mut(id)
+                .and_then(|component| match &mut component.kind {
+                    ComponentKind::ListView {
+                        items,
+                        row_height,
+                        scroll_offset,
+                    } if index <= items.len() => {
+                        items.insert(index, item.into());
+                        Some((*row_height, *scroll_offset))
+                    }
+                    _ => None,
+                })
+        else {
+            return false;
+        };
+
+        let next_selected = selected.map(|selected| {
+            if index <= selected {
+                selected + 1
+            } else {
+                selected
+            }
+        });
+        let item_count = self.list_view_items(id).map_or(0, <[String]>::len);
+        self.list_states
+            .entry(id)
+            .or_default()
+            .select(next_selected, item_count);
+        let viewport_height = self
+            .placed
+            .iter()
+            .find(|placement| placement.id == id)
+            .map_or(0, |placement| placement.bounds.height);
+        let max_offset = (item_count as u32)
+            .saturating_mul(row_height)
+            .saturating_sub(viewport_height);
+        if let Some(ComponentKind::ListView { scroll_offset, .. }) =
+            self.find_mut(id).map(|component| &mut component.kind)
+        {
+            *scroll_offset = current_offset.min(max_offset);
+        }
+        if next_selected.is_some() {
+            self.ensure_list_selection_visible(id);
+        }
+        true
+    }
+
+    /// Moves a row to a new index in a retained list view.
+    ///
+    /// The destination is interpreted in the list after the source row is
+    /// removed. Selection follows the moved row and all other selected rows
+    /// retain their identity.
+    pub fn move_list_view_item(&mut self, id: ComponentId, from: usize, to: usize) -> bool {
+        let selected = self.list_states.get(&id).and_then(|state| state.selected());
+        let Some((row_height, current_offset, item_count)) =
+            self.find_mut(id)
+                .and_then(|component| match &mut component.kind {
+                    ComponentKind::ListView {
+                        items,
+                        row_height,
+                        scroll_offset,
+                    } if from < items.len() && to < items.len() => {
+                        if from != to {
+                            let item = items.remove(from);
+                            items.insert(to, item);
+                        }
+                        Some((*row_height, *scroll_offset, items.len()))
+                    }
+                    _ => None,
+                })
+        else {
+            return false;
+        };
+        if from == to {
+            return false;
+        }
+
+        let next_selected = selected.map(|selected| {
+            if selected == from {
+                to
+            } else if from < selected && selected <= to {
+                selected - 1
+            } else if to <= selected && selected < from {
+                selected + 1
+            } else {
+                selected
+            }
+        });
+        self.list_states
+            .entry(id)
+            .or_default()
+            .select(next_selected, item_count);
+        let viewport_height = self
+            .placed
+            .iter()
+            .find(|placement| placement.id == id)
+            .map_or(0, |placement| placement.bounds.height);
+        let max_offset = (item_count as u32)
+            .saturating_mul(row_height)
+            .saturating_sub(viewport_height);
+        if let Some(ComponentKind::ListView { scroll_offset, .. }) =
+            self.find_mut(id).map(|component| &mut component.kind)
+        {
+            *scroll_offset = current_offset.min(max_offset);
+        }
+        if next_selected.is_some() {
+            self.ensure_list_selection_visible(id);
+        }
+        true
+    }
+
+    /// Removes and returns the row at the given index.
+    ///
+    /// Selection follows its original row when possible. Removing the selected
+    /// row selects the row now occupying that index, or the preceding final row.
+    pub fn remove_list_view_item(&mut self, id: ComponentId, index: usize) -> Option<String> {
+        let selected = self.list_states.get(&id).and_then(|state| state.selected());
+        let (removed, row_height, current_offset) =
+            self.find_mut(id)
+                .and_then(|component| match &mut component.kind {
+                    ComponentKind::ListView {
+                        items,
+                        row_height,
+                        scroll_offset,
+                    } if index < items.len() => {
+                        Some((items.remove(index), *row_height, *scroll_offset))
+                    }
+                    _ => None,
+                })?;
+
+        let item_count = self.list_view_items(id).map_or(0, <[String]>::len);
+        let next_selected = selected.and_then(|selected| {
+            if item_count == 0 {
+                None
+            } else if selected > index {
+                Some(selected - 1)
+            } else if selected == index {
+                Some(index.min(item_count - 1))
+            } else {
+                Some(selected)
+            }
+        });
+        self.list_states
+            .entry(id)
+            .or_default()
+            .select(next_selected, item_count);
+        let viewport_height = self
+            .placed
+            .iter()
+            .find(|placement| placement.id == id)
+            .map_or(0, |placement| placement.bounds.height);
+        let max_offset = (item_count as u32)
+            .saturating_mul(row_height)
+            .saturating_sub(viewport_height);
+        if let Some(ComponentKind::ListView { scroll_offset, .. }) =
+            self.find_mut(id).map(|component| &mut component.kind)
+        {
+            *scroll_offset = current_offset.min(max_offset);
+        }
+        if next_selected.is_some() {
+            self.ensure_list_selection_visible(id);
+        }
+        Some(removed)
+    }
+
     /// Updates the pixel scroll offset of a retained list view.
     pub fn set_list_view_scroll(&mut self, id: ComponentId, offset: u32) -> bool {
         let viewport_height = self
@@ -1757,6 +2129,85 @@ impl ComponentTree {
         let content_height = (items_len as u32).saturating_mul(row_height);
         *scroll_offset = offset.min(content_height.saturating_sub(viewport_height));
         true
+    }
+
+    /// Changes the fixed row height of a retained list view.
+    ///
+    /// The current scroll position is clamped to the resized content and the
+    /// selected row remains visible whenever the list has a laid-out viewport.
+    /// Returns false for an unknown component, a non-list component, or a
+    /// height that is already in use.
+    pub fn set_list_view_row_height(&mut self, id: ComponentId, row_height: u32) -> bool {
+        let row_height = row_height.max(1);
+        let Some(changed) = self
+            .find_mut(id)
+            .and_then(|component| match &mut component.kind {
+                ComponentKind::ListView {
+                    row_height: current,
+                    ..
+                } => {
+                    if *current == row_height {
+                        Some(false)
+                    } else {
+                        *current = row_height;
+                        Some(true)
+                    }
+                }
+                _ => None,
+            })
+        else {
+            return false;
+        };
+        if !changed {
+            return false;
+        }
+
+        let offset = self.list_view_scroll_offset(id).unwrap_or(0);
+        self.set_list_view_scroll(id, offset);
+        self.ensure_list_selection_visible(id);
+        true
+    }
+
+    /// Moves the viewport when keyboard navigation selects an off-screen row.
+    fn ensure_list_selection_visible(&mut self, id: ComponentId) {
+        let Some(selected) = self.list_states.get(&id).and_then(|state| state.selected()) else {
+            return;
+        };
+        let Some((row_height, current_offset, viewport_height)) = self
+            .placed
+            .iter()
+            .find(|placement| placement.id == id)
+            .and_then(|placement| {
+                self.find(id).and_then(|component| match component.kind() {
+                    ComponentKind::ListView {
+                        row_height,
+                        scroll_offset,
+                        ..
+                    } => Some((*row_height, *scroll_offset, placement.bounds.height)),
+                    _ => None,
+                })
+            })
+        else {
+            return;
+        };
+
+        let row_top = (selected as u32).saturating_mul(row_height);
+        let row_bottom = row_top.saturating_add(row_height);
+        let viewport_bottom = current_offset.saturating_add(viewport_height);
+        // A row taller than the viewport cannot fit completely. Keep its top
+        // edge anchored instead of alternating between top and bottom offsets.
+        let next_offset = if row_height >= viewport_height {
+            row_top
+        } else if row_top < current_offset {
+            row_top.saturating_sub(viewport_height.saturating_sub(row_height))
+        } else if row_bottom > viewport_bottom {
+            row_bottom.saturating_sub(viewport_height)
+        } else {
+            current_offset
+        };
+        if next_offset != current_offset {
+            self.set_list_view_scroll(id, next_offset);
+        }
     }
 
     /// Scrolls the list view beneath the pointer by a pixel delta.
@@ -1807,6 +2258,119 @@ impl ComponentTree {
         self.combo_states
             .get(&id)
             .and_then(|state| state.selected())
+    }
+
+    /// Returns the current entries of a combo box.
+    #[must_use]
+    pub fn combo_box_items(&self, id: ComponentId) -> Option<&[String]> {
+        self.find(id).and_then(|component| match component.kind() {
+            ComponentKind::ComboBox { items } => Some(items.as_slice()),
+            _ => None,
+        })
+    }
+
+    /// Sets the selected combo box entry, or clears the selection with None.
+    ///
+    /// Invalid indices are rejected without changing the current selection.
+    pub fn set_combo_box_selected(&mut self, id: ComponentId, selected: Option<usize>) -> bool {
+        let Some(item_count) = self.find(id).and_then(|component| match component.kind() {
+            ComponentKind::ComboBox { items } => Some(items.len()),
+            _ => None,
+        }) else {
+            return false;
+        };
+        if selected.is_some_and(|index| index >= item_count) {
+            return false;
+        }
+        self.combo_states
+            .entry(id)
+            .or_default()
+            .select(selected, item_count);
+        true
+    }
+
+    /// Replaces the entries of a combo box while retaining a valid selection.
+    ///
+    /// If the selected index no longer exists, the final entry becomes selected.
+    /// Replacing with an empty list clears the selection.
+    pub fn set_combo_box_items(&mut self, id: ComponentId, items: Vec<String>) -> bool {
+        let selected = self
+            .combo_states
+            .get(&id)
+            .and_then(|state| state.selected());
+        let Some(item_count) = self
+            .find_mut(id)
+            .and_then(|component| match &mut component.kind {
+                ComponentKind::ComboBox { items: current } => {
+                    *current = items;
+                    Some(current.len())
+                }
+                _ => None,
+            })
+        else {
+            return false;
+        };
+        let selected = selected
+            .filter(|index| *index < item_count)
+            .or_else(|| item_count.checked_sub(1));
+        self.combo_states
+            .entry(id)
+            .or_default()
+            .select(selected, item_count);
+        true
+    }
+
+    /// Returns the labels currently displayed by a tab strip.
+    #[must_use]
+    pub fn tabs_labels(&self, id: ComponentId) -> Option<&[String]> {
+        self.find(id).and_then(|component| match component.kind() {
+            ComponentKind::Tabs { labels } => Some(labels.as_slice()),
+            _ => None,
+        })
+    }
+
+    /// Selects a tab by index. Invalid indices leave the current selection unchanged.
+    pub fn set_tabs_selected(&mut self, id: ComponentId, selected: usize) -> bool {
+        let Some(tab_count) = self.find(id).and_then(|component| match component.kind() {
+            ComponentKind::Tabs { labels } => Some(labels.len()),
+            _ => None,
+        }) else {
+            return false;
+        };
+        self.tabs_states
+            .entry(id)
+            .or_default()
+            .select(selected, tab_count)
+    }
+
+    /// Replaces tab labels and keeps the selected index when it remains valid.
+    ///
+    /// If the old selection no longer exists, the final tab is selected.
+    /// An empty label list clears the selection.
+    pub fn set_tabs_labels(&mut self, id: ComponentId, labels: Vec<String>) -> bool {
+        let selected = self.tabs_states.get(&id).and_then(|state| state.selected());
+        let Some(tab_count) = self
+            .find_mut(id)
+            .and_then(|component| match &mut component.kind {
+                ComponentKind::Tabs { labels: current } => {
+                    *current = labels;
+                    Some(current.len())
+                }
+                _ => None,
+            })
+        else {
+            return false;
+        };
+        let selected = selected
+            .filter(|index| *index < tab_count)
+            .or_else(|| tab_count.checked_sub(1));
+        let state = self.tabs_states.entry(id).or_default();
+        if let Some(index) = selected {
+            state.select(index, tab_count);
+        } else {
+            *state = TabsState::new();
+        }
+        true
     }
 
     /// Returns the selected tab index of a tab strip.
@@ -2120,6 +2684,27 @@ impl ComponentTree {
                     self.context_menu_state = Some(menu);
                     return ComponentEvents::default();
                 }
+                ComponentKey::Home | ComponentKey::End => {
+                    let next = if key == ComponentKey::Home {
+                        current_items.iter().position(|item| item.enabled)
+                    } else {
+                        current_items.iter().rposition(|item| item.enabled)
+                    };
+                    if let Some(next) = next {
+                        if depth == 0 {
+                            menu.selected = next;
+                            menu.submenu_depth = 0;
+                            menu.submenu_open = false;
+                        } else {
+                            menu.submenu_path[depth - 1] = next;
+                            menu.submenu_depth = depth;
+                            menu.submenu_selected = menu.submenu_path[0];
+                            menu.submenu_open = true;
+                        }
+                    }
+                    self.context_menu_state = Some(menu);
+                    return ComponentEvents::default();
+                }
                 ComponentKey::ArrowRight => {
                     if let Some(item) = current_items.get(selected) {
                         if item.enabled
@@ -2214,13 +2799,42 @@ impl ComponentTree {
                         return ComponentEvents::default();
                     }
                 }
-                Some(ComponentKind::ListView { items, .. })
-                    if key == ComponentKey::ArrowUp || key == ComponentKey::ArrowDown =>
+                Some(ComponentKind::ListView {
+                    items, row_height, ..
+                }) if matches!(
+                    key,
+                    ComponentKey::ArrowUp
+                        | ComponentKey::ArrowDown
+                        | ComponentKey::Home
+                        | ComponentKey::End
+                        | ComponentKey::PageUp
+                        | ComponentKey::PageDown
+                ) =>
                 {
-                    self.list_states.entry(id).or_default().move_selection(
-                        if key == ComponentKey::ArrowUp { -1 } else { 1 },
-                        items.len(),
-                    );
+                    let page_rows = self
+                        .placed
+                        .iter()
+                        .find(|placement| placement.id == id)
+                        .map_or(1, |placement| {
+                            (placement.bounds.height / row_height).max(1) as isize
+                        });
+                    let state = self.list_states.entry(id).or_default();
+                    match key {
+                        ComponentKey::ArrowUp => state.move_selection(-1, items.len()),
+                        ComponentKey::ArrowDown => state.move_selection(1, items.len()),
+                        ComponentKey::Home => state.select_first(items.len()),
+                        ComponentKey::End => state.select_last(items.len()),
+                        ComponentKey::PageUp => state.move_selection(-page_rows, items.len()),
+                        ComponentKey::PageDown => {
+                            if state.selected().is_none() {
+                                state.select(Some(page_rows.max(0) as usize), items.len());
+                            } else {
+                                state.move_selection(page_rows, items.len());
+                            }
+                        }
+                        _ => {}
+                    }
+                    self.ensure_list_selection_visible(id);
                     return ComponentEvents::default();
                 }
                 Some(ComponentKind::Slider {
@@ -2251,6 +2865,8 @@ impl ComponentTree {
             }
         }
         match key {
+            ComponentKey::Home if self.focused_text_input().is_none() => self.focus_first(bounds),
+            ComponentKey::End if self.focused_text_input().is_none() => self.focus_last(bounds),
             ComponentKey::Tab => self.focus_next(bounds, shift),
             ComponentKey::Enter | ComponentKey::Space => {
                 if self.focused_text_input().is_some() {
@@ -2286,6 +2902,8 @@ impl ComponentTree {
             | ComponentKey::WordRight
             | ComponentKey::Home
             | ComponentKey::End
+            | ComponentKey::PageUp
+            | ComponentKey::PageDown
             | ComponentKey::Backspace
             | ComponentKey::Delete
             | ComponentKey::DeleteWordBackward
@@ -2417,6 +3035,7 @@ impl ComponentTree {
             focus_changed: events
                 .focus_changed
                 .and_then(|index| self.focusable_ids.get(index).copied()),
+            focus_cleared: events.focus_cleared,
             clipboard_action: None,
             context_menu_action: None,
             context_menu_target: None,
@@ -2603,6 +3222,74 @@ mod tests {
     }
 
     #[test]
+    fn context_menu_home_and_end_select_first_and_last_enabled_commands() {
+        use super::ContextMenuItem;
+        let bounds = Rect::new(0, 0, 300, 160);
+        let mut tree = ComponentTree::default();
+        tree.set_context_menu(vec![
+            ContextMenuItem::new(70, "Disabled first").with_enabled(false),
+            ContextMenuItem::new(71, "Open"),
+            ContextMenuItem::new(72, "Disabled middle").with_enabled(false),
+            ContextMenuItem::new(73, "Delete"),
+            ContextMenuItem::new(74, "Disabled last").with_enabled(false),
+        ]);
+
+        assert!(tree.open_context_menu_at(Point::new(10, 10)));
+        tree.handle_key(bounds, ComponentKey::Home, false);
+        assert_eq!(
+            tree.handle_key(bounds, ComponentKey::Enter, false)
+                .context_menu_action,
+            Some(71)
+        );
+
+        assert!(tree.open_context_menu_at(Point::new(10, 10)));
+        tree.handle_key(bounds, ComponentKey::End, false);
+        assert_eq!(
+            tree.handle_key(bounds, ComponentKey::Enter, false)
+                .context_menu_action,
+            Some(73)
+        );
+    }
+
+    #[test]
+    fn context_menu_home_and_end_navigate_nested_submenu_items() {
+        use super::ContextMenuItem;
+        let bounds = Rect::new(0, 0, 600, 240);
+        let mut tree = ComponentTree::default();
+        tree.set_context_menu(vec![ContextMenuItem::new(80, "File").with_submenu(vec![
+            ContextMenuItem::new(81, "Disabled").with_enabled(false),
+            ContextMenuItem::new(82, "Export").with_submenu(vec![
+                ContextMenuItem::new(83, "Disabled PNG").with_enabled(false),
+                ContextMenuItem::new(84, "PNG"),
+                ContextMenuItem::new(85, "Disabled SVG").with_enabled(false),
+                ContextMenuItem::new(86, "SVG"),
+            ]),
+            ContextMenuItem::new(87, "Close"),
+        ])]);
+
+        assert!(tree.open_context_menu_at(Point::new(10, 10)));
+        tree.handle_key(bounds, ComponentKey::ArrowRight, false);
+        tree.handle_key(bounds, ComponentKey::Home, false);
+        tree.handle_key(bounds, ComponentKey::Enter, false);
+        tree.handle_key(bounds, ComponentKey::End, false);
+        assert_eq!(
+            tree.handle_key(bounds, ComponentKey::Enter, false)
+                .context_menu_action,
+            Some(86)
+        );
+
+        assert!(tree.open_context_menu_at(Point::new(10, 10)));
+        tree.handle_key(bounds, ComponentKey::ArrowRight, false);
+        tree.handle_key(bounds, ComponentKey::Enter, false);
+        tree.handle_key(bounds, ComponentKey::Home, false);
+        assert_eq!(
+            tree.handle_key(bounds, ComponentKey::Enter, false)
+                .context_menu_action,
+            Some(84)
+        );
+    }
+
+    #[test]
     fn context_menu_keyboard_navigation_supports_three_nested_levels() {
         use super::ContextMenuItem;
         let bounds = Rect::new(0, 0, 600, 240);
@@ -2724,13 +3411,20 @@ mod tests {
     #[test]
     fn tree_layout_computes_nested_geometry_and_paint_order() {
         let mut tree = sample_tree();
-        let placed = tree.layout(Rect::new(10, 10, 100, 80));
+        let bounds = Rect::new(10, 10, 100, 80);
+        let placed = tree.layout(bounds);
         assert_eq!(placed.len(), 4);
         assert_eq!(placed[0].id, ComponentId(1));
         assert_eq!(placed[1].id, ComponentId(2));
         assert_eq!(placed[1].bounds, Rect::new(12, 12, 96, 12));
         assert_eq!(placed[2].bounds, Rect::new(12, 26, 96, 20));
         assert_eq!(placed[3].bounds, Rect::new(12, 48, 96, 20));
+
+        // Repeated layout must preserve paint order and geometry without
+        // accumulating duplicate placed components or focus targets.
+        let first_layout = placed.to_vec();
+        assert_eq!(tree.layout(bounds), first_layout);
+        assert_eq!(tree.layout(bounds), first_layout);
     }
 
     #[test]
@@ -2741,6 +3435,150 @@ mod tests {
         let events = tree.update_pointer(bounds, Some(Point::new(20, 30)), false, true);
         assert_eq!(events.activated, Some(ComponentId(3)));
         assert_eq!(events.focus_changed, None);
+    }
+
+    #[test]
+    fn home_and_end_focus_first_and_last_visible_enabled_components() {
+        let bounds = Rect::new(0, 0, 100, 80);
+        let root = UiComponent::panel(ComponentId(10), StackLayout::new(LayoutDirection::Vertical))
+            .with_children(vec![
+                UiComponent::button(ComponentId(11), "First")
+                    .with_layout_item(LayoutItem::fixed(10)),
+                UiComponent::button(ComponentId(12), "Disabled")
+                    .with_layout_item(LayoutItem::fixed(10))
+                    .with_enabled(false),
+                UiComponent::button(ComponentId(13), "Hidden")
+                    .with_layout_item(LayoutItem::fixed(10))
+                    .with_visible(false),
+                UiComponent::button(ComponentId(14), "Last")
+                    .with_layout_item(LayoutItem::fixed(10)),
+            ]);
+        let mut tree = ComponentTree::new(vec![root]);
+
+        assert_eq!(
+            tree.focus_first(bounds).focus_changed,
+            Some(ComponentId(11))
+        );
+        assert_eq!(tree.focus_last(bounds).focus_changed, Some(ComponentId(14)));
+        assert_eq!(
+            tree.focus_first(bounds).focus_changed,
+            Some(ComponentId(11))
+        );
+    }
+
+    #[test]
+    fn home_and_end_keys_navigate_component_focus() {
+        let bounds = Rect::new(0, 0, 100, 80);
+        let mut tree = sample_tree();
+
+        assert_eq!(
+            tree.handle_key(bounds, ComponentKey::Home, false)
+                .focus_changed,
+            Some(ComponentId(3))
+        );
+        assert_eq!(
+            tree.handle_key(bounds, ComponentKey::End, false)
+                .focus_changed,
+            Some(ComponentId(4))
+        );
+        assert_eq!(
+            tree.handle_key(bounds, ComponentKey::Home, false)
+                .focus_changed,
+            Some(ComponentId(3))
+        );
+    }
+
+    #[test]
+    fn home_and_end_cover_every_enabled_and_visible_focus_pattern() {
+        for count in 1..=7 {
+            let combinations = 3usize.pow(count);
+            for pattern in 0..combinations {
+                let mut encoded = pattern;
+                let mut expected = Vec::new();
+                let roots = (0..count)
+                    .map(|index| {
+                        let state = encoded % 3;
+                        encoded /= 3;
+                        let id = ComponentId(1_000 + index as u64);
+                        let enabled = state == 2;
+                        let visible = state != 0;
+                        if enabled {
+                            expected.push(id);
+                        }
+                        UiComponent::button(id, format!("Control {index}"))
+                            .with_layout_item(LayoutItem::fixed(8))
+                            .with_enabled(enabled)
+                            .with_visible(visible)
+                    })
+                    .collect();
+                let bounds = Rect::new(0, 0, 100, count * 8);
+                let mut tree = ComponentTree::new(roots);
+
+                tree.focus_first(bounds);
+                assert_eq!(
+                    tree.focused_component(),
+                    expected.first().copied(),
+                    "first focus mismatch: count={count}, pattern={pattern}"
+                );
+                let events = tree.focus_last(bounds);
+                assert_eq!(
+                    tree.focused_component(),
+                    expected.last().copied(),
+                    "last focus mismatch: count={count}, pattern={pattern}"
+                );
+                assert!(!events.focus_cleared);
+            }
+        }
+    }
+
+    #[test]
+    fn home_and_end_keep_text_input_caret_navigation_local() {
+        let id = ComponentId(150);
+        let bounds = Rect::new(0, 0, 100, 40);
+        let mut tree = ComponentTree::new(vec![
+            UiComponent::text_input(id, "Name", "hello").with_layout_item(LayoutItem::fixed(20)),
+            UiComponent::button(ComponentId(151), "Continue")
+                .with_layout_item(LayoutItem::fixed(20)),
+        ]);
+        assert_eq!(tree.focus_next(bounds, false).focus_changed, Some(id));
+        for _ in 0..5 {
+            assert!(tree.move_text_cursor(id, true, false));
+        }
+
+        tree.handle_key(bounds, ComponentKey::Home, false);
+        assert_eq!(tree.text_input_state(id).unwrap().cursor(), 0);
+        tree.handle_key(bounds, ComponentKey::End, false);
+        assert_eq!(tree.text_input_state(id).unwrap().cursor(), "hello".len());
+        assert_eq!(tree.focused_component(), Some(id));
+    }
+
+    #[test]
+    fn component_events_report_focus_cleared_when_focused_control_becomes_disabled() {
+        let id = ComponentId(152);
+        let bounds = Rect::new(0, 0, 100, 20);
+        let mut tree = ComponentTree::new(vec![UiComponent::button(id, "Only")]);
+        assert_eq!(tree.focus_first(bounds).focus_changed, Some(id));
+
+        assert!(tree.find_mut(id).unwrap().set_enabled(false));
+        let events = tree.update_pointer(bounds, None, false, false);
+
+        assert!(events.focus_cleared);
+        assert_eq!(events.focus_changed, None);
+        assert_eq!(tree.focused_component(), None);
+    }
+
+    #[test]
+    fn home_and_end_on_empty_component_tree_leave_focus_empty() {
+        let bounds = Rect::new(0, 0, 100, 80);
+        let mut tree = ComponentTree::default();
+
+        let home = tree.handle_key(bounds, ComponentKey::Home, false);
+        let end = tree.handle_key(bounds, ComponentKey::End, false);
+        assert_eq!(home.focus_changed, None);
+        assert!(!home.focus_cleared);
+        assert_eq!(end.focus_changed, None);
+        assert!(!end.focus_cleared);
+        assert_eq!(tree.focused_component(), None);
     }
 
     #[test]
@@ -3468,6 +4306,477 @@ mod tests {
     }
 
     #[test]
+    fn retained_list_view_supports_programmatic_selection() {
+        let id = ComponentId(136);
+        let bounds = Rect::new(0, 0, 100, 32);
+        let mut tree = ComponentTree::new(vec![UiComponent::list_view(
+            id,
+            (0..5).map(|index| format!("Row {index}")).collect(),
+            16,
+        )
+        .with_layout_item(LayoutItem::fixed(32))]);
+        tree.layout(bounds);
+
+        assert!(tree.set_list_view_selected(id, Some(4)));
+        assert_eq!(tree.list_view_selected(id), Some(4));
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView {
+                scroll_offset: 48,
+                ..
+            }
+        ));
+
+        assert!(!tree.set_list_view_selected(id, Some(5)));
+        assert_eq!(tree.list_view_selected(id), Some(4));
+
+        assert!(tree.set_list_view_selected(id, None));
+        assert_eq!(tree.list_view_selected(id), None);
+        assert!(!tree.set_list_view_selected(ComponentId(999), Some(0)));
+    }
+
+    #[test]
+    fn retained_list_view_keeps_keyboard_selection_visible() {
+        let id = ComponentId(137);
+        let bounds = Rect::new(0, 0, 100, 32);
+        let mut tree = ComponentTree::new(vec![UiComponent::list_view(
+            id,
+            (0..5).map(|index| format!("Row {index}")).collect(),
+            16,
+        )
+        .with_layout_item(LayoutItem::fixed(32))]);
+        tree.layout(bounds);
+
+        assert_eq!(tree.focus_next(bounds, false).focus_changed, Some(id));
+        tree.handle_key(bounds, ComponentKey::ArrowDown, false);
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView {
+                scroll_offset: 0,
+                ..
+            }
+        ));
+
+        tree.handle_key(bounds, ComponentKey::ArrowDown, false);
+        assert_eq!(tree.list_view_selected(id), Some(1));
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView {
+                scroll_offset: 0,
+                ..
+            }
+        ));
+
+        tree.handle_key(bounds, ComponentKey::ArrowDown, false);
+        assert_eq!(tree.list_view_selected(id), Some(2));
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView {
+                scroll_offset: 16,
+                ..
+            }
+        ));
+
+        tree.handle_key(bounds, ComponentKey::ArrowDown, false);
+        tree.handle_key(bounds, ComponentKey::ArrowDown, false);
+        assert_eq!(tree.list_view_selected(id), Some(4));
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView {
+                scroll_offset: 48,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn retained_list_view_home_and_end_select_visible_boundaries() {
+        let id = ComponentId(139);
+        let bounds = Rect::new(0, 0, 100, 32);
+        let mut tree = ComponentTree::new(vec![UiComponent::list_view(
+            id,
+            (0..5).map(|index| format!("Row {index}")).collect(),
+            16,
+        )
+        .with_layout_item(LayoutItem::fixed(32))]);
+        tree.layout(bounds);
+
+        assert_eq!(tree.focus_next(bounds, false).focus_changed, Some(id));
+        tree.handle_key(bounds, ComponentKey::ArrowDown, false);
+        tree.handle_key(bounds, ComponentKey::End, false);
+        assert_eq!(tree.list_view_selected(id), Some(4));
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView {
+                scroll_offset: 48,
+                ..
+            }
+        ));
+
+        tree.handle_key(bounds, ComponentKey::Home, false);
+        assert_eq!(tree.list_view_selected(id), Some(0));
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView {
+                scroll_offset: 0,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn retained_list_view_moves_rows_and_preserves_selected_item() {
+        let id = ComponentId(145);
+        let mut tree = ComponentTree::new(vec![UiComponent::list_view(
+            id,
+            vec!["A".into(), "B".into(), "C".into(), "D".into()],
+            16,
+        )
+        .with_layout_item(LayoutItem::fixed(32))]);
+        tree.layout(Rect::new(0, 0, 100, 32));
+        assert!(tree.set_list_view_selected(id, Some(1)));
+
+        assert!(tree.move_list_view_item(id, 1, 3));
+        assert_eq!(tree.list_view_items(id).unwrap(), ["A", "C", "D", "B"]);
+        assert_eq!(tree.list_view_selected(id), Some(3));
+
+        assert!(tree.move_list_view_item(id, 0, 2));
+        assert_eq!(tree.list_view_items(id).unwrap(), ["C", "D", "A", "B"]);
+        assert_eq!(tree.list_view_selected(id), Some(3));
+
+        assert!(!tree.move_list_view_item(id, 2, 2));
+        assert!(!tree.move_list_view_item(id, 99, 0));
+        assert!(!tree.move_list_view_item(id, 0, 99));
+    }
+
+    #[test]
+    fn retained_list_view_inserts_and_removes_rows_without_losing_selection() {
+        let id = ComponentId(144);
+        let mut tree = ComponentTree::new(vec![UiComponent::list_view(
+            id,
+            vec!["A".into(), "B".into(), "C".into()],
+            16,
+        )
+        .with_layout_item(LayoutItem::fixed(32))]);
+        tree.layout(Rect::new(0, 0, 100, 32));
+        assert!(tree.set_list_view_selected(id, Some(1)));
+
+        assert!(tree.insert_list_view_item(id, 0, "Start"));
+        assert_eq!(tree.list_view_items(id).unwrap(), ["Start", "A", "B", "C"]);
+        assert_eq!(tree.list_view_selected(id), Some(2));
+        assert!(!tree.insert_list_view_item(id, 99, "Invalid"));
+
+        assert_eq!(tree.remove_list_view_item(id, 2).as_deref(), Some("B"));
+        assert_eq!(tree.list_view_items(id).unwrap(), ["Start", "A", "C"]);
+        assert_eq!(tree.list_view_selected(id), Some(2));
+        assert_eq!(tree.remove_list_view_item(id, 99), None);
+        assert_eq!(tree.remove_list_view_item(id, 2).as_deref(), Some("C"));
+        assert_eq!(tree.list_view_selected(id), Some(1));
+        assert_eq!(tree.remove_list_view_item(id, 0).as_deref(), Some("Start"));
+        assert_eq!(tree.list_view_selected(id), Some(0));
+        assert_eq!(tree.remove_list_view_item(id, 0).as_deref(), Some("A"));
+        assert_eq!(tree.list_view_selected(id), None);
+    }
+
+    #[test]
+    fn retained_tabs_labels_and_selection_can_be_updated() {
+        let id = ComponentId(147);
+        let mut tree = ComponentTree::new(vec![UiComponent::tabs(
+            id,
+            vec!["Home".into(), "Settings".into(), "About".into()],
+        )]);
+        assert_eq!(
+            tree.tabs_labels(id)
+                .unwrap()
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["Home", "Settings", "About"]
+        );
+        assert!(tree.set_tabs_selected(id, 2));
+        assert_eq!(tree.tabs_selected(id), Some(2));
+        assert!(!tree.set_tabs_selected(id, 3));
+        assert!(!tree.set_tabs_selected(id, 99));
+        assert_eq!(tree.tabs_selected(id), Some(2));
+
+        assert!(tree.set_tabs_labels(id, vec!["First".into(), "Second".into()]));
+        assert_eq!(tree.tabs_selected(id), Some(1));
+        assert!(tree.set_tabs_selected(id, 0));
+        assert!(tree.set_tabs_labels(id, vec!["Only".into()]));
+        assert_eq!(tree.tabs_selected(id), Some(0));
+        assert!(tree.set_tabs_labels(id, Vec::new()));
+        assert!(tree.tabs_labels(id).unwrap().is_empty());
+        assert_eq!(tree.tabs_selected(id), None);
+        assert!(!tree.set_tabs_labels(ComponentId(999), vec!["Missing".into()]));
+    }
+
+    #[test]
+    fn retained_combo_box_items_and_selection_can_be_updated() {
+        let id = ComponentId(146);
+        let mut tree = ComponentTree::new(vec![UiComponent::combo_box(
+            id,
+            vec!["One".into(), "Two".into(), "Three".into()],
+        )]);
+        assert_eq!(
+            tree.combo_box_items(id)
+                .unwrap()
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["One", "Two", "Three"]
+        );
+        // Combo boxes start without a committed selection; opening the popup
+        // highlights the first item without selecting it.
+        assert_eq!(tree.combo_box_selected(id), None);
+
+        assert!(tree.set_combo_box_selected(id, Some(2)));
+        assert_eq!(tree.combo_box_selected(id), Some(2));
+        assert!(!tree.set_combo_box_selected(id, Some(3)));
+        assert!(!tree.set_combo_box_selected(id, Some(99)));
+        assert!(tree.set_combo_box_selected(id, None));
+        assert_eq!(tree.combo_box_selected(id), None);
+
+        assert!(tree.set_combo_box_selected(id, Some(1)));
+        assert!(tree.set_combo_box_items(id, vec!["A".into(), "B".into()]));
+        assert_eq!(
+            tree.combo_box_items(id)
+                .unwrap()
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["A", "B"]
+        );
+        assert_eq!(tree.combo_box_selected(id), Some(1));
+
+        assert!(tree.set_combo_box_items(id, vec!["Only".into()]));
+        assert_eq!(tree.combo_box_selected(id), Some(0));
+        assert!(tree.set_combo_box_items(id, Vec::new()));
+        assert!(tree.combo_box_items(id).unwrap().is_empty());
+        assert_eq!(tree.combo_box_selected(id), None);
+        assert!(!tree.set_combo_box_items(ComponentId(999), vec!["X".into()]));
+    }
+
+    #[test]
+    fn retained_list_view_row_height_resizes_and_clamps_scroll() {
+        let id = ComponentId(143);
+        let mut tree = ComponentTree::new(vec![UiComponent::list_view(
+            id,
+            (0..8).map(|index| format!("Row {index}")).collect(),
+            16,
+        )
+        .with_layout_item(LayoutItem::fixed(48))]);
+        tree.layout(Rect::new(0, 0, 100, 48));
+        assert!(tree.set_list_view_scroll(id, 64));
+        assert_eq!(tree.list_view_scroll_offset(id), Some(64));
+
+        assert!(tree.set_list_view_row_height(id, 8));
+        assert_eq!(tree.list_view_scroll_offset(id), Some(16));
+        assert!(!tree.set_list_view_row_height(id, 8));
+        assert!(!tree.set_list_view_row_height(ComponentId(999), 12));
+        assert!(tree.set_list_view_row_height(id, 0));
+        assert_eq!(
+            tree.find(id).map(|component| component.kind()),
+            Some(&ComponentKind::ListView {
+                items: (0..8).map(|index| format!("Row {index}")).collect(),
+                row_height: 1,
+                scroll_offset: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn retained_list_view_exposes_rows_and_scroll_offset() {
+        let id = ComponentId(142);
+        let mut tree = ComponentTree::new(vec![UiComponent::list_view(
+            id,
+            vec!["A".into(), "B".into(), "C".into(), "D".into()],
+            16,
+        )
+        .with_layout_item(LayoutItem::fixed(32))]);
+        tree.layout(Rect::new(0, 0, 100, 32));
+
+        assert_eq!(
+            tree.list_view_items(id),
+            Some(["A", "B", "C", "D"].map(str::to_owned).as_slice())
+        );
+        assert_eq!(tree.list_view_scroll_offset(id), Some(0));
+        assert_eq!(tree.list_view_items(ComponentId(999)), None);
+        assert_eq!(tree.list_view_scroll_offset(ComponentId(999)), None);
+
+        assert!(tree.set_list_view_scroll(id, 16));
+        assert_eq!(tree.list_view_scroll_offset(id), Some(16));
+    }
+
+    #[test]
+    fn retained_list_view_replaces_rows_and_clamps_selection_and_scroll() {
+        let id = ComponentId(141);
+        let bounds = Rect::new(0, 0, 100, 32);
+        let mut tree = ComponentTree::new(vec![UiComponent::list_view(
+            id,
+            (0..8).map(|index| format!("Row {index}")).collect(),
+            16,
+        )
+        .with_layout_item(LayoutItem::fixed(32))]);
+        tree.layout(bounds);
+        tree.set_list_view_selected(id, Some(6));
+        assert_eq!(tree.list_view_selected(id), Some(6));
+
+        assert!(tree.set_list_view_items(id, (0..3).map(|index| format!("New {index}")).collect(),));
+        assert_eq!(tree.list_view_selected(id), Some(2));
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView { scroll_offset: 16, items, .. }
+                if items == &vec!["New 0", "New 1", "New 2"]
+        ));
+
+        assert!(tree.set_list_view_items(id, Vec::new()));
+        assert_eq!(tree.list_view_selected(id), None);
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView { scroll_offset: 0, items, .. } if items.is_empty()
+        ));
+    }
+
+    #[test]
+    fn retained_list_view_page_keys_move_by_visible_rows() {
+        let id = ComponentId(140);
+        let bounds = Rect::new(0, 0, 100, 32);
+        let mut tree = ComponentTree::new(vec![UiComponent::list_view(
+            id,
+            (0..10).map(|index| format!("Row {index}")).collect(),
+            16,
+        )
+        .with_layout_item(LayoutItem::fixed(32))]);
+        tree.layout(bounds);
+        tree.focus_next(bounds, false);
+
+        tree.handle_key(bounds, ComponentKey::PageDown, false);
+        assert_eq!(tree.list_view_selected(id), Some(2));
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView {
+                scroll_offset: 16,
+                ..
+            }
+        ));
+
+        tree.handle_key(bounds, ComponentKey::PageDown, false);
+        assert_eq!(tree.list_view_selected(id), Some(4));
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView {
+                scroll_offset: 48,
+                ..
+            }
+        ));
+
+        tree.handle_key(bounds, ComponentKey::PageUp, false);
+        assert_eq!(tree.list_view_selected(id), Some(2));
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView {
+                scroll_offset: 16,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn retained_list_view_selection_stays_visible_across_viewport_and_row_sizes() {
+        let item_count = 64_usize;
+        for viewport_height in 1..=32_u32 {
+            for row_height in 1..=16_u32 {
+                let id = ComponentId(20_000);
+                let bounds = Rect::new(0, 0, 128, viewport_height);
+                let items = (0..item_count)
+                    .map(|index| format!("Row {index}"))
+                    .collect();
+                let mut tree =
+                    ComponentTree::new(vec![UiComponent::list_view(id, items, row_height)
+                        .with_layout_item(LayoutItem::fixed(viewport_height))]);
+                tree.layout(bounds);
+                tree.focus_next(bounds, false);
+
+                let assert_selection_visible = |tree: &ComponentTree| {
+                    let selected = tree.list_view_selected(id).unwrap() as u32;
+                    let offset = tree.list_view_scroll_offset(id).unwrap();
+                    let row_top = selected * row_height;
+                    if row_height >= viewport_height {
+                        assert_eq!(offset, row_top);
+                    } else {
+                        assert!(row_top >= offset);
+                        assert!(
+                            row_top.saturating_add(row_height)
+                                <= offset.saturating_add(viewport_height)
+                        );
+                    }
+                };
+
+                for _ in 0..item_count {
+                    tree.handle_key(bounds, ComponentKey::ArrowDown, false);
+                    assert_selection_visible(&tree);
+                }
+                for _ in 0..item_count {
+                    tree.handle_key(bounds, ComponentKey::ArrowUp, false);
+                    assert_selection_visible(&tree);
+                }
+                for _ in 0..16 {
+                    tree.handle_key(bounds, ComponentKey::PageDown, false);
+                    assert_selection_visible(&tree);
+                }
+                for _ in 0..16 {
+                    tree.handle_key(bounds, ComponentKey::PageUp, false);
+                    assert_selection_visible(&tree);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn retained_list_view_keeps_tall_selected_rows_stably_top_aligned() {
+        let id = ComponentId(138);
+        let bounds = Rect::new(0, 0, 100, 8);
+        let mut tree = ComponentTree::new(vec![UiComponent::list_view(
+            id,
+            (0..3).map(|index| format!("Row {index}")).collect(),
+            16,
+        )
+        .with_layout_item(LayoutItem::fixed(8))]);
+        tree.layout(bounds);
+
+        assert_eq!(tree.focus_next(bounds, false).focus_changed, Some(id));
+        tree.handle_key(bounds, ComponentKey::ArrowDown, false);
+        assert_eq!(tree.list_view_selected(id), Some(0));
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView {
+                scroll_offset: 0,
+                ..
+            }
+        ));
+
+        tree.handle_key(bounds, ComponentKey::ArrowDown, false);
+        assert_eq!(tree.list_view_selected(id), Some(1));
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView {
+                scroll_offset: 16,
+                ..
+            }
+        ));
+
+        tree.handle_key(bounds, ComponentKey::ArrowUp, false);
+        assert_eq!(tree.list_view_selected(id), Some(0));
+        assert!(matches!(
+            tree.find(id).unwrap().kind(),
+            ComponentKind::ListView {
+                scroll_offset: 0,
+                ..
+            }
+        ));
+    }
+
+    #[test]
     fn context_menu_shortcuts_match_modifiers_and_activate_submenu_commands() {
         let child = ContextMenuItem::new(902, "Save as").with_shortcut(
             ContextMenuShortcut::new('s')
@@ -3531,6 +4840,39 @@ mod tests {
         assert!(tree
             .activate_context_menu_shortcut('u', true, false, false)
             .is_none());
+    }
+
+    #[test]
+    fn layout_capacity_can_be_reserved_before_the_first_frame() {
+        let mut tree = ComponentTree::new(vec![UiComponent::button(ComponentId(910), "Ready")]);
+        tree.try_reserve_layout_capacity(32).unwrap();
+
+        assert!(tree.placed.capacity() >= 32);
+        assert!(tree.focusable_ids.capacity() >= 32);
+        assert!(tree.focusable_bounds.capacity() >= 32);
+
+        let capacity = tree.placed.capacity();
+        tree.layout(Rect::new(0, 0, 100, 40));
+        assert_eq!(tree.placed.capacity(), capacity);
+    }
+
+    #[test]
+    fn try_layout_reserves_visible_tree_and_reuses_frame_buffers() {
+        let child = UiComponent::button(ComponentId(912), "Child");
+        let root =
+            UiComponent::panel(ComponentId(911), StackLayout::default()).with_children(vec![child]);
+        let mut tree = ComponentTree::new(vec![
+            root,
+            UiComponent::button(ComponentId(913), "Hidden").with_visible(false),
+        ]);
+
+        let placed = tree.try_layout(Rect::new(0, 0, 200, 100)).unwrap();
+        assert_eq!(placed.len(), 2);
+        let capacity = tree.placed.capacity();
+
+        let placed = tree.try_layout(Rect::new(0, 0, 200, 100)).unwrap();
+        assert_eq!(placed.len(), 2);
+        assert_eq!(tree.placed.capacity(), capacity);
     }
 
     #[test]

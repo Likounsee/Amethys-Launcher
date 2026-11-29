@@ -1,13 +1,14 @@
 [package]
 default-run = "amethys-launcher"
-name = "amethyst-preview"
+name = "amethys-desktop"
 version = "0.2.0"
 edition = "2021"
-description = "Experimental Amethys desktop UI using the vendored GhostEngine snapshot and the real Amethys Core IPC library."
+rust-version = "1.87"
+description = "Amethys Launcher desktop application rendered by GhostEngine 2D V1."
 license = "UNLICENSED"
 
 [lib]
-name = "amethyst_preview"
+name = "amethys_desktop"
 path = "src/lib.rs"
 
 [[bin]]

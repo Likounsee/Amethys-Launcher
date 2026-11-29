@@ -186,6 +186,7 @@ fn clip_line(width: u32, height: u32, start: Point, end: Point) -> Option<(i64, 
 /// Coverage is composited over the target, so edge pixels retain smooth alpha.
 /// Endpoints are clipped to the framebuffer before rasterization.
 pub fn draw_line_aa(target: &mut Framebuffer, start: Point, end: Point, color: Color) {
+    let _profile_scope = crate::profile_scope!("rasterizer::draw_line_aa");
     let Some((mut x0, mut y0, mut x1, mut y1)) =
         clip_line(target.width(), target.height(), start, end)
     else {
@@ -352,6 +353,123 @@ pub fn draw_line_aa(target: &mut Framebuffer, start: Point, end: Point, color: C
     }
 }
 
+/// Draws an antialiased line while clipping its coverage to a framebuffer region.
+///
+/// Keeping the original line equation preserves Wu coverage at clip boundaries;
+/// clipping rounded endpoints first can turn smooth edges into hard pixels.
+pub fn draw_line_aa_clipped(
+    target: &mut Framebuffer,
+    start: Point,
+    end: Point,
+    clip: Rect,
+    color: Color,
+) -> bool {
+    let Some(clip) = clip.intersection(Rect::new(0, 0, target.width(), target.height())) else {
+        return false;
+    };
+    if color.a == 0 {
+        return true;
+    }
+
+    let (mut x0, mut y0, mut x1, mut y1) = (
+        i64::from(start.x),
+        i64::from(start.y),
+        i64::from(end.x),
+        i64::from(end.y),
+    );
+    let steep = (y1 - y0).abs() > (x1 - x0).abs();
+    if steep {
+        core::mem::swap(&mut x0, &mut y0);
+        core::mem::swap(&mut x1, &mut y1);
+    }
+    if x0 > x1 {
+        core::mem::swap(&mut x0, &mut x1);
+        core::mem::swap(&mut y0, &mut y1);
+    }
+
+    if x0 == x1 {
+        let (px, py) = if steep { (y0, x0) } else { (x0, y0) };
+        if px < i64::from(clip.x)
+            || py < i64::from(clip.y)
+            || px >= i64::from(clip.x) + i64::from(clip.width)
+            || py >= i64::from(clip.y) + i64::from(clip.height)
+        {
+            return false;
+        }
+        let index = py as usize * target.width() as usize + px as usize;
+        if let Some(pixel) = target.pixels_mut().get_mut(index) {
+            *pixel = if color.a == u8::MAX || pixel.a == 0 {
+                color
+            } else {
+                color.blend_over(*pixel)
+            };
+        }
+        return true;
+    }
+
+    let (major_min, major_max, minor_min, minor_max) = if steep {
+        (
+            i64::from(clip.y),
+            i64::from(clip.y) + i64::from(clip.height) - 1,
+            i64::from(clip.x),
+            i64::from(clip.x) + i64::from(clip.width) - 1,
+        )
+    } else {
+        (
+            i64::from(clip.x),
+            i64::from(clip.x) + i64::from(clip.width) - 1,
+            i64::from(clip.y),
+            i64::from(clip.y) + i64::from(clip.height) - 1,
+        )
+    };
+    let first_x = x0.max(major_min);
+    let last_x = x1.min(major_max);
+    if first_x > last_x {
+        return false;
+    }
+
+    let target_width = target.width() as usize;
+    let target_height = target.height() as i64;
+    let pixels = target.pixels_mut();
+    let gradient = (y1 - y0) as f64 / (x1 - x0) as f64;
+    let mut y = y0 as f64 + gradient * (first_x - x0) as f64;
+    let mut plot = |major: i64, minor: i64, coverage: f64| {
+        if minor < minor_min || minor > minor_max {
+            return;
+        }
+        let (px, py) = if steep {
+            (minor, major)
+        } else {
+            (major, minor)
+        };
+        if px < 0 || py < 0 || px >= target_width as i64 || py >= target_height {
+            return;
+        }
+        let alpha = (f64::from(color.a) * coverage.clamp(0.0, 1.0)).round() as u8;
+        if alpha == 0 {
+            return;
+        }
+        let index = py as usize * target_width + px as usize;
+        if let Some(pixel) = pixels.get_mut(index) {
+            let source = Color::rgba(color.r, color.g, color.b, alpha);
+            *pixel = if alpha == u8::MAX {
+                source
+            } else {
+                source.blend_over(*pixel)
+            };
+        }
+    };
+
+    for x in first_x..=last_x {
+        let lower = y.floor();
+        let upper_coverage = y - lower;
+        plot(x, lower as i64, 1.0 - upper_coverage);
+        plot(x, lower as i64 + 1, upper_coverage);
+        y += gradient;
+    }
+    true
+}
+
 /// Fills a batch of same-color rectangles under one shared clip.
 ///
 /// Use this for repeated UI or sprite primitives that share a color and clip.
@@ -360,9 +478,29 @@ pub fn fill_rects_clipped(target: &mut Framebuffer, rectangles: &[Rect], color: 
     let Some(clip) = clip.intersection(Rect::new(0, 0, target.width(), target.height())) else {
         return;
     };
+
+    let framebuffer_width = target.width() as usize;
+    let framebuffer_full_width = target.width();
+    let pixels = target.pixels_mut();
     for rectangle in rectangles {
-        if let Some(rectangle) = rectangle.intersection(clip) {
-            fill_rect(target, rectangle, color);
+        let Some(rectangle) = rectangle.intersection(clip) else {
+            continue;
+        };
+
+        // The intersection is already inside the framebuffer. Write its
+        // packed rows directly instead of sending every item through
+        // fill_rect's second clipping pass.
+        let left = rectangle.x as usize;
+        let top = rectangle.y as usize;
+        let right = left + rectangle.width as usize;
+        let bottom = top + rectangle.height as usize;
+        if left == 0 && right == framebuffer_full_width as usize {
+            pixels[top * framebuffer_width..bottom * framebuffer_width].fill(color);
+        } else {
+            for y in top..bottom {
+                let row_start = y * framebuffer_width;
+                pixels[row_start + left..row_start + right].fill(color);
+            }
         }
     }
 }
@@ -376,10 +514,26 @@ pub fn fill_rect(target: &mut Framebuffer, rect: Rect, color: Color) {
     if left >= right || top >= bottom {
         return;
     }
-    for y in top..bottom {
-        if let Some(row) = target.row_mut(y as u32) {
-            row[left as usize..right as usize].fill(color);
-        }
+
+    let framebuffer_width = target.width() as usize;
+    if left == 0 && right == u64::from(target.width()) {
+        // Full-width rectangles occupy one contiguous range in row-major
+        // storage. Fill it in one operation instead of visiting each row.
+        let start = top as usize * framebuffer_width;
+        let end = bottom as usize * framebuffer_width;
+        target.pixels_mut()[start..end].fill(color);
+        return;
+    }
+
+    // Work directly on the packed pixel buffer for partial-width rows too.
+    // The clipped bounds are already validated, so this avoids a row lookup
+    // and its bounds branch for every scanline.
+    let left = left as usize;
+    let right = right as usize;
+    let pixels = target.pixels_mut();
+    for y in top as usize..bottom as usize {
+        let row_start = y * framebuffer_width;
+        pixels[row_start + left..row_start + right].fill(color);
     }
 }
 
@@ -494,11 +648,17 @@ pub fn fill_rect_parallel_with_threads(
     let start = top * width;
     let end = bottom * width;
     let rows = &mut target.pixels_mut()[start..end];
-    process_rows_mut(rows, width, thread_count, |band| {
-        for row in band.chunks_mut(width) {
-            row[left..right].fill(color);
-        }
-    });
+    if left == 0 && right == width {
+        // Each worker owns a contiguous full-width band, so one slice fill
+        // avoids rebuilding row slices for every row in that band.
+        process_rows_mut(rows, width, thread_count, |band| band.fill(color));
+    } else {
+        process_rows_mut(rows, width, thread_count, |band| {
+            for row in band.chunks_mut(width) {
+                row[left..right].fill(color);
+            }
+        });
+    }
 }
 
 /// Alpha-composites a clipped rectangle over the framebuffer.
@@ -697,6 +857,9 @@ pub struct GradientStop {
 }
 
 /// A validated gradient with stops sorted by position.
+///
+/// Stop colors are interpolated in premultiplied-alpha space so transparent
+/// stop RGB values cannot create colored fringes in linear, radial, or conic fills.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gradient {
     stops: Vec<GradientStop>,
@@ -853,13 +1016,30 @@ fn sample_gradient_stops(stops: &[GradientStop], position: f32) -> Color {
 
 fn interpolate_color(left: Color, right: Color, amount: f32) -> Color {
     let amount = amount.clamp(0.0, 1.0);
-    let channel =
-        |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * amount).round() as u8;
+    let inverse = 1.0 - amount;
+
+    // Gradients must interpolate RGB in premultiplied-alpha space. Straight
+    // interpolation lets the hidden RGB values of transparent stops leak into
+    // visible samples (for example transparent red -> opaque blue becomes
+    // purple). Textures already use this rule for bilinear filtering.
+    let left_alpha = f32::from(left.a);
+    let right_alpha = f32::from(right.a);
+    let alpha = left_alpha * inverse + right_alpha * amount;
+    if alpha <= f32::EPSILON {
+        return Color::TRANSPARENT;
+    }
+
+    let channel = |left_channel: u8, right_channel: u8| {
+        let premultiplied = f32::from(left_channel) * left_alpha * inverse
+            + f32::from(right_channel) * right_alpha * amount;
+        (premultiplied / alpha).round().clamp(0.0, 255.0) as u8
+    };
+
     Color::rgba(
         channel(left.r, right.r),
         channel(left.g, right.g),
         channel(left.b, right.b),
-        channel(left.a, right.a),
+        alpha.round().clamp(0.0, 255.0) as u8,
     )
 }
 
@@ -872,7 +1052,12 @@ pub fn fill_rect_linear_gradient(
     end: crate::Vector,
     gradient: &Gradient,
 ) {
-    fill_rect_linear_gradient_with_threads(target, rect, start, end, gradient, 1);
+    let _profile_scope = crate::profile_scope!("rasterizer::fill_rect_linear_gradient");
+    // Large gradient fills are memory-bandwidth intensive. Use the same
+    // area-aware worker selection as the other parallel rectangle operations;
+    // small fills stay serial to avoid thread scheduling overhead.
+    let thread_count = parallel_thread_count_for_rect(target, rect);
+    fill_rect_linear_gradient_with_threads(target, rect, start, end, gradient, thread_count);
 }
 
 /// Fills a clipped linear gradient using safe parallel row bands.
@@ -934,6 +1119,9 @@ fn fill_rect_linear_gradient_with_threads(
     let start_index = top * width;
     let end_index = bottom * width;
     let rows = &mut target.pixels_mut()[start_index..end_index];
+    // An opaque gradient always replaces the destination, so avoid running
+    // the general alpha-blending path for every pixel in this common case.
+    let fully_opaque = gradient.stops.iter().all(|stop| stop.color.a == u8::MAX);
 
     process_rows_with_y_mut(rows, width, top, thread_count, |row, y| {
         let row_position = if inverse_length_squared == 0.0 {
@@ -953,7 +1141,9 @@ fn fill_rect_linear_gradient_with_threads(
                 *source = gradient.sample_raster(position);
                 position += horizontal_step;
             }
-            if quad.iter().all(|pixel| pixel.a == u8::MAX) {
+            if fully_opaque {
+                quad.copy_from_slice(&sources);
+            } else if quad.iter().all(|pixel| pixel.a == u8::MAX) {
                 let mut destinations = [quad[0], quad[1], quad[2], quad[3]];
                 blend_variable_opaque_quad(&mut destinations, sources);
                 quad.copy_from_slice(&destinations);
@@ -972,7 +1162,7 @@ fn fill_rect_linear_gradient_with_threads(
 
         for pixel in remainder {
             let color = gradient.sample_raster(position);
-            *pixel = if color.a == u8::MAX {
+            *pixel = if fully_opaque || color.a == u8::MAX {
                 color
             } else if color.a == 0 {
                 *pixel
@@ -1125,6 +1315,130 @@ fn fill_rect_radial_gradient_with_threads(
 /// Fills an affine-transformed rectangle with a linear gradient.
 /// Gradient coordinates are expressed in the rectangle's local coordinate space.
 /// Pixel centers are mapped through the inverse transform for stable sampling.
+/// Fills a clipped rectangle with a conic gradient rotating clockwise from `start_angle`.
+///
+/// Angles are expressed in radians in framebuffer coordinates (positive Y points
+/// down). The angle is normalized to one full turn; the gradient's first and last
+/// stops meet at the angular seam. Non-finite centers or angles draw nothing.
+pub fn fill_rect_conic_gradient(
+    target: &mut Framebuffer,
+    rect: Rect,
+    center: crate::Vector,
+    start_angle: f32,
+    gradient: &Gradient,
+) {
+    fill_rect_conic_gradient_with_threads(target, rect, center, start_angle, gradient, 1);
+}
+
+/// Fills a conic gradient using automatically selected row workers for large regions.
+pub fn fill_rect_conic_gradient_parallel(
+    target: &mut Framebuffer,
+    rect: Rect,
+    center: crate::Vector,
+    start_angle: f32,
+    gradient: &Gradient,
+) {
+    let thread_count = parallel_thread_count_for_rect(target, rect);
+    fill_rect_conic_gradient_with_threads(
+        target,
+        rect,
+        center,
+        start_angle,
+        gradient,
+        thread_count,
+    );
+}
+
+/// Fills a conic gradient using the requested number of safe row workers.
+pub fn fill_rect_conic_gradient_parallel_with_threads(
+    target: &mut Framebuffer,
+    rect: Rect,
+    center: crate::Vector,
+    start_angle: f32,
+    gradient: &Gradient,
+    thread_count: usize,
+) {
+    fill_rect_conic_gradient_with_threads(
+        target,
+        rect,
+        center,
+        start_angle,
+        gradient,
+        thread_count,
+    );
+}
+
+fn fill_rect_conic_gradient_with_threads(
+    target: &mut Framebuffer,
+    rect: Rect,
+    center: crate::Vector,
+    start_angle: f32,
+    gradient: &Gradient,
+    thread_count: usize,
+) {
+    if !center.x.is_finite() || !center.y.is_finite() || !start_angle.is_finite() {
+        return;
+    }
+    let left = rect.x.min(target.width()) as usize;
+    let top = rect.y.min(target.height()) as usize;
+    let right = (u64::from(rect.x) + u64::from(rect.width)).min(u64::from(target.width())) as usize;
+    let bottom =
+        (u64::from(rect.y) + u64::from(rect.height)).min(u64::from(target.height())) as usize;
+    if left >= right || top >= bottom {
+        return;
+    }
+
+    const TAU: f32 = core::f32::consts::TAU;
+    let width = target.width() as usize;
+    let rows = &mut target.pixels_mut()[top * width..bottom * width];
+    process_rows_with_y_mut(rows, width, top, thread_count, |row, y| {
+        let dy = y as f32 + 0.5 - center.y;
+        let pixels = &mut row[left..right];
+        let vectorized_len = pixels.len() / 4 * 4;
+        let (quads, remainder) = pixels.split_at_mut(vectorized_len);
+        let mut x = left as f32 + 0.5;
+
+        for quad in quads.chunks_exact_mut(4) {
+            let mut sources = [Color::TRANSPARENT; 4];
+            for source in &mut sources {
+                let dx = x - center.x;
+                let angle = (dy.atan2(dx) - start_angle).rem_euclid(TAU) / TAU;
+                *source = gradient.sample_raster(angle);
+                x += 1.0;
+            }
+            if quad.iter().all(|pixel| pixel.a == u8::MAX) {
+                let mut destinations = [quad[0], quad[1], quad[2], quad[3]];
+                blend_variable_opaque_quad(&mut destinations, sources);
+                quad.copy_from_slice(&destinations);
+            } else {
+                for (pixel, color) in quad.iter_mut().zip(sources) {
+                    *pixel = if color.a == u8::MAX {
+                        color
+                    } else if color.a == 0 {
+                        *pixel
+                    } else {
+                        color.blend_over(*pixel)
+                    };
+                }
+            }
+        }
+
+        for pixel in remainder {
+            let dx = x - center.x;
+            let angle = (dy.atan2(dx) - start_angle).rem_euclid(TAU) / TAU;
+            let color = gradient.sample_raster(angle);
+            *pixel = if color.a == u8::MAX {
+                color
+            } else if color.a == 0 {
+                *pixel
+            } else {
+                color.blend_over(*pixel)
+            };
+            x += 1.0;
+        }
+    });
+}
+
 pub fn fill_transformed_rect_linear_gradient_clipped(
     target: &mut Framebuffer,
     rect: Rect,
@@ -1164,26 +1478,28 @@ pub fn fill_transformed_rect_linear_gradient_clipped(
     let dy = end.y - start.y;
     let length_squared = dx * dx + dy * dy;
     let mut visible = false;
+    let local_x_step = inverse.transform_vector(crate::Vector::new(1.0, 0.0));
     for y in top..bottom {
         let Some(row) = target.row_mut(y) else {
             continue;
         };
+        let mut local =
+            inverse.transform_point(crate::Vector::new(left as f32 + 0.5, y as f32 + 0.5));
         let mut x = left;
         while x + 4 <= right {
             let mut sources = [Color::TRANSPARENT; 4];
             let mut inside = [false; 4];
             for lane in 0_usize..4 {
-                let local = inverse.transform_point(crate::Vector::new(
-                    (x as usize + lane) as f32 + 0.5,
-                    y as f32 + 0.5,
-                ));
-                inside[lane] = rect_contains_point(rect, local);
+                let sample = local;
+                local.x += local_x_step.x;
+                local.y += local_x_step.y;
+                inside[lane] = rect_contains_point(rect, sample);
                 if inside[lane] {
                     visible = true;
                     let position = if length_squared <= f32::EPSILON {
                         0.0
                     } else {
-                        (((local.x - start.x) * dx + (local.y - start.y) * dy) / length_squared)
+                        (((sample.x - start.x) * dx + (sample.y - start.y) * dy) / length_squared)
                             .clamp(0.0, 1.0)
                     };
                     sources[lane] = gradient.sample_raster(position);
@@ -1222,15 +1538,17 @@ pub fn fill_transformed_rect_linear_gradient_clipped(
         }
 
         for x in x..right {
-            let local = inverse.transform_point(crate::Vector::new(x as f32 + 0.5, y as f32 + 0.5));
-            if !rect_contains_point(rect, local) {
+            let sample = local;
+            local.x += local_x_step.x;
+            local.y += local_x_step.y;
+            if !rect_contains_point(rect, sample) {
                 continue;
             }
             visible = true;
             let position = if length_squared <= f32::EPSILON {
                 0.0
             } else {
-                (((local.x - start.x) * dx + (local.y - start.y) * dy) / length_squared)
+                (((sample.x - start.x) * dx + (sample.y - start.y) * dy) / length_squared)
                     .clamp(0.0, 1.0)
             };
             let color = gradient.sample_raster(position);
@@ -1286,23 +1604,26 @@ pub fn fill_transformed_rect_radial_gradient_clipped(
     };
     let mut visible = false;
     let inverse_radius = radius.recip();
+    let local_x_step = inverse.transform_vector(crate::Vector::new(1.0, 0.0));
     for y in top..bottom {
         let Some(row) = target.row_mut(y) else {
             continue;
         };
+        let mut local =
+            inverse.transform_point(crate::Vector::new(left as f32 + 0.5, y as f32 + 0.5));
         let mut x = left;
         while x + 4 <= right {
             let mut sources = [Color::TRANSPARENT; 4];
             let mut inside = [false; 4];
             for lane in 0_usize..4 {
-                let local = inverse.transform_point(crate::Vector::new(
-                    (x as usize + lane) as f32 + 0.5,
-                    y as f32 + 0.5,
-                ));
-                inside[lane] = rect_contains_point(rect, local);
+                let sample = local;
+                local.x += local_x_step.x;
+                local.y += local_x_step.y;
+                inside[lane] = rect_contains_point(rect, sample);
                 if inside[lane] {
                     visible = true;
-                    let position = (local.x - center.x).hypot(local.y - center.y) * inverse_radius;
+                    let position =
+                        (sample.x - center.x).hypot(sample.y - center.y) * inverse_radius;
                     sources[lane] = gradient.sample_raster(position);
                 }
             }
@@ -1339,12 +1660,88 @@ pub fn fill_transformed_rect_radial_gradient_clipped(
         }
 
         for x in x..right {
-            let local = inverse.transform_point(crate::Vector::new(x as f32 + 0.5, y as f32 + 0.5));
-            if !rect_contains_point(rect, local) {
+            let sample = local;
+            local.x += local_x_step.x;
+            local.y += local_x_step.y;
+            if !rect_contains_point(rect, sample) {
                 continue;
             }
             visible = true;
-            let position = (local.x - center.x).hypot(local.y - center.y) * inverse_radius;
+            let position = (sample.x - center.x).hypot(sample.y - center.y) * inverse_radius;
+            let color = gradient.sample_raster(position);
+            let pixel = &mut row[x as usize];
+            *pixel = if color.a == u8::MAX {
+                color
+            } else if color.a == 0 {
+                *pixel
+            } else {
+                color.blend_over(*pixel)
+            };
+        }
+    }
+    visible
+}
+
+/// Fills an affine-transformed rectangle with a conic gradient.
+/// The center and angular origin are expressed in local rectangle coordinates.
+/// Angles are clockwise in framebuffer coordinates (positive Y points down).
+pub fn fill_transformed_rect_conic_gradient_clipped(
+    target: &mut Framebuffer,
+    rect: Rect,
+    transform: crate::Transform2D,
+    center: crate::Vector,
+    start_angle: f32,
+    gradient: &Gradient,
+    clip: Rect,
+) -> bool {
+    if !transform.is_finite()
+        || !center.x.is_finite()
+        || !center.y.is_finite()
+        || !start_angle.is_finite()
+        || rect.width == 0
+        || rect.height == 0
+    {
+        return false;
+    }
+    let Some(inverse) = transform.inverse() else {
+        return false;
+    };
+    let Some(clip) = clip.intersection(Rect::new(0, 0, target.width(), target.height())) else {
+        return false;
+    };
+    let corners = transformed_rect_corners(rect, transform);
+    if corners
+        .iter()
+        .any(|point| !point.x.is_finite() || !point.y.is_finite())
+    {
+        return false;
+    }
+    let Some((left, top, right, bottom)) = transformed_bounds(&corners, clip) else {
+        return false;
+    };
+
+    const TAU: f32 = core::f32::consts::TAU;
+    // The inverse transform is affine: moving one framebuffer pixel to the
+    // right always adds the same local-space vector. Compute it once and walk
+    // each scanline instead of multiplying the inverse matrix for every pixel.
+    let local_x_step = inverse.transform_vector(crate::Vector::new(1.0, 0.0));
+    let mut visible = false;
+    for y in top..bottom {
+        let Some(row) = target.row_mut(y) else {
+            continue;
+        };
+        let mut local =
+            inverse.transform_point(crate::Vector::new(left as f32 + 0.5, y as f32 + 0.5));
+        for x in left..right {
+            let sample = local;
+            local.x += local_x_step.x;
+            local.y += local_x_step.y;
+            if !rect_contains_point(rect, sample) {
+                continue;
+            }
+            visible = true;
+            let angle = (sample.y - center.y).atan2(sample.x - center.x);
+            let position = (angle - start_angle).rem_euclid(TAU) / TAU;
             let color = gradient.sample_raster(position);
             let pixel = &mut row[x as usize];
             *pixel = if color.a == u8::MAX {
@@ -1431,20 +1828,49 @@ pub fn draw_rect(target: &mut Framebuffer, rect: Rect, color: Color) {
 }
 
 /// Draws an anti-aliased rectangle outline with 4x4 supersampled coverage.
+///
+/// This compatibility wrapper panics only if temporary rasterizer storage cannot
+/// be allocated. Use `try_draw_rect_aa` when allocation failure must be handled.
 pub fn draw_rect_aa(target: &mut Framebuffer, rect: Rect, color: Color) {
+    try_draw_rect_aa(target, rect, color)
+        .expect("failed to allocate antialiased rectangle outline scratch storage");
+}
+
+/// Fallibly draws an antialiased rectangle outline using temporary scratch storage.
+pub fn try_draw_rect_aa(
+    target: &mut Framebuffer,
+    rect: Rect,
+    color: Color,
+) -> Result<(), RasterizerError> {
     let mut scratch = RasterizerScratch::default();
-    draw_rect_aa_with_scratch(target, rect, color, &mut scratch);
+    try_draw_rect_aa_with_scratch(target, rect, color, &mut scratch)
 }
 
 /// Draws an antialiased rectangle outline using reusable polygon buffers.
+///
+/// This compatibility wrapper panics only if scratch storage cannot be allocated.
+/// Use `try_draw_rect_aa_with_scratch` to handle allocation failure explicitly.
 pub fn draw_rect_aa_with_scratch(
     target: &mut Framebuffer,
     rect: Rect,
     color: Color,
     scratch: &mut RasterizerScratch,
 ) {
+    try_draw_rect_aa_with_scratch(target, rect, color, scratch)
+        .expect("failed to allocate antialiased rectangle outline scratch storage");
+}
+
+/// Fallibly draws an antialiased rectangle outline using reusable polygon buffers.
+///
+/// Scratch storage is reserved before the target framebuffer is modified.
+pub fn try_draw_rect_aa_with_scratch(
+    target: &mut Framebuffer,
+    rect: Rect,
+    color: Color,
+    scratch: &mut RasterizerScratch,
+) -> Result<(), RasterizerError> {
     if rect.width == 0 || rect.height == 0 {
-        return;
+        return Ok(());
     }
     let point = |x: i64, y: i64| {
         Point::new(
@@ -1456,7 +1882,7 @@ pub fn draw_rect_aa_with_scratch(
     let top = i64::from(rect.y);
     let right = left + i64::from(rect.width) - 1;
     let bottom = top + i64::from(rect.height) - 1;
-    draw_polygon_aa_with_scratch(
+    try_draw_polygon_aa_with_scratch(
         target,
         &[
             point(left, top),
@@ -1466,9 +1892,8 @@ pub fn draw_rect_aa_with_scratch(
         ],
         color,
         scratch,
-    );
+    )
 }
-
 /// Draws an anti-aliased rounded-rectangle outline using signed-distance coverage.
 pub fn draw_rounded_rect_aa(target: &mut Framebuffer, rect: Rect, radius: u32, color: Color) {
     if rect.width == 0 || rect.height == 0 || color.a == 0 {
@@ -2073,27 +2498,56 @@ pub fn draw_polygon(target: &mut Framebuffer, vertices: &[Point], color: Color) 
 ///
 /// Segment coverage is accumulated as a union, so shared vertices are blended
 /// only once and translucent outlines do not become darker at their corners.
+/// This compatibility wrapper panics only if temporary rasterizer storage cannot
+/// be allocated. Use `try_draw_polygon_aa` when allocation failure must be handled.
 pub fn draw_polygon_aa(target: &mut Framebuffer, vertices: &[Point], color: Color) {
+    try_draw_polygon_aa(target, vertices, color)
+        .expect("failed to allocate antialiased polygon outline scratch storage");
+}
+
+/// Fallibly draws an antialiased polygon outline using temporary scratch storage.
+pub fn try_draw_polygon_aa(
+    target: &mut Framebuffer,
+    vertices: &[Point],
+    color: Color,
+) -> Result<(), RasterizerError> {
     let mut scratch = RasterizerScratch::default();
-    draw_polygon_aa_with_scratch(target, vertices, color, &mut scratch);
+    try_draw_polygon_aa_with_scratch(target, vertices, color, &mut scratch)
 }
 
 /// Draws an antialiased polygon outline while reusing caller-owned buffers.
+///
+/// This compatibility wrapper panics only if scratch storage cannot be allocated.
+/// Use `try_draw_polygon_aa_with_scratch` to handle allocation failure explicitly.
 pub fn draw_polygon_aa_with_scratch(
     target: &mut Framebuffer,
     vertices: &[Point],
     color: Color,
     scratch: &mut RasterizerScratch,
 ) {
+    try_draw_polygon_aa_with_scratch(target, vertices, color, scratch)
+        .expect("failed to allocate antialiased polygon outline scratch storage");
+}
+
+/// Fallibly draws an antialiased polygon outline while reusing caller-owned buffers.
+///
+/// All required scratch capacity is reserved before the target framebuffer is
+/// modified. On allocation failure, the target remains unchanged.
+pub fn try_draw_polygon_aa_with_scratch(
+    target: &mut Framebuffer,
+    vertices: &[Point],
+    color: Color,
+    scratch: &mut RasterizerScratch,
+) -> Result<(), RasterizerError> {
     if vertices.len() < 2 || color.a == 0 || target.width() == 0 || target.height() == 0 {
-        return;
+        return Ok(());
     }
     if vertices.len() == 2 {
         draw_line_aa(target, vertices[0], vertices[1], color);
-        return;
+        return Ok(());
     }
     if vertices.iter().all(|point| *point == vertices[0]) {
-        return;
+        return Ok(());
     }
 
     let min_x = vertices.iter().map(|point| point.x).min().unwrap();
@@ -2105,11 +2559,20 @@ pub fn draw_polygon_aa_with_scratch(
     let right = (i64::from(max_x) + 2).clamp(0, i64::from(target.width())) as u32;
     let bottom = (i64::from(max_y) + 2).clamp(0, i64::from(target.height())) as u32;
     if left >= right || top >= bottom {
-        return;
+        return Ok(());
     }
 
     let segments = &mut scratch.aa_outline_segments;
     segments.clear();
+    segments
+        .try_reserve(vertices.len())
+        .map_err(|_| RasterizerError::AllocationFailed)?;
+    let coverage = &mut scratch.aa_coverage;
+    coverage.clear();
+    coverage
+        .try_reserve((right - left) as usize)
+        .map_err(|_| RasterizerError::AllocationFailed)?;
+
     segments.extend((0..vertices.len()).map(|index| {
         let a = vertices[index];
         let b = vertices[(index + 1) % vertices.len()];
@@ -2130,7 +2593,6 @@ pub fn draw_polygon_aa_with_scratch(
 
     const OFFSETS: [f64; 4] = [0.125, 0.375, 0.625, 0.875];
 
-    let coverage = &mut scratch.aa_coverage;
     coverage.resize((right - left) as usize, 0);
     for y in top..bottom {
         coverage.fill(0);
@@ -2179,8 +2641,8 @@ pub fn draw_polygon_aa_with_scratch(
             }
         }
     }
+    Ok(())
 }
-
 type PolygonScanEdge = (f64, f64, f64, f64, f64, f64);
 
 /// Reusable temporary storage for CPU rasterization operations.
@@ -2203,6 +2665,184 @@ pub struct RasterizerScratch {
     ellipse_aa_coverage: Vec<u8>,
     arc_aa_sources: Vec<Color>,
     ellipse_aa_sources: Vec<Color>,
+    parallel_edges: Vec<PolygonScanEdge>,
+    parallel_intersections: Vec<Vec<f64>>,
+    parallel_aa_edges: Vec<PolygonEdge>,
+    parallel_aa_workers: Vec<(Vec<u8>, Vec<f64>)>,
+}
+impl RasterizerScratch {
+    /// Returns the logical heap capacity retained by all scratch buffers.
+    /// This excludes allocator metadata and process RSS.
+    #[must_use]
+    pub fn allocated_bytes(&self) -> usize {
+        self.polygon_edges
+            .capacity()
+            .saturating_mul(core::mem::size_of::<PolygonScanEdge>())
+            .saturating_add(
+                self.active_edges
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<usize>()),
+            )
+            .saturating_add(
+                self.intersections
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<f64>()),
+            )
+            .saturating_add(
+                self.aa_edges
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<PolygonEdge>()),
+            )
+            .saturating_add(
+                self.aa_edge_order
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<usize>()),
+            )
+            .saturating_add(
+                self.aa_active_edges
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<usize>()),
+            )
+            .saturating_add(
+                self.aa_intersections
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<f64>()),
+            )
+            .saturating_add(
+                self.aa_coverage
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<u8>()),
+            )
+            .saturating_add(
+                self.aa_outline_segments
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<AaOutlineSegment>()),
+            )
+            .saturating_add(
+                self.ellipse_aa_coverage
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<u8>()),
+            )
+            .saturating_add(
+                self.arc_aa_sources
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<Color>()),
+            )
+            .saturating_add(
+                self.ellipse_aa_sources
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<Color>()),
+            )
+            .saturating_add(
+                self.parallel_edges
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<PolygonScanEdge>()),
+            )
+            .saturating_add(
+                self.parallel_intersections
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<Vec<f64>>()),
+            )
+            .saturating_add(
+                self.parallel_intersections
+                    .iter()
+                    .map(|buffer| {
+                        buffer
+                            .capacity()
+                            .saturating_mul(core::mem::size_of::<f64>())
+                    })
+                    .fold(0usize, usize::saturating_add),
+            )
+            .saturating_add(
+                self.parallel_aa_edges
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<PolygonEdge>()),
+            )
+            .saturating_add(
+                self.parallel_aa_workers
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<(Vec<u8>, Vec<f64>)>()),
+            )
+            .saturating_add(
+                self.parallel_aa_workers
+                    .iter()
+                    .map(|(coverage, intersections)| {
+                        coverage.capacity().saturating_add(
+                            intersections
+                                .capacity()
+                                .saturating_mul(core::mem::size_of::<f64>()),
+                        )
+                    })
+                    .fold(0usize, usize::saturating_add),
+            )
+    }
+    /// Clears all scratch buffers while retaining their allocations for reuse.
+    pub fn clear(&mut self) {
+        self.polygon_edges.clear();
+        self.active_edges.clear();
+        self.intersections.clear();
+        self.aa_edges.clear();
+        self.aa_edge_order.clear();
+        self.aa_active_edges.clear();
+        self.aa_intersections.clear();
+        self.aa_coverage.clear();
+        self.aa_outline_segments.clear();
+        self.ellipse_aa_coverage.clear();
+        self.arc_aa_sources.clear();
+        self.ellipse_aa_sources.clear();
+        self.parallel_edges.clear();
+        for intersections in &mut self.parallel_intersections {
+            intersections.clear();
+        }
+        self.parallel_aa_edges.clear();
+        for (coverage, intersections) in &mut self.parallel_aa_workers {
+            coverage.clear();
+            intersections.clear();
+        }
+    }
+
+    /// Releases all retained scratch allocations.
+    pub fn release(&mut self) {
+        self.clear();
+        self.polygon_edges.shrink_to_fit();
+        self.active_edges.shrink_to_fit();
+        self.intersections.shrink_to_fit();
+        self.aa_edges.shrink_to_fit();
+        self.aa_edge_order.shrink_to_fit();
+        self.aa_active_edges.shrink_to_fit();
+        self.aa_intersections.shrink_to_fit();
+        self.aa_coverage.shrink_to_fit();
+        self.aa_outline_segments.shrink_to_fit();
+        self.ellipse_aa_coverage.shrink_to_fit();
+        self.arc_aa_sources.shrink_to_fit();
+        self.ellipse_aa_sources.shrink_to_fit();
+        self.parallel_edges.shrink_to_fit();
+        for intersections in &mut self.parallel_intersections {
+            intersections.clear();
+            intersections.shrink_to_fit();
+        }
+        // Drop the worker-vector headers too; shrinking the outer Vec alone
+        // cannot release its elements while they remain logically present.
+        self.parallel_intersections.clear();
+        self.parallel_intersections.shrink_to_fit();
+        self.parallel_aa_edges.shrink_to_fit();
+        for (coverage, intersections) in &mut self.parallel_aa_workers {
+            coverage.shrink_to_fit();
+            intersections.shrink_to_fit();
+        }
+        self.parallel_aa_workers.clear();
+        self.parallel_aa_workers.shrink_to_fit();
+    }
+
+    /// Releases all scratch allocations when retained capacity exceeds the budget.
+    ///
+    /// This conservative policy bounds memory retained between calls, not
+    /// transient allocations made by an individual draw operation.
+    pub fn trim_to_budget(&mut self, budget_bytes: usize) {
+        if self.allocated_bytes() > budget_bytes {
+            self.release();
+        }
+    }
 }
 
 /// Fills a polygon using the even-odd scanline rule at pixel centers.
@@ -2236,6 +2876,22 @@ pub fn try_fill_polygon_parallel_with_threads(
     color: Color,
     thread_count: usize,
 ) -> Result<(), RasterizerError> {
+    let mut scratch = RasterizerScratch::default();
+    try_fill_polygon_parallel_with_scratch(target, vertices, color, thread_count, &mut scratch)
+}
+
+/// Fallibly fills a polygon using caller-owned reusable parallel scratch storage.
+///
+/// Edge data and every worker's intersection buffer are reserved before the
+/// framebuffer is borrowed mutably. Reusing the scratch value avoids repeated
+/// heap allocations when the same renderer draws polygons over many frames.
+pub fn try_fill_polygon_parallel_with_scratch(
+    target: &mut Framebuffer,
+    vertices: &[Point],
+    color: Color,
+    thread_count: usize,
+    scratch: &mut RasterizerScratch,
+) -> Result<(), RasterizerError> {
     if vertices.len() < 3 || target.width() == 0 || target.height() == 0 {
         return Ok(());
     }
@@ -2250,9 +2906,17 @@ pub fn try_fill_polygon_parallel_with_threads(
         return Ok(());
     }
 
-    let mut edges = Vec::new();
+    let RasterizerScratch {
+        parallel_edges: edges,
+        parallel_intersections: worker_intersections,
+        ..
+    } = scratch;
+
+    // Clear before reserve: Vec::try_reserve takes additional capacity
+    // relative to len, so reserving before clearing would grow on every reuse.
+    edges.clear();
     edges
-        .try_reserve_exact(vertices.len())
+        .try_reserve(vertices.len())
         .map_err(|_| RasterizerError::AllocationFailed)?;
     for index in 0..vertices.len() {
         let a = vertices[index];
@@ -2273,16 +2937,19 @@ pub fn try_fill_polygon_parallel_with_threads(
 
     let row_count = max_y - min_y + 1;
     let worker_count = thread_count.max(1).min(row_count);
-    let mut worker_intersections = Vec::new();
-    worker_intersections
-        .try_reserve_exact(worker_count)
-        .map_err(|_| RasterizerError::AllocationFailed)?;
-    for _ in 0..worker_count {
-        let mut intersections = Vec::new();
-        intersections
-            .try_reserve_exact(edges.len())
+    if worker_intersections.len() < worker_count {
+        worker_intersections
+            .try_reserve(worker_count - worker_intersections.len())
             .map_err(|_| RasterizerError::AllocationFailed)?;
-        worker_intersections.push(intersections);
+        while worker_intersections.len() < worker_count {
+            worker_intersections.push(Vec::new());
+        }
+    }
+    for intersections in worker_intersections.iter_mut().take(worker_count) {
+        intersections.clear();
+        intersections
+            .try_reserve(edges.len())
+            .map_err(|_| RasterizerError::AllocationFailed)?;
     }
 
     let row_width = target.width() as usize;
@@ -2293,13 +2960,13 @@ pub fn try_fill_polygon_parallel_with_threads(
     let pixels_per_worker = rows_per_worker * row_width;
 
     std::thread::scope(|scope| {
-        for (chunk_index, (chunk, mut intersections)) in rows
+        for (chunk_index, (chunk, intersections)) in rows
             .chunks_mut(pixels_per_worker)
-            .zip(worker_intersections)
+            .zip(worker_intersections.iter_mut().take(worker_count))
             .enumerate()
         {
             let first_y = min_y + chunk_index * rows_per_worker;
-            let edges = &edges;
+            let edges = &*edges;
             scope.spawn(move || {
                 for (row_offset, row) in chunk.chunks_mut(row_width).enumerate() {
                     let scan_y = (first_y + row_offset) as f64 + 0.5;
@@ -2325,16 +2992,49 @@ pub fn try_fill_polygon_parallel_with_threads(
     });
     Ok(())
 }
-
 /// Automatically selects a worker count for polygon filling.
 pub fn fill_polygon_parallel(target: &mut Framebuffer, vertices: &[Point], color: Color) {
+    let mut scratch = RasterizerScratch::default();
+    fill_polygon_parallel_auto_with_scratch(target, vertices, color, &mut scratch);
+}
+
+/// Automatically selects a worker count and reuses caller-owned polygon scratch storage.
+pub fn fill_polygon_parallel_auto_with_scratch(
+    target: &mut Framebuffer,
+    vertices: &[Point],
+    color: Color,
+    scratch: &mut RasterizerScratch,
+) {
+    try_fill_polygon_parallel_auto_with_scratch(target, vertices, color, scratch)
+        .expect("failed to allocate automatic parallel polygon scratch storage");
+}
+
+/// Fallibly fills a polygon using automatic worker selection and reusable scratch storage.
+pub fn try_fill_polygon_parallel_auto_with_scratch(
+    target: &mut Framebuffer,
+    vertices: &[Point],
+    color: Color,
+    scratch: &mut RasterizerScratch,
+) -> Result<(), RasterizerError> {
     let area = target.width() as u64 * target.height() as u64;
     let thread_count = if vertices.len() < 3 || area < 16_384 {
         1
     } else {
         automatic_worker_count()
     };
-    fill_polygon_parallel_with_threads(target, vertices, color, thread_count);
+    try_fill_polygon_parallel_with_scratch(target, vertices, color, thread_count, scratch)
+}
+
+/// Fills a polygon using caller-owned reusable parallel scratch storage.
+pub fn fill_polygon_parallel_with_scratch(
+    target: &mut Framebuffer,
+    vertices: &[Point],
+    color: Color,
+    thread_count: usize,
+    scratch: &mut RasterizerScratch,
+) {
+    try_fill_polygon_parallel_with_scratch(target, vertices, color, thread_count, scratch)
+        .expect("failed to allocate parallel polygon scratch storage");
 }
 
 /// Fills a polygon using caller-owned reusable scratch storage.
@@ -2365,6 +3065,12 @@ pub fn try_fill_polygon_with_scratch(
         ..
     } = scratch;
 
+    // Clear before reserve: Vec::try_reserve reserves additional capacity
+    // relative to len. Clearing first prevents needless growth on each frame.
+    edges.clear();
+    active_edges.clear();
+    intersections.clear();
+
     // Reserve every buffer before touching the framebuffer. If any reservation
     // fails, the operation returns without drawing a partial polygon.
     edges
@@ -2378,7 +3084,6 @@ pub fn try_fill_polygon_with_scratch(
         .map_err(|_| RasterizerError::AllocationFailed)?;
 
     // Refill existing buffers without discarding their allocations.
-    edges.clear();
     for index in 0..vertices.len() {
         let a = vertices[index];
         let b = vertices[(index + 1) % vertices.len()];
@@ -2643,6 +3348,33 @@ pub fn try_fill_polygon_aa_parallel_with_threads(
     color: Color,
     thread_count: usize,
 ) -> Result<(), RasterizerError> {
+    let mut scratch = RasterizerScratch::default();
+    try_fill_polygon_aa_parallel_with_scratch(target, vertices, color, thread_count, &mut scratch)
+}
+
+/// Fills an antialiased polygon with caller-owned reusable parallel scratch storage.
+pub fn fill_polygon_aa_parallel_with_scratch(
+    target: &mut Framebuffer,
+    vertices: &[Point],
+    color: Color,
+    thread_count: usize,
+    scratch: &mut RasterizerScratch,
+) {
+    try_fill_polygon_aa_parallel_with_scratch(target, vertices, color, thread_count, scratch)
+        .expect("failed to allocate parallel antialiased polygon scratch storage");
+}
+
+/// Fallibly fills an antialiased polygon while reusing edge, coverage, and
+/// intersection buffers for every scanline worker. All capacity reservations
+/// complete before the framebuffer is mutably borrowed, so allocation
+/// failures leave its pixels unchanged.
+pub fn try_fill_polygon_aa_parallel_with_scratch(
+    target: &mut Framebuffer,
+    vertices: &[Point],
+    color: Color,
+    thread_count: usize,
+    scratch: &mut RasterizerScratch,
+) -> Result<(), RasterizerError> {
     if vertices.len() < 3 || color.a == 0 || target.width() == 0 || target.height() == 0 {
         return Ok(());
     }
@@ -2665,9 +3397,15 @@ pub fn try_fill_polygon_aa_parallel_with_threads(
         return Ok(());
     }
 
-    let mut edges = Vec::new();
+    let RasterizerScratch {
+        parallel_aa_edges: edges,
+        parallel_aa_workers: workers,
+        ..
+    } = scratch;
+
+    edges.clear();
     edges
-        .try_reserve_exact(vertices.len())
+        .try_reserve(vertices.len())
         .map_err(|_| RasterizerError::AllocationFailed)?;
     for index in 0..vertices.len() {
         if let Some(edge) =
@@ -2687,22 +3425,27 @@ pub fn try_fill_polygon_aa_parallel_with_threads(
     let actual_worker_count = row_count.div_ceil(rows_per_worker);
     let span_width = (right - left) as usize;
 
-    let mut worker_scratch = Vec::new();
-    worker_scratch
-        .try_reserve_exact(actual_worker_count)
-        .map_err(|_| RasterizerError::AllocationFailed)?;
-    for _ in 0..actual_worker_count {
-        let mut coverage = Vec::new();
+    if workers.len() < actual_worker_count {
+        workers
+            .try_reserve(actual_worker_count - workers.len())
+            .map_err(|_| RasterizerError::AllocationFailed)?;
+        while workers.len() < actual_worker_count {
+            workers.push((Vec::new(), Vec::new()));
+        }
+    }
+
+    // Clear before reserve because Vec::try_reserve is relative to len.
+    // Every worker is prepared before any destination pixel is touched.
+    for (coverage, intersections) in workers.iter_mut().take(actual_worker_count) {
+        coverage.clear();
+        intersections.clear();
         coverage
-            .try_reserve_exact(span_width)
+            .try_reserve(span_width)
             .map_err(|_| RasterizerError::AllocationFailed)?;
         coverage.resize(span_width, 0);
-
-        let mut intersections = Vec::new();
         intersections
-            .try_reserve_exact(edges.len())
+            .try_reserve(edges.len())
             .map_err(|_| RasterizerError::AllocationFailed)?;
-        worker_scratch.push((coverage, intersections));
     }
 
     let start = top as usize * row_width;
@@ -2710,13 +3453,13 @@ pub fn try_fill_polygon_aa_parallel_with_threads(
     let rows = &mut target.pixels_mut()[start..end];
     let pixels_per_worker = rows_per_worker * row_width;
     std::thread::scope(|scope| {
-        for (chunk_index, (chunk, (mut coverage, mut intersections))) in rows
+        for (chunk_index, (chunk, (coverage, intersections))) in rows
             .chunks_mut(pixels_per_worker)
-            .zip(worker_scratch)
+            .zip(workers.iter_mut().take(actual_worker_count))
             .enumerate()
         {
             let first_y = top as usize + chunk_index * rows_per_worker;
-            let edges = &edges;
+            let edges = &*edges;
             let coverage_colors = &coverage_colors;
             scope.spawn(move || {
                 fill_polygon_aa_parallel_rows(
@@ -2727,8 +3470,8 @@ pub fn try_fill_polygon_aa_parallel_with_threads(
                     right,
                     edges,
                     coverage_colors,
-                    &mut coverage,
-                    &mut intersections,
+                    coverage,
+                    intersections,
                 );
             });
         }
@@ -2738,13 +3481,35 @@ pub fn try_fill_polygon_aa_parallel_with_threads(
 
 /// Automatically selects a worker count for antialiased polygon filling.
 pub fn fill_polygon_aa_parallel(target: &mut Framebuffer, vertices: &[Point], color: Color) {
+    let mut scratch = RasterizerScratch::default();
+    fill_polygon_aa_parallel_auto_with_scratch(target, vertices, color, &mut scratch);
+}
+
+/// Automatically selects a worker count and reuses caller-owned antialiased polygon scratch.
+pub fn fill_polygon_aa_parallel_auto_with_scratch(
+    target: &mut Framebuffer,
+    vertices: &[Point],
+    color: Color,
+    scratch: &mut RasterizerScratch,
+) {
+    try_fill_polygon_aa_parallel_auto_with_scratch(target, vertices, color, scratch)
+        .expect("failed to allocate automatic parallel antialiased polygon scratch storage");
+}
+
+/// Fallibly fills an antialiased polygon with automatic worker selection and reusable scratch.
+pub fn try_fill_polygon_aa_parallel_auto_with_scratch(
+    target: &mut Framebuffer,
+    vertices: &[Point],
+    color: Color,
+    scratch: &mut RasterizerScratch,
+) -> Result<(), RasterizerError> {
     let area = target.width() as u64 * target.height() as u64;
     let thread_count = if vertices.len() < 3 || area < 16_384 {
         1
     } else {
         automatic_worker_count()
     };
-    fill_polygon_aa_parallel_with_threads(target, vertices, color, thread_count);
+    try_fill_polygon_aa_parallel_with_scratch(target, vertices, color, thread_count, scratch)
 }
 
 /// Fills a polygon with 4x4 supersampled edge coverage and source-over blending.
@@ -2796,8 +3561,15 @@ pub fn try_fill_polygon_aa_with_scratch(
         ..
     } = scratch;
 
-    // Reserve all scratch storage before modifying the target. A failed
-    // reservation leaves the framebuffer untouched.
+    // Clear logical lengths before reserving. Vec::try_reserve(additional)
+    // is relative to len, not capacity: reserving while the previous frame's
+    // lengths are still present causes needless growth on every reuse.
+    // All reservations still happen before the framebuffer is modified.
+    edges.clear();
+    edge_order.clear();
+    active_edges.clear();
+    intersections.clear();
+    coverage.clear();
     edges
         .try_reserve(vertices.len())
         .map_err(|_| RasterizerError::AllocationFailed)?;
@@ -2814,7 +3586,6 @@ pub fn try_fill_polygon_aa_with_scratch(
         .try_reserve((right - left) as usize)
         .map_err(|_| RasterizerError::AllocationFailed)?;
 
-    edges.clear();
     edges.extend((0..vertices.len()).filter_map(|index| {
         PolygonEdge::new(vertices[index], vertices[(index + 1) % vertices.len()])
     }));
@@ -2981,12 +3752,30 @@ pub fn fill_polygon_aa_with_scratch(
 }
 
 /// Draws an anti-aliased triangle outline with 4x4 coverage sampling.
+///
+/// This compatibility wrapper panics only if temporary rasterizer storage cannot
+/// be allocated. Use `try_draw_triangle_aa` when allocation failure must be handled.
 pub fn draw_triangle_aa(target: &mut Framebuffer, a: Point, b: Point, c: Point, color: Color) {
+    try_draw_triangle_aa(target, a, b, c, color)
+        .expect("failed to allocate antialiased triangle outline scratch storage");
+}
+
+/// Fallibly draws an antialiased triangle outline using temporary scratch storage.
+pub fn try_draw_triangle_aa(
+    target: &mut Framebuffer,
+    a: Point,
+    b: Point,
+    c: Point,
+    color: Color,
+) -> Result<(), RasterizerError> {
     let mut scratch = RasterizerScratch::default();
-    draw_triangle_aa_with_scratch(target, a, b, c, color, &mut scratch);
+    try_draw_triangle_aa_with_scratch(target, a, b, c, color, &mut scratch)
 }
 
 /// Draws an antialiased triangle outline using reusable rasterizer storage.
+///
+/// This compatibility wrapper panics only if scratch storage cannot be allocated.
+/// Use `try_draw_triangle_aa_with_scratch` to handle allocation failure explicitly.
 pub fn draw_triangle_aa_with_scratch(
     target: &mut Framebuffer,
     a: Point,
@@ -2995,9 +3784,21 @@ pub fn draw_triangle_aa_with_scratch(
     color: Color,
     scratch: &mut RasterizerScratch,
 ) {
-    draw_polygon_aa_with_scratch(target, &[a, b, c], color, scratch);
+    try_draw_triangle_aa_with_scratch(target, a, b, c, color, scratch)
+        .expect("failed to allocate antialiased triangle outline scratch storage");
 }
 
+/// Fallibly draws an antialiased triangle outline using reusable rasterizer storage.
+pub fn try_draw_triangle_aa_with_scratch(
+    target: &mut Framebuffer,
+    a: Point,
+    b: Point,
+    c: Point,
+    color: Color,
+    scratch: &mut RasterizerScratch,
+) -> Result<(), RasterizerError> {
+    try_draw_polygon_aa_with_scratch(target, &[a, b, c], color, scratch)
+}
 /// Fills a triangle with 4x4 coverage sampling and source-over alpha blending.
 pub fn fill_triangle_aa(target: &mut Framebuffer, a: Point, b: Point, c: Point, color: Color) {
     let mut scratch = RasterizerScratch::default();
@@ -3445,13 +4246,37 @@ pub fn try_fill_ellipse_aa_with_scratch(
         *slot = Color::rgba(color.r, color.g, color.b, alpha);
     }
 
-    let coverage = &mut scratch.ellipse_aa_coverage;
-    coverage
-        .try_reserve((right - left) as usize)
-        .map_err(|_| RasterizerError::AllocationFailed)?;
-    coverage.resize((right - left) as usize, 0);
-    for y in top..bottom {
+    // Small circles and ellipses are common UI/particle primitives. Their
+    // scanline coverage fits in a fixed stack buffer, avoiding a heap allocation
+    // for every call to the convenience API while keeping the exact same
+    // coverage accumulation and compositing path.
+    const STACK_COVERAGE_CAPACITY: usize = 64;
+    let coverage_len = (right - left) as usize;
+    let mut stack_coverage = [0_u8; STACK_COVERAGE_CAPACITY];
+    let coverage: &mut [u8] = if coverage_len <= STACK_COVERAGE_CAPACITY {
+        &mut stack_coverage[..coverage_len]
+    } else {
+        let coverage = &mut scratch.ellipse_aa_coverage;
+        coverage
+            .try_reserve(coverage_len.saturating_sub(coverage.len()))
+            .map_err(|_| RasterizerError::AllocationFailed)?;
+        coverage.resize(coverage_len, 0);
+        coverage
+    };
+
+    // Each sub-scanline writes only inside its horizontal span. Clear the
+    // previous row's touched interval instead of zeroing the entire bounding
+    // width on every row. Stack coverage starts zeroed; reused heap scratch
+    // needs one full clear before the first row.
+    if coverage_len > STACK_COVERAGE_CAPACITY {
         coverage.fill(0);
+    }
+    let mut previous_coverage_start = 0;
+    let mut previous_coverage_end = 0;
+    for y in top..bottom {
+        coverage[previous_coverage_start..previous_coverage_end].fill(0);
+        let mut current_coverage_start = coverage.len();
+        let mut current_coverage_end = 0;
         for offset_y in SAMPLE_OFFSETS {
             let normalized_y = (f64::from(y) + offset_y - cy) * inverse_ry;
             let remaining = 1.0 - normalized_y * normalized_y;
@@ -3468,7 +4293,18 @@ pub fn try_fill_ellipse_aa_with_scratch(
                 .clamp(i64::from(left), i64::from(right)) as u32;
             let end = ((span_right - SAMPLE_OFFSETS[0]).floor() as i64 + 1)
                 .clamp(i64::from(left), i64::from(right)) as u32;
-            accumulate_ellipse_span(coverage, left, first, end, span_left, span_right);
+            if first < end {
+                current_coverage_start = current_coverage_start.min((first - left) as usize);
+                current_coverage_end = current_coverage_end.max((end - left) as usize);
+                accumulate_ellipse_span(coverage, left, first, end, span_left, span_right);
+            }
+        }
+        if current_coverage_start < current_coverage_end {
+            previous_coverage_start = current_coverage_start;
+            previous_coverage_end = current_coverage_end;
+        } else {
+            previous_coverage_start = 0;
+            previous_coverage_end = 0;
         }
 
         let Some(row) = target.row_mut(y) else {
@@ -4717,6 +5553,7 @@ fn fill_arc_aa_parallel_rows(
 
 /// Fills a circle with anti-aliased edge coverage.
 pub fn fill_circle_aa(target: &mut Framebuffer, center: Point, radius: u32, color: Color) {
+    let _profile_scope = crate::profile_scope!("rasterizer::fill_circle_aa");
     fill_ellipse_aa(target, center, radius, radius, color);
 }
 
@@ -4974,12 +5811,47 @@ mod tests {
         blend_pixel, draw_circle, draw_ellipse, draw_ellipse_aa, draw_line, draw_line_aa,
         draw_pixel, draw_polygon, draw_polygon_aa, draw_rect, fill_circle, fill_circle_aa,
         fill_ellipse, fill_ellipse_aa, fill_polygon, fill_polygon_aa, fill_rect, fill_rounded_rect,
-        fill_triangle,
+        fill_triangle, try_draw_polygon_aa_with_scratch, RasterizerScratch,
     };
-    use crate::{Color, Framebuffer, Point, Rect};
+    use crate::{Color, Framebuffer, Point, Rect, Vector};
 
     fn target(width: u32, height: u32) -> Framebuffer {
         Framebuffer::new(width, height, Color::BLACK).unwrap()
+    }
+
+    fn patterned_frame() -> Framebuffer {
+        let mut target = Framebuffer::new(173, 119, Color::BLACK).unwrap();
+        for (index, pixel) in target.pixels_mut().iter_mut().enumerate() {
+            *pixel = Color::rgba(
+                (index % 251) as u8,
+                (index % 193) as u8,
+                (index % 157) as u8,
+                (index % 256) as u8,
+            );
+        }
+        target
+    }
+
+    #[test]
+    fn fallible_antialiased_polygon_outline_matches_compatibility_api() {
+        let vertices = [
+            Point::new(8, 7),
+            Point::new(52, 13),
+            Point::new(39, 48),
+            Point::new(16, 41),
+        ];
+        let color = Color::rgba(220, 80, 35, 173);
+        let mut expected = target(64, 56);
+        draw_polygon_aa(&mut expected, &vertices, color);
+
+        let mut actual = target(64, 56);
+        let mut scratch = RasterizerScratch::default();
+        try_draw_polygon_aa_with_scratch(&mut actual, &vertices, color, &mut scratch).unwrap();
+        assert_eq!(actual.pixels(), expected.pixels());
+
+        let before = actual.clone();
+        try_draw_polygon_aa_with_scratch(&mut actual, &[], color, &mut scratch).unwrap();
+        assert_eq!(actual.pixels(), before.pixels());
     }
 
     #[test]
@@ -5134,12 +6006,14 @@ mod tests {
     #[test]
     fn ellipse_aa_reuses_scratch_coverage_across_draws() {
         let mut scratch = super::RasterizerScratch::default();
-        let mut actual = Framebuffer::new(67, 43, Color::TRANSPARENT).unwrap();
+        let mut actual = Framebuffer::new(127, 43, Color::TRANSPARENT).unwrap();
         let mut expected = actual.clone();
 
         for (center, radius_x, radius_y, color) in [
             (Point::new(20, 18), 12, 8, Color::rgba(230, 70, 120, 177)),
-            (Point::new(42, 25), 19, 11, Color::rgba(40, 190, 210, 129)),
+            // Exercise the heap-backed scratch path (the common <=64-pixel
+            // span uses a stack buffer and intentionally allocates nothing).
+            (Point::new(64, 25), 40, 11, Color::rgba(40, 190, 210, 129)),
             (Point::new(3, 7), 8, 6, Color::rgba(170, 90, 30, 211)),
         ] {
             super::fill_ellipse_aa_with_scratch(
@@ -5154,7 +6028,7 @@ mod tests {
         }
 
         assert_eq!(actual, expected);
-        assert!(scratch.ellipse_aa_coverage.capacity() >= 39);
+        assert!(scratch.ellipse_aa_coverage.capacity() >= 82);
         let capacity = scratch.ellipse_aa_coverage.capacity();
 
         super::fill_ellipse_aa_with_scratch(
@@ -5486,6 +6360,56 @@ mod tests {
     }
 
     #[test]
+    fn gradient_interpolates_transparent_stops_in_premultiplied_alpha_space() {
+        use super::{Gradient, GradientStop};
+
+        let gradient = Gradient::new(vec![
+            GradientStop {
+                position: 0.0,
+                color: Color::rgba(255, 0, 0, 0),
+            },
+            GradientStop {
+                position: 1.0,
+                color: Color::rgba(0, 0, 255, 255),
+            },
+        ])
+        .unwrap();
+
+        // The invisible red RGB must not contaminate the visible blue ramp.
+        assert_eq!(gradient.sample(0.5), Color::rgba(0, 0, 255, 128));
+    }
+
+    #[test]
+    fn transparent_gradient_stop_does_not_tint_the_rendered_ramp() {
+        use super::{fill_rect_linear_gradient, Gradient, GradientStop};
+        use crate::Vector;
+
+        let gradient = Gradient::new(vec![
+            GradientStop {
+                position: 0.0,
+                color: Color::rgba(255, 0, 0, 0),
+            },
+            GradientStop {
+                position: 1.0,
+                color: Color::rgba(0, 0, 255, 255),
+            },
+        ])
+        .unwrap();
+        let mut image = Framebuffer::new(1, 1, Color::BLACK).unwrap();
+
+        fill_rect_linear_gradient(
+            &mut image,
+            Rect::new(0, 0, 1, 1),
+            Vector::new(0.0, 0.5),
+            Vector::new(1.0, 0.5),
+            &gradient,
+        );
+
+        // Midpoint is half-transparent blue, composited over black.
+        assert_eq!(image.get_pixel(0, 0), Some(Color::rgb(0, 0, 128)));
+    }
+
+    #[test]
     fn gradient_lookup_tables_keep_expected_sizes() {
         let gradient = test_gradient();
         assert_eq!(gradient.lookup.as_ref().map(Vec::len), Some(4096));
@@ -5525,6 +6449,53 @@ mod tests {
         );
         assert_eq!(image.get_pixel(0, 0), Some(Color::rgb(223, 0, 32)));
         assert_eq!(image.get_pixel(3, 0), Some(Color::rgb(32, 0, 223)));
+    }
+
+    #[test]
+    fn linear_gradient_automatic_parallel_path_matches_serial_exactly() {
+        use super::{fill_rect_linear_gradient, fill_rect_linear_gradient_with_threads};
+        use crate::Vector;
+
+        let gradient = test_gradient();
+        let mut automatic = target(257, 193);
+        let mut serial = automatic.clone();
+        let rect = Rect::new(7, 9, 241, 177);
+        let start = Vector::new(-13.25, 4.75);
+        let end = Vector::new(266.5, 190.25);
+
+        fill_rect_linear_gradient(&mut automatic, rect, start, end, &gradient);
+        fill_rect_linear_gradient_with_threads(&mut serial, rect, start, end, &gradient, 1);
+
+        assert_eq!(automatic, serial);
+    }
+
+    #[test]
+    fn opaque_linear_gradient_replaces_translucent_destinations_exactly() {
+        let gradient = test_gradient();
+        let rect = Rect::new(3, 2, 19, 7);
+        let start = Vector::new(1.25, 0.5);
+        let end = Vector::new(23.0, 8.5);
+        let mut actual = patterned_frame();
+        let mut expected = actual.clone();
+
+        super::fill_rect_linear_gradient(&mut actual, rect, start, end, &gradient);
+
+        let dx = end.x - start.x;
+        let dy = end.y - start.y;
+        let inverse_length_squared = (dx * dx + dy * dy).recip();
+        for y in rect.y..rect.y + rect.height {
+            for x in rect.x..rect.x + rect.width {
+                let position = (((x as f32 + 0.5 - start.x) * dx
+                    + (y as f32 + 0.5 - start.y) * dy)
+                    * inverse_length_squared)
+                    .clamp(0.0, 1.0);
+                let color = gradient.sample_raster(position);
+                let pixel = expected.get_pixel(x, y).unwrap();
+                expected.set_pixel(x, y, color.blend_over(pixel));
+            }
+        }
+
+        assert_eq!(actual, expected);
     }
 
     #[test]
@@ -5569,6 +6540,68 @@ mod tests {
         assert_eq!(image.get_pixel(2, 2), Some(Color::rgb(255, 0, 0)));
         assert_eq!(image.get_pixel(1, 1), Some(Color::rgb(75, 0, 180)));
         assert_eq!(image.get_pixel(0, 0), Some(Color::BLACK));
+    }
+
+    #[test]
+    fn conic_gradient_samples_clockwise_and_clips_to_rectangle() {
+        let gradient = super::Gradient::new(vec![
+            super::GradientStop {
+                position: 0.0,
+                color: Color::RED,
+            },
+            super::GradientStop {
+                position: 0.25,
+                color: Color::GREEN,
+            },
+            super::GradientStop {
+                position: 0.5,
+                color: Color::BLUE,
+            },
+            super::GradientStop {
+                position: 0.75,
+                color: Color::WHITE,
+            },
+            super::GradientStop {
+                position: 1.0,
+                color: Color::RED,
+            },
+        ])
+        .unwrap();
+        let mut image = target(5, 5);
+        super::fill_rect_conic_gradient(
+            &mut image,
+            Rect::new(1, 1, 3, 3),
+            Vector::new(2.5, 2.5),
+            0.0,
+            &gradient,
+        );
+
+        assert_eq!(image.get_pixel(3, 2), Some(Color::RED));
+        assert_eq!(image.get_pixel(2, 3), Some(Color::GREEN));
+        assert_eq!(image.get_pixel(1, 2), Some(Color::BLUE));
+        assert_eq!(image.get_pixel(2, 1), Some(Color::WHITE));
+        assert_eq!(image.get_pixel(0, 0), Some(Color::BLACK));
+    }
+
+    #[test]
+    fn parallel_conic_gradient_matches_serial_exactly() {
+        let gradient = test_gradient();
+        let mut serial = patterned_frame();
+        let mut parallel = serial.clone();
+        let rect = Rect::new(5, 4, 166, 111);
+        let center = Vector::new(83.5, 56.25);
+        let start_angle = 0.375;
+
+        super::fill_rect_conic_gradient(&mut serial, rect, center, start_angle, &gradient);
+        super::fill_rect_conic_gradient_parallel_with_threads(
+            &mut parallel,
+            rect,
+            center,
+            start_angle,
+            &gradient,
+            4,
+        );
+        assert_eq!(parallel, serial);
     }
 
     #[test]
@@ -8452,7 +9485,7 @@ mod blend_rect_transparent_run_tests {
             super::draw_circle_aa(&mut expected, center, radius, color);
         }
         assert_eq!(actual, expected);
-        assert!(scratch.ellipse_aa_coverage.capacity() >= 41);
+        assert_eq!(scratch.ellipse_aa_coverage.capacity(), 0);
         assert!(scratch.ellipse_aa_sources.capacity() >= 41);
     }
 
@@ -8961,7 +9994,6 @@ mod oblique_line_clipping_symmetry_tests {
     }
 }
 
-
 /// Fills a clipped rectangle using per-operation CPU rendering options.
 ///
 /// The options control the worker limit and the minimum area at which
@@ -9003,8 +10035,8 @@ pub fn blend_rect_with_options(
 
 #[cfg(test)]
 mod render_options_tests {
-    use crate::{blend_rect, blend_rect_with_options, fill_rect, fill_rect_with_options, Color,
-        Framebuffer, Rect, RenderOptions};
+    use super::{blend_rect, blend_rect_with_options, fill_rect, fill_rect_with_options};
+    use crate::{Color, Framebuffer, Rect, RenderOptions};
 
     #[test]
     fn configured_fill_matches_serial_output() {
@@ -9048,5 +10080,653 @@ mod render_options_tests {
         fill_rect(&mut expected, rect, Color::WHITE);
         fill_rect_with_options(&mut actual, rect, Color::WHITE, RenderOptions::serial());
         assert_eq!(actual, expected);
+    }
+}
+
+#[cfg(test)]
+mod transformed_conic_gradient_tests {
+    use super::{fill_transformed_rect_conic_gradient_clipped, Gradient, GradientStop};
+    use crate::{Color, Framebuffer, Rect, Transform2D, Vector};
+
+    fn gradient() -> Gradient {
+        Gradient::new(vec![
+            GradientStop {
+                position: 0.0,
+                color: Color::RED,
+            },
+            GradientStop {
+                position: 0.25,
+                color: Color::GREEN,
+            },
+            GradientStop {
+                position: 0.5,
+                color: Color::BLUE,
+            },
+            GradientStop {
+                position: 0.75,
+                color: Color::WHITE,
+            },
+            GradientStop {
+                position: 1.0,
+                color: Color::RED,
+            },
+        ])
+        .unwrap()
+    }
+
+    #[test]
+    fn transformed_conic_gradient_respects_clip_and_reports_visibility() {
+        let mut target = Framebuffer::new(12, 10, Color::BLACK).unwrap();
+        let visible = fill_transformed_rect_conic_gradient_clipped(
+            &mut target,
+            Rect::new(1, 1, 6, 6),
+            Transform2D::IDENTITY,
+            Vector::new(4.0, 4.0),
+            0.0,
+            &gradient(),
+            Rect::new(2, 2, 3, 3),
+        );
+
+        assert!(visible);
+        assert_eq!(target.get_pixel(1, 1), Some(Color::BLACK));
+        assert_eq!(target.get_pixel(5, 5), Some(Color::BLACK));
+        assert!(target.pixels().iter().any(|pixel| *pixel != Color::BLACK));
+    }
+
+    #[test]
+    fn identity_transformed_conic_gradient_matches_untransformed_output() {
+        use super::fill_rect_conic_gradient;
+
+        let rect = Rect::new(2, 3, 7, 5);
+        let center = Vector::new(5.5, 5.5);
+        let mut expected = Framebuffer::new(14, 12, Color::BLACK).unwrap();
+        let mut actual = expected.clone();
+
+        fill_rect_conic_gradient(&mut expected, rect, center, 0.35, &gradient());
+        assert!(fill_transformed_rect_conic_gradient_clipped(
+            &mut actual,
+            rect,
+            Transform2D::IDENTITY,
+            center,
+            0.35,
+            &gradient(),
+            Rect::new(0, 0, 14, 12),
+        ));
+
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn identity_transformed_linear_and_radial_gradients_match_untransformed_output() {
+        use super::{fill_rect_linear_gradient, fill_rect_radial_gradient};
+        let rect = Rect::new(2, 3, 7, 5);
+        let mut expected_linear = Framebuffer::new(14, 12, Color::BLACK).unwrap();
+        let mut actual_linear = expected_linear.clone();
+        let start = Vector::new(2.0, 3.0);
+        let end = Vector::new(9.0, 8.0);
+        fill_rect_linear_gradient(&mut expected_linear, rect, start, end, &gradient());
+        assert!(super::fill_transformed_rect_linear_gradient_clipped(
+            &mut actual_linear,
+            rect,
+            Transform2D::IDENTITY,
+            start,
+            end,
+            &gradient(),
+            Rect::new(0, 0, 14, 12),
+        ));
+        assert_eq!(actual_linear, expected_linear);
+
+        let mut expected_radial = Framebuffer::new(14, 12, Color::BLACK).unwrap();
+        let mut actual_radial = expected_radial.clone();
+        let center = Vector::new(5.5, 5.5);
+        fill_rect_radial_gradient(&mut expected_radial, rect, center, 4.0, &gradient());
+        assert!(super::fill_transformed_rect_radial_gradient_clipped(
+            &mut actual_radial,
+            rect,
+            Transform2D::IDENTITY,
+            center,
+            4.0,
+            &gradient(),
+            Rect::new(0, 0, 14, 12),
+        ));
+        assert_eq!(actual_radial, expected_radial);
+    }
+
+    #[test]
+    fn transformed_conic_gradient_supports_translation_and_rejects_invalid_transform() {
+        let mut target = Framebuffer::new(12, 10, Color::BLACK).unwrap();
+        let translated = Transform2D::translation(3.0, 1.0);
+        assert!(fill_transformed_rect_conic_gradient_clipped(
+            &mut target,
+            Rect::new(1, 1, 4, 4),
+            translated,
+            Vector::new(3.0, 3.0),
+            0.0,
+            &gradient(),
+            Rect::new(0, 0, 12, 10),
+        ));
+        assert_eq!(target.get_pixel(1, 1), Some(Color::BLACK));
+        assert!(target.pixels().iter().any(|pixel| *pixel != Color::BLACK));
+
+        assert!(!fill_transformed_rect_conic_gradient_clipped(
+            &mut target,
+            Rect::new(1, 1, 4, 4),
+            Transform2D::scale(0.0, 0.0),
+            Vector::new(3.0, 3.0),
+            0.0,
+            &gradient(),
+            Rect::new(0, 0, 12, 10),
+        ));
+    }
+
+    #[test]
+    fn linear_gradient_matches_exact_reference_pixels_at_stop_positions() {
+        use super::fill_rect_linear_gradient;
+
+        let stops = Gradient::new(vec![
+            GradientStop {
+                position: 0.0,
+                color: Color::RED,
+            },
+            GradientStop {
+                position: 0.25,
+                color: Color::GREEN,
+            },
+            GradientStop {
+                position: 0.5,
+                color: Color::BLUE,
+            },
+            GradientStop {
+                position: 0.75,
+                color: Color::WHITE,
+            },
+            GradientStop {
+                position: 1.0,
+                color: Color::RED,
+            },
+        ])
+        .unwrap();
+        let mut target = Framebuffer::new(4, 1, Color::BLACK).unwrap();
+
+        fill_rect_linear_gradient(
+            &mut target,
+            Rect::new(0, 0, 4, 1),
+            Vector::new(0.5, 0.5),
+            Vector::new(4.5, 0.5),
+            &stops,
+        );
+
+        assert_eq!(
+            target.pixels(),
+            &[Color::RED, Color::GREEN, Color::BLUE, Color::WHITE],
+        );
+    }
+}
+
+#[cfg(test)]
+mod clipped_rectangle_batch_tests {
+    use super::{fill_rect, fill_rects_clipped};
+    use crate::{Color, Framebuffer, Rect};
+
+    #[test]
+    fn clipped_batch_matches_individual_fills_with_overlap_and_offscreen_rectangles() {
+        let rectangles = [
+            Rect::new(1, 2, 9, 5),
+            Rect::new(5, 0, 8, 7),
+            Rect::new(0, 0, 20, 2),
+            Rect::new(30, 30, 4, 4),
+            Rect::new(3, 4, 0, 8),
+        ];
+        let clip = Rect::new(3, 1, 8, 6);
+        let initial = Framebuffer::new(16, 12, Color::BLACK).unwrap();
+        let mut expected = initial.clone();
+        let mut actual = initial;
+
+        for rectangle in rectangles {
+            if let Some(clipped) = rectangle.intersection(clip) {
+                fill_rect(&mut expected, clipped, Color::rgba(20, 90, 170, 255));
+            }
+        }
+        fill_rects_clipped(
+            &mut actual,
+            &rectangles,
+            Color::rgba(20, 90, 170, 255),
+            clip,
+        );
+
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn clipped_batch_handles_full_width_and_empty_clips() {
+        let rectangles = [Rect::new(0, 1, 8, 3), Rect::new(2, 2, 4, 2)];
+        let mut expected = Framebuffer::new(8, 6, Color::BLACK).unwrap();
+        let mut actual = expected.clone();
+
+        for rectangle in rectangles {
+            if let Some(clipped) = rectangle.intersection(Rect::new(0, 1, 8, 3)) {
+                fill_rect(&mut expected, clipped, Color::WHITE);
+            }
+        }
+        fill_rects_clipped(
+            &mut actual,
+            &rectangles,
+            Color::WHITE,
+            Rect::new(0, 1, 8, 3),
+        );
+        assert_eq!(actual, expected);
+
+        let before = actual.clone();
+        fill_rects_clipped(
+            &mut actual,
+            &rectangles,
+            Color::RED,
+            Rect::new(20, 20, 3, 3),
+        );
+        assert_eq!(actual, before);
+    }
+}
+
+#[cfg(test)]
+mod rasterizer_scratch_lifecycle_tests {
+    use super::*;
+
+    #[test]
+    fn scratch_memory_accounting_tracks_reuse_and_release() {
+        let mut scratch = RasterizerScratch::default();
+        assert_eq!(scratch.allocated_bytes(), 0);
+        let vertices = [
+            Point::new(1, 1),
+            Point::new(30, 2),
+            Point::new(24, 28),
+            Point::new(3, 22),
+        ];
+        let mut target = Framebuffer::new(40, 40, Color::BLACK).unwrap();
+        try_fill_polygon_aa_with_scratch(&mut target, &vertices, Color::WHITE, &mut scratch)
+            .unwrap();
+        let retained = scratch.allocated_bytes();
+        assert!(retained > 0);
+        scratch.clear();
+        assert_eq!(scratch.allocated_bytes(), retained);
+        try_fill_polygon_with_scratch(&mut target, &vertices, Color::RED, &mut scratch).unwrap();
+        assert!(scratch.allocated_bytes() > 0);
+        scratch.release();
+        assert_eq!(scratch.allocated_bytes(), 0);
+    }
+
+    #[test]
+    fn antialiased_polygon_scratch_capacity_stabilizes_after_warmup() {
+        let vertices = [
+            Point::new(1, 1),
+            Point::new(30, 2),
+            Point::new(24, 28),
+            Point::new(3, 22),
+        ];
+        let color = Color::rgba(80, 140, 220, 190);
+        let mut scratch = RasterizerScratch::default();
+        let mut target = Framebuffer::new(40, 40, Color::BLACK).unwrap();
+
+        try_fill_polygon_aa_with_scratch(&mut target, &vertices, color, &mut scratch).unwrap();
+        let warmed_capacity = scratch.allocated_bytes();
+        assert!(warmed_capacity > 0);
+
+        for _ in 0..8 {
+            target.clear(Color::BLACK);
+            try_fill_polygon_aa_with_scratch(&mut target, &vertices, color, &mut scratch).unwrap();
+            assert_eq!(
+                scratch.allocated_bytes(),
+                warmed_capacity,
+                "same-size antialiased fills must reuse warmed scratch capacity"
+            );
+        }
+    }
+
+    #[test]
+    fn scratch_budget_trims_peak_allocations_and_remains_reusable() {
+        let mut scratch = RasterizerScratch::default();
+        let vertices = [
+            Point::new(0, 0),
+            Point::new(120, 4),
+            Point::new(110, 110),
+            Point::new(4, 120),
+        ];
+        let mut target = Framebuffer::new(128, 128, Color::BLACK).unwrap();
+        let color = Color::rgba(40, 80, 120, 180);
+        try_fill_polygon_aa_with_scratch(&mut target, &vertices, color, &mut scratch).unwrap();
+        assert!(scratch.allocated_bytes() > 0);
+        scratch.trim_to_budget(0);
+        assert_eq!(scratch.allocated_bytes(), 0);
+
+        let mut rerendered = Framebuffer::new(128, 128, Color::BLACK).unwrap();
+        try_fill_polygon_aa_with_scratch(&mut rerendered, &vertices, color, &mut scratch).unwrap();
+        assert_eq!(rerendered, target);
+
+        let within_budget = scratch.allocated_bytes();
+        scratch.trim_to_budget(within_budget);
+        assert_eq!(scratch.allocated_bytes(), within_budget);
+    }
+
+    #[test]
+    fn parallel_polygon_scratch_matches_serial_and_reuses_worker_buffers() {
+        let vertices = [
+            Point::new(2, 1),
+            Point::new(34, 4),
+            Point::new(27, 31),
+            Point::new(15, 20),
+            Point::new(3, 29),
+        ];
+        let mut serial = Framebuffer::new(40, 36, Color::BLACK).unwrap();
+        let mut parallel = serial.clone();
+        let mut scratch = RasterizerScratch::default();
+
+        try_fill_polygon_with_scratch(&mut serial, &vertices, Color::WHITE, &mut scratch).unwrap();
+        try_fill_polygon_parallel_with_scratch(
+            &mut parallel,
+            &vertices,
+            Color::WHITE,
+            4,
+            &mut scratch,
+        )
+        .unwrap();
+        assert_eq!(parallel, serial);
+
+        let retained = scratch.allocated_bytes();
+        assert!(retained > 0);
+        let mut second_serial = Framebuffer::new(40, 36, Color::BLACK).unwrap();
+        let mut second_parallel = second_serial.clone();
+        try_fill_polygon_with_scratch(
+            &mut second_serial,
+            &vertices,
+            Color::rgba(30, 120, 210, 255),
+            &mut scratch,
+        )
+        .unwrap();
+        try_fill_polygon_parallel_with_scratch(
+            &mut second_parallel,
+            &vertices,
+            Color::rgba(30, 120, 210, 255),
+            4,
+            &mut scratch,
+        )
+        .unwrap();
+        assert_eq!(second_parallel, second_serial);
+        assert_eq!(scratch.allocated_bytes(), retained);
+    }
+
+    #[test]
+    fn parallel_polygon_scratch_can_grow_worker_count_and_release_memory() {
+        let vertices = [
+            Point::new(1, 1),
+            Point::new(62, 3),
+            Point::new(58, 60),
+            Point::new(4, 57),
+        ];
+        let mut target = Framebuffer::new(64, 64, Color::BLACK).unwrap();
+        let mut scratch = RasterizerScratch::default();
+
+        try_fill_polygon_parallel_with_scratch(
+            &mut target,
+            &vertices,
+            Color::WHITE,
+            2,
+            &mut scratch,
+        )
+        .unwrap();
+        let two_workers_bytes = scratch.allocated_bytes();
+        try_fill_polygon_parallel_with_scratch(&mut target, &vertices, Color::RED, 6, &mut scratch)
+            .unwrap();
+        assert!(scratch.allocated_bytes() >= two_workers_bytes);
+        scratch.clear();
+        let retained = scratch.allocated_bytes();
+        assert!(retained > 0);
+        scratch.release();
+        assert_eq!(scratch.allocated_bytes(), 0);
+    }
+
+    #[test]
+    fn parallel_antialiased_polygon_scratch_matches_serial_and_stabilizes_after_warmup() {
+        let vertices = [
+            Point::new(2, 1),
+            Point::new(34, 4),
+            Point::new(27, 31),
+            Point::new(15, 20),
+            Point::new(3, 29),
+        ];
+        let color = Color::rgba(80, 140, 220, 190);
+        let mut serial = Framebuffer::new(40, 36, Color::BLACK).unwrap();
+        let mut parallel = serial.clone();
+        let mut scratch = RasterizerScratch::default();
+
+        try_fill_polygon_aa_with_scratch(&mut serial, &vertices, color, &mut scratch).unwrap();
+        try_fill_polygon_aa_parallel_with_scratch(&mut parallel, &vertices, color, 4, &mut scratch)
+            .unwrap();
+        assert_eq!(parallel, serial);
+
+        let warmed = scratch.allocated_bytes();
+        assert!(warmed > 0);
+        for _ in 0..8 {
+            serial.clear(Color::BLACK);
+            parallel.clear(Color::BLACK);
+            try_fill_polygon_aa_with_scratch(&mut serial, &vertices, color, &mut scratch).unwrap();
+            try_fill_polygon_aa_parallel_with_scratch(
+                &mut parallel,
+                &vertices,
+                color,
+                4,
+                &mut scratch,
+            )
+            .unwrap();
+            assert_eq!(parallel, serial);
+            assert_eq!(
+                scratch.allocated_bytes(),
+                warmed,
+                "parallel AA worker buffers must retain their warmed capacity"
+            );
+        }
+
+        scratch.clear();
+        assert_eq!(scratch.allocated_bytes(), warmed);
+        scratch.release();
+        assert_eq!(scratch.allocated_bytes(), 0);
+    }
+
+    #[test]
+    fn parallel_antialiased_polygon_scratch_matches_serial_across_worker_counts_and_shapes() {
+        let cases: [(&[Point], Color, Color); 3] = [
+            (
+                &[
+                    Point::new(-4, 3),
+                    Point::new(29, -2),
+                    Point::new(44, 21),
+                    Point::new(18, 38),
+                    Point::new(-3, 25),
+                ],
+                Color::rgba(220, 70, 40, 173),
+                Color::rgba(20, 35, 50, 255),
+            ),
+            (
+                &[
+                    Point::new(7, 5),
+                    Point::new(38, 9),
+                    Point::new(31, 33),
+                    Point::new(13, 27),
+                ],
+                Color::rgba(35, 190, 130, 111),
+                Color::rgba(10, 20, 30, 127),
+            ),
+            (
+                &[
+                    Point::new(1, 1),
+                    Point::new(45, 2),
+                    Point::new(42, 40),
+                    Point::new(3, 43),
+                ],
+                Color::rgba(90, 130, 240, 255),
+                Color::BLACK,
+            ),
+        ];
+
+        let mut scratch = RasterizerScratch::default();
+        for (vertices, color, background) in cases {
+            for workers in [1, 2, 4, 8] {
+                let mut expected = Framebuffer::new(48, 44, background).unwrap();
+                let mut actual = expected.clone();
+                try_fill_polygon_aa_with_scratch(&mut expected, vertices, color, &mut scratch)
+                    .unwrap();
+                try_fill_polygon_aa_parallel_with_scratch(
+                    &mut actual,
+                    vertices,
+                    color,
+                    workers,
+                    &mut scratch,
+                )
+                .unwrap();
+                assert_eq!(
+                    actual, expected,
+                    "parallel AA differs for {workers} workers and polygon {vertices:?}"
+                );
+            }
+        }
+
+        // After the largest worker/shape combination has warmed every buffer,
+        // smaller shapes and worker counts must not force another allocation.
+        let warmed = scratch.allocated_bytes();
+        assert!(warmed > 0);
+        let vertices = cases[1].0;
+        for _ in 0..5 {
+            let mut expected = Framebuffer::new(48, 44, cases[1].2).unwrap();
+            let mut actual = expected.clone();
+            try_fill_polygon_aa_with_scratch(&mut expected, vertices, cases[1].1, &mut scratch)
+                .unwrap();
+            try_fill_polygon_aa_parallel_with_scratch(
+                &mut actual,
+                vertices,
+                cases[1].1,
+                2,
+                &mut scratch,
+            )
+            .unwrap();
+            assert_eq!(actual, expected);
+            assert_eq!(scratch.allocated_bytes(), warmed);
+        }
+
+        scratch.trim_to_budget(0);
+        assert_eq!(scratch.allocated_bytes(), 0);
+    }
+
+    #[test]
+    fn automatic_parallel_polygon_apis_reuse_scratch_and_match_serial_output() {
+        let vertices = [
+            Point::new(8, 6),
+            Point::new(174, 13),
+            Point::new(158, 111),
+            Point::new(92, 83),
+            Point::new(19, 119),
+        ];
+        let color = Color::rgba(120, 190, 70, 181);
+
+        let mut serial = Framebuffer::new(192, 128, Color::rgba(15, 25, 35, 255)).unwrap();
+        let mut parallel = serial.clone();
+        let mut scratch = RasterizerScratch::default();
+        super::fill_polygon(&mut serial, &vertices, color);
+        super::fill_polygon_parallel_auto_with_scratch(
+            &mut parallel,
+            &vertices,
+            color,
+            &mut scratch,
+        );
+        assert_eq!(parallel, serial);
+        let warmed = scratch.allocated_bytes();
+        assert!(warmed > 0);
+
+        for _ in 0..4 {
+            serial.clear(Color::rgba(15, 25, 35, 255));
+            parallel.clear(Color::rgba(15, 25, 35, 255));
+            super::fill_polygon(&mut serial, &vertices, color);
+            super::fill_polygon_parallel_auto_with_scratch(
+                &mut parallel,
+                &vertices,
+                color,
+                &mut scratch,
+            );
+            assert_eq!(parallel, serial);
+            assert_eq!(scratch.allocated_bytes(), warmed);
+        }
+
+        let mut serial_aa = Framebuffer::new(192, 128, Color::rgba(15, 25, 35, 255)).unwrap();
+        let mut parallel_aa = serial_aa.clone();
+        let mut aa_scratch = RasterizerScratch::default();
+        super::fill_polygon_aa(&mut serial_aa, &vertices, color);
+        super::fill_polygon_aa_parallel_auto_with_scratch(
+            &mut parallel_aa,
+            &vertices,
+            color,
+            &mut aa_scratch,
+        );
+        assert_eq!(parallel_aa, serial_aa);
+        let aa_warmed = aa_scratch.allocated_bytes();
+        assert!(aa_warmed > 0);
+
+        for _ in 0..4 {
+            serial_aa.clear(Color::rgba(15, 25, 35, 255));
+            parallel_aa.clear(Color::rgba(15, 25, 35, 255));
+            super::fill_polygon_aa(&mut serial_aa, &vertices, color);
+            super::fill_polygon_aa_parallel_auto_with_scratch(
+                &mut parallel_aa,
+                &vertices,
+                color,
+                &mut aa_scratch,
+            );
+            assert_eq!(parallel_aa, serial_aa);
+            assert_eq!(aa_scratch.allocated_bytes(), aa_warmed);
+        }
+    }
+
+    #[test]
+    fn small_antialiased_ellipses_use_stack_coverage_without_allocating_scratch() {
+        let mut scratch = RasterizerScratch::default();
+        let mut target = Framebuffer::new(32, 32, Color::BLACK).unwrap();
+
+        try_fill_ellipse_aa_with_scratch(
+            &mut target,
+            Point::new(16, 16),
+            3,
+            2,
+            Color::rgba(80, 160, 240, 190),
+            &mut scratch,
+        )
+        .unwrap();
+
+        assert!(target.pixels().iter().any(|pixel| *pixel != Color::BLACK));
+        assert_eq!(
+            scratch.allocated_bytes(),
+            0,
+            "small ellipse coverage must stay in the fixed stack buffer"
+        );
+    }
+
+    #[test]
+    fn large_antialiased_ellipses_still_use_reusable_heap_scratch() {
+        let mut scratch = RasterizerScratch::default();
+        let mut target = Framebuffer::new(128, 128, Color::BLACK).unwrap();
+
+        try_fill_ellipse_aa_with_scratch(
+            &mut target,
+            Point::new(64, 64),
+            40,
+            24,
+            Color::rgba(80, 160, 240, 190),
+            &mut scratch,
+        )
+        .unwrap();
+
+        assert!(scratch.allocated_bytes() >= 82);
+    }
+
+    #[test]
+    fn scratch_trim_is_a_noop_when_already_within_budget() {
+        let mut scratch = RasterizerScratch::default();
+        scratch.trim_to_budget(0);
+        assert_eq!(scratch.allocated_bytes(), 0);
     }
 }

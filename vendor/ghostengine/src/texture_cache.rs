@@ -43,6 +43,13 @@ pub enum TextureCacheError {
     AllocationFailed,
 }
 
+/// Returns how many bytes must be reclaimed before an allocation fits.
+///
+/// The incoming size must not exceed the budget; callers validate this first.
+fn required_eviction_bytes(used_bytes: usize, budget_bytes: usize, incoming_bytes: usize) -> usize {
+    used_bytes.saturating_sub(budget_bytes - incoming_bytes)
+}
+
 #[derive(Debug)]
 struct Entry {
     texture: Texture,
@@ -71,10 +78,25 @@ pub struct TextureCache {
 
 impl TextureCache {
     /// Creates an empty cache with a maximum pixel-storage budget.
+    ///
+    /// Use try_with_capacity when the expected number of entries is known so
+    /// the first frame does not need to grow the hash table.
     #[must_use]
     pub fn new(budget_bytes: usize) -> Self {
-        Self {
-            entries: HashMap::new(),
+        Self::try_with_capacity(budget_bytes, 0).expect("failed to allocate texture cache storage")
+    }
+
+    /// Creates a cache and fallibly reserves storage for the expected entries.
+    pub fn try_with_capacity(
+        budget_bytes: usize,
+        entry_capacity: usize,
+    ) -> Result<Self, TextureCacheError> {
+        let mut entries = HashMap::new();
+        entries
+            .try_reserve(entry_capacity)
+            .map_err(|_| TextureCacheError::AllocationFailed)?;
+        Ok(Self {
+            entries,
             budget_bytes,
             used_bytes: 0,
             next_handle: 1,
@@ -82,54 +104,65 @@ impl TextureCache {
             hits: 0,
             misses: 0,
             evictions: 0,
-        }
+        })
+    }
+
+    /// Reserves hash-table capacity without changing cache contents or budget.
+    pub fn try_reserve_entries(&mut self, additional: usize) -> Result<(), TextureCacheError> {
+        self.entries
+            .try_reserve(additional)
+            .map_err(|_| TextureCacheError::AllocationFailed)
     }
 
     /// Inserts a texture, evicting least-recently-used entries if necessary.
     ///
     /// The size is calculated from the owned RGBA pixel buffer. Hash-map and
     /// allocator overhead are intentionally not included in this accounting.
+    /// On failure, the cache remains unchanged and the consumed texture is dropped.
     pub fn insert(&mut self, texture: Texture) -> Result<TextureHandle, TextureCacheError> {
+        self.try_insert_preserving_texture(texture)
+            .map_err(|(error, _texture)| error)
+    }
+
+    /// Inserts a texture while returning ownership of it if insertion fails.
+    ///
+    /// This is useful when the caller wants to retry with a larger budget or
+    /// keep the resource outside the cache. No existing cache entry is evicted
+    /// unless the insertion can proceed.
+    pub fn try_insert_preserving_texture(
+        &mut self,
+        texture: Texture,
+    ) -> Result<TextureHandle, (TextureCacheError, Texture)> {
         let bytes = texture
             .pixels()
             .len()
             .saturating_mul(std::mem::size_of::<crate::Color>());
         if bytes > self.budget_bytes {
-            return Err(TextureCacheError::TextureExceedsBudget {
-                texture_bytes: bytes,
-                budget_bytes: self.budget_bytes,
-            });
+            return Err((
+                TextureCacheError::TextureExceedsBudget {
+                    texture_bytes: bytes,
+                    budget_bytes: self.budget_bytes,
+                },
+                texture,
+            ));
         }
 
         let handle = TextureHandle(self.next_handle);
-        let next_handle = self
-            .next_handle
-            .checked_add(1)
-            .ok_or(TextureCacheError::HandleExhausted)?;
+        let Some(next_handle) = self.next_handle.checked_add(1) else {
+            return Err((TextureCacheError::HandleExhausted, texture));
+        };
 
-        let required_bytes = self
-            .used_bytes
-            .saturating_add(bytes)
-            .saturating_sub(self.budget_bytes);
-        let reclaimable_bytes = self
-            .entries
-            .values()
-            .filter(|entry| entry.retain_count == 0)
-            .map(|entry| entry.bytes)
-            .fold(0usize, usize::saturating_add);
-        if reclaimable_bytes < required_bytes {
-            return Err(TextureCacheError::CacheFullyRetained);
+        // Subtract the incoming allocation from the budget first. Adding
+        // used_bytes + bytes can overflow when callers configure a budget
+        // near usize::MAX, undercounting required evictions and potentially
+        // leaving the eviction loop with no eligible entry.
+        // Reserve before evicting anything so allocation failure leaves the
+        // cache and the caller-owned texture unchanged.
+        if self.entries.try_reserve(1).is_err() {
+            return Err((TextureCacheError::AllocationFailed, texture));
         }
-
-        // Reserve before evicting anything: if allocation fails, the cache
-        // remains unchanged and the caller keeps the texture they passed in.
-        self.entries
-            .try_reserve(1)
-            .map_err(|_| TextureCacheError::AllocationFailed)?;
-
-        while self.used_bytes > self.budget_bytes - bytes {
-            let evicted = self.evict_least_recently_used();
-            debug_assert!(evicted, "reclaimable cache capacity was precomputed");
+        if let Err(error) = self.evict_lru_until(self.budget_bytes - bytes) {
+            return Err((error, texture));
         }
 
         self.advance_clock();
@@ -210,22 +243,8 @@ impl TextureCache {
 
     /// Changes the memory budget, immediately evicting entries if required.
     pub fn set_budget_bytes(&mut self, budget_bytes: usize) -> Result<(), TextureCacheError> {
-        let required_bytes = self.used_bytes.saturating_sub(budget_bytes);
-        let reclaimable_bytes = self
-            .entries
-            .values()
-            .filter(|entry| entry.retain_count == 0)
-            .map(|entry| entry.bytes)
-            .fold(0usize, usize::saturating_add);
-        if reclaimable_bytes < required_bytes {
-            return Err(TextureCacheError::CacheFullyRetained);
-        }
-
+        self.evict_lru_until(budget_bytes)?;
         self.budget_bytes = budget_bytes;
-        while self.used_bytes > self.budget_bytes {
-            let evicted = self.evict_least_recently_used();
-            debug_assert!(evicted, "reclaimable cache capacity was precomputed");
-        }
         Ok(())
     }
 
@@ -248,6 +267,13 @@ impl TextureCache {
         }
     }
 
+    /// Resets hit, miss and eviction counters without changing cached textures.
+    pub fn reset_stats(&mut self) {
+        self.hits = 0;
+        self.misses = 0;
+        self.evictions = 0;
+    }
+
     /// Returns the number of currently cached textures.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -258,6 +284,36 @@ impl TextureCache {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+    /// Returns a logical estimate of retained cache storage.
+    ///
+    /// Pixel bytes and hash-table entry capacity are included. Hash-table
+    /// control bytes, allocator metadata and allocator fragmentation are not.
+    #[must_use]
+    pub fn allocated_bytes(&self) -> usize {
+        self.used_bytes.saturating_add(
+            self.entries
+                .capacity()
+                .saturating_mul(core::mem::size_of::<(TextureHandle, Entry)>()),
+        )
+    }
+
+    /// Shrinks hash-table storage while preserving every cached texture and handle.
+    /// Returns the logical number of bytes released from the table allocation.
+    pub fn shrink_storage(&mut self) -> usize {
+        let before = self.allocated_bytes();
+        self.entries.shrink_to_fit();
+        before.saturating_sub(self.allocated_bytes())
+    }
+
+    /// Removes all textures and releases the hash-table allocation.
+    /// Handle IDs, configured budget and access/eviction counters are preserved.
+    pub fn clear_and_release_storage(&mut self) -> usize {
+        let before = self.allocated_bytes();
+        self.entries.clear();
+        self.entries.shrink_to_fit();
+        self.used_bytes = 0;
+        before.saturating_sub(self.allocated_bytes())
     }
 
     /// Advances the LRU clock, rebasing timestamps before integer overflow.
@@ -280,23 +336,46 @@ impl TextureCache {
         self.clock += 1;
     }
 
-    fn evict_least_recently_used(&mut self) -> bool {
-        let candidate = self
-            .entries
-            .iter()
-            .filter(|(_, entry)| entry.retain_count == 0)
-            .min_by_key(|(_, entry)| entry.last_used)
-            .map(|(handle, _)| *handle);
-        let Some(handle) = candidate else {
-            return false;
-        };
-        if let Some(entry) = self.entries.remove(&handle) {
-            self.used_bytes -= entry.bytes;
-            self.evictions = self.evictions.saturating_add(1);
-            true
-        } else {
-            false
+    /// Evicts the oldest unretained textures until the byte target is met.
+    ///
+    /// Candidate allocation and reclaimable capacity are checked before the
+    /// first removal, preserving the cache when a budget cannot be satisfied.
+    /// Sorting once avoids rescanning the hash table for every evicted texture.
+    fn evict_lru_until(&mut self, target_used_bytes: usize) -> Result<(), TextureCacheError> {
+        let required_bytes = required_eviction_bytes(self.used_bytes, target_used_bytes, 0);
+        if required_bytes == 0 {
+            return Ok(());
         }
+
+        let mut candidates = Vec::new();
+        candidates
+            .try_reserve_exact(self.entries.len())
+            .map_err(|_| TextureCacheError::AllocationFailed)?;
+        for (&handle, entry) in &self.entries {
+            if entry.retain_count == 0 && entry.bytes > 0 {
+                candidates.push((entry.last_used, handle, entry.bytes));
+            }
+        }
+        candidates.sort_unstable_by_key(|(last_used, handle, _)| (*last_used, handle.id()));
+
+        let reclaimable_bytes = candidates
+            .iter()
+            .map(|(_, _, bytes)| *bytes)
+            .fold(0usize, usize::saturating_add);
+        if reclaimable_bytes < required_bytes {
+            return Err(TextureCacheError::CacheFullyRetained);
+        }
+
+        for (_, handle, bytes) in candidates {
+            if self.used_bytes <= target_used_bytes {
+                break;
+            }
+            self.entries.remove(&handle);
+            self.used_bytes = self.used_bytes.saturating_sub(bytes);
+            self.evictions = self.evictions.saturating_add(1);
+        }
+        debug_assert!(self.used_bytes <= target_used_bytes);
+        Ok(())
     }
 }
 
@@ -307,6 +386,60 @@ mod tests {
 
     fn texture(color: Color, pixels: usize) -> Texture {
         Texture::new(pixels as u32, 1, vec![color; pixels]).unwrap()
+    }
+
+    #[test]
+    fn fallible_capacity_constructor_and_reservation_preserve_cache_state() {
+        let mut cache = TextureCache::try_with_capacity(128, 8).unwrap();
+        let handle = cache.insert(texture(Color::RED, 2)).unwrap();
+        cache.try_reserve_entries(16).unwrap();
+        assert_eq!(cache.len(), 1);
+        assert_eq!(
+            cache.peek(handle).unwrap().get_pixel(0, 0),
+            Some(Color::RED)
+        );
+        assert_eq!(cache.stats().used_bytes, 8);
+    }
+
+    #[test]
+    fn insertion_eviction_requirement_does_not_overflow_near_usize_max() {
+        let budget = usize::MAX;
+        let used = usize::MAX - 5;
+        let incoming = 10;
+
+        let required = required_eviction_bytes(used, budget, incoming);
+
+        assert_eq!(required, 5);
+    }
+
+    #[test]
+    fn clock_rebase_preserves_lru_order_and_handle_identity() {
+        let mut cache = TextureCache::new(24);
+        let first = cache.insert(texture(Color::RED, 2)).unwrap();
+        let second = cache.insert(texture(Color::GREEN, 2)).unwrap();
+        let third = cache.insert(texture(Color::BLUE, 2)).unwrap();
+
+        // Force the overflow path with a deliberately non-insertion ordering.
+        cache.clock = u64::MAX;
+        cache.entries.get_mut(&first).unwrap().last_used = 20;
+        cache.entries.get_mut(&second).unwrap().last_used = 10;
+        cache.entries.get_mut(&third).unwrap().last_used = 30;
+
+        // Advancing the clock rebases timestamps, then marks first newest.
+        assert!(cache.get(first).is_some());
+        assert_eq!(cache.entries[&second].last_used, 1);
+        assert_eq!(cache.entries[&third].last_used, 3);
+        assert_eq!(cache.entries[&first].last_used, 4);
+
+        // The next insertion must evict the genuinely least-recently-used
+        // entry, not whichever handle happened to be first in the map.
+        let fourth = cache.insert(texture(Color::WHITE, 2)).unwrap();
+        assert!(cache.peek(second).is_none());
+        assert!(cache.peek(first).is_some());
+        assert!(cache.peek(third).is_some());
+        assert!(cache.peek(fourth).is_some());
+        assert_eq!(cache.stats().used_bytes, 24);
+        assert_eq!(cache.stats().evictions, 1);
     }
 
     #[test]
@@ -353,6 +486,79 @@ mod tests {
     }
 
     #[test]
+    fn preserving_insert_failure_keeps_cache_metrics_and_lru_unchanged() {
+        let mut cache = TextureCache::new(16);
+        let first = cache.insert(texture(Color::RED, 2)).unwrap();
+        let second = cache.insert(texture(Color::BLUE, 2)).unwrap();
+        assert!(cache.retain(first));
+        let before = cache.stats();
+        let first_last_used = cache.entries[&first].last_used;
+        let second_last_used = cache.entries[&second].last_used;
+        let clock = cache.clock;
+
+        let (error, returned) = cache
+            .try_insert_preserving_texture(texture(Color::GREEN, 3))
+            .unwrap_err();
+
+        assert_eq!(error, TextureCacheError::CacheFullyRetained);
+        assert_eq!(returned.pixels(), &[Color::GREEN; 3]);
+        assert_eq!(cache.stats(), before);
+        assert_eq!(cache.entries[&first].last_used, first_last_used);
+        assert_eq!(cache.entries[&second].last_used, second_last_used);
+        assert_eq!(cache.clock, clock);
+    }
+
+    #[test]
+    fn preserving_insert_returns_texture_when_handle_space_is_exhausted() {
+        let mut cache = TextureCache::new(16);
+        cache.next_handle = u64::MAX;
+
+        let (error, returned) = cache
+            .try_insert_preserving_texture(texture(Color::GREEN, 1))
+            .unwrap_err();
+
+        assert_eq!(error, TextureCacheError::HandleExhausted);
+        assert_eq!(returned.pixels(), &[Color::GREEN]);
+        assert!(cache.is_empty());
+        assert_eq!(cache.stats().used_bytes, 0);
+    }
+
+    #[test]
+    fn preserving_insert_returns_texture_when_it_exceeds_budget() {
+        let mut cache = TextureCache::new(8);
+        let texture = texture(Color::BLUE, 3);
+
+        let (error, returned) = cache.try_insert_preserving_texture(texture).unwrap_err();
+
+        assert_eq!(
+            error,
+            TextureCacheError::TextureExceedsBudget {
+                texture_bytes: 12,
+                budget_bytes: 8,
+            }
+        );
+        assert_eq!(returned.pixels(), &[Color::BLUE; 3]);
+        assert!(cache.is_empty());
+        assert_eq!(cache.stats().used_bytes, 0);
+    }
+
+    #[test]
+    fn preserving_insert_returns_texture_when_all_entries_are_retained() {
+        let mut cache = TextureCache::new(8);
+        let retained = cache.insert(texture(Color::RED, 2)).unwrap();
+        assert!(cache.retain(retained));
+
+        let (error, returned) = cache
+            .try_insert_preserving_texture(texture(Color::BLUE, 2))
+            .unwrap_err();
+
+        assert_eq!(error, TextureCacheError::CacheFullyRetained);
+        assert_eq!(returned.pixels(), &[Color::BLUE; 2]);
+        assert!(cache.peek(retained).is_some());
+        assert_eq!(cache.stats().used_bytes, 8);
+    }
+
+    #[test]
     fn shrinking_budget_evicts_oldest_entries_immediately() {
         let mut cache = TextureCache::new(32);
         let first = cache.insert(texture(Color::RED, 2)).unwrap();
@@ -363,6 +569,27 @@ mod tests {
         assert!(cache.peek(second).is_some());
         assert_eq!(cache.stats().used_bytes, 8);
         assert_eq!(cache.stats().budget_bytes, 8);
+    }
+
+    #[test]
+    fn shrinking_budget_batches_multiple_lru_evictions_and_preserves_recent_textures() {
+        let mut cache = TextureCache::new(32);
+        let first = cache.insert(texture(Color::RED, 2)).unwrap();
+        let second = cache.insert(texture(Color::BLUE, 2)).unwrap();
+        let third = cache.insert(texture(Color::GREEN, 2)).unwrap();
+        let fourth = cache.insert(texture(Color::WHITE, 2)).unwrap();
+
+        // Refresh the first and third entries; second and fourth are oldest.
+        assert!(cache.get(first).is_some());
+        assert!(cache.get(third).is_some());
+        cache.set_budget_bytes(16).unwrap();
+
+        assert!(cache.peek(first).is_some());
+        assert!(cache.peek(second).is_none());
+        assert!(cache.peek(third).is_some());
+        assert!(cache.peek(fourth).is_none());
+        assert_eq!(cache.stats().used_bytes, 16);
+        assert_eq!(cache.stats().evictions, 2);
     }
 
     #[test]
@@ -396,6 +623,43 @@ mod tests {
         cache.clear();
         assert!(cache.is_empty());
         assert_eq!(cache.stats().used_bytes, 0);
+    }
+
+    #[test]
+    fn storage_shrink_preserves_entries_handles_and_cache_metrics() {
+        let mut cache = TextureCache::try_with_capacity(256, 64).unwrap();
+        let first = cache.insert(texture(Color::RED, 2)).unwrap();
+        let second = cache.insert(texture(Color::BLUE, 3)).unwrap();
+        assert!(cache.get(first).is_some());
+        let before_stats = cache.stats();
+        let before_bytes = cache.allocated_bytes();
+        let released = cache.shrink_storage();
+        assert!(released > 0);
+        assert!(cache.allocated_bytes() < before_bytes);
+        assert_eq!(cache.peek(first).unwrap().pixels(), &[Color::RED; 2]);
+        assert_eq!(cache.peek(second).unwrap().pixels(), &[Color::BLUE; 3]);
+        assert_eq!(cache.stats(), before_stats);
+    }
+
+    #[test]
+    fn clear_and_release_storage_keeps_handle_sequence_and_counters() {
+        let mut cache = TextureCache::try_with_capacity(256, 32).unwrap();
+        let first = cache.insert(texture(Color::RED, 2)).unwrap();
+        assert!(cache.get(first).is_some());
+        let before_stats = cache.stats();
+        assert!(cache.allocated_bytes() > cache.stats().used_bytes);
+        let released = cache.clear_and_release_storage();
+        assert!(released > 0);
+        assert!(cache.is_empty());
+        assert_eq!(cache.stats().used_bytes, 0);
+        assert_eq!(cache.stats().hits, before_stats.hits);
+        assert_eq!(cache.stats().evictions, before_stats.evictions);
+        let next = cache.insert(texture(Color::GREEN, 1)).unwrap();
+        assert!(next.id() > first.id());
+        assert_eq!(
+            cache.peek(next).unwrap().get_pixel(0, 0),
+            Some(Color::GREEN)
+        );
     }
 
     #[test]
@@ -483,6 +747,86 @@ mod tests {
         assert!(cache.peek(second).is_none());
         assert!(cache.peek(third).is_some());
         assert_eq!(cache.stats().evictions, 1);
+    }
+
+    #[test]
+    fn resetting_stats_preserves_entries_and_memory_accounting() {
+        let mut cache = TextureCache::new(16);
+        let handle = cache.insert(texture(Color::RED, 2)).unwrap();
+        assert!(cache.get(handle).is_some());
+        assert!(cache.get(TextureHandle(999)).is_none());
+        cache.insert(texture(Color::BLUE, 2)).unwrap();
+        cache.insert(texture(Color::GREEN, 2)).unwrap();
+        assert_eq!(cache.stats().evictions, 1);
+
+        cache.reset_stats();
+
+        let stats = cache.stats();
+        assert_eq!(stats.entries, 2);
+        assert_eq!(stats.used_bytes, 16);
+        assert_eq!(stats.budget_bytes, 16);
+        assert_eq!(stats.hits, 0);
+        assert_eq!(stats.misses, 0);
+        assert_eq!(stats.evictions, 0);
+        assert!(cache.peek(handle).is_none());
+    }
+
+    #[test]
+    fn mixed_cache_churn_preserves_memory_lru_and_handle_invariants() {
+        let mut cache = TextureCache::new(256);
+        let mut handles = Vec::new();
+
+        for step in 0..4_096_u64 {
+            match step % 8 {
+                0 | 1 => {
+                    let pixels = (step as usize % 8) + 1;
+                    if let Ok(handle) =
+                        cache.insert(texture(Color::rgba(step as u8, 40, 90, 255), pixels))
+                    {
+                        handles.push(handle);
+                    }
+                }
+                2 if !handles.is_empty() => {
+                    let handle = handles[step as usize % handles.len()];
+                    let _ = cache.get(handle);
+                }
+                3 if !handles.is_empty() => {
+                    let handle = handles[step as usize % handles.len()];
+                    let _ = cache.retain(handle);
+                }
+                4 if !handles.is_empty() => {
+                    let handle = handles[step as usize % handles.len()];
+                    let _ = cache.release(handle);
+                }
+                5 => {
+                    let budget = 64 + (step as usize % 13) * 16;
+                    let before = cache.stats();
+                    if cache.set_budget_bytes(budget).is_err() {
+                        assert_eq!(cache.stats(), before);
+                    }
+                }
+                6 if !handles.is_empty() => {
+                    let handle = handles[step as usize % handles.len()];
+                    let _ = cache.remove(handle);
+                }
+                _ if step % 64 == 7 => cache.clear(),
+                _ => {}
+            }
+
+            let stats = cache.stats();
+            let accounted_bytes = cache
+                .entries
+                .values()
+                .map(|entry| entry.bytes)
+                .fold(0usize, usize::saturating_add);
+            assert_eq!(stats.entries, cache.entries.len());
+            assert_eq!(stats.used_bytes, accounted_bytes);
+            assert!(stats.used_bytes <= stats.budget_bytes);
+            assert!(cache
+                .entries
+                .keys()
+                .all(|handle| handle.id() < cache.next_handle));
+        }
     }
 
     #[test]

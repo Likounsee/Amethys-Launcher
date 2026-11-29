@@ -2,7 +2,9 @@
 //!
 //! Text layout and glyph rasterization for application interfaces.
 //! Font fallback, glyph caching, kerning and basic combining-mark placement are
-//! supported. OpenType shaping is available through an explicit shaped-run API; automatic shaping in every text path remains a follow-up milestone.
+//! supported. The low-level framebuffer drawing functions retain a simple glyph-by-glyph
+//! path; the high-level display-list text API prepares OpenType-shaped, bidirectional
+//! fallback runs during recording so shaping is not repeated during frame replay.
 
 use crate::{
     rasterizer::blend_pixel, Color, Framebuffer, OpenTypeShaper, Point, Rect, ShapedText,
@@ -11,15 +13,201 @@ use crate::{
 use fontdue::Font;
 
 const MAX_CACHED_GLYPHS_PER_FONT: usize = 4096;
+/// Bounds retained bitmap memory independently of the number of glyph variants.
+const MAX_CACHED_GLYPH_BYTES_PER_FONT: usize = 16 * 1024 * 1024;
+
+/// Snapshot of the two raster caches owned by a font face.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GlyphCacheStats {
+    /// Number of retained character and shaped-glyph entries.
+    pub entries: usize,
+    /// Bitmap bytes currently retained by both caches.
+    pub used_bytes: usize,
+    /// Combined bitmap budget of both caches.
+    pub budget_bytes: usize,
+    /// Successful cache lookups.
+    pub hits: u64,
+    /// Lookups that required rasterization.
+    pub misses: u64,
+    /// Entries removed to keep either cache within its limits.
+    pub evictions: u64,
+}
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::sync::{Arc, Mutex};
 
 /// A loaded TrueType/OpenType font backed by the fontdue parser and rasterizer.
 pub struct FontFace {
     font: Font,
     shaper: OpenTypeShaper,
-    glyph_cache: Mutex<HashMap<(u32, char), Arc<CachedGlyph>>>,
-    indexed_glyph_cache: Mutex<HashMap<(u32, u16), Arc<CachedGlyph>>>,
+    glyph_cache: Mutex<GlyphCache<(u32, char)>>,
+    indexed_glyph_cache: Mutex<GlyphCache<(u32, u16)>>,
+}
+
+#[derive(Debug)]
+struct GlyphCacheEntry {
+    glyph: Arc<CachedGlyph>,
+    bytes: usize,
+    last_used: u64,
+}
+
+/// Small, bounded LRU used by both character and shaped-glyph raster caches.
+///
+/// Recency uses wrapping arithmetic. Because the cache is bounded, an entry
+/// cannot remain resident for anything close to half the u64 clock range, so
+/// wrapping subtraction preserves the ordering of all live entries.
+#[derive(Debug)]
+struct GlyphCache<K> {
+    entries: HashMap<K, GlyphCacheEntry>,
+    clock: u64,
+    budget_bytes: usize,
+    used_bytes: usize,
+    hits: u64,
+    misses: u64,
+    evictions: u64,
+}
+
+impl<K: Eq + Hash + Clone> GlyphCache<K> {
+    fn with_budget(budget_bytes: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            clock: 0,
+            budget_bytes,
+            used_bytes: 0,
+            hits: 0,
+            misses: 0,
+            evictions: 0,
+        }
+    }
+
+    /// Advances recency while preserving ordering across the u64 boundary.
+    ///
+    /// The rebase is extremely rare (once per 2^64 cache operations). If its
+    /// temporary ordering buffer cannot be allocated, dropping cached glyphs
+    /// is preferable to allowing wrapped timestamps to corrupt LRU decisions.
+    fn tick(&mut self) -> u64 {
+        if self.clock == u64::MAX {
+            let mut ordered = Vec::new();
+            if ordered.try_reserve_exact(self.entries.len()).is_err() {
+                let removed = self.entries.len() as u64;
+                self.entries.clear();
+                self.used_bytes = 0;
+                self.evictions = self.evictions.saturating_add(removed);
+                self.clock = 0;
+            } else {
+                ordered.extend(
+                    self.entries
+                        .iter()
+                        .map(|(key, entry)| (entry.last_used, key.clone())),
+                );
+                ordered.sort_unstable_by_key(|(last_used, _)| *last_used);
+
+                for (index, (_, key)) in ordered.into_iter().enumerate() {
+                    if let Some(entry) = self.entries.get_mut(&key) {
+                        entry.last_used = index as u64 + 1;
+                    }
+                }
+                self.clock = self.entries.len() as u64;
+            }
+        }
+        self.clock += 1;
+        self.clock
+    }
+
+    fn get(&mut self, key: &K) -> Option<Arc<CachedGlyph>> {
+        let now = self.tick();
+        match self.entries.get_mut(key) {
+            Some(entry) => {
+                entry.last_used = now;
+                self.hits = self.hits.saturating_add(1);
+                Some(Arc::clone(&entry.glyph))
+            }
+            None => {
+                self.misses = self.misses.saturating_add(1);
+                None
+            }
+        }
+    }
+
+    fn insert(&mut self, key: K, glyph: Arc<CachedGlyph>) -> Arc<CachedGlyph> {
+        let now = self.tick();
+        if let Some(entry) = self.entries.get_mut(&key) {
+            entry.last_used = now;
+            return Arc::clone(&entry.glyph);
+        }
+
+        let bytes = glyph.bitmap.len();
+        // Keep oversized glyphs usable by the current draw, but do not retain
+        // them: one pathological font size must not defeat the cache budget.
+        if bytes > self.budget_bytes {
+            return glyph;
+        }
+
+        let needs_eviction = self.entries.len() >= MAX_CACHED_GLYPHS_PER_FONT
+            || self.used_bytes > self.budget_bytes - bytes;
+        // A cache is an optimization: if growing its hash table fails, keep
+        // the freshly rasterized glyph usable and leave retained entries intact.
+        // When eviction is already required, removing an entry creates the
+        // slot without growing the table.
+        if !needs_eviction && self.entries.try_reserve(1).is_err() {
+            return glyph;
+        }
+
+        while self.entries.len() >= MAX_CACHED_GLYPHS_PER_FONT
+            || self.used_bytes > self.budget_bytes - bytes
+        {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .max_by_key(|(_, entry)| now.wrapping_sub(entry.last_used))
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.used_bytes -= removed.bytes;
+                self.evictions = self.evictions.saturating_add(1);
+            }
+        }
+
+        self.entries.insert(
+            key,
+            GlyphCacheEntry {
+                glyph: Arc::clone(&glyph),
+                bytes,
+                last_used: now,
+            },
+        );
+        self.used_bytes += bytes;
+        glyph
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    fn stats(&self) -> GlyphCacheStats {
+        GlyphCacheStats {
+            entries: self.entries.len(),
+            used_bytes: self.used_bytes,
+            budget_bytes: self.budget_bytes,
+            hits: self.hits,
+            misses: self.misses,
+            evictions: self.evictions,
+        }
+    }
+
+    fn reset_stats(&mut self) {
+        self.hits = 0;
+        self.misses = 0;
+        self.evictions = 0;
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.used_bytes = 0;
+    }
 }
 
 #[derive(Debug)]
@@ -34,7 +222,23 @@ struct CachedGlyph {
 
 impl FontFace {
     /// Loads a font from in-memory TTF/OTF bytes.
+    ///
+    /// Each of the character and shaped-glyph raster caches receives the
+    /// default per-cache bitmap budget.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, &'static str> {
+        Self::from_bytes_with_glyph_cache_budget(bytes, MAX_CACHED_GLYPH_BYTES_PER_FONT)
+    }
+
+    /// Loads a font with a configurable bitmap budget for each glyph cache.
+    ///
+    /// The character cache and glyph-index cache are independent, so the
+    /// combined retained bitmap budget is at most twice `budget_bytes`.
+    /// A zero budget disables retention while still allowing glyphs to be
+    /// rasterized and used by the current draw operation.
+    pub fn from_bytes_with_glyph_cache_budget(
+        bytes: &[u8],
+        budget_bytes: usize,
+    ) -> Result<Self, &'static str> {
         let font = Font::from_bytes(bytes, fontdue::FontSettings::default())
             .map_err(|_| "invalid font data")?;
         let shaper =
@@ -42,8 +246,8 @@ impl FontFace {
         Ok(Self {
             font,
             shaper,
-            glyph_cache: Mutex::new(HashMap::new()),
-            indexed_glyph_cache: Mutex::new(HashMap::new()),
+            glyph_cache: Mutex::new(GlyphCache::with_budget(budget_bytes)),
+            indexed_glyph_cache: Mutex::new(GlyphCache::with_budget(budget_bytes)),
         })
     }
 
@@ -66,12 +270,12 @@ impl FontFace {
     fn glyph_index(&self, glyph_index: u16, pixel_size: f32) -> Arc<CachedGlyph> {
         let key = (pixel_size.to_bits(), glyph_index);
         {
-            let cache = self
+            let mut cache = self
                 .indexed_glyph_cache
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(glyph) = cache.get(&key) {
-                return Arc::clone(glyph);
+                return glyph;
             }
         }
 
@@ -90,14 +294,7 @@ impl FontFace {
             .indexed_glyph_cache
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(existing) = cache.get(&key) {
-            return Arc::clone(existing);
-        }
-        if cache.len() >= MAX_CACHED_GLYPHS_PER_FONT {
-            cache.clear();
-        }
-        cache.insert(key, Arc::clone(&glyph));
-        glyph
+        cache.insert(key, glyph)
     }
 
     /// Returns whether this face contains a glyph for the character.
@@ -121,9 +318,19 @@ impl FontFace {
     /// Returns the recommended baseline-to-baseline distance at this size.
     #[must_use]
     pub fn line_height(&self, pixel_size: f32) -> f32 {
+        if !pixel_size.is_finite() || pixel_size <= 0.0 {
+            return 0.0;
+        }
+
         self.font
             .horizontal_line_metrics(pixel_size)
-            .map_or(pixel_size.max(1.0), |metrics| metrics.new_line_size)
+            .map_or(pixel_size.max(1.0), |metrics| {
+                if metrics.new_line_size.is_finite() && metrics.new_line_size > 0.0 {
+                    metrics.new_line_size
+                } else {
+                    pixel_size.max(1.0)
+                }
+            })
     }
 
     /// Measures a UTF-8 string using advances and four-space tab stops.
@@ -132,20 +339,53 @@ impl FontFace {
         layout_metrics(self, text, pixel_size)
     }
 
-    /// Number of distinct character- and glyph-ID/size pairs retained by this font.
+    /// Returns a combined snapshot of the character and shaped-glyph raster caches.
     #[must_use]
-    pub fn cached_glyph_count(&self) -> usize {
-        let character_count = self
+    pub fn glyph_cache_stats(&self) -> GlyphCacheStats {
+        let character = self
             .glyph_cache
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len();
-        let indexed_count = self
+            .stats();
+        let indexed = self
             .indexed_glyph_cache
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len();
-        character_count + indexed_count
+            .stats();
+        GlyphCacheStats {
+            entries: character.entries.saturating_add(indexed.entries),
+            used_bytes: character.used_bytes.saturating_add(indexed.used_bytes),
+            budget_bytes: character.budget_bytes.saturating_add(indexed.budget_bytes),
+            hits: character.hits.saturating_add(indexed.hits),
+            misses: character.misses.saturating_add(indexed.misses),
+            evictions: character.evictions.saturating_add(indexed.evictions),
+        }
+    }
+
+    /// Number of distinct character- and glyph-ID/size pairs retained by this font.
+    #[must_use]
+    pub fn cached_glyph_count(&self) -> usize {
+        self.glyph_cache_stats().entries
+    }
+
+    /// Returns the bitmap bytes currently retained by both glyph caches.
+    ///
+    /// This excludes temporary glyph references held by active draw calls.
+    #[must_use]
+    pub fn cached_glyph_bytes(&self) -> usize {
+        self.glyph_cache_stats().used_bytes
+    }
+
+    /// Resets cache lookup and eviction counters without discarding glyphs.
+    pub fn reset_glyph_cache_stats(&self) {
+        self.glyph_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .reset_stats();
+        self.indexed_glyph_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .reset_stats();
     }
 
     /// Releases both character and shaped-glyph bitmaps. They are regenerated on demand.
@@ -163,12 +403,12 @@ impl FontFace {
     fn glyph(&self, character: char, pixel_size: f32) -> Arc<CachedGlyph> {
         let key = (pixel_size.to_bits(), character);
         {
-            let cache = self
+            let mut cache = self
                 .glyph_cache
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(glyph) = cache.get(&key) {
-                return Arc::clone(glyph);
+                return glyph;
             }
         }
 
@@ -187,15 +427,7 @@ impl FontFace {
             .glyph_cache
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(existing) = cache.get(&key) {
-            return Arc::clone(existing);
-        }
-        if cache.len() >= MAX_CACHED_GLYPHS_PER_FONT {
-            // Bound memory when applications animate font sizes or render arbitrary text.
-            cache.clear();
-        }
-        cache.insert(key, Arc::clone(&glyph));
-        glyph
+        cache.insert(key, glyph)
     }
 }
 
@@ -808,35 +1040,35 @@ fn fallback_face_for_cluster(
     cluster: &str,
     primary: &Arc<FontFace>,
 ) -> Arc<FontFace> {
-    let characters = cluster.chars().collect::<Vec<_>>();
-    let base = characters
-        .iter()
-        .copied()
+    let base = cluster
+        .chars()
         .find(|character| !is_combining_mark(*character) && !is_shaping_control(*character));
     // Shaping controls affect cluster presentation but are not independently
-    // rendered glyphs. All other scalars should be covered by one face.
-    let required = characters
-        .iter()
-        .copied()
-        .filter(|character| !is_shaping_control(*character))
-        .collect::<Vec<_>>();
+    // rendered glyphs. Check coverage directly to avoid allocating two
+    // temporary vectors for every grapheme cluster.
+    let covers_required = |face: &FontFace| {
+        cluster
+            .chars()
+            .filter(|character| !is_shaping_control(*character))
+            .all(|character| face.has_glyph(character))
+    };
     if let Some(base) = base {
         family
             .faces
             .iter()
-            .find(|face| required.iter().all(|character| face.has_glyph(*character)))
+            .find(|face| covers_required(face))
             .or_else(|| family.faces.iter().find(|face| face.has_glyph(base)))
             .cloned()
             .unwrap_or_else(|| Arc::clone(primary))
     } else {
         current_face
-            .filter(|face| required.iter().all(|character| face.has_glyph(*character)))
+            .filter(|face| covers_required(face))
             .cloned()
             .or_else(|| {
                 family
                     .faces
                     .iter()
-                    .find(|face| required.iter().all(|character| face.has_glyph(*character)))
+                    .find(|face| covers_required(face))
                     .cloned()
             })
             .or_else(|| current_face.cloned())
@@ -1987,6 +2219,9 @@ pub fn draw_text_shaped_transformed_clipped(
     {
         return TextMetrics::default();
     }
+    if transform == crate::Transform2D::IDENTITY {
+        return draw_text_shaped_clipped(target, font, shaped, baseline, pixel_size, color, clip);
+    }
     let Some(inverse) = transform.inverse() else {
         return TextMetrics::default();
     };
@@ -2418,6 +2653,9 @@ pub fn draw_text_transformed_clipped(
     if !pixel_size.is_finite() || pixel_size <= 0.0 || text.is_empty() || !transform.is_finite() {
         return TextMetrics::default();
     }
+    if transform == crate::Transform2D::IDENTITY {
+        return draw_text_clipped(target, font, text, baseline, pixel_size, color, clip);
+    }
     let Some(inverse) = transform.inverse() else {
         return TextMetrics::default();
     };
@@ -2670,6 +2908,11 @@ pub fn draw_text_box_transformed_clipped(
     {
         return TextMetrics::default();
     }
+    if transform == crate::Transform2D::IDENTITY {
+        return draw_text_box_clipped(
+            target, font, text, baseline, pixel_size, color, clip, options,
+        );
+    }
     let lines = layout_lines(font, text, pixel_size, options.max_width);
     let line_height = font.line_height(pixel_size) * options.line_spacing;
     let box_width = options.max_width.unwrap_or_else(|| {
@@ -2868,7 +3111,7 @@ fn layout_metrics(font: &FontFace, text: &str, pixel_size: f32) -> TextMetrics {
 
 #[cfg(test)]
 mod tests {
-    use super::{FontFace, MAX_CACHED_GLYPHS_PER_FONT};
+    use super::{FontFace, MAX_CACHED_GLYPHS_PER_FONT, MAX_CACHED_GLYPH_BYTES_PER_FONT};
 
     #[test]
     fn clearing_glyph_cache_releases_character_and_indexed_entries() {
@@ -2882,6 +3125,8 @@ mod tests {
         assert!(!character_glyph.bitmap.is_empty());
         assert!(!indexed_glyph.bitmap.is_empty());
         assert_eq!(font.cached_glyph_count(), 2);
+        assert_eq!(font.glyph_cache_stats().entries, 2);
+        assert_eq!(font.glyph_cache_stats().misses, 2);
 
         font.clear_glyph_cache();
         assert_eq!(font.cached_glyph_count(), 0);
@@ -2891,23 +3136,236 @@ mod tests {
     }
 
     #[test]
+    fn glyph_cache_enforces_byte_budget_and_releases_accounting_on_clear() {
+        use super::{CachedGlyph, GlyphCache};
+        use std::sync::Arc;
+
+        let mut cache = GlyphCache::<u8>::with_budget(8);
+        let glyph = |size| {
+            Arc::new(CachedGlyph {
+                xmin: 0,
+                ymin: 0,
+                width: size,
+                height: 1,
+                advance_width: size as f32,
+                bitmap: Arc::from(vec![255_u8; size]),
+            })
+        };
+
+        cache.insert(1, glyph(5));
+        cache.insert(2, glyph(5));
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache.stats().evictions, 1);
+        assert_eq!(cache.stats().used_bytes, 5);
+        assert_eq!(cache.used_bytes, 5);
+        assert!(cache.entries.contains_key(&2));
+        assert!(!cache.entries.contains_key(&1));
+
+        let oversized = glyph(9);
+        let returned = cache.insert(3, Arc::clone(&oversized));
+        assert!(Arc::ptr_eq(&returned, &oversized));
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache.used_bytes, 5);
+        assert!(!cache.entries.contains_key(&3));
+
+        cache.clear();
+        assert_eq!(cache.len(), 0);
+        assert_eq!(cache.used_bytes, 0);
+    }
+
+    #[test]
+    fn duplicate_cache_insert_keeps_one_bitmap_and_one_accounting_record() {
+        use super::{CachedGlyph, GlyphCache};
+        use std::sync::Arc;
+
+        let mut cache = GlyphCache::<u8>::with_budget(16);
+        let make_glyph = |value| {
+            Arc::new(CachedGlyph {
+                xmin: 0,
+                ymin: 0,
+                width: 2,
+                height: 2,
+                advance_width: 2.0,
+                bitmap: Arc::from([value; 4]),
+            })
+        };
+
+        let first = make_glyph(10);
+        let concurrent = make_glyph(20);
+        let retained = cache.insert(7, Arc::clone(&first));
+        let duplicate = cache.insert(7, Arc::clone(&concurrent));
+
+        assert!(Arc::ptr_eq(&retained, &first));
+        assert!(Arc::ptr_eq(&duplicate, &first));
+        assert_eq!(cache.entries.len(), 1);
+        assert_eq!(cache.used_bytes, 4);
+        assert_eq!(cache.stats().entries, 1);
+        assert_eq!(cache.stats().used_bytes, 4);
+    }
+
+    #[test]
+    fn configurable_glyph_cache_budget_can_disable_retention() {
+        let bytes = include_bytes!("../tests/fixtures/NotoSansHebrew[wdth,wght].ttf");
+        let font = FontFace::from_bytes_with_glyph_cache_budget(bytes, 0)
+            .expect("Hebrew font should load with a zero cache budget");
+        let glyph_index = font.font.lookup_glyph_index('ש');
+        assert_ne!(glyph_index, 0);
+
+        // Glyphs remain available to callers even when no bitmap may be retained.
+        assert!(!font.glyph('ש', 24.0).bitmap.is_empty());
+        assert!(!font.glyph_index(glyph_index, 24.0).bitmap.is_empty());
+        let stats = font.glyph_cache_stats();
+        assert_eq!(stats.entries, 0);
+        assert_eq!(stats.used_bytes, 0);
+        assert_eq!(stats.budget_bytes, 0);
+    }
+
+    #[test]
+    fn configurable_glyph_cache_budget_is_reported_and_enforced() {
+        let bytes = include_bytes!("../tests/fixtures/NotoSansHebrew[wdth,wght].ttf");
+        let font = FontFace::from_bytes_with_glyph_cache_budget(bytes, 64)
+            .expect("Hebrew font should load with a custom cache budget");
+        let glyph_index = font.font.lookup_glyph_index('ש');
+        assert_ne!(glyph_index, 0);
+
+        for character in ['ש', 'ל', 'ו', 'ם'] {
+            let _ = font.glyph(character, 48.0);
+        }
+        for size in [24.0, 32.0, 40.0, 48.0] {
+            let _ = font.glyph_index(glyph_index, size);
+        }
+
+        let stats = font.glyph_cache_stats();
+        assert_eq!(stats.budget_bytes, 128);
+        assert!(stats.used_bytes <= stats.budget_bytes);
+        assert!(stats.entries <= 8);
+    }
+
+    #[test]
+    fn glyph_cache_clock_rebases_without_changing_lru_eviction_order() {
+        use super::{CachedGlyph, GlyphCache};
+        use std::sync::Arc;
+
+        let mut cache = GlyphCache::<u8>::with_budget(3);
+        let glyph = || {
+            Arc::new(CachedGlyph {
+                xmin: 0,
+                ymin: 0,
+                width: 1,
+                height: 1,
+                advance_width: 1.0,
+                bitmap: Arc::from([255_u8]),
+            })
+        };
+
+        cache.insert(1, glyph());
+        cache.insert(2, glyph());
+        cache.insert(3, glyph());
+
+        // Arrange a non-insertion ordering and force the overflow path.
+        cache.entries.get_mut(&1).unwrap().last_used = 20;
+        cache.entries.get_mut(&2).unwrap().last_used = 10;
+        cache.entries.get_mut(&3).unwrap().last_used = 30;
+        cache.clock = u64::MAX;
+
+        assert!(cache.get(&1).is_some());
+        assert_eq!(cache.entries[&2].last_used, 1);
+        assert_eq!(cache.entries[&3].last_used, 3);
+        assert_eq!(cache.entries[&1].last_used, 4);
+
+        cache.insert(4, glyph());
+        assert!(!cache.entries.contains_key(&2));
+        assert!(cache.entries.contains_key(&1));
+        assert!(cache.entries.contains_key(&3));
+        assert!(cache.entries.contains_key(&4));
+        assert_eq!(cache.used_bytes, 3);
+        assert_eq!(cache.stats().evictions, 1);
+    }
+
+    #[test]
+    fn line_height_rejects_non_finite_and_non_positive_sizes() {
+        let bytes = include_bytes!("../tests/fixtures/NotoSansHebrew[wdth,wght].ttf");
+        let font = FontFace::from_bytes(bytes).expect("Hebrew font should load");
+
+        for invalid_size in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(
+                font.line_height(invalid_size),
+                0.0,
+                "invalid pixel size {invalid_size:?} should not reach the font backend"
+            );
+        }
+
+        for valid_size in [1.0, 12.0, 24.0, 128.0] {
+            let height = font.line_height(valid_size);
+            assert!(
+                height.is_finite() && height > 0.0,
+                "valid pixel size {valid_size} should produce a positive finite line height"
+            );
+        }
+    }
+
+    #[test]
     fn glyph_caches_remain_bounded_after_many_distinct_entries() {
         let bytes = include_bytes!("../tests/fixtures/NotoSansHebrew[wdth,wght].ttf");
         let font = FontFace::from_bytes(bytes).expect("Hebrew font should load");
 
-        for codepoint in 0x1000..(0x1000 + MAX_CACHED_GLYPHS_PER_FONT as u32 + 1) {
+        let first_character = char::from_u32(0x1000).expect("test codepoint should be valid");
+        let second_character = char::from_u32(0x1001).expect("test codepoint should be valid");
+        for codepoint in 0x1000..(0x1000 + MAX_CACHED_GLYPHS_PER_FONT as u32) {
             let character = char::from_u32(codepoint).expect("test codepoint should be valid");
             let _ = font.glyph(character, 1.0);
         }
-        assert_eq!(font.glyph_cache.lock().unwrap().len(), 1);
+        // A hit refreshes recency: the first entry must survive the next insert,
+        // while the untouched second entry is evicted instead of clearing the cache.
+        let _ = font.glyph(first_character, 1.0);
+        let newest_character = char::from_u32(0x1000 + MAX_CACHED_GLYPHS_PER_FONT as u32)
+            .expect("newest test codepoint should be valid");
+        let _ = font.glyph(newest_character, 1.0);
+        {
+            let cache = font.glyph_cache.lock().unwrap();
+            assert_eq!(cache.len(), MAX_CACHED_GLYPHS_PER_FONT);
+            assert!(cache
+                .entries
+                .contains_key(&(1.0_f32.to_bits(), first_character)));
+            assert!(!cache
+                .entries
+                .contains_key(&(1.0_f32.to_bits(), second_character)));
+            assert!(cache
+                .entries
+                .contains_key(&(1.0_f32.to_bits(), newest_character)));
+        }
 
         let valid_glyph_index = font.font.lookup_glyph_index('ש');
         assert_ne!(valid_glyph_index, 0);
-        for size in 1..=MAX_CACHED_GLYPHS_PER_FONT + 1 {
-            let _ = font.glyph_index(valid_glyph_index, size as f32);
+        for index in 0..MAX_CACHED_GLYPHS_PER_FONT {
+            let pixel_size = 1.0 + index as f32 / MAX_CACHED_GLYPHS_PER_FONT as f32;
+            let _ = font.glyph_index(valid_glyph_index, pixel_size);
         }
-        assert_eq!(font.indexed_glyph_cache.lock().unwrap().len(), 1);
-        assert_eq!(font.cached_glyph_count(), 2);
+        let first_size = 1.0_f32;
+        let second_size = 1.0 + 1.0 / MAX_CACHED_GLYPHS_PER_FONT as f32;
+        let _ = font.glyph_index(valid_glyph_index, first_size);
+        let newest_size = 2.0;
+        let _ = font.glyph_index(valid_glyph_index, newest_size);
+        {
+            let cache = font.indexed_glyph_cache.lock().unwrap();
+            assert_eq!(cache.len(), MAX_CACHED_GLYPHS_PER_FONT);
+            assert!(cache
+                .entries
+                .contains_key(&(first_size.to_bits(), valid_glyph_index)));
+            assert!(!cache
+                .entries
+                .contains_key(&(second_size.to_bits(), valid_glyph_index)));
+            assert!(cache
+                .entries
+                .contains_key(&(newest_size.to_bits(), valid_glyph_index)));
+        }
+        assert_eq!(font.cached_glyph_count(), MAX_CACHED_GLYPHS_PER_FONT * 2);
+        assert!(
+            font.cached_glyph_bytes() <= 2 * MAX_CACHED_GLYPH_BYTES_PER_FONT,
+            "character and indexed glyph caches must respect their independent byte budgets"
+        );
+        font.clear_glyph_cache();
+        assert_eq!(font.cached_glyph_bytes(), 0);
     }
 
     #[test]
@@ -2922,6 +3380,7 @@ mod tests {
 
         for indexed in [false, true] {
             font.clear_glyph_cache();
+            font.reset_glyph_cache_stats();
             let workers = 8;
             let barrier = Arc::new(Barrier::new(workers));
             let handles = (0..workers)
@@ -2949,7 +3408,36 @@ mod tests {
                 "concurrent misses should return the single cached glyph allocation"
             );
             assert_eq!(font.cached_glyph_count(), 1);
+            let stats = font.glyph_cache_stats();
+            // Threads that arrive after the first insertion are legitimate
+            // cache hits; scheduling does not guarantee eight simultaneous misses.
+            assert!((1..=workers as u64).contains(&stats.misses));
+            assert_eq!(stats.hits + stats.misses, workers as u64);
         }
+    }
+
+    #[test]
+    fn glyph_cache_stats_reset_without_discarding_cached_bitmaps() {
+        let bytes = include_bytes!("../tests/fixtures/NotoSansHebrew[wdth,wght].ttf");
+        let font = FontFace::from_bytes(bytes).expect("Hebrew font should load");
+        let _ = font.glyph('ש', 18.0);
+        let _ = font.glyph('ש', 18.0);
+        let before = font.glyph_cache_stats();
+        assert_eq!(before.entries, 1);
+        assert_eq!(before.misses, 1);
+        assert_eq!(before.hits, 1);
+        assert!(before.budget_bytes >= before.used_bytes);
+
+        font.reset_glyph_cache_stats();
+        let reset = font.glyph_cache_stats();
+        assert_eq!(reset.entries, before.entries);
+        assert_eq!(reset.used_bytes, before.used_bytes);
+        assert_eq!(reset.hits, 0);
+        assert_eq!(reset.misses, 0);
+        assert_eq!(reset.evictions, 0);
+
+        let _ = font.glyph('ש', 18.0);
+        assert_eq!(font.glyph_cache_stats().hits, 1);
     }
 
     #[test]
@@ -3142,6 +3630,189 @@ mod tests {
             let x = index % target.width() as usize;
             (40..112).contains(&x) || *pixel == crate::Color::BLACK
         }));
+    }
+
+    #[test]
+    fn licensed_noto_hebrew_rasterization_is_deterministic_across_cache_clears() {
+        let bytes = include_bytes!("../tests/fixtures/NotoSansHebrew[wdth,wght].ttf");
+        let font = FontFace::from_bytes(bytes).expect("Noto Sans Hebrew should load");
+        let shaped = font
+            .shape_text_with_direction("שלום", 28.0, crate::TextDirection::RightToLeft)
+            .expect("Hebrew run should shape");
+        let clip = crate::Rect::new(24, 4, 88, 56);
+        let baseline = crate::Point::new(48, 44);
+
+        let mut cold_target =
+            crate::Framebuffer::new(144, 64, crate::Color::BLACK).expect("framebuffer");
+        super::draw_text_shaped_clipped(
+            &mut cold_target,
+            &font,
+            &shaped,
+            baseline,
+            28.0,
+            crate::Color::WHITE,
+            clip,
+        );
+
+        font.clear_glyph_cache();
+
+        let mut warm_target =
+            crate::Framebuffer::new(144, 64, crate::Color::BLACK).expect("framebuffer");
+        super::draw_text_shaped_clipped(
+            &mut warm_target,
+            &font,
+            &shaped,
+            baseline,
+            28.0,
+            crate::Color::WHITE,
+            clip,
+        );
+
+        assert_eq!(
+            cold_target.pixels(),
+            warm_target.pixels(),
+            "glyph cache state must not change rendered text pixels"
+        );
+        assert!(
+            cold_target
+                .pixels()
+                .iter()
+                .any(|pixel| *pixel != crate::Color::BLACK),
+            "the licensed fixture must produce visible glyph coverage"
+        );
+        assert!(cold_target
+            .pixels()
+            .iter()
+            .enumerate()
+            .all(|(index, pixel)| {
+                let x = index % cold_target.width() as usize;
+                let y = index / cold_target.width() as usize;
+                (24..112).contains(&x) && (4..60).contains(&y) || *pixel == crate::Color::BLACK
+            }));
+    }
+
+    #[test]
+    fn shaped_text_clipping_and_affine_rasterization_match_pixel_references() {
+        let bytes = include_bytes!("../tests/fixtures/NotoSansHebrew[wdth,wght].ttf");
+        let font = FontFace::from_bytes(bytes).expect("Hebrew font should load");
+        let shaped = font
+            .shape_text_with_direction("שלום", 28.0, crate::TextDirection::RightToLeft)
+            .expect("Hebrew run should shape");
+
+        let background = crate::Color::rgba(18, 27, 36, 91);
+        let color = crate::Color::rgba(245, 180, 40, 192);
+        let clip = crate::Rect::new(18, 6, 84, 50);
+        let baseline = crate::Point::new(42, 46);
+
+        let mut clipped = crate::Framebuffer::new(128, 64, background).expect("framebuffer");
+        super::draw_text_shaped_clipped(&mut clipped, &font, &shaped, baseline, 28.0, color, clip);
+
+        let mut unclipped =
+            crate::Framebuffer::new(128, 64, background).expect("reference framebuffer");
+        super::draw_text_shaped_clipped(
+            &mut unclipped,
+            &font,
+            &shaped,
+            baseline,
+            28.0,
+            color,
+            crate::Rect::new(0, 0, 128, 64),
+        );
+        assert!(clipped.pixels().iter().enumerate().all(|(index, pixel)| {
+            let x = index % clipped.width() as usize;
+            let y = index / clipped.width() as usize;
+            if (18..102).contains(&x) && (6..56).contains(&y) {
+                *pixel == unclipped.pixels()[index]
+            } else {
+                *pixel == background
+            }
+        }));
+
+        let mut transformed = crate::Framebuffer::new(128, 64, background).expect("framebuffer");
+        let transform =
+            crate::Transform2D::translation(7.0, -3.0).then(crate::Transform2D::rotation(0.11));
+        super::draw_text_shaped_transformed_clipped(
+            &mut transformed,
+            &font,
+            &shaped,
+            baseline,
+            28.0,
+            color,
+            clip,
+            transform,
+        );
+
+        let mut transformed_reference =
+            crate::Framebuffer::new(128, 64, background).expect("reference framebuffer");
+        super::draw_text_shaped_transformed_clipped(
+            &mut transformed_reference,
+            &font,
+            &shaped,
+            baseline,
+            28.0,
+            color,
+            crate::Rect::new(0, 0, 128, 64),
+            transform,
+        );
+        assert!(transformed
+            .pixels()
+            .iter()
+            .enumerate()
+            .all(|(index, pixel)| {
+                let x = index % transformed.width() as usize;
+                let y = index / transformed.width() as usize;
+                if (18..102).contains(&x) && (6..56).contains(&y) {
+                    *pixel == transformed_reference.pixels()[index]
+                } else {
+                    *pixel == background
+                }
+            }));
+
+        assert!(
+            clipped.pixels().iter().any(|pixel| *pixel != background),
+            "clipped shaped text must produce visible pixels"
+        );
+        assert!(
+            transformed
+                .pixels()
+                .iter()
+                .any(|pixel| *pixel != background),
+            "transformed shaped text must produce visible pixels"
+        );
+    }
+
+    #[test]
+    fn transformed_shaped_text_identity_matches_untransformed_pixels_exactly() {
+        let bytes = include_bytes!("../tests/fixtures/NotoSansHebrew[wdth,wght].ttf");
+        let font = FontFace::from_bytes(bytes).expect("Hebrew font should load");
+        let shaped = font
+            .shape_text_with_direction("שלום", 26.0, crate::TextDirection::RightToLeft)
+            .expect("Hebrew run should shape");
+        let clip = crate::Rect::new(10, 4, 100, 56);
+        let baseline = crate::Point::new(36, 44);
+        let color = crate::Color::rgba(90, 190, 245, 173);
+        let background = crate::Color::rgba(12, 20, 28, 91);
+
+        let mut direct = crate::Framebuffer::new(128, 64, background).expect("framebuffer");
+        let mut identity = crate::Framebuffer::new(128, 64, background).expect("framebuffer");
+        super::draw_text_shaped_clipped(&mut direct, &font, &shaped, baseline, 26.0, color, clip);
+        super::draw_text_shaped_transformed_clipped(
+            &mut identity,
+            &font,
+            &shaped,
+            baseline,
+            26.0,
+            color,
+            clip,
+            crate::Transform2D::IDENTITY,
+        );
+
+        assert_eq!(
+            identity.pixels(),
+            direct.pixels(),
+            "identity affine transform must preserve every text pixel and alpha value"
+        );
+        assert!(direct.pixels().iter().any(|pixel| *pixel != background));
     }
 
     #[test]

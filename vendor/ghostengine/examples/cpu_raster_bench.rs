@@ -4,16 +4,18 @@ use std::time::{Duration, Instant};
 
 use ghostengine::{
     blend_rect, blend_rect_with_options, compose_layers_auto, compose_layers_parallel_with_threads,
-    draw_atlas_region_clipped, draw_mipmapped_texture_clipped, draw_text,
+    draw_atlas_region_clipped, draw_atlas_region_clipped_with_scratch,
+    draw_mipmapped_texture_clipped, draw_mipmapped_texture_clipped_with_options, draw_text,
     draw_texture_clipped_auto, draw_texture_clipped_parallel_with_threads,
-    draw_texture_clipped_with_options,
-    draw_texture_clipped_with_scratch, draw_texture_nine_slice_clipped,
-    draw_texture_transformed_clipped_parallel_with_threads, fill_path_even_odd,
-    fill_path_even_odd_aa, fill_path_non_zero, fill_polygon_aa, stroke_path, stroke_path_aa,
-    stroke_path_aa_parallel_with_threads, Color, FontFace, Framebuffer, Gradient, GradientStop,
-    Layer, MipmapChain, NineSliceMargins, Path, Point, RasterizerScratch, Rect, StrokeStyle,
+    draw_texture_clipped_with_options, draw_texture_clipped_with_scratch,
+    draw_texture_nine_slice_clipped, draw_texture_transformed_clipped_parallel_with_threads,
+    fill_path_even_odd, fill_path_even_odd_aa, fill_path_non_zero, fill_polygon_aa,
+    fill_rounded_rect_aa, fill_rounded_rect_aa_parallel, stroke_path, stroke_path_aa,
+    stroke_path_aa_parallel_with_threads, Color, DisplayList, DisplayListRenderer, FontFace,
+    Framebuffer, Gradient, GradientStop, Layer, MipmapChain, NineSliceMargins, Path,
+    PathGeometryCache, Point, RasterizerScratch, Rect, RenderOptions, StrokeScratch, StrokeStyle,
     Texture, TextureAtlasBuilder, TextureCache, TextureDrawScratch, TextureFilter, Transform2D,
-    RenderOptions, UiTheme, Vector, WidgetState,
+    UiTheme, Vector, WidgetState,
 };
 
 const WIDTH: u32 = 1920;
@@ -136,6 +138,7 @@ fn main() {
         Point::new(194 * SCALE, 96 * SCALE),
     ];
     let mut polygon_scratch = RasterizerScratch::default();
+    let mut stroke_scratch = StrokeScratch::default();
 
     let mut path = Path::new();
     path.move_to(Vector::new(80.0 * SCALE_F32, 140.0 * SCALE_F32))
@@ -151,6 +154,43 @@ fn main() {
         )
         .line_to(Vector::new(80.0 * SCALE_F32, 140.0 * SCALE_F32))
         .close();
+
+    let mut stroke_display_list = DisplayList::new();
+    stroke_display_list
+        .stroke_path(
+            path.clone(),
+            Transform2D::IDENTITY,
+            StrokeStyle::new(7.0 * SCALE_F32),
+            Color::rgba(90, 220, 130, 230),
+            0.35 * SCALE_F32,
+        )
+        .expect("display-list stroke should be valid");
+    stroke_display_list
+        .stroke_path_aa(
+            path.clone(),
+            Transform2D::IDENTITY,
+            StrokeStyle::new(3.0 * SCALE_F32),
+            Color::rgba(245, 130, 45, 210),
+            0.35 * SCALE_F32,
+        )
+        .expect("display-list antialiased stroke should be valid");
+    let mut fill_display_list = DisplayList::new();
+    fill_display_list
+        .fill_path_aa(
+            path.clone(),
+            Transform2D::rotation(0.08).then(Transform2D::translation(320.0, 120.0)),
+            Color::rgba(245, 130, 45, 210),
+            0.35 * SCALE_F32,
+        )
+        .expect("display-list fill should be valid");
+    let mut display_list_renderer = DisplayListRenderer::new();
+
+    let mut path_geometry_cache = PathGeometryCache::new(128);
+    path_geometry_cache
+        .get_or_flatten(1, &path, 0.25)
+        .expect("benchmark path should flatten");
+    let mut path_cache_churn = PathGeometryCache::new(64);
+    let mut path_cache_churn_key = 0_u64;
 
     let gradient = Gradient::new(vec![
         GradientStop {
@@ -201,6 +241,7 @@ fn main() {
         .iter()
         .find(|region| region.id == 1)
         .expect("benchmark atlas region should exist");
+    let mut atlas_draw_scratch = TextureDrawScratch::default();
     let atlas_object = {
         let mut builder = TextureAtlasBuilder::new(512, 256, 2);
         builder
@@ -323,6 +364,10 @@ fn main() {
     layer_group.set_opacity(235);
     let mut layer_group_scratch = ghostengine::LayerGroupScratch::with_capacity(3);
     layer_group_scratch.reserve_surfaces(1);
+    let cached_layer_groups = [(1_u64, &layer_group)];
+    let mut layer_group_cache = ghostengine::LayerGroupCache::default();
+    let mut cached_layer_group_scratch = ghostengine::LayerGroupScratch::with_capacity(3);
+    cached_layer_group_scratch.reserve_surfaces(1);
 
     println!("GhostEngine — benchmark global CPU");
     println!("Resolution: {WIDTH}x{HEIGHT} (scene scaled 4x from 480x270)");
@@ -399,32 +444,40 @@ fn main() {
                 raster_threads,
             );
         }),
-        measure("Rectangle fill (configured options)", iterations, |target| {
-            ghostengine::rasterizer::fill_rect_with_options(
-                target,
-                Rect::new(
-                    24 * SCALE_U32,
-                    24 * SCALE_U32,
-                    420 * SCALE_U32,
-                    220 * SCALE_U32,
-                ),
-                Color::rgb(45, 130, 220),
-                RenderOptions::new(),
-            );
-        }),
-        measure("Rectangle alpha blend (configured options)", iterations, |target| {
-            blend_rect_with_options(
-                target,
-                Rect::new(
-                    24 * SCALE_U32,
-                    24 * SCALE_U32,
-                    420 * SCALE_U32,
-                    220 * SCALE_U32,
-                ),
-                Color::rgba(220, 90, 55, 150),
-                RenderOptions::new(),
-            );
-        }),
+        measure(
+            "Rectangle fill (configured options)",
+            iterations,
+            |target| {
+                ghostengine::rasterizer::fill_rect_with_options(
+                    target,
+                    Rect::new(
+                        24 * SCALE_U32,
+                        24 * SCALE_U32,
+                        420 * SCALE_U32,
+                        220 * SCALE_U32,
+                    ),
+                    Color::rgb(45, 130, 220),
+                    RenderOptions::new(),
+                );
+            },
+        ),
+        measure(
+            "Rectangle alpha blend (configured options)",
+            iterations,
+            |target| {
+                blend_rect_with_options(
+                    target,
+                    Rect::new(
+                        24 * SCALE_U32,
+                        24 * SCALE_U32,
+                        420 * SCALE_U32,
+                        220 * SCALE_U32,
+                    ),
+                    Color::rgba(220, 90, 55, 150),
+                    RenderOptions::new(),
+                );
+            },
+        ),
         measure("Rectangle alpha blend (parallel)", iterations, |target| {
             ghostengine::rasterizer::blend_rect_parallel(
                 target,
@@ -474,6 +527,39 @@ fn main() {
                 &mut polygon_scratch,
             );
         }),
+        measure("Polygon fill AA (parallel)", iterations, |target| {
+            ghostengine::rasterizer::fill_polygon_aa_parallel_with_threads(
+                target,
+                &polygon,
+                Color::rgba(40, 170, 245, 210),
+                raster_threads,
+            );
+        }),
+        measure(
+            "Polygon fill AA (parallel, reused scratch)",
+            iterations,
+            |target| {
+                ghostengine::rasterizer::fill_polygon_aa_parallel_with_scratch(
+                    target,
+                    &polygon,
+                    Color::rgba(40, 170, 245, 210),
+                    raster_threads,
+                    &mut polygon_scratch,
+                );
+            },
+        ),
+        measure(
+            "Polygon fill AA (parallel, automatic scratch)",
+            iterations,
+            |target| {
+                ghostengine::fill_polygon_aa_parallel_auto_with_scratch(
+                    target,
+                    &polygon,
+                    Color::rgba(40, 170, 245, 210),
+                    &mut polygon_scratch,
+                );
+            },
+        ),
         measure("Ellipse fill AA", iterations, |target| {
             ghostengine::rasterizer::fill_ellipse_aa(
                 target,
@@ -541,6 +627,36 @@ fn main() {
             )
             .expect("benchmark stroke should be valid");
         }),
+        measure(
+            "Vector path stroke AA (reused scratch)",
+            iterations,
+            |target| {
+                ghostengine::stroke_path_aa_with_scratch(
+                    target,
+                    &path,
+                    Transform2D::IDENTITY,
+                    StrokeStyle::new(7.0 * SCALE_F32),
+                    Color::rgba(90, 220, 130, 230),
+                    0.35 * SCALE_F32,
+                    &mut stroke_scratch,
+                )
+                .expect("scratch-backed benchmark stroke should be valid");
+            },
+        ),
+        measure(
+            "Display-list vector fill (prepared geometry)",
+            iterations,
+            |target| {
+                display_list_renderer.replay(&fill_display_list, target);
+            },
+        ),
+        measure(
+            "Display-list strokes (persistent renderer)",
+            iterations,
+            |target| {
+                display_list_renderer.replay(&stroke_display_list, target);
+            },
+        ),
         measure("Vector path stroke AA (parallel)", iterations, |target| {
             stroke_path_aa_parallel_with_threads(
                 target,
@@ -637,6 +753,26 @@ fn main() {
                 Rect::new(0, 0, WIDTH, HEIGHT),
             );
         }),
+        measure(
+            "Texture atlas region bilinear reused scratch",
+            iterations,
+            |target| {
+                draw_atlas_region_clipped_with_scratch(
+                    target,
+                    &texture_atlas,
+                    atlas_region,
+                    Rect::new(
+                        80 * SCALE_U32,
+                        35 * SCALE_U32,
+                        320 * SCALE_U32,
+                        200 * SCALE_U32,
+                    ),
+                    TextureFilter::Bilinear,
+                    Rect::new(0, 0, WIDTH, HEIGHT),
+                    &mut atlas_draw_scratch,
+                );
+            },
+        ),
         measure("Texture atlas ID lookup + draw", iterations, |target| {
             black_box(atlas_object.draw_region(
                 target,
@@ -665,6 +801,21 @@ fn main() {
                 NineSliceMargins::new(16, 16, 16, 16),
                 TextureFilter::Bilinear,
                 Rect::new(0, 0, WIDTH, HEIGHT),
+            );
+        }),
+        measure("Path geometry cache hit", iterations, |_target| {
+            black_box(
+                path_geometry_cache
+                    .get_or_flatten(1, &path, 0.25)
+                    .expect("cached benchmark path should remain valid"),
+            );
+        }),
+        measure("Path geometry cache bounded churn", iterations, |_target| {
+            path_cache_churn_key = path_cache_churn_key.wrapping_add(1);
+            black_box(
+                path_cache_churn
+                    .get_or_flatten(path_cache_churn_key, &path, 0.25)
+                    .expect("churn benchmark path should remain valid"),
             );
         }),
         measure("Texture cache handle lookup", iterations, |_target| {
@@ -718,6 +869,46 @@ fn main() {
                 Rect::new(0, 0, WIDTH, HEIGHT),
             );
         }),
+        measure(
+            "Mipmap 4K -> 1440x810 trilinear (serial)",
+            full_hd_iterations,
+            |target| {
+                draw_mipmapped_texture_clipped_with_options(
+                    target,
+                    &full_hd_mipmaps,
+                    Rect::new(0, 0, WIDTH * 3 / 4, HEIGHT * 3 / 4),
+                    Rect::new(0, 0, WIDTH, HEIGHT),
+                    RenderOptions::serial(),
+                );
+            },
+        ),
+        measure(
+            "Mipmap 4K -> 1440x810 trilinear (2 workers)",
+            full_hd_iterations,
+            |target| {
+                draw_mipmapped_texture_clipped_with_options(
+                    target,
+                    &full_hd_mipmaps,
+                    Rect::new(0, 0, WIDTH * 3 / 4, HEIGHT * 3 / 4),
+                    Rect::new(0, 0, WIDTH, HEIGHT),
+                    RenderOptions::new()
+                        .with_max_threads(2)
+                        .with_parallel_threshold(0),
+                );
+            },
+        ),
+        measure(
+            "Mipmap 4K -> 1440x810 trilinear (automatic)",
+            full_hd_iterations,
+            |target| {
+                draw_mipmapped_texture_clipped(
+                    target,
+                    &full_hd_mipmaps,
+                    Rect::new(0, 0, WIDTH * 3 / 4, HEIGHT * 3 / 4),
+                    Rect::new(0, 0, WIDTH, HEIGHT),
+                );
+            },
+        ),
         measure("Texture bilinear (parallel)", iterations, |target| {
             draw_texture_clipped_parallel_with_threads(
                 target,
@@ -733,21 +924,25 @@ fn main() {
                 raster_threads,
             );
         }),
-        measure("Texture bilinear (configured options)", iterations, |target| {
-            draw_texture_clipped_with_options(
-                target,
-                &texture,
-                Rect::new(
-                    80 * SCALE_U32,
-                    35 * SCALE_U32,
-                    320 * SCALE_U32,
-                    200 * SCALE_U32,
-                ),
-                TextureFilter::Bilinear,
-                Rect::new(0, 0, WIDTH, HEIGHT),
-                RenderOptions::new(),
-            );
-        }),
+        measure(
+            "Texture bilinear (configured options)",
+            iterations,
+            |target| {
+                draw_texture_clipped_with_options(
+                    target,
+                    &texture,
+                    Rect::new(
+                        80 * SCALE_U32,
+                        35 * SCALE_U32,
+                        320 * SCALE_U32,
+                        200 * SCALE_U32,
+                    ),
+                    TextureFilter::Bilinear,
+                    Rect::new(0, 0, WIDTH, HEIGHT),
+                    RenderOptions::new(),
+                );
+            },
+        ),
         measure("Texture bilinear (auto)", iterations, |target| {
             draw_texture_clipped_auto(
                 target,
@@ -803,6 +998,35 @@ fn main() {
                 .expect("group benchmark composition should succeed");
             },
         ),
+        measure(
+            "Nested layer groups (persistent cache)",
+            iterations,
+            |target| {
+                ghostengine::compose_layer_groups_cached(
+                    target,
+                    &cached_layer_groups,
+                    &mut layer_group_cache,
+                    &mut cached_layer_group_scratch,
+                )
+                .expect("cached group benchmark composition should succeed");
+            },
+        ),
+        measure(
+            "Nested layer groups (persistent cache, partial dirty)",
+            iterations,
+            |target| {
+                layer_group_cache
+                    .try_mark_dirty(1, Rect::new(0, 0, 160, 90))
+                    .expect("cached group damage update should succeed");
+                ghostengine::compose_layer_groups_cached(
+                    target,
+                    &cached_layer_groups,
+                    &mut layer_group_cache,
+                    &mut cached_layer_group_scratch,
+                )
+                .expect("partially dirty cached group composition should succeed");
+            },
+        ),
         measure("Transformed layer (nearest)", iterations, |target| {
             ghostengine::compose_layers(target, &nearest_layers);
         }),
@@ -832,6 +1056,36 @@ fn main() {
                 Color::WHITE,
             );
         }),
+        measure("Rounded rectangle AA (serial)", iterations, |target| {
+            fill_rounded_rect_aa(
+                target,
+                Rect::new(
+                    110 * SCALE_U32,
+                    100 * SCALE_U32,
+                    260 * SCALE_U32,
+                    64 * SCALE_U32,
+                ),
+                10,
+                theme.accent_hover,
+            );
+        }),
+        measure(
+            "Rounded rectangle AA (automatic parallel)",
+            iterations,
+            |target| {
+                fill_rounded_rect_aa_parallel(
+                    target,
+                    Rect::new(
+                        110 * SCALE_U32,
+                        100 * SCALE_U32,
+                        260 * SCALE_U32,
+                        64 * SCALE_U32,
+                    ),
+                    10,
+                    theme.accent_hover,
+                );
+            },
+        ),
         measure("UI button + text", iterations, |target| {
             ghostengine::draw_button(
                 target,
@@ -848,7 +1102,7 @@ fn main() {
                 &theme,
             );
         }),
-        measure("UI button AA + text", iterations, |target| {
+        measure("UI button AA + text (auto)", iterations, |target| {
             ghostengine::draw_button_aa(
                 target,
                 &font,
@@ -880,6 +1134,67 @@ fn main() {
                 ),
             );
         }),
+        measure(
+            "Mixed app scene (image+vector+UI)",
+            iterations.min(50),
+            |target| {
+                // A representative application frame: compose a background and
+                // foreground, draw a filtered image, vector decoration, text,
+                // an antialiased interactive control and a clipped label.
+                compose_layers_auto(target, &layers);
+                draw_texture_clipped_with_scratch(
+                    target,
+                    &texture,
+                    Rect::new(760, 120, 520, 520),
+                    TextureFilter::Bilinear,
+                    Rect::new(0, 0, WIDTH, HEIGHT),
+                    &mut texture_scratch,
+                );
+                fill_path_even_odd_aa(
+                    target,
+                    &path,
+                    Color::rgba(245, 130, 45, 220),
+                    0.35 * SCALE_F32,
+                )
+                .expect("mixed benchmark vector path should be valid");
+                draw_text(
+                    target,
+                    &font,
+                    text,
+                    Point::new(80 * SCALE, 220 * SCALE),
+                    28.0 * SCALE_F32,
+                    Color::WHITE,
+                );
+                ghostengine::draw_button_aa(
+                    target,
+                    &font,
+                    Rect::new(
+                        110 * SCALE_U32,
+                        100 * SCALE_U32,
+                        260 * SCALE_U32,
+                        64 * SCALE_U32,
+                    ),
+                    "مرحبا",
+                    28.0 * SCALE_F32,
+                    WidgetState::Hovered,
+                    &theme,
+                );
+                ghostengine::draw_label_ellipsized(
+                    target,
+                    &font,
+                    "Mixed application scene — responsive label",
+                    Point::new(80 * SCALE, 255 * SCALE),
+                    22.0 * SCALE_F32,
+                    Color::WHITE,
+                    Rect::new(
+                        80 * SCALE_U32,
+                        230 * SCALE_U32,
+                        360 * SCALE_U32,
+                        35 * SCALE_U32,
+                    ),
+                );
+            },
+        ),
     ];
 
     // Treat 60 FPS (16.67 ms) as the per-operation CPU budget on

@@ -1,6 +1,6 @@
 //! Interactive Amethys Launcher application built on GhostEngine's own UI pieces:
 //! `ScrollViewport` (scrolling), `UiInteraction` (hover / press / click dispatch)
-//! and the native window surface.
+//! and GhostEngine's public DesktopHost event loop.
 //!
 //! Pages are pre-rendered once per state change with `pages::*` and blitted
 //! every frame. Everything that moves (hover fades, page transitions, smooth
@@ -16,7 +16,7 @@ use crate::pages::{self, Active, DetailView, Layout, LibraryView, SettingsView, 
 use crate::status::{self, GameStatus};
 use amethys_ipc::{IpcCatalogGameDetail, IpcCatalogSearchEntry, IpcGameEntry};
 use ghostengine::{
-    Color, FrameOutcome, Framebuffer, InputState, LayoutDirection, Point, Rect, ScrollViewport,
+    Color, Framebuffer, InputState, LayoutDirection, Point, Rect, ScrollViewport,
     UiInteraction,
 };
 use std::{
@@ -27,6 +27,35 @@ use std::{
     },
     time::{Duration, Instant},
 };
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameOutcome {
+    pub redraw_soon: bool,
+    pub should_quit: bool,
+}
+
+impl FrameOutcome {
+    const fn idle() -> Self {
+        Self {
+            redraw_soon: false,
+            should_quit: false,
+        }
+    }
+
+    const fn animating() -> Self {
+        Self {
+            redraw_soon: true,
+            should_quit: false,
+        }
+    }
+
+    const fn quit() -> Self {
+        Self {
+            redraw_soon: false,
+            should_quit: true,
+        }
+    }
+}
 
 enum ScanMessage {
     Progress(amethys_discovery::DiscoveryProgress),
@@ -288,7 +317,7 @@ fn append_text_bounded(target: &mut String, text: &str, max_chars: usize) -> boo
 }
 const DESKTOP_PREFERENCES_FILE: &str = "launcher-preferences-v1";
 /// Target frame time while something is animating (about 60 images/s).
-const FRAME_BUDGET: Duration = Duration::from_millis(16);
+pub const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 const PAGE_FADE_S: f32 = 0.22;
 const HOVER_IN_S: f32 = 0.12;
 const HOVER_OUT_S: f32 = 0.22;
@@ -2774,7 +2803,7 @@ impl App {
                 "Dégradés linéaires/radiaux, flou gaussien, ombres à alpha",
                 "Décodage PNG/JPEG + TextureCache + mipmaps",
                 "Texte OpenType (shaping) en 5 graisses",
-                "ScrollViewport, UiInteraction, run_animated (patch additif)",
+                "ScrollViewport, UiInteraction, DesktopHost / HostRunControl",
             ] {
                 p.text(20, y, 18, line, 12.0, W::Reg, gfx::SOFT);
                 y += 19;
@@ -3060,10 +3089,7 @@ impl App {
             || self.store_loading
             || self.mutation_in_progress;
         if animating {
-            // The window loop does not wait for vsync: keep animation near 60 images/s.
-            if let Some(rest) = FRAME_BUDGET.checked_sub(start.elapsed()) {
-                std::thread::sleep(rest);
-            }
+            // The native host schedules the next frame without blocking this callback.
             FrameOutcome::animating()
         } else {
             FrameOutcome::idle()

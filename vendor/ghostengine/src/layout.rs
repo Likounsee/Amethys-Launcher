@@ -65,6 +65,13 @@ impl LayoutItem {
     }
 }
 
+/// Errors returned when a layout cannot allocate its output storage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayoutError {
+    /// The output vector could not reserve enough memory for all child rectangles.
+    AllocationFailed,
+}
+
 /// Configuration for a simple vertical or horizontal stack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StackLayout {
@@ -102,13 +109,32 @@ impl StackLayout {
 
     /// Computes child rectangles in input order.
     ///
+    /// This convenience wrapper may panic if output storage cannot be allocated.
+    /// Use [`Self::try_layout_into`] when allocation failure must be returned.
+    ///
     /// Fixed children keep their requested main-axis size (clipped to available
     /// space); flexible children share remaining space. Division remainder is
     /// assigned one pixel at a time to earlier flexible children.
     #[must_use]
     pub fn layout(self, bounds: Rect, items: &[LayoutItem]) -> Vec<Rect> {
-        if items.is_empty() {
-            return Vec::new();
+        let mut result = Vec::new();
+        self.try_layout_into(bounds, items, &mut result)
+            .expect("layout output allocation failed");
+        result
+    }
+
+    /// Visits child rectangles in input order without allocating an output vector.
+    ///
+    /// The iterator is traversed more than once, so it must be cloneable. This
+    /// is useful for retained UI trees that already own their component nodes.
+    pub fn for_each_layout<I, F>(self, bounds: Rect, items: I, mut visit: F)
+    where
+        I: Iterator<Item = LayoutItem> + Clone,
+        F: FnMut(Rect),
+    {
+        let item_count = items.clone().count();
+        if item_count == 0 {
+            return;
         }
 
         let (origin_x, origin_y, main_available, cross_available) = match self.direction {
@@ -134,21 +160,23 @@ impl StackLayout {
             ),
         };
 
-        let gaps = self
-            .gap
-            .saturating_mul(items.len().saturating_sub(1) as u32);
+        let gaps = self.gap.saturating_mul(item_count.saturating_sub(1) as u32);
         let available = main_available.saturating_sub(gaps);
-        let fixed_total = items.iter().fold(0_u32, |sum, item| {
-            sum.saturating_add(item.main_size.unwrap_or(0))
-        });
-        let flexible_count = items.iter().filter(|item| item.main_size.is_none()).count() as u32;
+        let (fixed_total, flexible_count) =
+            items
+                .clone()
+                .fold((0_u32, 0_u32), |(fixed, flexible), item| {
+                    match item.main_size {
+                        Some(size) => (fixed.saturating_add(size), flexible),
+                        None => (fixed, flexible.saturating_add(1)),
+                    }
+                });
         let remaining = available.saturating_sub(fixed_total);
         let flexible_base = remaining.checked_div(flexible_count).unwrap_or_default();
         let mut remainder = remaining.checked_rem(flexible_count).unwrap_or_default();
         let mut consumed = 0_u32;
-        let mut result = Vec::with_capacity(items.len());
 
-        for (index, item) in items.iter().enumerate() {
+        for (index, item) in items.enumerate() {
             let requested = match item.main_size {
                 Some(size) => size,
                 None => {
@@ -159,30 +187,48 @@ impl StackLayout {
             };
             let gaps_after = self
                 .gap
-                .saturating_mul(items.len().saturating_sub(index + 1) as u32);
+                .saturating_mul(item_count.saturating_sub(index + 1) as u32);
             let maximum = main_available.saturating_sub(consumed.saturating_add(gaps_after));
             let main_size = requested.min(maximum);
-            let (x, y, width, height) = match self.direction {
-                LayoutDirection::Vertical => (
+            let rect = match self.direction {
+                LayoutDirection::Vertical => Rect::new(
                     origin_x,
                     origin_y.saturating_add(consumed),
                     cross_available,
                     main_size,
                 ),
-                LayoutDirection::Horizontal => (
+                LayoutDirection::Horizontal => Rect::new(
                     origin_x.saturating_add(consumed),
                     origin_y,
                     main_size,
                     cross_available,
                 ),
             };
-            result.push(Rect::new(x, y, width, height));
+            visit(rect);
             consumed = consumed.saturating_add(main_size);
-            if index + 1 < items.len() {
+            if index + 1 < item_count {
                 consumed = consumed.saturating_add(self.gap);
             }
         }
+    }
+
+    /// Computes child rectangles into caller-owned storage.
+    ///
+    /// Existing capacity is reused across frames. The vector is reserved before
+    /// it is cleared, so an allocation failure leaves its previous contents
+    /// untouched.
+    pub fn try_layout_into(
+        self,
+        bounds: Rect,
+        items: &[LayoutItem],
+        result: &mut Vec<Rect>,
+    ) -> Result<(), LayoutError> {
         result
+            .try_reserve(items.len().saturating_sub(result.len()))
+            .map_err(|_| LayoutError::AllocationFailed)?;
+        result.clear();
+        self.for_each_layout(bounds, items.iter().copied(), |rect| result.push(rect));
+        Ok(())
     }
 }
 
@@ -383,6 +429,52 @@ mod tests {
         assert_eq!(viewport.offset(), i32::MAX as u32);
         viewport.scroll_by(i32::MIN);
         assert_eq!(viewport.offset(), 0);
+    }
+
+    #[test]
+    fn iterator_layout_matches_allocating_layout_for_both_directions() {
+        let bounds = Rect::new(7, 11, 101, 83);
+        let items = [
+            LayoutItem::fixed(13),
+            LayoutItem::flexible(),
+            LayoutItem::fixed(17),
+            LayoutItem::flexible(),
+        ];
+
+        for direction in [LayoutDirection::Vertical, LayoutDirection::Horizontal] {
+            let layout = StackLayout::new(direction)
+                .with_padding(Insets::symmetric(3, 5))
+                .with_gap(4);
+            let expected = layout.layout(bounds, &items);
+            let mut actual = Vec::new();
+            layout.for_each_layout(bounds, items.iter().copied(), |rect| actual.push(rect));
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn layout_into_reuses_output_capacity_and_replaces_previous_results() {
+        let layout = StackLayout::new(LayoutDirection::Vertical).with_gap(2);
+        let bounds = Rect::new(3, 4, 20, 20);
+        let items = [LayoutItem::fixed(5), LayoutItem::flexible()];
+        let expected = layout.layout(bounds, &items);
+        let mut output = Vec::with_capacity(8);
+        output.push(Rect::new(99, 99, 1, 1));
+        let capacity = output.capacity();
+
+        layout.try_layout_into(bounds, &items, &mut output).unwrap();
+
+        assert_eq!(output, expected);
+        assert_eq!(output.capacity(), capacity);
+    }
+
+    #[test]
+    fn layout_into_clears_output_for_empty_input() {
+        let mut output = vec![Rect::new(1, 2, 3, 4)];
+        StackLayout::default()
+            .try_layout_into(Rect::new(0, 0, 10, 10), &[], &mut output)
+            .unwrap();
+        assert!(output.is_empty());
     }
 
     #[test]

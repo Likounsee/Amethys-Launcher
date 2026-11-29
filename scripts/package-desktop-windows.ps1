@@ -3,7 +3,7 @@ param([switch]$SkipValidation)
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$Manifest = Join-Path $RepoRoot "prototypes/ghostengine-amethys-preview/Cargo.toml"
+$Manifest = Join-Path $RepoRoot "apps/desktop/Cargo.toml"
 $TargetDir = Join-Path $RepoRoot "target"
 $StageDir = Join-Path $RepoRoot "dist/Amethys"
 $Archive = Join-Path $RepoRoot "dist/Amethys-Windows-x64.zip"
@@ -19,9 +19,9 @@ try {
         cargo generate-lockfile
         if ($LASTEXITCODE -ne 0) { throw "Generating the Core workspace lockfile failed." }
     }
-    if (-not (Test-Path (Join-Path $RepoRoot "prototypes/ghostengine-amethys-preview/Cargo.lock"))) {
+    if (-not (Test-Path (Join-Path $RepoRoot "apps/desktop/Cargo.lock"))) {
         cargo update --workspace --manifest-path $Manifest
-        if ($LASTEXITCODE -ne 0) { throw "Generating the desktop preview lockfile failed." }
+        if ($LASTEXITCODE -ne 0) { throw "Generating the desktop application lockfile failed." }
     }
 
     if (-not $SkipValidation) {
@@ -55,8 +55,8 @@ try {
     Copy-Item (Join-Path $TargetDir "release/amethys-agent.exe") $StageDir
     Copy-Item (Join-Path $TargetDir "release/amethysctl.exe") $StageDir
     Copy-Item (Join-Path $TargetDir "release/amethys-launcher.exe") $StageDir
-    $FontSource = Join-Path $RepoRoot "prototypes/ghostengine-amethys-preview/assets/fonts"
-    $CoverSource = Join-Path $RepoRoot "prototypes/ghostengine-amethys-preview/assets/covers"
+    $FontSource = Join-Path $RepoRoot "apps/desktop/assets/fonts"
+    $CoverSource = Join-Path $RepoRoot "apps/desktop/assets/covers"
     foreach ($RequiredDir in @($FontSource, $CoverSource)) {
         if (-not (Test-Path $RequiredDir -PathType Container)) {
             throw "Required desktop assets are missing: $RequiredDir"

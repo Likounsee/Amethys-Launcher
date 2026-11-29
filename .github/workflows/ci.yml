@@ -407,12 +407,12 @@ jobs:
           path: Amethys-Launcher
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Generate desktop preview lockfile during lockfile bootstrap
+      - name: Generate desktop application lockfile during lockfile bootstrap
         working-directory: Amethys-Launcher
-        run: cargo generate-lockfile --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml
+        run: cargo generate-lockfile --manifest-path apps/desktop/Cargo.toml
       - name: Run desktop library and filesystem-safety tests
         working-directory: Amethys-Launcher
-        run: cargo test --locked --no-default-features --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --lib
+        run: cargo test --locked --no-default-features --manifest-path apps/desktop/Cargo.toml --lib
 
 
   desktop-linux-package:
@@ -425,7 +425,7 @@ jobs:
       - name: Generate lockfiles during lockfile bootstrap
         run: |
           cargo generate-lockfile --manifest-path Cargo.toml
-          cargo generate-lockfile --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml
+          cargo generate-lockfile --manifest-path apps/desktop/Cargo.toml
       - name: Install Linux desktop build dependencies
         run: |
           sudo apt-get update
@@ -438,12 +438,12 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: Build Core and CLI binaries
         run: cargo build --locked --workspace --release
-      - name: Check desktop prototype
+      - name: Check desktop application
         run: |
-          cargo clippy --locked --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets -- -D warnings
-          cargo test --locked --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets
+          cargo clippy --locked --manifest-path apps/desktop/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path apps/desktop/Cargo.toml --all-targets
       - name: Build desktop launcher
-        run: cargo build --locked --release --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --bin amethys-launcher
+        run: cargo build --locked --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
       - name: Assemble and smoke-test portable Linux package
         shell: bash
         run: |
@@ -452,9 +452,9 @@ jobs:
           mkdir -p "$stage/assets"
           cp target/release/amethys-agent "$stage/"
           cp target/release/amethysctl "$stage/"
-          cp prototypes/ghostengine-amethys-preview/target/release/amethys-launcher "$stage/"
-          cp -R prototypes/ghostengine-amethys-preview/assets/fonts "$stage/assets/"
-          cp -R prototypes/ghostengine-amethys-preview/assets/covers "$stage/assets/"
+          cp apps/desktop/target/release/amethys-launcher "$stage/"
+          cp -R apps/desktop/assets/fonts "$stage/assets/"
+          cp -R apps/desktop/assets/covers "$stage/assets/"
           cp README.md LICENSE doc/technical/RELEASES.md "$stage/"
           cat > "$stage/LIRE-MOI.txt" <<'EOF'
           Amethys Launcher — Linux x86_64 (development package)
@@ -493,7 +493,7 @@ jobs:
           rm -rf "$snapshot" "$AMETHYS_DATA_DIR"
 
   desktop-integration:
-    name: Desktop preview integration
+    name: Desktop application integration
     timeout-minutes: 60
     runs-on: windows-latest
     steps:
@@ -507,13 +507,13 @@ jobs:
         working-directory: Amethys-Launcher
         run: |
           cargo generate-lockfile --manifest-path Cargo.toml
-          cargo generate-lockfile --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml
-      - name: Lint and test the desktop application against the current engine prototype
+          cargo generate-lockfile --manifest-path apps/desktop/Cargo.toml
+      - name: Lint and test the desktop application against GhostEngine 2D V1
         working-directory: Amethys-Launcher
         run: |
-          cargo clippy --locked --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --locked --manifest-path apps/desktop/Cargo.toml --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { throw "Desktop integration Clippy checks failed." }
-          cargo test --locked --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets
+          cargo test --locked --manifest-path apps/desktop/Cargo.toml --all-targets
           if ($LASTEXITCODE -ne 0) { throw "Desktop integration tests failed." }
       - name: Build and smoke-test the portable Windows desktop package
         working-directory: Amethys-Launcher

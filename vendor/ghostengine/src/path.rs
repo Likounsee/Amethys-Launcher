@@ -114,6 +114,58 @@ fn accumulate_horizontal_coverage(
     }
 }
 
+/// Collects closed contours with fallible allocation before rasterization.
+fn try_collect_contours(flattened: &FlattenedPath) -> Result<Vec<&[Vector]>, PathError> {
+    let count = flattened
+        .subpaths
+        .iter()
+        .filter(|subpath| subpath.closed && subpath.points.len() >= 3)
+        .count();
+    let mut contours = Vec::new();
+    contours
+        .try_reserve_exact(count)
+        .map_err(|_| PathError::AllocationFailed)?;
+    contours.extend(
+        flattened
+            .subpaths
+            .iter()
+            .filter(|subpath| subpath.closed && subpath.points.len() >= 3)
+            .map(|subpath| subpath.points.as_slice()),
+    );
+    Ok(contours)
+}
+
+/// Builds scan-conversion edges without infallible Vec growth.
+fn try_collect_fill_edges(contours: &[&[Vector]]) -> Result<Vec<FillEdge>, PathError> {
+    let capacity = contours.iter().try_fold(0_usize, |total, contour| {
+        total
+            .checked_add(contour.len())
+            .ok_or(PathError::AllocationFailed)
+    })?;
+    let mut edges = Vec::new();
+    edges
+        .try_reserve_exact(capacity)
+        .map_err(|_| PathError::AllocationFailed)?;
+    for contour in contours {
+        for index in 0..contour.len() {
+            if let Some(edge) = FillEdge::new(contour[index], contour[(index + 1) % contour.len()])
+            {
+                edges.push(edge);
+            }
+        }
+    }
+    Ok(edges)
+}
+
+fn try_zeroed_coverage(width: usize) -> Result<Vec<u8>, PathError> {
+    let mut coverage = Vec::new();
+    coverage
+        .try_reserve_exact(width)
+        .map_err(|_| PathError::AllocationFailed)?;
+    coverage.resize(width, 0);
+    Ok(coverage)
+}
+
 /// A vector path made of line, quadratic Bézier and cubic Bézier segments.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Path {
@@ -139,6 +191,7 @@ pub enum PathError {
     InvalidTolerance,
     NonFiniteCoordinate,
     InvalidTransform,
+    AllocationFailed,
 }
 
 impl Path {
@@ -149,101 +202,232 @@ impl Path {
         }
     }
 
-    pub fn move_to(&mut self, point: Vector) -> &mut Self {
+    /// Returns the number of path commands that fit without growing storage.
+    #[must_use]
+    pub fn command_capacity(&self) -> usize {
+        self.commands.capacity()
+    }
+
+    /// Returns logical bytes held by the path command buffer.
+    #[must_use]
+    pub fn allocated_bytes(&self) -> usize {
+        self.commands
+            .capacity()
+            .saturating_mul(core::mem::size_of::<Command>())
+    }
+
+    /// Removes all path commands while retaining their backing allocation.
+    pub fn clear(&mut self) {
+        self.commands.clear();
+    }
+
+    /// Drops the path command allocation.
+    pub fn release(&mut self) {
+        self.clear();
+        self.commands.shrink_to_fit();
+    }
+
+    /// Releases path command storage when it exceeds the budget.
+    pub fn trim_to_budget(&mut self, budget_bytes: usize) -> usize {
+        let before = self.allocated_bytes();
+        if before <= budget_bytes {
+            return 0;
+        }
+        self.release();
+        before.saturating_sub(self.allocated_bytes())
+    }
+
+    /// Reserves capacity for additional path commands without changing the path.
+    pub fn try_reserve_commands(&mut self, additional: usize) -> Result<(), PathError> {
+        self.commands
+            .try_reserve(additional)
+            .map_err(|_| PathError::AllocationFailed)
+    }
+
+    /// Appends a move command, returning an error if storage cannot be reserved.
+    pub fn try_move_to(&mut self, point: Vector) -> Result<&mut Self, PathError> {
+        self.try_reserve_commands(1)?;
         self.commands.push(Command::MoveTo(point));
-        self
+        Ok(self)
     }
-    pub fn line_to(&mut self, point: Vector) -> &mut Self {
+
+    /// Appends a line command, returning an error if storage cannot be reserved.
+    pub fn try_line_to(&mut self, point: Vector) -> Result<&mut Self, PathError> {
+        self.try_reserve_commands(1)?;
         self.commands.push(Command::LineTo(point));
-        self
+        Ok(self)
     }
-    pub fn quadratic_to(&mut self, control: Vector, end: Vector) -> &mut Self {
+
+    /// Appends a quadratic Bézier command with fallible storage reservation.
+    pub fn try_quadratic_to(
+        &mut self,
+        control: Vector,
+        end: Vector,
+    ) -> Result<&mut Self, PathError> {
+        self.try_reserve_commands(1)?;
         self.commands.push(Command::QuadTo(control, end));
-        self
+        Ok(self)
     }
-    pub fn cubic_to(&mut self, c1: Vector, c2: Vector, end: Vector) -> &mut Self {
+
+    /// Appends a cubic Bézier command with fallible storage reservation.
+    pub fn try_cubic_to(
+        &mut self,
+        c1: Vector,
+        c2: Vector,
+        end: Vector,
+    ) -> Result<&mut Self, PathError> {
+        self.try_reserve_commands(1)?;
         self.commands.push(Command::CubicTo(c1, c2, end));
-        self
+        Ok(self)
     }
-    pub fn close(&mut self) -> &mut Self {
+
+    /// Appends a close command, returning an error if storage cannot be reserved.
+    pub fn try_close(&mut self) -> Result<&mut Self, PathError> {
+        self.try_reserve_commands(1)?;
         self.commands.push(Command::Close);
-        self
+        Ok(self)
+    }
+
+    /// Appends a move command. Panics only if command storage cannot be allocated.
+    pub fn move_to(&mut self, point: Vector) -> &mut Self {
+        self.try_move_to(point)
+            .expect("path command allocation failed")
+    }
+
+    /// Appends a line command. Panics only if command storage cannot be allocated.
+    pub fn line_to(&mut self, point: Vector) -> &mut Self {
+        self.try_line_to(point)
+            .expect("path command allocation failed")
+    }
+
+    /// Appends a quadratic Bézier command.
+    pub fn quadratic_to(&mut self, control: Vector, end: Vector) -> &mut Self {
+        self.try_quadratic_to(control, end)
+            .expect("path command allocation failed")
+    }
+
+    /// Appends a cubic Bézier command.
+    pub fn cubic_to(&mut self, c1: Vector, c2: Vector, end: Vector) -> &mut Self {
+        self.try_cubic_to(c1, c2, end)
+            .expect("path command allocation failed")
+    }
+
+    /// Closes the current contour.
+    pub fn close(&mut self) -> &mut Self {
+        self.try_close().expect("path command allocation failed")
     }
 
     /// Flattens curves until their control points are within tolerance of the chord.
     /// Tolerance is measured in the path's local coordinate space.
+    ///
+    /// All geometry allocations are fallible and reported as PathError::AllocationFailed.
     pub fn flatten(&self, tolerance: f32) -> Result<FlattenedPath, PathError> {
+        self.try_flatten(tolerance)
+    }
+
+    /// Fallibly flattens this path without panicking on geometry allocation failure.
+    pub fn try_flatten(&self, tolerance: f32) -> Result<FlattenedPath, PathError> {
+        let mut result = FlattenedPath::default();
+        self.try_flatten_into(tolerance, &mut result)?;
+        Ok(result)
+    }
+
+    /// Flattens into caller-owned storage, reusing existing contour and point
+    /// allocations. If flattening fails, output contains the completed prefix.
+    pub fn try_flatten_into(
+        &self,
+        tolerance: f32,
+        output: &mut FlattenedPath,
+    ) -> Result<(), PathError> {
         if !tolerance.is_finite() || tolerance <= 0.0 {
             return Err(PathError::InvalidTolerance);
         }
         let tolerance_squared = f64::from(tolerance) * f64::from(tolerance);
-        let mut result = FlattenedPath::default();
+        let mut active_subpaths = 0usize;
         let mut current: Option<usize> = None;
-        for command in &self.commands {
-            match *command {
-                Command::MoveTo(p) => {
-                    validate(p)?;
-                    result.subpaths.push(FlattenedSubpath {
-                        points: vec![p],
-                        closed: false,
-                    });
-                    current = Some(result.subpaths.len() - 1);
-                }
-                Command::LineTo(p) => {
-                    validate(p)?;
-                    let contour = current
-                        .and_then(|i| result.subpaths.get_mut(i))
-                        .ok_or(PathError::MissingCurrentPoint)?;
-                    contour.points.push(p);
-                }
-                Command::QuadTo(control, end) => {
-                    validate(control)?;
-                    validate(end)?;
-                    let contour = current
-                        .and_then(|i| result.subpaths.get_mut(i))
-                        .ok_or(PathError::MissingCurrentPoint)?;
-                    let start = *contour
-                        .points
-                        .last()
-                        .ok_or(PathError::MissingCurrentPoint)?;
-                    flatten_quad(
-                        start,
-                        control,
-                        end,
-                        tolerance_squared,
-                        0,
-                        &mut contour.points,
-                    );
-                }
-                Command::CubicTo(c1, c2, end) => {
-                    validate(c1)?;
-                    validate(c2)?;
-                    validate(end)?;
-                    let contour = current
-                        .and_then(|i| result.subpaths.get_mut(i))
-                        .ok_or(PathError::MissingCurrentPoint)?;
-                    let start = *contour
-                        .points
-                        .last()
-                        .ok_or(PathError::MissingCurrentPoint)?;
-                    flatten_cubic(
-                        start,
-                        c1,
-                        c2,
-                        end,
-                        tolerance_squared,
-                        0,
-                        &mut contour.points,
-                    );
-                }
-                Command::Close => {
-                    let index = current.ok_or(PathError::MissingCurrentPoint)?;
-                    result.subpaths[index].closed = true;
-                    current = None;
+        let mut closed_start: Option<Vector> = None;
+
+        let result = (|| {
+            for command in &self.commands {
+                match *command {
+                    Command::MoveTo(point) => {
+                        validate(point)?;
+                        let index = prepare_subpath(output, &mut active_subpaths, point)?;
+                        current = Some(index);
+                        closed_start = None;
+                    }
+                    Command::LineTo(point) => {
+                        validate(point)?;
+                        let index = ensure_current_subpath(
+                            output,
+                            &mut current,
+                            &mut closed_start,
+                            &mut active_subpaths,
+                        )?;
+                        push_point(&mut output.subpaths[index].points, point)?;
+                    }
+                    Command::QuadTo(control, end) => {
+                        validate(control)?;
+                        validate(end)?;
+                        let index = ensure_current_subpath(
+                            output,
+                            &mut current,
+                            &mut closed_start,
+                            &mut active_subpaths,
+                        )?;
+                        let contour = &mut output.subpaths[index];
+                        let start = *contour
+                            .points
+                            .last()
+                            .ok_or(PathError::MissingCurrentPoint)?;
+                        flatten_quad(
+                            start,
+                            control,
+                            end,
+                            tolerance_squared,
+                            0,
+                            &mut contour.points,
+                        )?;
+                    }
+                    Command::CubicTo(c1, c2, end) => {
+                        validate(c1)?;
+                        validate(c2)?;
+                        validate(end)?;
+                        let index = ensure_current_subpath(
+                            output,
+                            &mut current,
+                            &mut closed_start,
+                            &mut active_subpaths,
+                        )?;
+                        let contour = &mut output.subpaths[index];
+                        let start = *contour
+                            .points
+                            .last()
+                            .ok_or(PathError::MissingCurrentPoint)?;
+                        flatten_cubic(
+                            start,
+                            c1,
+                            c2,
+                            end,
+                            tolerance_squared,
+                            0,
+                            &mut contour.points,
+                        )?;
+                    }
+                    Command::Close => {
+                        let index = current.ok_or(PathError::MissingCurrentPoint)?;
+                        let contour = &mut output.subpaths[index];
+                        contour.closed = true;
+                        closed_start = contour.points.first().copied();
+                        current = None;
+                    }
                 }
             }
-        }
-        Ok(result)
+            Ok(())
+        })();
+
+        output.subpaths.truncate(active_subpaths);
+        result
     }
 }
 
@@ -282,6 +466,56 @@ fn midpoint(a: Vector, b: Vector) -> Vector {
     )
 }
 
+fn prepare_subpath(
+    output: &mut FlattenedPath,
+    active_subpaths: &mut usize,
+    first_point: Vector,
+) -> Result<usize, PathError> {
+    let index = *active_subpaths;
+    if index == output.subpaths.len() {
+        output
+            .subpaths
+            .try_reserve(1)
+            .map_err(|_| PathError::AllocationFailed)?;
+        output.subpaths.push(FlattenedSubpath {
+            points: Vec::new(),
+            closed: false,
+        });
+    }
+    let subpath = &mut output.subpaths[index];
+    subpath.points.clear();
+    subpath
+        .points
+        .try_reserve(1)
+        .map_err(|_| PathError::AllocationFailed)?;
+    subpath.points.push(first_point);
+    subpath.closed = false;
+    *active_subpaths += 1;
+    Ok(index)
+}
+
+fn ensure_current_subpath(
+    output: &mut FlattenedPath,
+    current: &mut Option<usize>,
+    closed_start: &mut Option<Vector>,
+    active_subpaths: &mut usize,
+) -> Result<usize, PathError> {
+    if let Some(index) = *current {
+        return Ok(index);
+    }
+    let start = closed_start.take().ok_or(PathError::MissingCurrentPoint)?;
+    let index = prepare_subpath(output, active_subpaths, start)?;
+    *current = Some(index);
+    Ok(index)
+}
+
+fn push_point(out: &mut Vec<Vector>, point: Vector) -> Result<(), PathError> {
+    out.try_reserve(1)
+        .map_err(|_| PathError::AllocationFailed)?;
+    out.push(point);
+    Ok(())
+}
+
 fn flatten_quad(
     a: Vector,
     c: Vector,
@@ -289,17 +523,17 @@ fn flatten_quad(
     tolerance_squared: f64,
     depth: u8,
     out: &mut Vec<Vector>,
-) {
+) -> Result<(), PathError> {
     if depth >= 16 || distance_to_segment_squared(c, a, b) <= tolerance_squared {
-        out.push(b);
-        return;
+        return push_point(out, b);
     }
     let ac = midpoint(a, c);
     let cb = midpoint(c, b);
     let m = midpoint(ac, cb);
-    flatten_quad(a, ac, m, tolerance_squared, depth + 1, out);
-    flatten_quad(m, cb, b, tolerance_squared, depth + 1, out);
+    flatten_quad(a, ac, m, tolerance_squared, depth + 1, out)?;
+    flatten_quad(m, cb, b, tolerance_squared, depth + 1, out)
 }
+
 fn flatten_cubic(
     a: Vector,
     c1: Vector,
@@ -308,13 +542,12 @@ fn flatten_cubic(
     tolerance_squared: f64,
     depth: u8,
     out: &mut Vec<Vector>,
-) {
+) -> Result<(), PathError> {
     if depth >= 16
         || distance_to_segment_squared(c1, a, b).max(distance_to_segment_squared(c2, a, b))
             <= tolerance_squared
     {
-        out.push(b);
-        return;
+        return push_point(out, b);
     }
     let a1 = midpoint(a, c1);
     let c = midpoint(c1, c2);
@@ -322,24 +555,115 @@ fn flatten_cubic(
     let a2 = midpoint(a1, c);
     let b1 = midpoint(c, b2);
     let m = midpoint(a2, b1);
-    flatten_cubic(a, a1, a2, m, tolerance_squared, depth + 1, out);
-    flatten_cubic(m, b1, b2, b, tolerance_squared, depth + 1, out);
+    flatten_cubic(a, a1, a2, m, tolerance_squared, depth + 1, out)?;
+    flatten_cubic(m, b1, b2, b, tolerance_squared, depth + 1, out)
 }
 
 /// Transforms flattened geometry without changing the source path.
 impl FlattenedPath {
-    pub fn transformed(&self, transform: Transform2D) -> Result<Self, PathError> {
+    /// Returns logical bytes retained by contour and point buffers.
+    #[must_use]
+    pub fn allocated_bytes(&self) -> usize {
+        self.subpaths
+            .capacity()
+            .saturating_mul(core::mem::size_of::<FlattenedSubpath>())
+            .saturating_add(
+                self.subpaths
+                    .iter()
+                    .map(|subpath| {
+                        subpath
+                            .points
+                            .capacity()
+                            .saturating_mul(core::mem::size_of::<Vector>())
+                    })
+                    .sum::<usize>(),
+            )
+    }
+
+    /// Transforms flattened geometry while reporting allocation failures.
+    pub fn try_transformed(&self, transform: Transform2D) -> Result<Self, PathError> {
+        let mut result = FlattenedPath::default();
+        self.try_transformed_into(transform, &mut result)?;
+        Ok(result)
+    }
+
+    /// Transforms into caller-owned storage, reusing contour and point allocations.
+    /// The input and output must be distinct values.
+    pub fn try_transformed_into(
+        &self,
+        transform: Transform2D,
+        output: &mut FlattenedPath,
+    ) -> Result<(), PathError> {
         if !transform.is_finite() {
             return Err(PathError::InvalidTransform);
         }
-        let mut result = self.clone();
-        for subpath in &mut result.subpaths {
-            for point in &mut subpath.points {
-                *point = transform.transform_point(*point);
-                validate(*point)?;
+        let mut active_subpaths = 0usize;
+        let result = (|| {
+            for subpath in &self.subpaths {
+                let index = active_subpaths;
+                if index == output.subpaths.len() {
+                    output
+                        .subpaths
+                        .try_reserve(1)
+                        .map_err(|_| PathError::AllocationFailed)?;
+                    output.subpaths.push(FlattenedSubpath {
+                        points: Vec::new(),
+                        closed: false,
+                    });
+                }
+                let destination = &mut output.subpaths[index];
+                destination.points.clear();
+                destination
+                    .points
+                    .try_reserve(subpath.points.len())
+                    .map_err(|_| PathError::AllocationFailed)?;
+                for &point in &subpath.points {
+                    let transformed = transform.transform_point(point);
+                    validate(transformed)?;
+                    destination.points.push(transformed);
+                }
+                destination.closed = subpath.closed;
+                active_subpaths += 1;
             }
+            Ok(())
+        })();
+        output.subpaths.truncate(active_subpaths);
+        result
+    }
+
+    /// Resets contour contents for reuse while retaining nested allocations.
+    /// The empty contour slots are intended for the caller-owned output APIs.
+    pub fn clear_for_reuse(&mut self) {
+        for subpath in &mut self.subpaths {
+            subpath.points.clear();
+            subpath.closed = false;
         }
-        Ok(result)
+    }
+
+    /// Releases all retained contour and point allocations.
+    pub fn release(&mut self) {
+        for subpath in &mut self.subpaths {
+            subpath.points.clear();
+            subpath.points.shrink_to_fit();
+        }
+        self.subpaths.clear();
+        self.subpaths.shrink_to_fit();
+    }
+
+    /// Releases retained storage only when it exceeds the supplied budget.
+    pub fn trim_to_budget(&mut self, budget_bytes: usize) -> usize {
+        let before = self.allocated_bytes();
+        if before > budget_bytes {
+            self.release();
+        }
+        before.saturating_sub(self.allocated_bytes())
+    }
+
+    /// Transforms flattened geometry without changing the source path.
+    ///
+    /// Use try_transformed when allocation errors must be handled.
+    pub fn transformed(&self, transform: Transform2D) -> Result<Self, PathError> {
+        self.try_transformed(transform)
     }
 }
 
@@ -397,7 +721,16 @@ pub fn fill_transformed_path_even_odd_clipped(
     tolerance: f32,
     clip: Rect,
 ) -> Result<(), PathError> {
-    let flattened = path.flatten(tolerance)?.transformed(transform)?;
+    let flattened = path.try_flatten(tolerance)?.try_transformed(transform)?;
+    fill_flattened_path_even_odd_clipped(target, &flattened, color, clip)
+}
+
+pub(crate) fn fill_flattened_path_even_odd_clipped(
+    target: &mut Framebuffer,
+    flattened: &FlattenedPath,
+    color: Color,
+    clip: Rect,
+) -> Result<(), PathError> {
     let Some(clip) = clip.intersection(Rect::new(0, 0, target.width(), target.height())) else {
         return Ok(());
     };
@@ -406,24 +739,12 @@ pub fn fill_transformed_path_even_odd_clipped(
     }
     let clip_right = clip.x.saturating_add(clip.width);
     let clip_bottom = clip.y.saturating_add(clip.height);
-    let contours: Vec<&[Vector]> = flattened
-        .subpaths
-        .iter()
-        .filter(|s| s.closed && s.points.len() >= 3)
-        .map(|s| s.points.as_slice())
-        .collect();
+    let contours = try_collect_contours(flattened)?;
     if contours.is_empty() {
         return Ok(());
     }
 
-    let edges = contours
-        .iter()
-        .flat_map(|contour| {
-            (0..contour.len()).filter_map(move |index| {
-                FillEdge::new(contour[index], contour[(index + 1) % contour.len()])
-            })
-        })
-        .collect::<Vec<_>>();
+    let edges = try_collect_fill_edges(&contours)?;
     if edges.is_empty() {
         return Ok(());
     }
@@ -446,9 +767,15 @@ pub fn fill_transformed_path_even_odd_clipped(
     // their lower endpoint avoids revisiting every edge on sparse rows.
     let mut edges = edges;
     edges.sort_unstable_by(|left, right| left.min_y.total_cmp(&right.min_y));
-    let mut active_edges: Vec<FillEdge> = Vec::with_capacity(edges.len());
+    let mut active_edges = Vec::new();
+    active_edges
+        .try_reserve_exact(edges.len())
+        .map_err(|_| PathError::AllocationFailed)?;
     let mut next_edge = 0;
-    let mut intersections = Vec::with_capacity(edges.len());
+    let mut intersections = Vec::new();
+    intersections
+        .try_reserve_exact(edges.len())
+        .map_err(|_| PathError::AllocationFailed)?;
     for y in min_y..max_y {
         intersections.clear();
         let scan = y as f32 + 0.5;
@@ -533,7 +860,16 @@ pub fn fill_transformed_path_non_zero_clipped(
     tolerance: f32,
     clip: Rect,
 ) -> Result<(), PathError> {
-    let flattened = path.flatten(tolerance)?.transformed(transform)?;
+    let flattened = path.try_flatten(tolerance)?.try_transformed(transform)?;
+    fill_flattened_path_non_zero_clipped(target, &flattened, color, clip)
+}
+
+pub(crate) fn fill_flattened_path_non_zero_clipped(
+    target: &mut Framebuffer,
+    flattened: &FlattenedPath,
+    color: Color,
+    clip: Rect,
+) -> Result<(), PathError> {
     let Some(clip) = clip.intersection(Rect::new(0, 0, target.width(), target.height())) else {
         return Ok(());
     };
@@ -543,19 +879,8 @@ pub fn fill_transformed_path_non_zero_clipped(
 
     let clip_right = clip.x.saturating_add(clip.width);
     let clip_bottom = clip.y.saturating_add(clip.height);
-    let mut edges = flattened
-        .subpaths
-        .iter()
-        .filter(|subpath| subpath.closed && subpath.points.len() >= 3)
-        .flat_map(|contour| {
-            (0..contour.points.len()).filter_map(move |index| {
-                FillEdge::new(
-                    contour.points[index],
-                    contour.points[(index + 1) % contour.points.len()],
-                )
-            })
-        })
-        .collect::<Vec<_>>();
+    let contours = try_collect_contours(flattened)?;
+    let mut edges = try_collect_fill_edges(&contours)?;
     if edges.is_empty() {
         return Ok(());
     }
@@ -576,8 +901,14 @@ pub fn fill_transformed_path_non_zero_clipped(
         .min(clip_bottom as f32) as u32;
     edges.sort_unstable_by(|left, right| left.min_y.total_cmp(&right.min_y));
 
-    let mut active_edges: Vec<FillEdge> = Vec::with_capacity(edges.len());
-    let mut intersections: Vec<(f32, i32)> = Vec::with_capacity(edges.len());
+    let mut active_edges = Vec::new();
+    active_edges
+        .try_reserve_exact(edges.len())
+        .map_err(|_| PathError::AllocationFailed)?;
+    let mut intersections: Vec<(f32, i32)> = Vec::new();
+    intersections
+        .try_reserve_exact(edges.len())
+        .map_err(|_| PathError::AllocationFailed)?;
     let mut next_edge = 0;
     for y in min_y..max_y {
         let scan = y as f32 + 0.5;
@@ -622,13 +953,14 @@ pub fn fill_transformed_path_non_zero_clipped(
     Ok(())
 }
 
-/// Fills a transformed path with antialiased non-zero winding coverage.
+/// Fills a path with antialiased non-zero winding coverage.
 pub fn fill_path_non_zero_aa(
     target: &mut Framebuffer,
     path: &Path,
     color: Color,
     tolerance: f32,
 ) -> Result<(), PathError> {
+    let _profile_scope = crate::profile_scope!("path::fill_path_non_zero_aa");
     fill_transformed_path_non_zero_aa_clipped(
         target,
         path,
@@ -657,7 +989,7 @@ pub fn fill_path_non_zero_aa_clipped(
     )
 }
 
-/// Flattens and transforms a path before antialiased non-zero winding filling.
+/// Fills a transformed path with antialiased non-zero winding coverage.
 pub fn fill_transformed_path_non_zero_aa(
     target: &mut Framebuffer,
     path: &Path,
@@ -684,8 +1016,17 @@ pub fn fill_transformed_path_non_zero_aa_clipped(
     tolerance: f32,
     clip: Rect,
 ) -> Result<(), PathError> {
+    let flattened = path.try_flatten(tolerance)?.try_transformed(transform)?;
+    fill_flattened_path_non_zero_aa_clipped(target, &flattened, color, clip)
+}
+
+pub(crate) fn fill_flattened_path_non_zero_aa_clipped(
+    target: &mut Framebuffer,
+    flattened: &FlattenedPath,
+    color: Color,
+    clip: Rect,
+) -> Result<(), PathError> {
     const OFFSETS: [f32; 4] = [0.125, 0.375, 0.625, 0.875];
-    let flattened = path.flatten(tolerance)?.transformed(transform)?;
     if color.a == 0 || target.width() == 0 || target.height() == 0 {
         return Ok(());
     }
@@ -694,19 +1035,8 @@ pub fn fill_transformed_path_non_zero_aa_clipped(
     };
     let clip_right = clip.x.saturating_add(clip.width);
     let clip_bottom = clip.y.saturating_add(clip.height);
-    let mut edges = flattened
-        .subpaths
-        .iter()
-        .filter(|subpath| subpath.closed && subpath.points.len() >= 3)
-        .flat_map(|subpath| {
-            (0..subpath.points.len()).filter_map(move |index| {
-                FillEdge::new(
-                    subpath.points[index],
-                    subpath.points[(index + 1) % subpath.points.len()],
-                )
-            })
-        })
-        .collect::<Vec<_>>();
+    let contours = try_collect_contours(flattened)?;
+    let mut edges = try_collect_fill_edges(&contours)?;
     if edges.is_empty() {
         return Ok(());
     }
@@ -747,9 +1077,15 @@ pub fn fill_transformed_path_non_zero_aa_clipped(
     }
 
     edges.sort_unstable_by(|left, right| left.min_y.total_cmp(&right.min_y));
-    let mut active_edges: Vec<FillEdge> = Vec::with_capacity(edges.len());
-    let mut intersections: Vec<(f32, i32)> = Vec::with_capacity(edges.len());
-    let mut coverage = vec![0_u8; (max_x - min_x) as usize];
+    let mut active_edges = Vec::new();
+    active_edges
+        .try_reserve_exact(edges.len())
+        .map_err(|_| PathError::AllocationFailed)?;
+    let mut intersections: Vec<(f32, i32)> = Vec::new();
+    intersections
+        .try_reserve_exact(edges.len())
+        .map_err(|_| PathError::AllocationFailed)?;
+    let mut coverage = try_zeroed_coverage((max_x - min_x) as usize)?;
     let mut next_edge = 0_usize;
 
     for y in min_y..max_y {
@@ -821,7 +1157,7 @@ pub fn fill_path_even_odd_aa(
     fill_transformed_path_even_odd_aa(target, path, Transform2D::IDENTITY, color, tolerance)
 }
 
-/// Flattens, transforms and antialiases a path using the even-odd fill rule.
+/// Fills a transformed path with 4x4 supersampled even-odd edge coverage.
 pub fn fill_transformed_path_even_odd_aa(
     target: &mut Framebuffer,
     path: &Path,
@@ -842,31 +1178,28 @@ pub fn fill_transformed_path_even_odd_aa_clipped(
     tolerance: f32,
     clip: Rect,
 ) -> Result<(), PathError> {
-    let flattened = path.flatten(tolerance)?.transformed(transform)?;
+    let flattened = path.try_flatten(tolerance)?.try_transformed(transform)?;
+    fill_flattened_path_even_odd_aa_clipped(target, &flattened, color, clip)
+}
+
+pub(crate) fn fill_flattened_path_even_odd_aa_clipped(
+    target: &mut Framebuffer,
+    flattened: &FlattenedPath,
+    color: Color,
+    clip: Rect,
+) -> Result<(), PathError> {
     if color.a == 0 || target.width() == 0 || target.height() == 0 {
         return Ok(());
     }
     let Some(clip) = clip.intersection(Rect::new(0, 0, target.width(), target.height())) else {
         return Ok(());
     };
-    let contours: Vec<&[Vector]> = flattened
-        .subpaths
-        .iter()
-        .filter(|subpath| subpath.closed && subpath.points.len() >= 3)
-        .map(|subpath| subpath.points.as_slice())
-        .collect();
+    let contours = try_collect_contours(flattened)?;
     if contours.is_empty() {
         return Ok(());
     }
 
-    let edges = contours
-        .iter()
-        .flat_map(|contour| {
-            (0..contour.len()).filter_map(move |index| {
-                FillEdge::new(contour[index], contour[(index + 1) % contour.len()])
-            })
-        })
-        .collect::<Vec<_>>();
+    let edges = try_collect_fill_edges(&contours)?;
     if edges.is_empty() {
         return Ok(());
     }
@@ -923,13 +1256,19 @@ pub fn fill_transformed_path_even_odd_aa_clipped(
     }
 
     let width = (max_x - min_x) as usize;
-    let mut coverage = vec![0_u8; width];
-    let mut intersections = Vec::with_capacity(edges.len());
+    let mut coverage = try_zeroed_coverage(width)?;
+    let mut intersections = Vec::new();
+    intersections
+        .try_reserve_exact(edges.len())
+        .map_err(|_| PathError::AllocationFailed)?;
     // Samples advance monotonically from top to bottom, so retain only
     // edges that can still intersect the current subpixel scanline.
     let mut edges = edges;
     edges.sort_by(|left, right| left.min_y.total_cmp(&right.min_y));
-    let mut active_edges: Vec<FillEdge> = Vec::with_capacity(edges.len());
+    let mut active_edges = Vec::new();
+    active_edges
+        .try_reserve_exact(edges.len())
+        .map_err(|_| PathError::AllocationFailed)?;
     let mut next_edge = 0;
 
     for y in min_y..max_y {
@@ -1011,7 +1350,7 @@ mod tests {
     use super::{
         fill_path_even_odd, fill_path_even_odd_aa, fill_transformed_path_even_odd, Path, PathError,
     };
-    use crate::{Color, Framebuffer, Rect, Transform2D, Vector};
+    use crate::{Color, FlattenedPath, Framebuffer, Rect, Transform2D, Vector};
 
     #[test]
     fn optimized_horizontal_coverage_matches_sample_by_sample_reference() {
@@ -1194,6 +1533,60 @@ mod tests {
     }
 
     #[test]
+    fn flatten_into_reuses_nested_contour_allocations_across_shape_changes() {
+        let mut path = Path::new();
+        for index in 0..24 {
+            let x = index as f32 * 4.0;
+            path.move_to(Vector::new(x, 0.0))
+                .quadratic_to(Vector::new(x + 2.0, 8.0), Vector::new(x + 4.0, 0.0))
+                .close();
+        }
+        let mut output = FlattenedPath::default();
+        path.try_flatten_into(0.1, &mut output).unwrap();
+        let warmed = output.allocated_bytes();
+        assert!(warmed > 0);
+
+        output.clear_for_reuse();
+        let mut smaller = Path::new();
+        smaller.move_to(Vector::new(1.0, 2.0)).cubic_to(
+            Vector::new(2.0, 8.0),
+            Vector::new(8.0, 8.0),
+            Vector::new(9.0, 2.0),
+        );
+        smaller.try_flatten_into(0.2, &mut output).unwrap();
+        assert_eq!(output.subpaths.len(), 1);
+        assert!(output.subpaths[0].points.len() > 2);
+        assert!(output.allocated_bytes() <= warmed);
+
+        output.clear_for_reuse();
+        path.try_flatten_into(0.1, &mut output).unwrap();
+        assert_eq!(output.subpaths.len(), 24);
+        assert_eq!(output.allocated_bytes(), warmed);
+    }
+
+    #[test]
+    fn transform_into_reuses_nested_allocations() {
+        let mut path = Path::new();
+        path.move_to(Vector::new(1.0, 2.0))
+            .line_to(Vector::new(3.0, 4.0))
+            .close();
+        let flattened = path.try_flatten(0.1).unwrap();
+        let mut transformed = FlattenedPath::default();
+        flattened
+            .try_transformed_into(Transform2D::translation(5.0, 7.0), &mut transformed)
+            .unwrap();
+        let retained = transformed.allocated_bytes();
+        assert_eq!(transformed.subpaths[0].points[0], Vector::new(6.0, 9.0));
+
+        transformed.clear_for_reuse();
+        flattened
+            .try_transformed_into(Transform2D::IDENTITY, &mut transformed)
+            .unwrap();
+        assert_eq!(transformed.allocated_bytes(), retained);
+        assert_eq!(transformed.subpaths[0].points[0], Vector::new(1.0, 2.0));
+    }
+
+    #[test]
     fn quadratic_and_cubic_curves_flatten_to_multiple_segments() {
         let mut p = Path::new();
         p.move_to(Vector::new(0.0, 0.0))
@@ -1209,6 +1602,84 @@ mod tests {
             *flat.subpaths[0].points.last().unwrap(),
             Vector::new(20.0, 0.0)
         );
+    }
+
+    #[test]
+    fn fallible_flatten_handles_many_mixed_contours_and_preserves_path_semantics() {
+        let mut path = Path::new();
+        for index in 0..64 {
+            let x = index as f32 * 12.0;
+            let start = Vector::new(x, 1.0);
+            path.move_to(start)
+                .line_to(Vector::new(x + 4.0, 1.0))
+                .quadratic_to(Vector::new(x + 6.0, 8.0), Vector::new(x + 8.0, 1.0))
+                .cubic_to(
+                    Vector::new(x + 9.0, -4.0),
+                    Vector::new(x + 11.0, 6.0),
+                    Vector::new(x + 12.0, 1.0),
+                )
+                .close()
+                .line_to(Vector::new(x + 13.0, 2.0));
+        }
+
+        let flattened = path.try_flatten(0.05).unwrap();
+        assert_eq!(flattened.subpaths.len(), 128);
+
+        for pair in flattened.subpaths.chunks_exact(2) {
+            assert!(pair[0].closed);
+            assert!(!pair[1].closed);
+            assert_eq!(pair[1].points.len(), 2);
+            assert_eq!(pair[1].points[0], pair[0].points[0]);
+            assert!(pair
+                .iter()
+                .flat_map(|subpath| &subpath.points)
+                .all(|point| point.x.is_finite() && point.y.is_finite()));
+        }
+    }
+
+    #[test]
+    fn fallible_flatten_reports_invalid_input_without_partial_geometry() {
+        let mut missing_start = Path::new();
+        missing_start.try_line_to(Vector::new(1.0, 1.0)).unwrap();
+        assert_eq!(
+            missing_start.try_flatten(0.1),
+            Err(PathError::MissingCurrentPoint)
+        );
+
+        let mut non_finite = Path::new();
+        non_finite.try_move_to(Vector::new(f32::NAN, 0.0)).unwrap();
+        assert_eq!(
+            non_finite.try_flatten(0.1),
+            Err(PathError::NonFiniteCoordinate)
+        );
+
+        let valid = Path::new();
+        assert_eq!(
+            valid.try_flatten(f32::INFINITY),
+            Err(PathError::InvalidTolerance)
+        );
+        assert_eq!(valid.try_flatten(0.0), Err(PathError::InvalidTolerance));
+    }
+
+    #[test]
+    fn fallible_flatten_bounds_subdivision_for_extreme_curve_tolerances() {
+        let mut path = Path::new();
+        path.move_to(Vector::new(0.0, 0.0))
+            .quadratic_to(Vector::new(0.0, 1.0e6), Vector::new(1.0, 0.0))
+            .cubic_to(
+                Vector::new(1.0e6, -1.0e6),
+                Vector::new(-1.0e6, 1.0e6),
+                Vector::new(2.0, 0.0),
+            );
+
+        let flattened = path.try_flatten(1.0e-6).unwrap();
+        let points = &flattened.subpaths[0].points;
+        assert!(points.len() > 4);
+        assert!(points.len() <= 2 * (1 << 16) + 1);
+        assert_eq!(points.last(), Some(&Vector::new(2.0, 0.0)));
+        assert!(points
+            .iter()
+            .all(|point| point.x.is_finite() && point.y.is_finite()));
     }
 
     #[test]
@@ -1258,6 +1729,46 @@ mod tests {
     }
 
     #[test]
+    fn drawing_after_close_starts_at_the_closed_contours_initial_point() {
+        let start = Vector::new(1.0, 2.0);
+        let mut path = Path::new();
+        path.move_to(start)
+            .line_to(Vector::new(5.0, 2.0))
+            .line_to(Vector::new(5.0, 6.0))
+            .close()
+            .line_to(Vector::new(8.0, 2.0))
+            .line_to(Vector::new(9.0, 4.0));
+
+        let flattened = path.flatten(0.25).unwrap();
+        assert_eq!(flattened.subpaths.len(), 2);
+        assert!(flattened.subpaths[0].closed);
+        assert_eq!(
+            flattened.subpaths[1].points,
+            [start, Vector::new(8.0, 2.0), Vector::new(9.0, 4.0)]
+        );
+        assert!(!flattened.subpaths[1].closed);
+    }
+
+    #[test]
+    fn curve_after_close_starts_a_new_contour_at_the_closed_start() {
+        let start = Vector::new(2.0, 3.0);
+        let mut path = Path::new();
+        path.move_to(start)
+            .line_to(Vector::new(6.0, 3.0))
+            .line_to(Vector::new(6.0, 7.0))
+            .close()
+            .quadratic_to(Vector::new(4.0, 10.0), Vector::new(8.0, 9.0));
+
+        let flattened = path.flatten(0.1).unwrap();
+        assert_eq!(flattened.subpaths.len(), 2);
+        assert_eq!(flattened.subpaths[1].points.first(), Some(&start));
+        assert_eq!(
+            flattened.subpaths[1].points.last(),
+            Some(&Vector::new(8.0, 9.0))
+        );
+    }
+
+    #[test]
     fn closed_path_fills_and_open_path_does_not() {
         let mut p = Path::new();
         p.move_to(Vector::new(1.0, 1.0))
@@ -1269,6 +1780,34 @@ mod tests {
         fill_path_even_odd(&mut fb, &p, Color::RED, 0.25).unwrap();
         assert_eq!(fb.get_pixel(2, 2), Some(Color::RED));
         assert_eq!(fb.get_pixel(0, 0), Some(Color::BLACK));
+    }
+
+    #[test]
+    fn axis_aligned_rectangle_matches_exact_pixel_reference() {
+        let mut path = Path::new();
+        path.move_to(Vector::new(1.0, 1.0))
+            .line_to(Vector::new(5.0, 1.0))
+            .line_to(Vector::new(5.0, 5.0))
+            .line_to(Vector::new(1.0, 5.0))
+            .close();
+
+        let mut framebuffer = Framebuffer::new(7, 7, Color::BLACK).unwrap();
+        fill_path_even_odd(&mut framebuffer, &path, Color::RED, 0.25).unwrap();
+
+        for y in 0..7 {
+            for x in 0..7 {
+                let expected = if (1..5).contains(&x) && (1..5).contains(&y) {
+                    Color::RED
+                } else {
+                    Color::BLACK
+                };
+                assert_eq!(
+                    framebuffer.get_pixel(x, y),
+                    Some(expected),
+                    "unexpected pixel at ({x}, {y})"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1407,6 +1946,79 @@ mod tests {
         p.move_to(Vector::new(f32::NAN, 0.0));
         assert_eq!(p.flatten(0.1), Err(PathError::NonFiniteCoordinate));
         assert_eq!(Path::new().flatten(0.0), Err(PathError::InvalidTolerance));
+    }
+
+    #[test]
+    fn fallible_path_builders_match_the_convenience_builders() {
+        let start = Vector::new(1.0, 2.0);
+        let mut fallible = Path::new();
+        fallible.try_reserve_commands(8).unwrap();
+        fallible
+            .try_move_to(start)
+            .unwrap()
+            .try_line_to(Vector::new(5.0, 2.0))
+            .unwrap()
+            .try_quadratic_to(Vector::new(6.0, 4.0), Vector::new(5.0, 6.0))
+            .unwrap()
+            .try_cubic_to(
+                Vector::new(4.0, 7.0),
+                Vector::new(2.0, 7.0),
+                Vector::new(1.0, 6.0),
+            )
+            .unwrap()
+            .try_close()
+            .unwrap();
+
+        let mut convenience = Path::new();
+        convenience
+            .move_to(start)
+            .line_to(Vector::new(5.0, 2.0))
+            .quadratic_to(Vector::new(6.0, 4.0), Vector::new(5.0, 6.0))
+            .cubic_to(
+                Vector::new(4.0, 7.0),
+                Vector::new(2.0, 7.0),
+                Vector::new(1.0, 6.0),
+            )
+            .close();
+
+        assert_eq!(fallible.flatten(0.1), convenience.flatten(0.1));
+    }
+
+    #[test]
+    fn fallible_transformed_path_matches_convenience_transform_and_preserves_source() {
+        let mut path = Path::new();
+        path.move_to(Vector::new(0.0, 0.0))
+            .line_to(Vector::new(3.0, 0.0))
+            .line_to(Vector::new(3.0, 2.0))
+            .close();
+        let flattened = path.flatten(0.2).unwrap();
+        let original = flattened.clone();
+        let transform = Transform2D::scale(2.0, 3.0).then(Transform2D::translation(4.0, 5.0));
+
+        let fallible = flattened.try_transformed(transform).unwrap();
+        let convenience = flattened.transformed(transform).unwrap();
+
+        assert_eq!(fallible, convenience);
+        assert_eq!(flattened, original);
+        assert_eq!(fallible.subpaths[0].points[0], Vector::new(4.0, 5.0));
+        assert!(fallible.subpaths[0].closed);
+    }
+
+    #[test]
+    fn fallible_transform_rejects_non_finite_output_without_mutating_source() {
+        let mut path = Path::new();
+        path.move_to(Vector::new(1.0, 1.0))
+            .line_to(Vector::new(2.0, 1.0))
+            .close();
+        let flattened = path.flatten(0.2).unwrap();
+        let original = flattened.clone();
+        let invalid = Transform2D::new(f32::INFINITY, 0.0, 0.0, 1.0, 0.0, 0.0);
+
+        assert_eq!(
+            flattened.try_transformed(invalid),
+            Err(PathError::InvalidTransform)
+        );
+        assert_eq!(flattened, original);
     }
 
     #[test]
@@ -1667,5 +2279,29 @@ mod tests {
             .all(|point| point.x.is_finite() && point.y.is_finite()));
         assert_eq!(points.first(), Some(&Vector::new(-extent, 0.0)));
         assert_eq!(points.last(), Some(&Vector::new(extent, 0.0)));
+    }
+
+    #[test]
+    fn path_command_storage_can_be_reused_trimmed_and_released() {
+        let mut path = Path::new();
+        path.try_reserve_commands(16).unwrap();
+        let capacity = path.command_capacity();
+        path.move_to(Vector::new(1.0, 2.0))
+            .line_to(Vector::new(3.0, 4.0))
+            .close();
+        let allocated = path.allocated_bytes();
+        assert!(allocated >= 16 * core::mem::size_of::<super::Command>());
+        assert!(capacity >= 16);
+        path.clear();
+        assert_eq!(path.command_capacity(), capacity);
+        assert_eq!(path.allocated_bytes(), allocated);
+        assert_eq!(path.trim_to_budget(allocated), 0);
+        assert!(path.trim_to_budget(0) > 0);
+        assert_eq!(path.command_capacity(), 0);
+        assert_eq!(path.allocated_bytes(), 0);
+        path.move_to(Vector::new(5.0, 6.0));
+        assert_eq!(path.flatten(0.25).unwrap().subpaths.len(), 1);
+        path.release();
+        assert_eq!(path.allocated_bytes(), 0);
     }
 }

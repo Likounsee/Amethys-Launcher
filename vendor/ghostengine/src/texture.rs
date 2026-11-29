@@ -19,6 +19,23 @@ pub enum TextureError {
     AllocationFailed,
 }
 
+impl core::fmt::Display for TextureError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ZeroDimension => formatter.write_str("texture dimensions must be non-zero"),
+            Self::SizeOverflow => {
+                formatter.write_str("texture dimensions overflow addressable memory")
+            }
+            Self::PixelCountMismatch => {
+                formatter.write_str("texture pixel count does not match its dimensions")
+            }
+            Self::AllocationFailed => formatter.write_str("texture pixel allocation failed"),
+        }
+    }
+}
+
+impl std::error::Error for TextureError {}
+
 /// Sampling mode used when a texture or transformed layer is scaled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextureFilter {
@@ -208,6 +225,43 @@ impl Texture {
     #[cfg(test)]
     fn sample_bilinear(&self, x: f32, y: f32) -> Color {
         sample_pixels_bilinear(&self.pixels, self.width, self.height, x, y)
+    }
+}
+
+#[cfg(test)]
+mod opaque_identity_copy_tests {
+    use super::{draw_texture_clipped, Texture, TextureFilter};
+    use crate::{Color, Framebuffer, Rect};
+
+    #[test]
+    fn clipped_one_to_one_opaque_copy_matches_reference_rows() {
+        let source_pixels = (0..30)
+            .map(|index| Color::rgba(index * 7, index * 3, 255 - index * 5, 255))
+            .collect::<Vec<_>>();
+        let texture = Texture::new(6, 5, source_pixels).unwrap();
+        let mut expected = Framebuffer::new(9, 8, Color::BLACK).unwrap();
+        let mut actual = expected.clone();
+        let destination = Rect::new(2, 1, 6, 5);
+        let clip = Rect::new(4, 2, 3, 3);
+
+        for y in 0..8 {
+            for x in 0..9 {
+                if (4..7).contains(&x) && (2..5).contains(&y) {
+                    let sx = x - destination.x;
+                    let sy = y - destination.y;
+                    expected.set_pixel(x, y, texture.get_pixel(sx, sy).unwrap());
+                }
+            }
+        }
+
+        draw_texture_clipped(
+            &mut actual,
+            &texture,
+            destination,
+            TextureFilter::Nearest,
+            clip,
+        );
+        assert_eq!(actual, expected);
     }
 }
 
@@ -545,6 +599,7 @@ pub fn draw_texture_clipped(
     filter: TextureFilter,
     clip: Rect,
 ) {
+    let _profile_scope = crate::profile_scope!("texture::draw_texture_clipped");
     draw_texture_clipped_with_scratch(
         target,
         texture,
@@ -596,6 +651,109 @@ pub fn draw_texture_region_clipped(
     filter: TextureFilter,
     clip: Rect,
 ) {
+    draw_texture_region_clipped_with_scratch(
+        target,
+        texture,
+        source,
+        destination,
+        filter,
+        clip,
+        &mut TextureDrawScratch::default(),
+    );
+}
+
+/// Fallibly draws a clipped texture region while reusing sampling storage.
+pub fn try_draw_texture_region_clipped_with_scratch(
+    target: &mut Framebuffer,
+    texture: &Texture,
+    source: Rect,
+    destination: Rect,
+    filter: TextureFilter,
+    clip: Rect,
+    scratch: &mut TextureDrawScratch,
+) -> Result<(), TextureDrawError> {
+    if source.width == 0
+        || source.height == 0
+        || destination.width == 0
+        || destination.height == 0
+        || u64::from(destination.x) + u64::from(destination.width) > u64::from(u32::MAX)
+        || u64::from(destination.y) + u64::from(destination.height) > u64::from(u32::MAX)
+        || u64::from(source.x) + u64::from(source.width) > u64::from(texture.width())
+        || u64::from(source.y) + u64::from(source.height) > u64::from(texture.height())
+    {
+        return Ok(());
+    }
+    let Some(clip) = clip
+        .intersection(Rect::new(0, 0, target.width(), target.height()))
+        .and_then(|framebuffer_clip| framebuffer_clip.intersection(destination))
+    else {
+        return Ok(());
+    };
+
+    if filter == TextureFilter::Bilinear {
+        let visible_width = clip.width as usize;
+        if scratch.horizontal_samples.capacity() < visible_width {
+            scratch
+                .horizontal_samples
+                .try_reserve_exact(visible_width.saturating_sub(scratch.horizontal_samples.len()))
+                .map_err(|_| TextureDrawError::AllocationFailed)?;
+        }
+
+        let cache_len = (source.height as usize).checked_mul(visible_width);
+        let cache_bytes =
+            cache_len.and_then(|len| len.checked_mul(core::mem::size_of::<[f32; 4]>()));
+        let should_cache = clip.height >= source.height.saturating_mul(2)
+            && cache_bytes.is_some_and(|bytes| bytes <= 64 * 1024 * 1024);
+        let cache_key = RegionBilinearCacheKey {
+            texture_id: texture.id,
+            source,
+            destination_x: destination.x,
+            destination_width: destination.width,
+            clip_x: clip.x,
+            clip_width: clip.width,
+        };
+        if should_cache
+            && (scratch.cached_region_bilinear_key != Some(cache_key)
+                || scratch.region_horizontal_cache.len() != cache_len.unwrap_or(usize::MAX))
+        {
+            let required = cache_len.ok_or(TextureDrawError::AllocationFailed)?;
+            if scratch.region_horizontal_cache.capacity() < required {
+                scratch
+                    .region_horizontal_cache
+                    .try_reserve_exact(
+                        required.saturating_sub(scratch.region_horizontal_cache.len()),
+                    )
+                    .map_err(|_| TextureDrawError::AllocationFailed)?;
+            }
+        }
+    }
+
+    // All scratch growth needed by the implementation below has already been
+    // reserved, so this call cannot allocate while modifying the framebuffer.
+    draw_texture_region_clipped_with_scratch(
+        target,
+        texture,
+        source,
+        destination,
+        filter,
+        clip,
+        scratch,
+    );
+    Ok(())
+}
+
+/// Draws a texture region while reusing horizontal bilinear samples across scanlines.
+///
+/// Keep the scratch value between frames to avoid repeating allocations for atlas sprites.
+pub fn draw_texture_region_clipped_with_scratch(
+    target: &mut Framebuffer,
+    texture: &Texture,
+    source: Rect,
+    destination: Rect,
+    filter: TextureFilter,
+    clip: Rect,
+    scratch: &mut TextureDrawScratch,
+) {
     if source.width == 0
         || source.height == 0
         || destination.width == 0
@@ -620,74 +778,242 @@ pub fn draw_texture_region_clipped(
     let source_pixels = texture.pixels();
     let target_pixels = target.pixels_mut();
 
-    // Each row shares its vertical sampling coordinates. Keeping the filter
-    // branch outside the pixel loop avoids repeated divisions and branches.
     match filter {
         TextureFilter::Nearest => {
+            // Use an integer error accumulator for horizontal nearest-neighbor
+            // coordinates. It is equivalent to floor(offset * source / dest),
+            // but removes a floating-point division from every destination pixel.
+            let destination_width = u64::from(destination.width);
+            let source_width = u64::from(source.width);
+            let first_offset = u64::from(clip.x - destination.x);
+            let first_scaled = first_offset * source_width;
+            let source_offset = first_scaled / destination_width;
+            let error = first_scaled % destination_width;
+            let step_whole = source_width / destination_width;
+            let step_remainder = source_width % destination_width;
+
             for y in clip.y..clip.y + clip.height {
                 let relative_y = (y - destination.y) as f32 / destination.height as f32;
                 let sy = (source.y + (relative_y * source.height as f32).floor() as u32)
                     .min(source_bottom) as usize;
                 let target_row = y as usize * target_width;
                 let source_row = sy * texture_width;
+                let mut sx_offset = source_offset;
+                let mut x_error = error;
+
                 for x in clip.x..clip.x + clip.width {
-                    let relative_x = (x - destination.x) as f32 / destination.width as f32;
-                    let sx = (source.x + (relative_x * source.width as f32).floor() as u32)
-                        .min(source_right) as usize;
+                    let sx =
+                        (u64::from(source.x) + sx_offset).min(u64::from(source_right)) as usize;
                     let sampled = source_pixels[source_row + sx];
-                    if sampled.a == 0 {
-                        continue;
+                    if sampled.a == 255 {
+                        target_pixels[target_row + x as usize] = sampled;
+                    } else if sampled.a != 0 {
+                        let pixel = &mut target_pixels[target_row + x as usize];
+                        *pixel = sampled.blend_over(*pixel);
                     }
-                    let pixel = &mut target_pixels[target_row + x as usize];
-                    *pixel = if sampled.a == 255 {
-                        sampled
-                    } else {
-                        sampled.blend_over(*pixel)
-                    };
+
+                    sx_offset += step_whole;
+                    x_error += step_remainder;
+                    if x_error >= destination_width {
+                        sx_offset += 1;
+                        x_error -= destination_width;
+                    }
                 }
             }
         }
         TextureFilter::Bilinear => {
+            let clip_area = u64::from(clip.width) * u64::from(clip.height);
+            let source_area = u64::from(source.width) * u64::from(source.height);
+            // Atlas sprites are often opaque even when the atlas allocation has
+            // transparent unused space. Detect that once, then use the cheaper
+            // opaque interpolation path instead of alpha-premultiplied sampling
+            // and source-over branching for every output pixel.
+            let source_region_is_opaque = texture.is_fully_opaque()
+                || (source_area <= clip_area
+                    && (source.y..source.y + source.height).all(|row| {
+                        let start = row as usize * texture_width + source.x as usize;
+                        source_pixels[start..start + source.width as usize]
+                            .iter()
+                            .all(|pixel| pixel.a == 255)
+                    }));
+
+            let horizontal_step = source.width as f32 / destination.width as f32;
+            let first_relative_x =
+                ((clip.x - destination.x) as f32 + 0.5) / destination.width as f32;
+            let first_sx = source.x as f32 + first_relative_x * source.width as f32 - 0.5;
+
+            // Horizontal source coordinates are identical on every scanline.
+            // Resolve them once instead of repeating float mapping, clamping and
+            // floor conversion for every row of an atlas sprite.
+            scratch.horizontal_samples.clear();
+            let visible_width = clip.width as usize;
+            if scratch.horizontal_samples.capacity() < visible_width {
+                scratch
+                    .horizontal_samples
+                    .reserve(visible_width - scratch.horizontal_samples.len());
+            }
+            let mut raw_sx = first_sx;
+            for _ in 0..clip.width {
+                let sx = raw_sx.clamp(source.x as f32, source_right as f32);
+                let x0 = sx.floor() as usize;
+                scratch.horizontal_samples.push((
+                    x0,
+                    (x0 + 1).min(source_right as usize),
+                    sx - x0 as f32,
+                ));
+                raw_sx += horizontal_step;
+            }
+
+            let cache_len = (source.height as usize).checked_mul(clip.width as usize);
+            let cache_bytes =
+                cache_len.and_then(|len| len.checked_mul(core::mem::size_of::<[f32; 4]>()));
+            let use_region_cache = clip.height >= source.height.saturating_mul(2)
+                && cache_bytes.is_some_and(|bytes| bytes <= 64 * 1024 * 1024);
+            if use_region_cache {
+                let required = cache_len.expect("cache length validated with byte size");
+                let cache_key = RegionBilinearCacheKey {
+                    texture_id: texture.id,
+                    source,
+                    destination_x: destination.x,
+                    destination_width: destination.width,
+                    clip_x: clip.x,
+                    clip_width: clip.width,
+                };
+                let cache_is_valid = scratch.cached_region_bilinear_key == Some(cache_key)
+                    && scratch.region_horizontal_cache.len() == required;
+                if !cache_is_valid {
+                    scratch.region_horizontal_cache.clear();
+                    if scratch.region_horizontal_cache.capacity() < required {
+                        scratch
+                            .region_horizontal_cache
+                            .reserve(required - scratch.region_horizontal_cache.len());
+                    }
+                    for source_y in source.y..=source_bottom {
+                        let row_offset = source_y as usize * texture_width;
+                        for &(x0, x1, tx) in &scratch.horizontal_samples {
+                            let left = source_pixels[row_offset + x0];
+                            let right = source_pixels[row_offset + x1];
+                            let inverse_x = 1.0 - tx;
+                            let left_alpha = f32::from(left.a) * inverse_x;
+                            let right_alpha = f32::from(right.a) * tx;
+                            scratch.region_horizontal_cache.push([
+                                f32::from(left.r) * left_alpha + f32::from(right.r) * right_alpha,
+                                f32::from(left.g) * left_alpha + f32::from(right.g) * right_alpha,
+                                f32::from(left.b) * left_alpha + f32::from(right.b) * right_alpha,
+                                left_alpha + right_alpha,
+                            ]);
+                        }
+                    }
+                    scratch.cached_region_bilinear_key = Some(cache_key);
+                }
+            } else {
+                scratch.region_horizontal_cache.clear();
+                scratch.cached_region_bilinear_key = None;
+            }
             for y in clip.y..clip.y + clip.height {
-                let relative_y = (y - destination.y) as f32 / destination.height as f32;
+                let relative_y = ((y - destination.y) as f32 + 0.5) / destination.height as f32;
                 let sy = (source.y as f32 + relative_y * source.height as f32 - 0.5)
                     .clamp(source.y as f32, source_bottom as f32);
                 let y0 = sy.floor() as usize;
                 let y1 = (y0 + 1).min(source_bottom as usize);
                 let ty = sy - y0 as f32;
                 let target_row = y as usize * target_width;
-                for x in clip.x..clip.x + clip.width {
-                    let relative_x = (x - destination.x) as f32 / destination.width as f32;
-                    let sx = (source.x as f32 + relative_x * source.width as f32 - 0.5)
-                        .clamp(source.x as f32, source_right as f32);
-                    let x0 = sx.floor() as usize;
-                    let sampled = sample_bilinear_prepared(
-                        source_pixels,
-                        texture_width,
-                        BilinearCoordinates {
-                            x0,
-                            x1: (x0 + 1).min(source_right as usize),
-                            y0,
-                            y1,
-                            tx: sx - x0 as f32,
-                            ty,
-                        },
-                    );
-                    if sampled.a == 0 {
-                        continue;
+                if use_region_cache {
+                    let top_start = (y0 - source.y as usize) * clip.width as usize;
+                    let bottom_start = (y1 - source.y as usize) * clip.width as usize;
+                    let top_samples = &scratch.region_horizontal_cache
+                        [top_start..top_start + clip.width as usize];
+                    let bottom_samples = &scratch.region_horizontal_cache
+                        [bottom_start..bottom_start + clip.width as usize];
+                    for (column, ((top, bottom), &(x0, x1, tx))) in top_samples
+                        .iter()
+                        .zip(bottom_samples)
+                        .zip(&scratch.horizontal_samples)
+                        .enumerate()
+                    {
+                        let sample = BilinearHorizontalSample { x0, x1, tx };
+                        let pixel = &mut target_pixels[target_row + clip.x as usize + column];
+                        if pixel.a == 255 {
+                            blend_cached_bilinear_over_opaque(top, bottom, 1.0 - ty, ty, pixel);
+                        } else {
+                            let sampled = sample_bilinear_prepared(
+                                source_pixels,
+                                texture_width,
+                                BilinearCoordinates {
+                                    x0: sample.x0,
+                                    x1: sample.x1,
+                                    y0,
+                                    y1,
+                                    tx: sample.tx,
+                                    ty,
+                                },
+                            );
+                            if sampled.a == 255 {
+                                *pixel = sampled;
+                            } else if sampled.a != 0 {
+                                *pixel = sampled.blend_over(*pixel);
+                            }
+                        }
                     }
-                    let pixel = &mut target_pixels[target_row + x as usize];
-                    *pixel = if sampled.a == 255 {
-                        sampled
-                    } else {
-                        sampled.blend_over(*pixel)
-                    };
+                } else if source_region_is_opaque {
+                    // Resolve the two source rows once per destination row.
+                    // The previous per-pixel helper repeated both row-offset
+                    // multiplications for every sample in the horizontal run.
+                    let top_offset = y0 * texture_width;
+                    let bottom_offset = y1 * texture_width;
+                    let top_row = &source_pixels[top_offset..top_offset + texture_width];
+                    let bottom_row = &source_pixels[bottom_offset..bottom_offset + texture_width];
+
+                    for (column, &(x0, x1, tx)) in scratch.horizontal_samples.iter().enumerate() {
+                        let sampled = sample_bilinear_opaque_rows(
+                            top_row,
+                            bottom_row,
+                            BilinearHorizontalSample { x0, x1, tx },
+                            ty,
+                        );
+                        target_pixels[target_row + clip.x as usize + column] = sampled;
+                    }
+                } else {
+                    let top_offset = y0 * texture_width;
+                    let bottom_offset = y1 * texture_width;
+                    let top_row = &source_pixels[top_offset..top_offset + texture_width];
+                    let bottom_row = &source_pixels[bottom_offset..bottom_offset + texture_width];
+
+                    for (column, &(x0, x1, tx)) in scratch.horizontal_samples.iter().enumerate() {
+                        let sample = BilinearHorizontalSample { x0, x1, tx };
+                        let pixel = &mut target_pixels[target_row + clip.x as usize + column];
+
+                        // Match the main texture renderer: when the destination is
+                        // opaque, composite the premultiplied bilinear sample directly.
+                        // This avoids converting to straight-alpha bytes and blending
+                        // those bytes again for every atlas pixel.
+                        if pixel.a == 255 {
+                            blend_bilinear_rows_over_opaque(top_row, bottom_row, sample, ty, pixel);
+                        } else {
+                            let sampled = sample_bilinear_prepared(
+                                source_pixels,
+                                texture_width,
+                                BilinearCoordinates {
+                                    x0: sample.x0,
+                                    x1: sample.x1,
+                                    y0,
+                                    y1,
+                                    tx: sample.tx,
+                                    ty,
+                                },
+                            );
+                            if sampled.a == 255 {
+                                *pixel = sampled;
+                            } else if sampled.a != 0 {
+                                *pixel = sampled.blend_over(*pixel);
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
-
 /// Fixed-size border widths for nine-slice image scaling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct NineSliceMargins {
@@ -722,6 +1048,34 @@ pub fn draw_texture_nine_slice_clipped(
     margins: NineSliceMargins,
     filter: TextureFilter,
     clip: Rect,
+) {
+    draw_texture_nine_slice_clipped_with_scratch(
+        target,
+        texture,
+        source,
+        destination,
+        margins,
+        filter,
+        clip,
+        &mut TextureDrawScratch::default(),
+    );
+}
+
+/// Draws a nine-slice image while reusing texture sampling storage across all
+/// nine patches. Keep the scratch value between frames to avoid up to nine
+/// independent temporary allocations per scaled panel.
+// Keep the drawing parameters explicit: grouping them would make this low-level
+// rendering API less discoverable and would add a one-use configuration type.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_texture_nine_slice_clipped_with_scratch(
+    target: &mut Framebuffer,
+    texture: &Texture,
+    source: Rect,
+    destination: Rect,
+    margins: NineSliceMargins,
+    filter: TextureFilter,
+    clip: Rect,
+    scratch: &mut TextureDrawScratch,
 ) {
     if source.width == 0
         || source.height == 0
@@ -799,7 +1153,7 @@ pub fn draw_texture_nine_slice_clipped(
             {
                 continue;
             }
-            draw_texture_region_clipped(
+            draw_texture_region_clipped_with_scratch(
                 target,
                 texture,
                 Rect::new(
@@ -816,16 +1170,18 @@ pub fn draw_texture_nine_slice_clipped(
                 ),
                 filter,
                 clip,
+                scratch,
             );
         }
     }
 }
-
 /// Errors returned by fallible texture drawing operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextureDrawError {
     /// Temporary sampling storage could not be allocated.
     AllocationFailed,
+    /// A scoped rendering worker panicked.
+    WorkerPanicked,
 }
 
 /// Reusable temporary storage for repeated texture draws.
@@ -834,7 +1190,60 @@ pub struct TextureDrawScratch {
     nearest_columns: Vec<usize>,
     horizontal_samples: Vec<(usize, usize, f32)>,
     horizontal_cache: Vec<[f32; 4]>,
+    region_horizontal_cache: Vec<[f32; 4]>,
     cached_bilinear_key: Option<BilinearCacheKey>,
+    cached_region_bilinear_key: Option<RegionBilinearCacheKey>,
+}
+
+impl TextureDrawScratch {
+    /// Returns logical bytes held by reusable texture-sampling buffers.
+    #[must_use]
+    pub fn allocated_bytes(&self) -> usize {
+        self.nearest_columns
+            .capacity()
+            .saturating_mul(core::mem::size_of::<usize>())
+            .saturating_add(
+                self.horizontal_samples
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<(usize, usize, f32)>()),
+            )
+            .saturating_add(
+                self.horizontal_cache
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<[f32; 4]>()),
+            )
+            .saturating_add(
+                self.region_horizontal_cache
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<[f32; 4]>()),
+            )
+    }
+    /// Clears cached sampling data while retaining reusable allocations.
+    pub fn clear(&mut self) {
+        self.nearest_columns.clear();
+        self.horizontal_samples.clear();
+        self.horizontal_cache.clear();
+        self.region_horizontal_cache.clear();
+        self.cached_bilinear_key = None;
+        self.cached_region_bilinear_key = None;
+    }
+    /// Drops all retained texture-sampling allocations and cache keys.
+    pub fn release(&mut self) {
+        self.clear();
+        self.nearest_columns.shrink_to_fit();
+        self.horizontal_samples.shrink_to_fit();
+        self.horizontal_cache.shrink_to_fit();
+        self.region_horizontal_cache.shrink_to_fit();
+    }
+    /// Releases scratch allocations when their logical footprint exceeds budget.
+    pub fn trim_to_budget(&mut self, budget_bytes: usize) -> usize {
+        let before = self.allocated_bytes();
+        if before <= budget_bytes {
+            return 0;
+        }
+        self.release();
+        before.saturating_sub(self.allocated_bytes())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -846,6 +1255,16 @@ struct BilinearCacheKey {
     destination_width: u32,
     first_x: u64,
     end_x: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RegionBilinearCacheKey {
+    texture_id: u64,
+    source: Rect,
+    destination_x: u32,
+    destination_width: u32,
+    clip_x: u32,
+    clip_width: u32,
 }
 
 /// Draws a clipped texture while reporting temporary-buffer allocation failures.
@@ -977,13 +1396,14 @@ pub fn draw_texture_clipped_with_scratch(
     {
         let source_x = (first_x - u64::from(destination.x)) as usize;
         let copy_width = (end_x - first_x) as usize;
+        let target_width = target.width() as usize;
+        let destination_x = first_x as usize;
+        let pixels = target.pixels_mut();
         for y in first_y..end_y {
             let source_y = (y - u64::from(destination.y)) as usize;
             let source_offset = source_y * texture.width as usize + source_x;
-            let Some(row) = target.row_mut(y as u32) else {
-                continue;
-            };
-            row[first_x as usize..end_x as usize]
+            let target_offset = y as usize * target_width + destination_x;
+            pixels[target_offset..target_offset + copy_width]
                 .copy_from_slice(&texture.pixels[source_offset..source_offset + copy_width]);
         }
         return;
@@ -1059,11 +1479,14 @@ pub fn draw_texture_clipped_with_scratch(
     } else {
         false
     };
+    // Keep one mutable borrow of the packed framebuffer and derive each
+    // destination row by offset. Clipping above guarantees every row range.
+    let target_width = target.width() as usize;
+    let target_pixels = target.pixels_mut();
     for y in first_y..end_y {
         let source_y = (y as f32 + 0.5 - destination.y as f32) * source_y_scale;
-        let Some(row) = target.row_mut(y as u32) else {
-            continue;
-        };
+        let row_start = y as usize * target_width;
+        let row = &mut target_pixels[row_start..row_start + target_width];
 
         if filter == TextureFilter::Nearest {
             // The destination clipping guarantees that samples lie inside the
@@ -1682,10 +2105,8 @@ fn transformed_scanline_x_range(
 
 /// Draws an affine-transformed texture using independent destination row bands.
 ///
-/// This is the parallel counterpart of draw_texture_transformed_clipped.
-/// It preserves the inverse-mapped pixel-center sampling and blends each pixel
-/// exactly once. Workers own disjoint framebuffer slices; the source texture and
-/// transform are shared read-only.
+/// This compatibility wrapper preserves the boolean API and panics only if
+/// temporary sampling storage cannot be allocated or a worker fails.
 pub fn draw_texture_transformed_clipped_parallel_with_threads(
     target: &mut Framebuffer,
     texture: &Texture,
@@ -1695,8 +2116,36 @@ pub fn draw_texture_transformed_clipped_parallel_with_threads(
     clip: Rect,
     threads: usize,
 ) -> bool {
+    try_draw_texture_transformed_clipped_parallel_with_threads(
+        target,
+        texture,
+        destination,
+        transform,
+        filter,
+        clip,
+        threads,
+    )
+    .expect("parallel transformed texture drawing failed")
+}
+
+/// Fallibly draws an affine-transformed texture using independent destination row bands.
+///
+/// Horizontal lookup storage and worker handles are reserved before framebuffer
+/// pixels are changed. Allocation failures are reported to the caller.
+pub fn try_draw_texture_transformed_clipped_parallel_with_threads(
+    target: &mut Framebuffer,
+    texture: &Texture,
+    destination: Rect,
+    transform: Transform2D,
+    filter: TextureFilter,
+    clip: Rect,
+    threads: usize,
+) -> Result<bool, TextureDrawError> {
+    if target.width() == 0 || target.height() == 0 {
+        return Ok(false);
+    }
     if threads <= 1 || destination.width.saturating_mul(destination.height) < 131_072 {
-        return draw_texture_transformed_clipped(
+        return try_draw_texture_transformed_clipped(
             target,
             texture,
             destination,
@@ -1706,30 +2155,30 @@ pub fn draw_texture_transformed_clipped_parallel_with_threads(
         );
     }
     if destination.width == 0 || destination.height == 0 || !transform.is_finite() {
-        return false;
+        return Ok(false);
     }
     let Some(clip) = clip.intersection(Rect::new(0, 0, target.width(), target.height())) else {
-        return false;
+        return Ok(false);
     };
     if transform == Transform2D::IDENTITY {
         let Some(visible) = destination.intersection(clip) else {
-            return false;
+            return Ok(false);
         };
         if visible.width == 0 || visible.height == 0 {
-            return false;
+            return Ok(false);
         }
-        draw_texture_clipped_parallel_with_threads(
+        try_draw_texture_clipped_parallel_with_threads(
             target,
             texture,
             destination,
             filter,
             clip,
             threads,
-        );
-        return true;
+        )?;
+        return Ok(true);
     }
     let Some(inverse) = transform.inverse() else {
-        return false;
+        return Ok(false);
     };
     let reciprocal_m11 = if inverse.m11 == 0.0 {
         0.0
@@ -1756,7 +2205,7 @@ pub fn draw_texture_transformed_clipped_parallel_with_threads(
         .iter()
         .any(|point| !point.x.is_finite() || !point.y.is_finite())
     {
-        return false;
+        return Ok(false);
     }
     let min_x = corners
         .iter()
@@ -1781,7 +2230,7 @@ pub fn draw_texture_transformed_clipped_parallel_with_threads(
     let end_x = max_x.ceil().max(clip.x as f32).min(clip_right as f32) as u32;
     let end_y = max_y.ceil().max(clip.y as f32).min(clip_bottom as f32) as u32;
     if first_x >= end_x || first_y >= end_y {
-        return false;
+        return Ok(false);
     }
 
     let local_left = destination.x as f32;
@@ -1814,16 +2263,23 @@ pub fn draw_texture_transformed_clipped_parallel_with_threads(
     // the two X multiplications and pixel-center conversion on every row.
     // Keeping the same multiplication and addition order preserves the
     // previous per-pixel coordinates exactly.
-    let horizontal_terms: Vec<(f32, f32)> = (first_x..end_x)
-        .map(|x| {
-            let pixel_center_x = x as f32 + 0.5;
-            (inverse.m11 * pixel_center_x, inverse.m21 * pixel_center_x)
-        })
-        .collect();
-    let mut any_visible = false;
-
+    let sample_count =
+        usize::try_from(end_x - first_x).map_err(|_| TextureDrawError::AllocationFailed)?;
+    let mut horizontal_terms = Vec::new();
+    horizontal_terms
+        .try_reserve_exact(sample_count)
+        .map_err(|_| TextureDrawError::AllocationFailed)?;
+    for x in first_x..end_x {
+        let pixel_center_x = x as f32 + 0.5;
+        horizontal_terms.push((inverse.m11 * pixel_center_x, inverse.m21 * pixel_center_x));
+    }
     std::thread::scope(|scope| {
         let mut handles = Vec::new();
+        handles
+            .try_reserve_exact(worker_count)
+            .map_err(|_| TextureDrawError::AllocationFailed)?;
+        let mut any_visible = false;
+
         for (worker_index, pixels) in target.pixels_mut().chunks_mut(chunk_len).enumerate() {
             let row_start = worker_index * rows_per_worker;
             let row_end = (row_start + pixels.len() / width).min(height);
@@ -1929,11 +2385,19 @@ pub fn draw_texture_transformed_clipped_parallel_with_threads(
                 worker_visible
             }));
         }
+        let mut worker_panicked = false;
         for handle in handles {
-            any_visible |= handle.join().unwrap_or(false);
+            match handle.join() {
+                Ok(visible) => any_visible |= visible,
+                Err(_) => worker_panicked = true,
+            }
         }
-    });
-    any_visible
+        if worker_panicked {
+            Err(TextureDrawError::WorkerPanicked)
+        } else {
+            Ok(any_visible)
+        }
+    })
 }
 
 /// Draws a texture through an affine transform while preserving source sampling.
@@ -1950,11 +2414,27 @@ pub fn draw_texture_transformed_clipped(
     filter: TextureFilter,
     clip: Rect,
 ) -> bool {
+    try_draw_texture_transformed_clipped(target, texture, destination, transform, filter, clip)
+        .expect("transformed texture drawing failed")
+}
+
+/// Fallibly draws a texture through an affine transform while preserving source sampling.
+///
+/// Required horizontal lookup storage is reserved before framebuffer pixels are changed.
+/// Allocation failure leaves the destination unchanged and is reported to the caller.
+pub fn try_draw_texture_transformed_clipped(
+    target: &mut Framebuffer,
+    texture: &Texture,
+    destination: Rect,
+    transform: Transform2D,
+    filter: TextureFilter,
+    clip: Rect,
+) -> Result<bool, TextureDrawError> {
     if destination.width == 0 || destination.height == 0 || !transform.is_finite() {
-        return false;
+        return Ok(false);
     }
     let Some(clip) = clip.intersection(Rect::new(0, 0, target.width(), target.height())) else {
-        return false;
+        return Ok(false);
     };
 
     // Identity is the common case for display-list texture commands. Route it
@@ -1962,17 +2442,25 @@ pub fn draw_texture_transformed_clipped(
     // inversion, corner transforms, or per-pixel inverse mapping.
     if transform == Transform2D::IDENTITY {
         let Some(visible) = destination.intersection(clip) else {
-            return false;
+            return Ok(false);
         };
         if visible.width == 0 || visible.height == 0 {
-            return false;
+            return Ok(false);
         }
-        draw_texture_clipped(target, texture, destination, filter, clip);
-        return true;
+        let mut scratch = TextureDrawScratch::default();
+        try_draw_texture_clipped_with_scratch(
+            target,
+            texture,
+            destination,
+            filter,
+            clip,
+            &mut scratch,
+        )?;
+        return Ok(true);
     }
 
     let Some(inverse) = transform.inverse() else {
-        return false;
+        return Ok(false);
     };
     let reciprocal_m11 = if inverse.m11 == 0.0 {
         0.0
@@ -1999,7 +2487,7 @@ pub fn draw_texture_transformed_clipped(
         .iter()
         .any(|point| !point.x.is_finite() || !point.y.is_finite())
     {
-        return false;
+        return Ok(false);
     }
     let min_x = corners
         .iter()
@@ -2024,7 +2512,7 @@ pub fn draw_texture_transformed_clipped(
     let end_x = max_x.ceil().max(clip.x as f32).min(clip_right as f32) as u32;
     let end_y = max_y.ceil().max(clip.y as f32).min(clip_bottom as f32) as u32;
     if first_x >= end_x || first_y >= end_y {
-        return false;
+        return Ok(false);
     }
 
     let local_left = destination.x as f32;
@@ -2050,12 +2538,16 @@ pub fn draw_texture_transformed_clipped(
     // The inverse affine transform separates into horizontal and vertical
     // contributions. Cache the X terms once for the whole draw, preserving
     // the original left-to-right floating-point addition order per pixel.
-    let horizontal_terms: Vec<(f32, f32)> = (first_x..end_x)
-        .map(|x| {
-            let pixel_center_x = x as f32 + 0.5;
-            (inverse.m11 * pixel_center_x, inverse.m21 * pixel_center_x)
-        })
-        .collect();
+    let sample_count =
+        usize::try_from(end_x - first_x).map_err(|_| TextureDrawError::AllocationFailed)?;
+    let mut horizontal_terms = Vec::new();
+    horizontal_terms
+        .try_reserve_exact(sample_count)
+        .map_err(|_| TextureDrawError::AllocationFailed)?;
+    for x in first_x..end_x {
+        let pixel_center_x = x as f32 + 0.5;
+        horizontal_terms.push((inverse.m11 * pixel_center_x, inverse.m21 * pixel_center_x));
+    }
     for y in first_y..end_y {
         let pixel_center_y = y as f32 + 0.5;
         let Some((row_first_x, row_end_x)) =
@@ -2135,19 +2627,19 @@ pub fn draw_texture_transformed_clipped(
             }
         }
     }
-    visible
+    Ok(visible)
 }
-
 #[cfg(test)]
 mod tests {
     use super::{
         blend_cached_bilinear_over_opaque, draw_texture, draw_texture_clipped,
-        draw_texture_transformed_clipped, sample_bilinear_prepared, BilinearCoordinates, Texture,
-        TextureError, TextureFilter,
+        draw_texture_transformed_clipped, sample_bilinear_prepared,
+        try_draw_texture_region_clipped_with_scratch, try_draw_texture_transformed_clipped,
+        BilinearCoordinates, Texture, TextureError, TextureFilter,
     };
     use crate::{
-        draw_texture_clipped_with_scratch, Color, Framebuffer, Rect, TextureDrawScratch,
-        Transform2D,
+        draw_texture_clipped_with_scratch, draw_texture_region_clipped_with_scratch, Color,
+        Framebuffer, Rect, TextureDrawScratch, Transform2D,
     };
 
     fn two_color_texture() -> Texture {
@@ -2188,6 +2680,73 @@ mod tests {
         assert_eq!(target.get_pixel(3, 3), Some(Color::WHITE));
         assert_eq!(target.get_pixel(3, 0), Some(Color::GREEN));
         assert_eq!(target.get_pixel(0, 3), Some(colors[3]));
+    }
+
+    #[test]
+    fn nine_slice_reuses_scratch_and_matches_stateless_rendering() {
+        use super::{
+            draw_texture_nine_slice_clipped, draw_texture_nine_slice_clipped_with_scratch,
+            NineSliceMargins,
+        };
+
+        let pixels = (0..16)
+            .map(|index| {
+                Color::rgba(
+                    (index * 13) as u8,
+                    (index * 7) as u8,
+                    (255 - index * 9) as u8,
+                    if index % 3 == 0 { 128 } else { 255 },
+                )
+            })
+            .collect();
+        let texture = Texture::new(4, 4, pixels).unwrap();
+        let source = Rect::new(0, 0, 4, 4);
+        let destination = Rect::new(1, 1, 13, 11);
+        let margins = NineSliceMargins::new(1, 1, 1, 1);
+        let clip = Rect::new(0, 0, 15, 13);
+
+        let mut expected = Framebuffer::new(15, 13, Color::rgb(20, 30, 40)).unwrap();
+        draw_texture_nine_slice_clipped(
+            &mut expected,
+            &texture,
+            source,
+            destination,
+            margins,
+            TextureFilter::Bilinear,
+            clip,
+        );
+
+        let mut actual = Framebuffer::new(15, 13, Color::rgb(20, 30, 40)).unwrap();
+        let mut scratch = TextureDrawScratch::default();
+        draw_texture_nine_slice_clipped_with_scratch(
+            &mut actual,
+            &texture,
+            source,
+            destination,
+            margins,
+            TextureFilter::Bilinear,
+            clip,
+            &mut scratch,
+        );
+        assert_eq!(actual.pixels(), expected.pixels());
+        assert!(!scratch.horizontal_samples.is_empty());
+        let samples_ptr = scratch.horizontal_samples.as_ptr();
+        let samples_capacity = scratch.horizontal_samples.capacity();
+
+        actual.clear(Color::rgb(20, 30, 40));
+        draw_texture_nine_slice_clipped_with_scratch(
+            &mut actual,
+            &texture,
+            source,
+            destination,
+            margins,
+            TextureFilter::Bilinear,
+            clip,
+            &mut scratch,
+        );
+        assert_eq!(actual.pixels(), expected.pixels());
+        assert_eq!(scratch.horizontal_samples.as_ptr(), samples_ptr);
+        assert_eq!(scratch.horizontal_samples.capacity(), samples_capacity);
     }
 
     #[test]
@@ -2648,6 +3207,7 @@ mod tests {
         for filter in [TextureFilter::Nearest, TextureFilter::Bilinear] {
             let mut expected = Framebuffer::new(7, 5, Color::rgb(12, 24, 36)).unwrap();
             let mut actual = expected.clone();
+            let mut fallible = expected.clone();
             draw_texture_clipped(&mut expected, &texture, destination, filter, clip);
             assert!(draw_texture_transformed_clipped(
                 &mut actual,
@@ -2658,6 +3218,16 @@ mod tests {
                 clip,
             ));
             assert_eq!(actual.pixels(), expected.pixels());
+            assert!(try_draw_texture_transformed_clipped(
+                &mut fallible,
+                &texture,
+                destination,
+                crate::Transform2D::IDENTITY,
+                filter,
+                clip,
+            )
+            .unwrap());
+            assert_eq!(fallible.pixels(), expected.pixels());
         }
     }
 
@@ -2765,7 +3335,11 @@ mod tests {
 
     #[test]
     fn parallel_transformed_texture_matches_sequential_for_both_filters() {
-        use super::draw_texture_transformed_clipped_parallel_with_threads;
+        use super::{
+            draw_texture_transformed_clipped_parallel_with_threads,
+            try_draw_texture_transformed_clipped,
+            try_draw_texture_transformed_clipped_parallel_with_threads,
+        };
 
         let texture = Texture::new(
             256,
@@ -2788,6 +3362,9 @@ mod tests {
         for filter in [TextureFilter::Nearest, TextureFilter::Bilinear] {
             let mut sequential = Framebuffer::new(640, 480, Color::rgba(21, 43, 65, 177)).unwrap();
             let mut parallel = sequential.clone();
+            let mut fallible_parallel = sequential.clone();
+            let mut fallible_sequential = sequential.clone();
+            let mut fallible_single_thread = sequential.clone();
             let destination = Rect::new(10, 12, 400, 350);
             let clip = Rect::new(5, 7, 620, 460);
             let expected_visible = draw_texture_transformed_clipped(
@@ -2809,6 +3386,45 @@ mod tests {
             );
             assert_eq!(actual_visible, expected_visible);
             assert_eq!(parallel.pixels(), sequential.pixels());
+
+            let fallible_sequential_visible = try_draw_texture_transformed_clipped(
+                &mut fallible_sequential,
+                &texture,
+                destination,
+                transform,
+                filter,
+                clip,
+            )
+            .unwrap();
+            assert_eq!(fallible_sequential_visible, expected_visible);
+            assert_eq!(fallible_sequential.pixels(), sequential.pixels());
+
+            let fallible_single_thread_visible =
+                try_draw_texture_transformed_clipped_parallel_with_threads(
+                    &mut fallible_single_thread,
+                    &texture,
+                    destination,
+                    transform,
+                    filter,
+                    clip,
+                    1,
+                )
+                .unwrap();
+            assert_eq!(fallible_single_thread_visible, expected_visible);
+            assert_eq!(fallible_single_thread.pixels(), sequential.pixels());
+
+            let fallible_visible = try_draw_texture_transformed_clipped_parallel_with_threads(
+                &mut fallible_parallel,
+                &texture,
+                destination,
+                transform,
+                filter,
+                clip,
+                4,
+            )
+            .unwrap();
+            assert_eq!(fallible_visible, expected_visible);
+            assert_eq!(fallible_parallel.pixels(), sequential.pixels());
         }
     }
 
@@ -2859,6 +3475,45 @@ mod tests {
             Rect::new(8, 8, 2, 2),
         );
         assert!(target.pixels().iter().all(|pixel| *pixel == Color::BLACK));
+    }
+
+    #[test]
+    fn fallible_atlas_region_draw_matches_infallible_reference() {
+        let texture = Texture::new(
+            2,
+            2,
+            vec![Color::RED, Color::GREEN, Color::BLUE, Color::WHITE],
+        )
+        .unwrap();
+        let mut expected = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+        let mut actual = expected.clone();
+        let source = Rect::new(0, 0, 2, 2);
+        let destination = Rect::new(0, 0, 8, 8);
+        let clip = Rect::new(0, 0, 8, 8);
+
+        draw_texture_region_clipped_with_scratch(
+            &mut expected,
+            &texture,
+            source,
+            destination,
+            TextureFilter::Bilinear,
+            clip,
+            &mut TextureDrawScratch::default(),
+        );
+        let mut scratch = TextureDrawScratch::default();
+        try_draw_texture_region_clipped_with_scratch(
+            &mut actual,
+            &texture,
+            source,
+            destination,
+            TextureFilter::Bilinear,
+            clip,
+            &mut scratch,
+        )
+        .unwrap();
+
+        assert_eq!(actual.pixels(), expected.pixels());
+        assert_eq!(scratch.region_horizontal_cache.len(), 2 * 8);
     }
 
     #[test]
@@ -3076,6 +3731,73 @@ mod tests {
     }
 
     #[test]
+    fn atlas_bilinear_scratch_reuses_horizontal_samples_and_invalidates_geometry() {
+        let texture = Texture::new(
+            4,
+            2,
+            vec![
+                Color::rgba(240, 30, 20, 180),
+                Color::rgba(20, 220, 80, 220),
+                Color::rgba(30, 60, 240, 120),
+                Color::rgba(240, 180, 20, 200),
+                Color::rgba(20, 40, 200, 160),
+                Color::rgba(220, 80, 30, 210),
+                Color::rgba(40, 200, 120, 130),
+                Color::rgba(180, 40, 220, 190),
+            ],
+        )
+        .unwrap();
+        let source = Rect::new(1, 0, 2, 2);
+        let destination = Rect::new(0, 0, 8, 8);
+        let clip = Rect::new(0, 0, 8, 8);
+        let mut scratch = TextureDrawScratch::default();
+        let mut first = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+
+        draw_texture_region_clipped_with_scratch(
+            &mut first,
+            &texture,
+            source,
+            destination,
+            TextureFilter::Bilinear,
+            clip,
+            &mut scratch,
+        );
+        let first_key = scratch.cached_region_bilinear_key;
+        let first_ptr = scratch.region_horizontal_cache.as_ptr();
+        let first_pixels = first.pixels().to_vec();
+
+        assert!(first_key.is_some());
+        assert_eq!(scratch.region_horizontal_cache.len(), 16);
+
+        let mut second = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+        draw_texture_region_clipped_with_scratch(
+            &mut second,
+            &texture,
+            source,
+            destination,
+            TextureFilter::Bilinear,
+            clip,
+            &mut scratch,
+        );
+        assert_eq!(second.pixels(), first_pixels);
+        assert_eq!(scratch.cached_region_bilinear_key, first_key);
+        assert_eq!(scratch.region_horizontal_cache.as_ptr(), first_ptr);
+
+        let resized_destination = Rect::new(0, 0, 7, 8);
+        let mut resized = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+        draw_texture_region_clipped_with_scratch(
+            &mut resized,
+            &texture,
+            source,
+            resized_destination,
+            TextureFilter::Bilinear,
+            clip,
+            &mut scratch,
+        );
+        assert_ne!(scratch.cached_region_bilinear_key, first_key);
+    }
+
+    #[test]
     fn reusable_texture_scratch_retains_allocations_between_draws() {
         let texture = Texture::new(
             2,
@@ -3138,12 +3860,12 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod render_options_tests {
     use crate::{
-        draw_texture_clipped, draw_texture_clipped_with_options, Color, Framebuffer, Rect,
-        RenderOptions, Texture, TextureFilter,
+        draw_texture, draw_texture_clipped, draw_texture_clipped_with_options,
+        draw_texture_region_clipped, Color, Framebuffer, Rect, RenderOptions, Texture,
+        TextureDrawScratch, TextureFilter,
     };
 
     #[test]
@@ -3224,5 +3946,117 @@ mod render_options_tests {
         );
 
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn atlas_bilinear_matches_regular_texture_draw_over_opaque_destination() {
+        let source_pixels = vec![
+            Color::WHITE,
+            Color::rgba(220, 40, 30, 180),
+            Color::rgba(20, 210, 80, 220),
+            Color::BLACK,
+            Color::rgba(30, 60, 230, 150),
+            Color::rgba(240, 180, 20, 200),
+            Color::WHITE,
+            Color::rgba(120, 40, 200, 90),
+            Color::BLACK,
+        ];
+        let atlas = Texture::new(3, 3, source_pixels.clone()).unwrap();
+        let region_pixels = vec![
+            source_pixels[4],
+            source_pixels[5],
+            source_pixels[7],
+            source_pixels[8],
+        ];
+        let region_texture = Texture::new(2, 2, region_pixels).unwrap();
+        let destination = Rect::new(1, 1, 7, 6);
+        let clip = Rect::new(0, 0, 10, 9);
+        let mut atlas_target = Framebuffer::new(10, 9, Color::BLACK).unwrap();
+        let mut texture_target = Framebuffer::new(10, 9, Color::BLACK).unwrap();
+
+        draw_texture_region_clipped(
+            &mut atlas_target,
+            &atlas,
+            Rect::new(1, 1, 2, 2),
+            destination,
+            TextureFilter::Bilinear,
+            clip,
+        );
+        draw_texture(
+            &mut texture_target,
+            &region_texture,
+            destination,
+            TextureFilter::Bilinear,
+        );
+
+        assert_eq!(atlas_target.pixels(), texture_target.pixels());
+    }
+
+    #[test]
+    fn nearest_texture_clipping_preserves_exact_source_pixels_and_untouched_target() {
+        let texture = Texture::new(
+            2,
+            2,
+            vec![Color::RED, Color::GREEN, Color::BLUE, Color::WHITE],
+        )
+        .unwrap();
+        let mut target = Framebuffer::new(4, 4, Color::BLACK).unwrap();
+
+        draw_texture_clipped(
+            &mut target,
+            &texture,
+            Rect::new(0, 0, 4, 4),
+            TextureFilter::Nearest,
+            Rect::new(1, 1, 2, 2),
+        );
+
+        assert_eq!(target.get_pixel(0, 0), Some(Color::BLACK));
+        assert_eq!(target.get_pixel(3, 3), Some(Color::BLACK));
+        assert_eq!(target.get_pixel(1, 1), Some(Color::RED));
+        assert_eq!(target.get_pixel(2, 1), Some(Color::GREEN));
+        assert_eq!(target.get_pixel(1, 2), Some(Color::BLUE));
+        assert_eq!(target.get_pixel(2, 2), Some(Color::WHITE));
+
+        for y in 0..4 {
+            for x in 0..4 {
+                if !(1..3).contains(&x) || !(1..3).contains(&y) {
+                    assert_eq!(target.get_pixel(x, y), Some(Color::BLACK));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn texture_draw_scratch_memory_lifecycle_is_reusable_and_budgeted() {
+        let mut scratch = TextureDrawScratch::default();
+        scratch.nearest_columns.reserve(64);
+        scratch.horizontal_samples.reserve(32);
+        scratch.horizontal_cache.reserve(16);
+        scratch.region_horizontal_cache.reserve(8);
+        scratch.cached_bilinear_key = Some(super::BilinearCacheKey {
+            texture_id: 1,
+            texture_width: 4,
+            texture_height: 4,
+            destination_x: 0,
+            destination_width: 4,
+            first_x: 0,
+            end_x: 4,
+        });
+        let allocated = scratch.allocated_bytes();
+        assert!(allocated > 0);
+        scratch.clear();
+        assert_eq!(scratch.allocated_bytes(), allocated);
+        assert!(scratch.nearest_columns.is_empty());
+        assert!(scratch.horizontal_samples.is_empty());
+        assert!(scratch.horizontal_cache.is_empty());
+        assert!(scratch.region_horizontal_cache.is_empty());
+        assert!(scratch.cached_bilinear_key.is_none());
+        assert_eq!(scratch.trim_to_budget(allocated), 0);
+        assert!(scratch.trim_to_budget(0) > 0);
+        assert_eq!(scratch.allocated_bytes(), 0);
+        scratch.nearest_columns.reserve(4);
+        assert!(scratch.allocated_bytes() > 0);
+        scratch.release();
+        assert_eq!(scratch.allocated_bytes(), 0);
     }
 }

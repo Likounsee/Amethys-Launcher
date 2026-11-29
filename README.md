@@ -85,13 +85,14 @@ cargo build --locked --workspace
 cargo test --locked --workspace --all-targets
 ```
 
-The desktop preview can be run from a source checkout with:
+The current desktop application can be run from a source checkout with:
 
 ```sh
-cargo run --locked --release --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --bin amethys-launcher
+cargo update --manifest-path apps/desktop/Cargo.toml
+cargo run --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
 ```
 
-See the [documentation index](doc/README.md) for technical details, including [builds and releases](doc/technical/RELEASES.md), [desktop preview architecture](doc/technical/DESKTOP-PREVIEW.md), [IPC](doc/technical/IPC.md) and [game discovery](doc/technical/game-discovery.md).
+See the [documentation index](doc/README.md) for technical details, including [builds and releases](doc/technical/RELEASES.md), [current desktop application and GhostEngine 2D V1 integration](doc/technical/DESKTOP-APPLICATION.md), [IPC](doc/technical/IPC.md) and [game discovery](doc/technical/game-discovery.md).
 
 ## Ownership, contributions and rewards
 

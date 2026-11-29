@@ -6,6 +6,7 @@
 use crate::{
     ClipboardAction, ComponentEvents, ComponentKey, ComponentTree, Point, Rect, TextInputEvent,
 };
+#[cfg(feature = "native-input")]
 use std::time::{Duration, Instant};
 
 /// Input sampled once per application frame.
@@ -22,6 +23,8 @@ pub struct InputState {
     pub left_click_count: u8,
     pub right_mouse_down: bool,
     pub right_mouse_pressed: bool,
+    /// Horizontal wheel movement in pixels; positive values scroll toward later columns.
+    pub scroll_delta_x: i32,
     /// Vertical wheel movement in pixels; positive values scroll toward later rows.
     pub scroll_delta_y: i32,
     /// True while either Shift key is held.
@@ -44,6 +47,8 @@ pub struct InputState {
     pub right_pressed: bool,
     pub home_pressed: bool,
     pub end_pressed: bool,
+    pub page_up_pressed: bool,
+    pub page_down_pressed: bool,
     pub enter_pressed: bool,
     pub space_pressed: bool,
     pub tab_pressed: bool,
@@ -58,12 +63,14 @@ pub struct InputState {
 }
 
 /// Resolves the edge events for a button sampled once per frame.
+#[cfg(feature = "native-input")]
 #[derive(Debug, Default)]
 pub(crate) struct ClickTracker {
     last_click: Option<(Instant, Point)>,
     click_count: u8,
 }
 
+#[cfg(feature = "native-input")]
 impl ClickTracker {
     pub(crate) fn record(&mut self, position: Option<Point>) -> u8 {
         self.record_at(position, Instant::now())
@@ -79,7 +86,9 @@ impl ClickTracker {
             now.duration_since(last_time) <= Duration::from_millis(500) && {
                 let dx = i64::from(position.x) - i64::from(last_position.x);
                 let dy = i64::from(position.y) - i64::from(last_position.y);
-                dx * dx + dy * dy <= 25
+                // Reject distant points before squaring: the difference between
+                // opposite i32 extremes does not fit when squared in i64.
+                dx.abs() <= 5 && dy.abs() <= 5 && dx * dx + dy * dy <= 25
             }
         });
         self.click_count = if is_double_click {
@@ -201,6 +210,12 @@ impl ComponentTree {
         if input.end_pressed {
             self.handle_key(bounds, ComponentKey::End, input.shift_down);
         }
+        if input.page_up_pressed {
+            self.handle_key(bounds, ComponentKey::PageUp, input.shift_down);
+        }
+        if input.page_down_pressed {
+            self.handle_key(bounds, ComponentKey::PageDown, input.shift_down);
+        }
         if input.backspace_pressed {
             self.handle_key(
                 bounds,
@@ -282,8 +297,34 @@ fn merge_component_events(target: &mut ComponentEvents, next: ComponentEvents) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native-input"))]
 mod tests {
+    #[test]
+    fn click_tracker_handles_extreme_coordinates_without_overflow() {
+        use std::time::{Duration, Instant};
+
+        let start = Instant::now();
+        let mut tracker = super::ClickTracker::default();
+        assert_eq!(
+            tracker.record_at(Some(crate::Point::new(i32::MIN, i32::MIN)), start),
+            1
+        );
+        assert_eq!(
+            tracker.record_at(
+                Some(crate::Point::new(i32::MAX, i32::MAX)),
+                start + Duration::from_millis(100)
+            ),
+            1
+        );
+        assert_eq!(
+            tracker.record_at(
+                Some(crate::Point::new(i32::MAX - 1, i32::MAX - 1)),
+                start + Duration::from_millis(200)
+            ),
+            2
+        );
+    }
+
     #[test]
     fn click_tracker_requires_time_and_spatial_proximity() {
         use std::time::{Duration, Instant};
@@ -314,6 +355,103 @@ mod tests {
         );
         assert_eq!(
             tracker.record_at(None, start + Duration::from_millis(1_100)),
+            1
+        );
+    }
+
+    #[test]
+    fn click_tracker_accepts_exact_time_and_distance_boundaries() {
+        use std::time::{Duration, Instant};
+
+        let start = Instant::now();
+        let mut tracker = super::ClickTracker::default();
+        assert_eq!(tracker.record_at(Some(crate::Point::new(0, 0)), start), 1);
+        assert_eq!(
+            tracker.record_at(
+                Some(crate::Point::new(3, 4)),
+                start + Duration::from_millis(500)
+            ),
+            2
+        );
+        assert_eq!(
+            tracker.record_at(
+                Some(crate::Point::new(8, 4)),
+                start + Duration::from_millis(600)
+            ),
+            3
+        );
+    }
+
+    #[test]
+    fn click_tracker_rejects_just_outside_time_and_distance_boundaries() {
+        use std::time::{Duration, Instant};
+
+        let start = Instant::now();
+        let mut tracker = super::ClickTracker::default();
+        assert_eq!(tracker.record_at(Some(crate::Point::new(0, 0)), start), 1);
+        assert_eq!(
+            tracker.record_at(
+                Some(crate::Point::new(3, 4)),
+                start + Duration::from_millis(501)
+            ),
+            1
+        );
+        assert_eq!(
+            tracker.record_at(
+                Some(crate::Point::new(7, 8)),
+                start + Duration::from_millis(600)
+            ),
+            1
+        );
+    }
+
+    #[test]
+    fn click_tracker_saturates_triple_click_count_and_restarts_after_gap() {
+        use std::time::{Duration, Instant};
+
+        let start = Instant::now();
+        let mut tracker = super::ClickTracker::default();
+        for (index, expected) in [(0, 1), (1, 2), (2, 3), (3, 3), (4, 3)] {
+            assert_eq!(
+                tracker.record_at(
+                    Some(crate::Point::new(40, 40)),
+                    start + Duration::from_millis(index * 100)
+                ),
+                expected
+            );
+        }
+        assert_eq!(
+            tracker.record_at(
+                Some(crate::Point::new(40, 40)),
+                start + Duration::from_millis(1_001)
+            ),
+            1
+        );
+    }
+
+    #[test]
+    fn missing_pointer_position_resets_click_sequence() {
+        use std::time::{Duration, Instant};
+
+        let start = Instant::now();
+        let mut tracker = super::ClickTracker::default();
+        assert_eq!(tracker.record_at(Some(crate::Point::new(12, 18)), start), 1);
+        assert_eq!(
+            tracker.record_at(
+                Some(crate::Point::new(12, 18)),
+                start + Duration::from_millis(100)
+            ),
+            2
+        );
+        assert_eq!(
+            tracker.record_at(None, start + Duration::from_millis(150)),
+            1
+        );
+        assert_eq!(
+            tracker.record_at(
+                Some(crate::Point::new(12, 18)),
+                start + Duration::from_millis(200)
+            ),
             1
         );
     }

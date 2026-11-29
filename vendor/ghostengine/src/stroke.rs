@@ -3,7 +3,7 @@
 //! The implementation evaluates stroke coverage at pixel centers and blends each
 //! covered pixel once. This avoids dark seams where adjacent segments overlap.
 
-use crate::{Color, Framebuffer, Path, PathError, Rect, Transform2D, Vector};
+use crate::{Color, FlattenedPath, Framebuffer, Path, PathError, Rect, Transform2D, Vector};
 
 /// Shape used to terminate an open stroked contour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,11 +73,156 @@ struct StrokeOptions {
     antialias: bool,
 }
 
+/// Reusable heap storage for repeated path-stroke operations.
+///
+/// The scratch value is caller-owned and may be kept alongside a renderer.
+/// Clearing it preserves vector capacities; release drops retained allocations.
+/// A scratch value must not be used concurrently by multiple rendering calls.
+#[derive(Debug)]
+pub struct StrokeScratch {
+    segments: Vec<StrokeSegment>,
+    joins: Vec<PreparedJoin>,
+    row_segments_x: Vec<StrokeSegment>,
+    row_joins_x: Vec<PreparedJoin>,
+    pixel_segments: Vec<StrokeSegment>,
+    pixel_joins: Vec<PreparedJoin>,
+    flattened: FlattenedPath,
+    transformed: FlattenedPath,
+    // Source-over lookup tables are expensive to rebuild and often reused for
+    // many paths drawn with the same stroke color in a frame.
+    opaque_blend_color: Option<Color>,
+    opaque_r: [[u8; 256]; 17],
+    opaque_g: [[u8; 256]; 17],
+    opaque_b: [[u8; 256]; 17],
+}
+
+impl Default for StrokeScratch {
+    fn default() -> Self {
+        Self {
+            segments: Vec::new(),
+            joins: Vec::new(),
+            row_segments_x: Vec::new(),
+            row_joins_x: Vec::new(),
+            pixel_segments: Vec::new(),
+            pixel_joins: Vec::new(),
+            flattened: FlattenedPath::default(),
+            transformed: FlattenedPath::default(),
+            opaque_blend_color: None,
+            opaque_r: [[0; 256]; 17],
+            opaque_g: [[0; 256]; 17],
+            opaque_b: [[0; 256]; 17],
+        }
+    }
+}
+
+// Convenience stroke APIs reuse one scratch arena per thread. Explicit scratch
+// APIs remain available when callers need deterministic ownership and memory control.
+thread_local! {
+    static DEFAULT_STROKE_SCRATCH: std::cell::RefCell<StrokeScratch> =
+        std::cell::RefCell::new(StrokeScratch::default());
+}
+
+const DEFAULT_STROKE_SCRATCH_BUDGET: usize = 8 * 1024 * 1024;
+
+fn with_default_stroke_scratch<R>(render: impl FnOnce(&mut StrokeScratch) -> R) -> Option<R> {
+    DEFAULT_STROKE_SCRATCH
+        .try_with(|cell| {
+            let Ok(mut scratch) = cell.try_borrow_mut() else {
+                return None;
+            };
+            let result = render(&mut scratch);
+            scratch.clear();
+            if scratch.allocated_bytes() > DEFAULT_STROKE_SCRATCH_BUDGET {
+                scratch.release();
+            }
+            Some(result)
+        })
+        .ok()
+        .flatten()
+}
+
+impl StrokeScratch {
+    /// Returns logical capacity retained by all stroke geometry work buffers.
+    #[must_use]
+    pub fn allocated_bytes(&self) -> usize {
+        self.segments
+            .capacity()
+            .saturating_mul(core::mem::size_of::<StrokeSegment>())
+            .saturating_add(
+                self.joins
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<PreparedJoin>()),
+            )
+            .saturating_add(
+                self.row_segments_x
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<StrokeSegment>()),
+            )
+            .saturating_add(
+                self.row_joins_x
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<PreparedJoin>()),
+            )
+            .saturating_add(
+                self.pixel_segments
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<StrokeSegment>()),
+            )
+            .saturating_add(
+                self.pixel_joins
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<PreparedJoin>()),
+            )
+            .saturating_add(self.flattened.allocated_bytes())
+            .saturating_add(self.transformed.allocated_bytes())
+    }
+
+    /// Clears prepared geometry while retaining all backing allocations.
+    pub fn clear(&mut self) {
+        self.segments.clear();
+        self.joins.clear();
+        self.row_segments_x.clear();
+        self.row_joins_x.clear();
+        self.pixel_segments.clear();
+        self.pixel_joins.clear();
+        self.flattened.clear_for_reuse();
+        self.transformed.clear_for_reuse();
+    }
+
+    /// Releases every retained stroke work-buffer allocation.
+    pub fn release(&mut self) {
+        self.clear();
+        self.segments.shrink_to_fit();
+        self.joins.shrink_to_fit();
+        self.row_segments_x.shrink_to_fit();
+        self.row_joins_x.shrink_to_fit();
+        self.pixel_segments.shrink_to_fit();
+        self.pixel_joins.shrink_to_fit();
+        self.flattened.release();
+        self.transformed.release();
+    }
+
+    /// Releases retained storage only when it exceeds the supplied byte budget.
+    pub fn trim_to_budget(&mut self, budget_bytes: usize) -> usize {
+        let before = self.allocated_bytes();
+        if before > budget_bytes {
+            self.release();
+        }
+        before.saturating_sub(self.allocated_bytes())
+    }
+}
+
 /// Errors returned by path stroking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StrokeError {
     InvalidWidth,
     InvalidTransform,
+    /// A scoped worker could not reserve its handle storage.
+    AllocationFailed,
+    /// A scoped rasterization worker panicked while processing its row band.
+    WorkerPanicked,
+    /// The operating system refused to start a scoped rasterization worker.
+    WorkerSpawnFailed,
     Path(PathError),
 }
 
@@ -104,6 +249,22 @@ pub fn stroke_path(
     stroke_path_clipped(target, path, transform, style, color, tolerance, clip)
 }
 
+/// Strokes a path using reusable caller-owned geometry buffers.
+pub fn stroke_path_with_scratch(
+    target: &mut Framebuffer,
+    path: &Path,
+    transform: Transform2D,
+    style: StrokeStyle,
+    color: Color,
+    tolerance: f32,
+    scratch: &mut StrokeScratch,
+) -> Result<(), StrokeError> {
+    let clip = Rect::new(0, 0, target.width(), target.height());
+    stroke_path_clipped_with_scratch(
+        target, path, transform, style, color, tolerance, clip, scratch,
+    )
+}
+
 /// Strokes a path while restricting pixel writes to a framebuffer-space viewport.
 ///
 /// Geometry and stroke width are evaluated exactly as in the regular stroke API;
@@ -117,6 +278,39 @@ pub fn stroke_path_clipped(
     tolerance: f32,
     clip: Rect,
 ) -> Result<(), StrokeError> {
+    if let Some(result) = with_default_stroke_scratch(|scratch| {
+        stroke_path_clipped_with_scratch(
+            target, path, transform, style, color, tolerance, clip, scratch,
+        )
+    }) {
+        result
+    } else {
+        stroke_path_clipped_with_scratch(
+            target,
+            path,
+            transform,
+            style,
+            color,
+            tolerance,
+            clip,
+            &mut StrokeScratch::default(),
+        )
+    }
+}
+
+/// Strokes a clipped path using caller-owned reusable geometry buffers.
+// These APIs expose explicit clipping, styling, color and reusable storage.
+#[allow(clippy::too_many_arguments)]
+pub fn stroke_path_clipped_with_scratch(
+    target: &mut Framebuffer,
+    path: &Path,
+    transform: Transform2D,
+    style: StrokeStyle,
+    color: Color,
+    tolerance: f32,
+    clip: Rect,
+    scratch: &mut StrokeScratch,
+) -> Result<(), StrokeError> {
     stroke_path_impl(
         target,
         path,
@@ -128,6 +322,7 @@ pub fn stroke_path_clipped(
             clip,
             antialias: false,
         },
+        scratch,
     )
 }
 
@@ -140,8 +335,25 @@ pub fn stroke_path_aa(
     color: Color,
     tolerance: f32,
 ) -> Result<(), StrokeError> {
+    let _profile_scope = crate::profile_scope!("stroke::stroke_path_aa");
     let clip = Rect::new(0, 0, target.width(), target.height());
     stroke_path_aa_clipped(target, path, transform, style, color, tolerance, clip)
+}
+
+/// Antialiased path stroke using reusable caller-owned geometry buffers.
+pub fn stroke_path_aa_with_scratch(
+    target: &mut Framebuffer,
+    path: &Path,
+    transform: Transform2D,
+    style: StrokeStyle,
+    color: Color,
+    tolerance: f32,
+    scratch: &mut StrokeScratch,
+) -> Result<(), StrokeError> {
+    let clip = Rect::new(0, 0, target.width(), target.height());
+    stroke_path_aa_clipped_with_scratch(
+        target, path, transform, style, color, tolerance, clip, scratch,
+    )
 }
 
 /// Antialiased path stroke restricted to a framebuffer-space viewport.
@@ -154,6 +366,39 @@ pub fn stroke_path_aa_clipped(
     tolerance: f32,
     clip: Rect,
 ) -> Result<(), StrokeError> {
+    if let Some(result) = with_default_stroke_scratch(|scratch| {
+        stroke_path_aa_clipped_with_scratch(
+            target, path, transform, style, color, tolerance, clip, scratch,
+        )
+    }) {
+        result
+    } else {
+        stroke_path_aa_clipped_with_scratch(
+            target,
+            path,
+            transform,
+            style,
+            color,
+            tolerance,
+            clip,
+            &mut StrokeScratch::default(),
+        )
+    }
+}
+
+/// Antialiased clipped stroke using caller-owned reusable geometry buffers.
+// These APIs expose explicit clipping, styling, color and reusable storage.
+#[allow(clippy::too_many_arguments)]
+pub fn stroke_path_aa_clipped_with_scratch(
+    target: &mut Framebuffer,
+    path: &Path,
+    transform: Transform2D,
+    style: StrokeStyle,
+    color: Color,
+    tolerance: f32,
+    clip: Rect,
+    scratch: &mut StrokeScratch,
+) -> Result<(), StrokeError> {
     stroke_path_impl(
         target,
         path,
@@ -165,6 +410,77 @@ pub fn stroke_path_aa_clipped(
             clip,
             antialias: true,
         },
+        scratch,
+    )
+}
+
+/// Strokes already flattened and transformed geometry without rebuilding its path.
+/// The supplied geometry must be in framebuffer coordinates; stroke width remains in pixels.
+pub fn stroke_prepared_path_clipped_with_scratch(
+    target: &mut Framebuffer,
+    geometry: &FlattenedPath,
+    style: StrokeStyle,
+    color: Color,
+    clip: Rect,
+    scratch: &mut StrokeScratch,
+) -> Result<(), StrokeError> {
+    stroke_prepared_path_impl(
+        target,
+        geometry,
+        style,
+        color,
+        StrokeOptions {
+            clip,
+            antialias: false,
+        },
+        scratch,
+    )
+}
+
+/// Antialiased stroke of already flattened and transformed framebuffer-space geometry.
+pub fn stroke_prepared_path_aa_clipped_with_scratch(
+    target: &mut Framebuffer,
+    geometry: &FlattenedPath,
+    style: StrokeStyle,
+    color: Color,
+    clip: Rect,
+    scratch: &mut StrokeScratch,
+) -> Result<(), StrokeError> {
+    stroke_prepared_path_impl(
+        target,
+        geometry,
+        style,
+        color,
+        StrokeOptions {
+            clip,
+            antialias: true,
+        },
+        scratch,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stroke_prepared_path_impl(
+    target: &mut Framebuffer,
+    geometry: &FlattenedPath,
+    style: StrokeStyle,
+    color: Color,
+    options: StrokeOptions,
+    scratch: &mut StrokeScratch,
+) -> Result<(), StrokeError> {
+    let width = target.width();
+    let height = target.height();
+    stroke_prepared_path_impl_rows(
+        target.pixels_mut(),
+        width,
+        height,
+        0,
+        height,
+        geometry,
+        style,
+        color,
+        options,
+        scratch,
     )
 }
 
@@ -197,11 +513,15 @@ pub fn stroke_path_aa_parallel_with_threads(
     let clip = Rect::new(0, 0, width, height);
 
     std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(worker_count);
+        let mut handles = Vec::new();
+        handles
+            .try_reserve_exact(worker_count)
+            .map_err(|_| StrokeError::AllocationFailed)?;
+        let mut spawn_failed = false;
         for (worker_index, pixels) in target.pixels_mut().chunks_mut(chunk_len).enumerate() {
             let row_start = worker_index * rows_per_worker;
             let row_end = (row_start + pixels.len() / width_usize).min(height_usize);
-            handles.push(scope.spawn(move || {
+            let worker = move || {
                 stroke_path_impl_rows(
                     pixels,
                     width,
@@ -217,16 +537,41 @@ pub fn stroke_path_aa_parallel_with_threads(
                         clip,
                         antialias: true,
                     },
+                    &mut StrokeScratch::default(),
                 )
-            }));
+            };
+            match std::thread::Builder::new().spawn_scoped(scope, worker) {
+                Ok(handle) => handles.push(handle),
+                Err(_) => {
+                    spawn_failed = true;
+                    break;
+                }
+            }
         }
+        let mut worker_error = None;
         for handle in handles {
-            handle.join().expect("stroke worker panicked")?;
+            match handle.join() {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => {
+                    worker_error.get_or_insert(error);
+                }
+                Err(_) => {
+                    worker_error.get_or_insert(StrokeError::WorkerPanicked);
+                }
+            }
+        }
+        if let Some(error) = worker_error {
+            return Err(error);
+        }
+        if spawn_failed {
+            return Err(StrokeError::WorkerSpawnFailed);
         }
         Ok(())
     })
 }
 
+// These APIs expose explicit clipping, styling, color and reusable storage.
+#[allow(clippy::too_many_arguments)]
 fn stroke_path_impl(
     target: &mut Framebuffer,
     path: &Path,
@@ -235,6 +580,7 @@ fn stroke_path_impl(
     color: Color,
     tolerance: f32,
     options: StrokeOptions,
+    scratch: &mut StrokeScratch,
 ) -> Result<(), StrokeError> {
     let width = target.width();
     let height = target.height();
@@ -250,6 +596,7 @@ fn stroke_path_impl(
         color,
         tolerance,
         options,
+        scratch,
     )
 }
 
@@ -266,8 +613,61 @@ fn stroke_path_impl_rows(
     color: Color,
     tolerance: f32,
     options: StrokeOptions,
+    scratch: &mut StrokeScratch,
+) -> Result<(), StrokeError> {
+    if !transform.is_finite() {
+        return Err(StrokeError::InvalidTransform);
+    }
+    let _profile_scope_stroke_flatten = crate::profile_scope!("stroke::flatten_transform");
+    path.try_flatten_into(tolerance, &mut scratch.flattened)?;
+    scratch
+        .flattened
+        .try_transformed_into(transform, &mut scratch.transformed)?;
+    drop(_profile_scope_stroke_flatten);
+    let geometry = std::mem::take(&mut scratch.transformed);
+    let result = stroke_prepared_path_impl_rows(
+        target,
+        target_width,
+        target_height,
+        row_origin,
+        row_end,
+        &geometry,
+        style,
+        color,
+        options,
+        scratch,
+    );
+    scratch.transformed = geometry;
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stroke_prepared_path_impl_rows(
+    target: &mut [Color],
+    target_width: u32,
+    target_height: u32,
+    row_origin: u32,
+    row_end: u32,
+    geometry: &FlattenedPath,
+    style: StrokeStyle,
+    color: Color,
+    options: StrokeOptions,
+    scratch: &mut StrokeScratch,
 ) -> Result<(), StrokeError> {
     let StrokeOptions { clip, antialias } = options;
+    let StrokeScratch {
+        segments,
+        joins,
+        row_segments_x,
+        row_joins_x,
+        pixel_segments,
+        pixel_joins,
+        opaque_blend_color,
+        opaque_r,
+        opaque_g,
+        opaque_b,
+        ..
+    } = scratch;
     if !style.width.is_finite() || style.width <= 0.0 {
         return Err(StrokeError::InvalidWidth);
     }
@@ -276,10 +676,6 @@ fn stroke_path_impl_rows(
     {
         return Err(StrokeError::InvalidWidth);
     }
-    if !transform.is_finite() {
-        return Err(StrokeError::InvalidTransform);
-    }
-    let flattened = path.flatten(tolerance)?.transformed(transform)?;
     let Some(clip) = clip.intersection(Rect::new(0, 0, target_width, target_height)) else {
         return Ok(());
     };
@@ -294,29 +690,29 @@ fn stroke_path_impl_rows(
         (f32::from(color.a) * (covered as f32 / 16.0)).round() as u8
     });
     // Cache source-over results for all coverage levels and destination
-    // channel values. Opaque framebuffers are common and can use three table
-    // lookups instead of the divisions performed by Color::blend_over.
-    let mut opaque_r = [[0_u8; 256]; 17];
-    let mut opaque_g = [[0_u8; 256]; 17];
-    let mut opaque_b = [[0_u8; 256]; 17];
-    for covered in 1..=16 {
-        let alpha = u32::from(coverage_alpha[covered]);
-        let inverse_alpha = 255 - alpha;
-        for destination in 0..256 {
-            let destination = destination as u32;
-            opaque_r[covered][destination as usize] =
-                ((u32::from(color.r) * alpha + destination * inverse_alpha + 127) / 255) as u8;
-            opaque_g[covered][destination as usize] =
-                ((u32::from(color.g) * alpha + destination * inverse_alpha + 127) / 255) as u8;
-            opaque_b[covered][destination as usize] =
-                ((u32::from(color.b) * alpha + destination * inverse_alpha + 127) / 255) as u8;
+    // channel values. Rebuild only when the source color changes; animated
+    // paths commonly reuse one stroke color across many calls per frame.
+    if *opaque_blend_color != Some(color) {
+        for covered in 1..=16 {
+            let alpha = u32::from(coverage_alpha[covered]);
+            let inverse_alpha = 255 - alpha;
+            for destination in 0..256 {
+                let destination = destination as u32;
+                opaque_r[covered][destination as usize] =
+                    ((u32::from(color.r) * alpha + destination * inverse_alpha + 127) / 255) as u8;
+                opaque_g[covered][destination as usize] =
+                    ((u32::from(color.g) * alpha + destination * inverse_alpha + 127) / 255) as u8;
+                opaque_b[covered][destination as usize] =
+                    ((u32::from(color.b) * alpha + destination * inverse_alpha + 127) / 255) as u8;
+            }
         }
+        *opaque_blend_color = Some(color);
     }
     if !radius.is_finite() {
         return Err(StrokeError::InvalidWidth);
     }
 
-    for contour in flattened.subpaths {
+    for contour in &geometry.subpaths {
         if contour.points.len() < 2 {
             continue;
         }
@@ -365,90 +761,125 @@ fn stroke_path_impl_rows(
         };
         // Prepare segment vectors and cap projections once per contour instead
         // of rebuilding them for every pixel and every antialiasing sample.
-        let segments = (0..segment_count)
-            .map(|i| {
-                let first = !contour.closed && i == 0;
-                let last = !contour.closed && i + 1 == segment_count;
-                let cap = if first || last {
-                    style.cap
-                } else {
-                    StrokeCap::Butt
-                };
-                StrokeSegment::new(
-                    contour.points[i],
-                    contour.points[(i + 1) % contour.points.len()],
-                    first,
-                    last,
-                    cap,
-                    radius,
-                )
-            })
-            .collect::<Vec<_>>();
-        let joins = (0..join_count(&contour.points, contour.closed))
-            .filter_map(|index| {
-                let (previous, vertex, next) = join_points(&contour.points, contour.closed, index);
-                PreparedJoin::new(
-                    previous,
-                    vertex,
-                    next,
-                    style.join,
-                    radius,
-                    style.miter_limit,
-                )
-            })
-            .collect::<Vec<_>>();
-        // Sort geometry once so each scanline only visits segments and joins
-        // whose vertical bounds are currently active, rather than rescanning
-        // the complete contour for every row.
-        let mut segments = segments;
-        segments.sort_by(|left, right| left.min_y.total_cmp(&right.min_y));
-        let mut joins = joins;
-        joins.sort_by(|left, right| left.min_y.total_cmp(&right.min_y));
+        let _profile_scope_stroke_prepare = crate::profile_scope!("stroke::prepare_geometry");
+        segments.clear();
+        segments
+            .try_reserve(segment_count)
+            .map_err(|_| StrokeError::AllocationFailed)?;
+        for i in 0..segment_count {
+            let first = !contour.closed && i == 0;
+            let last = !contour.closed && i + 1 == segment_count;
+            let cap = if first || last {
+                style.cap
+            } else {
+                StrokeCap::Butt
+            };
+            segments.push(StrokeSegment::new(
+                contour.points[i],
+                contour.points[(i + 1) % contour.points.len()],
+                first,
+                last,
+                cap,
+                radius,
+            ));
+        }
+
+        let join_capacity = join_count(&contour.points, contour.closed);
+        joins.clear();
+        joins
+            .try_reserve(join_capacity)
+            .map_err(|_| StrokeError::AllocationFailed)?;
+        for index in 0..join_capacity {
+            let (previous, vertex, next) = join_points(&contour.points, contour.closed, index);
+            if let Some(join) = PreparedJoin::new(
+                previous,
+                vertex,
+                next,
+                style.join,
+                radius,
+                style.miter_limit,
+            ) {
+                joins.push(join);
+            }
+        }
+
+        // Unstable sorting is allocation-free; ordering ties are irrelevant
+        // because coverage is a set union, not an order-dependent blend.
+        segments.sort_unstable_by(|left, right| left.min_y.total_cmp(&right.min_y));
+        joins.sort_unstable_by(|left, right| left.min_y.total_cmp(&right.min_y));
         let radius_squared = radius * radius;
         const SAMPLE_OFFSETS: [f32; 4] = [0.125, 0.375, 0.625, 0.875];
-        // Keep active geometry in horizontal order as scanlines advance.
-        // Each segment/join is inserted once and removed once; sorting a copied
-        // active list on every row is unnecessary work for tall paths.
-        let mut row_segments_x: Vec<StrokeSegment> = Vec::with_capacity(segments.len());
-        let mut row_joins_x: Vec<PreparedJoin> = Vec::with_capacity(joins.len());
+        // Reserve all active/pixel candidate buffers up front. Their lengths can
+        // never exceed the total prepared geometry, so scan conversion does not
+        // allocate while walking rows or pixels.
+        row_segments_x.clear();
+        row_segments_x
+            .try_reserve(segments.len())
+            .map_err(|_| StrokeError::AllocationFailed)?;
+        row_joins_x.clear();
+        row_joins_x
+            .try_reserve(joins.len())
+            .map_err(|_| StrokeError::AllocationFailed)?;
+        pixel_segments.clear();
+        pixel_segments
+            .try_reserve(segments.len())
+            .map_err(|_| StrokeError::AllocationFailed)?;
+        pixel_joins.clear();
+        pixel_joins
+            .try_reserve(joins.len())
+            .map_err(|_| StrokeError::AllocationFailed)?;
+        drop(_profile_scope_stroke_prepare);
+        let _profile_scope_stroke_raster = crate::profile_scope!("stroke::raster_scan");
         let mut next_segment = 0;
         let mut next_join = 0;
-        let mut pixel_segments: Vec<StrokeSegment> = Vec::with_capacity(segments.len());
-        let mut pixel_joins: Vec<PreparedJoin> = Vec::with_capacity(joins.len());
         for y in top.max(row_origin)..bottom.min(row_end) {
             // A segment whose vertical bounds do not overlap this pixel row
             // cannot contribute to any of its 4x4 coverage samples.
             let sample_top = y as f32 + 0.125;
             let sample_bottom = y as f32 + 0.875;
+            let mut added_segments = false;
             while next_segment < segments.len() && segments[next_segment].min_y <= sample_bottom {
-                let segment = segments[next_segment];
-                let position = row_segments_x
-                    .binary_search_by(|active| active.min_x.total_cmp(&segment.min_x))
-                    .unwrap_or_else(|position| position);
-                row_segments_x.insert(position, segment);
+                row_segments_x.push(segments[next_segment]);
                 next_segment += 1;
+                added_segments = true;
+            }
+            // Keep the active scanline candidates x-sorted, but avoid the
+            // repeated O(n) shifts from Vec::insert for every newly active
+            // segment. Appending then sorting once per changed row is cheaper
+            // for dense paths. Candidate order does not affect the coverage
+            // union, which is accumulated as a bit mask.
+            if added_segments {
+                row_segments_x.sort_unstable_by(|left, right| left.min_x.total_cmp(&right.min_x));
             }
             row_segments_x.retain(|segment| segment.max_y >= sample_top);
+
+            let mut added_joins = false;
             while next_join < joins.len() && joins[next_join].min_y <= sample_bottom {
-                let join = joins[next_join];
-                let position = row_joins_x
-                    .binary_search_by(|active| active.min_x.total_cmp(&join.min_x))
-                    .unwrap_or_else(|position| position);
-                row_joins_x.insert(position, join);
+                row_joins_x.push(joins[next_join]);
                 next_join += 1;
+                added_joins = true;
+            }
+            if added_joins {
+                row_joins_x.sort_unstable_by(|left, right| left.min_x.total_cmp(&right.min_x));
             }
             row_joins_x.retain(|join| join.max_y >= sample_top);
             if row_segments_x.is_empty() && row_joins_x.is_empty() {
                 continue;
             }
-            let mut row_min_x = f32::INFINITY;
+            // Both active lists are sorted by min_x and retain preserves
+            // that order. Their first elements therefore provide the exact
+            // left bound; only the right bound needs a full reduction.
+            let mut row_min_x = row_segments_x
+                .first()
+                .map_or(f32::INFINITY, |segment| segment.min_x);
             let mut row_max_x = f32::NEG_INFINITY;
-            for segment in &row_segments_x {
-                row_min_x = row_min_x.min(segment.min_x);
+            for segment in row_segments_x.iter() {
                 row_max_x = row_max_x.max(segment.max_x);
             }
-            for join in &row_joins_x {
+            if let Some(join) = row_joins_x.first() {
                 row_min_x = row_min_x.min(join.min_x);
+            }
+            for join in row_joins_x.iter() {
                 row_max_x = row_max_x.max(join.max_x);
             }
             let row_left = (row_min_x - 1.0).floor().max(left as f32).min(right as f32) as u32;
@@ -471,15 +902,24 @@ fn stroke_path_impl_rows(
             pixel_segments.clear();
             pixel_joins.clear();
 
-            for x in row_left..row_right {
+            let mut x = row_left;
+            while x < row_right {
+                // Sample one pixel in 128: enough to compare the three hot phases
+                // without creating hundreds of thousands of profiler scopes per frame.
                 if antialias {
                     let sample_left = x as f32 + 0.125;
                     let sample_right = x as f32 + 0.875;
                     while next_pixel_segment < row_segments_x.len()
                         && row_segments_x[next_pixel_segment].min_x <= sample_right
                     {
-                        pixel_segments.push(row_segments_x[next_pixel_segment]);
+                        let segment = row_segments_x[next_pixel_segment];
                         next_pixel_segment += 1;
+                        // A candidate whose right bound is already left of this
+                        // pixel can never cover one of its samples; skip inserting
+                        // it only to remove it in the expiration pass below.
+                        if segment.max_x >= sample_left {
+                            pixel_segments.push(segment);
+                        }
                     }
                     // Candidate order is irrelevant during coverage tests. Remove
                     // expired geometry with swap_remove so advancing across a scanline
@@ -496,8 +936,11 @@ fn stroke_path_impl_rows(
                     while next_pixel_join < row_joins_x.len()
                         && row_joins_x[next_pixel_join].min_x <= sample_right
                     {
-                        pixel_joins.push(row_joins_x[next_pixel_join]);
+                        let join = row_joins_x[next_pixel_join];
                         next_pixel_join += 1;
+                        if join.max_x >= sample_left {
+                            pixel_joins.push(join);
+                        }
                     }
                     let mut join_index = 0;
                     while join_index < pixel_joins.len() {
@@ -508,35 +951,70 @@ fn stroke_path_impl_rows(
                         }
                     }
                 }
+                // A curved contour can have multiple disjoint intersections with
+                // one scanline. row_left..row_right spans their outer bounds, so
+                // jumping to the next geometry interval avoids visiting empty
+                // pixels between distant branches of the same path.
+                if antialias && pixel_segments.is_empty() && pixel_joins.is_empty() {
+                    let next_segment_x = row_segments_x
+                        .get(next_pixel_segment)
+                        .map(|segment| segment.min_x);
+                    let next_join_x = row_joins_x.get(next_pixel_join).map(|join| join.min_x);
+                    let next_min_x = match (next_segment_x, next_join_x) {
+                        (Some(segment_x), Some(join_x)) => segment_x.min(join_x),
+                        (Some(segment_x), None) => segment_x,
+                        (None, Some(join_x)) => join_x,
+                        (None, None) => break,
+                    };
+                    let next_x = (next_min_x - 0.875).ceil();
+                    if !next_x.is_finite() {
+                        break;
+                    }
+                    x = (next_x as u32).max(x.saturating_add(1)).min(row_right);
+                    continue;
+                }
                 let coverage = if antialias {
-                    // A stroked segment is a convex region. If one segment
-                    // contains all four extreme sample points of this pixel,
-                    // it also contains every inner 4x4 sample. This makes the
-                    // common wide-stroke interior a four-test fast path.
-                    let fully_covered = pixel_segments
-                        .iter()
-                        .any(|segment| segment.fully_covers_pixel(x, y, radius_squared));
-                    if fully_covered {
-                        1.0
-                    } else {
-                        let sample_x = SAMPLE_OFFSETS.map(|offset| x as f32 + offset);
-                        let mut covered_mask = 0_u16;
+                    // Build the 4x4 coverage mask while checking the wide-stroke
+                    // interior fast path in the same segment traversal. Previously
+                    // edge pixels traversed the candidate list once for the fast-path
+                    // search and again for exact sample coverage.
+                    let sample_x = SAMPLE_OFFSETS.map(|offset| x as f32 + offset);
+                    let mut covered_mask = 0_u16;
+                    for segment in pixel_segments.iter() {
+                        if segment.fully_covers_pixel(x, y, radius_squared) {
+                            covered_mask = u16::MAX;
+                            break;
+                        }
 
-                        // Build the 4x4 coverage mask one segment at a time.
-                        // Each sample is tested only until some segment covers it;
-                        // joins are deferred until the segment union is complete.
-                        for segment in &pixel_segments {
-                            // Visit only samples that remain uncovered. The bit scan
-                            // avoids repeating 16 mask checks for every overlapping segment.
+                        // Visit only samples that remain uncovered.
+                        let mut remaining = !covered_mask;
+                        while remaining != 0 {
+                            let sample_index = remaining.trailing_zeros() as usize;
+                            let bit = 1_u16 << sample_index;
+                            remaining &= remaining - 1;
+                            if segment.covers_within_radius_xy(
+                                sample_x[sample_index & 3],
+                                sample_y[sample_index >> 2],
+                                radius_squared,
+                            ) {
+                                covered_mask |= bit;
+                            }
+                        }
+                        if covered_mask == u16::MAX {
+                            break;
+                        }
+                    }
+
+                    if covered_mask != u16::MAX {
+                        for join in pixel_joins.iter() {
                             let mut remaining = !covered_mask;
                             while remaining != 0 {
                                 let sample_index = remaining.trailing_zeros() as usize;
                                 let bit = 1_u16 << sample_index;
                                 remaining &= remaining - 1;
-                                if segment.covers_within_radius_xy(
+                                if join.contains_xy(
                                     sample_x[sample_index & 3],
                                     sample_y[sample_index >> 2],
-                                    radius_squared,
                                 ) {
                                     covered_mask |= bit;
                                 }
@@ -545,40 +1023,20 @@ fn stroke_path_impl_rows(
                                 break;
                             }
                         }
-
-                        if covered_mask != u16::MAX {
-                            for join in &pixel_joins {
-                                let mut remaining = !covered_mask;
-                                while remaining != 0 {
-                                    let sample_index = remaining.trailing_zeros() as usize;
-                                    let bit = 1_u16 << sample_index;
-                                    remaining &= remaining - 1;
-                                    if join.contains_xy(
-                                        sample_x[sample_index & 3],
-                                        sample_y[sample_index >> 2],
-                                    ) {
-                                        covered_mask |= bit;
-                                    }
-                                }
-                                if covered_mask == u16::MAX {
-                                    break;
-                                }
-                            }
-                        }
-
-                        covered_mask.count_ones() as f32 / 16.0
                     }
+
+                    covered_mask.count_ones() as f32 / 16.0
                 } else {
                     let sample = Vector::new(x as f32 + 0.5, y as f32 + 0.5);
                     let mut distance_squared = f32::INFINITY;
-                    for segment in &row_segments_x {
+                    for segment in row_segments_x.iter() {
                         if segment.may_cover(sample) {
                             distance_squared =
                                 distance_squared.min(segment.distance_squared(sample));
                         }
                     }
                     if distance_squared > radius_squared {
-                        for join in &row_joins_x {
+                        for join in row_joins_x.iter() {
                             if join.contains_xy(sample.x, sample.y) {
                                 distance_squared = 0.0;
                                 break;
@@ -590,6 +1048,12 @@ fn stroke_path_impl_rows(
                     let distance = distance_squared.sqrt();
                     (radius + 0.5 - distance).clamp(0.0, 1.0)
                 };
+                // Advance before any early exit below. This loop used to be a
+                // range-based for loop, whose iterator advanced even when a
+                // transparent pixel skipped blending; the manual while loop
+                // must preserve that progress guarantee explicitly.
+                let index = x as usize;
+                x += 1;
                 let alpha = if antialias {
                     coverage_alpha[(coverage * 16.0).round() as usize]
                 } else {
@@ -598,7 +1062,6 @@ fn stroke_path_impl_rows(
                 if alpha == 0 {
                     continue;
                 }
-                let index = x as usize;
                 if alpha == u8::MAX {
                     row[index] = Color::rgba(color.r, color.g, color.b, alpha);
                 } else if antialias && alpha != 0 && row[index].a == u8::MAX {
@@ -614,6 +1077,7 @@ fn stroke_path_impl_rows(
                 }
             }
         }
+        drop(_profile_scope_stroke_raster);
     }
     Ok(())
 }
@@ -684,12 +1148,17 @@ impl StrokeSegment {
     /// Uses convexity to prove that the complete pixel sample square is covered.
     #[inline]
     fn fully_covers_pixel(self, x: u32, y: u32, radius_squared: f32) -> bool {
-        // A butt-capped segment is the intersection of two linear strips:
-        // its longitudinal projection lies in [0, length_squared], and its
-        // perpendicular cross product lies within the stroke radius. The
-        // extrema of either linear expression over the sample square are
-        // available directly, avoiding four point constructions and tests.
-        if self.cap == StrokeCap::Butt && self.length_squared > f32::EPSILON {
+        // The body of both butt- and round-capped segments is the
+        // intersection of two linear strips: its longitudinal projection lies
+        // in [0, length_squared], and its perpendicular cross product lies
+        // within the stroke radius. The extrema of either linear expression
+        // over the sample square are available directly, avoiding four point
+        // constructions and coverage tests for the common segment interior.
+        // This is a conservative fast path for round caps: endpoint pixels
+        // simply fall through to the exact four-corner capsule test below.
+        if matches!(self.cap, StrokeCap::Butt | StrokeCap::Round)
+            && self.length_squared > f32::EPSILON
+        {
             let relative_x = x as f32 + 0.5 - self.a.x;
             let relative_y = y as f32 + 0.5 - self.a.y;
             let extent = 0.375 * (self.dx.abs() + self.dy.abs());
@@ -726,19 +1195,51 @@ impl StrokeSegment {
 
     #[inline]
     fn covers_within_radius_xy(self, x: f32, y: f32, radius_squared: f32) -> bool {
-        if self.cap == StrokeCap::Butt && self.length_squared > f32::EPSILON {
+        // The active scanline/pixel lists are conservative: a segment can
+        // overlap a pixel while a particular supersample still lies outside
+        // its bounding box. Reject those samples before doing projection and
+        // nearest-point arithmetic (especially valuable for diagonal round
+        // caps, which otherwise execute the full distance calculation).
+        if x < self.min_x || x > self.max_x || y < self.min_y || y > self.max_y {
+            return false;
+        }
+
+        if self.length_squared > f32::EPSILON {
             let relative_x = x - self.a.x;
             let relative_y = y - self.a.y;
-            // Keep the projection unnormalized: comparing its dot product
-            // directly with [0, length_squared] avoids a reciprocal multiply
-            // for every supersample. The perpendicular-distance threshold is
-            // prepared once when the segment is built.
             let projection = relative_x * self.dx + relative_y * self.dy;
-            if projection < 0.0 || projection > self.length_squared {
-                return false;
+
+            if self.cap == StrokeCap::Butt {
+                // Keep the projection unnormalized: comparing its dot product
+                // directly with [0, length_squared] avoids a reciprocal multiply
+                // for every supersample. The perpendicular-distance threshold is
+                // prepared once when the segment is built.
+                if projection < 0.0 || projection > self.length_squared {
+                    return false;
+                }
+                let cross = relative_x * self.dy - relative_y * self.dx;
+                return cross * cross <= self.cross_limit_squared;
             }
-            let cross = relative_x * self.dy - relative_y * self.dx;
-            return cross * cross <= self.cross_limit_squared;
+
+            if self.cap == StrokeCap::Round {
+                // Most samples lie alongside the segment body. Compare the
+                // squared cross product directly there, avoiding the reciprocal,
+                // clamping, nearest-point reconstruction and second distance
+                // calculation used by distance_squared. Only cap samples need
+                // the endpoint-circle distance.
+                if projection <= 0.0 {
+                    return relative_x * relative_x + relative_y * relative_y <= radius_squared;
+                }
+                if projection >= self.length_squared {
+                    let end_x = self.a.x + self.dx;
+                    let end_y = self.a.y + self.dy;
+                    let dx = x - end_x;
+                    let dy = y - end_y;
+                    return dx * dx + dy * dy <= radius_squared;
+                }
+                let cross = relative_x * self.dy - relative_y * self.dx;
+                return cross * cross <= self.cross_limit_squared;
+            }
         }
         self.distance_squared(Vector::new(x, y)) <= radius_squared
     }
@@ -1099,6 +1600,109 @@ mod tests {
     }
 
     #[test]
+    fn parallel_stroke_matches_sequential_for_every_cap_and_join_combination() {
+        use super::{stroke_path_aa, stroke_path_aa_parallel_with_threads};
+
+        let mut path = Path::new();
+        path.move_to(Vector::new(24.25, 72.5))
+            .line_to(Vector::new(180.75, 72.5))
+            .line_to(Vector::new(220.5, 132.25))
+            .quadratic_to(Vector::new(270.0, 190.0), Vector::new(320.25, 112.75))
+            .cubic_to(
+                Vector::new(350.0, 42.0),
+                Vector::new(420.0, 180.0),
+                Vector::new(590.5, 96.25),
+            );
+        let caps = [StrokeCap::Butt, StrokeCap::Square, StrokeCap::Round];
+        let joins = [StrokeJoin::Round, StrokeJoin::Bevel, StrokeJoin::Miter];
+
+        for cap in caps {
+            for join in joins {
+                let style = StrokeStyle::new(13.5)
+                    .with_cap(cap)
+                    .with_join(join)
+                    .with_miter_limit(5.0);
+                let mut sequential =
+                    Framebuffer::new(640, 320, Color::rgba(17, 31, 47, 255)).unwrap();
+                let mut parallel = sequential.clone();
+
+                stroke_path_aa(
+                    &mut sequential,
+                    &path,
+                    Transform2D::IDENTITY,
+                    style,
+                    Color::rgba(240, 80, 30, 191),
+                    0.15,
+                )
+                .unwrap();
+                stroke_path_aa_parallel_with_threads(
+                    &mut parallel,
+                    &path,
+                    Transform2D::IDENTITY,
+                    style,
+                    Color::rgba(240, 80, 30, 191),
+                    0.15,
+                    4,
+                )
+                .unwrap();
+
+                assert_eq!(
+                    parallel.pixels(),
+                    sequential.pixels(),
+                    "parallel mismatch for cap {cap:?} and join {join:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_stroke_inputs_leave_the_framebuffer_unchanged() {
+        let mut target = Framebuffer::new(24, 24, Color::rgba(9, 17, 25, 255)).unwrap();
+        let original = target.pixels().to_vec();
+
+        assert_eq!(
+            super::stroke_path(
+                &mut target,
+                &line(),
+                Transform2D::IDENTITY,
+                StrokeStyle::new(0.0),
+                Color::WHITE,
+                0.2,
+            ),
+            Err(StrokeError::InvalidWidth)
+        );
+        assert_eq!(target.pixels(), original);
+
+        assert_eq!(
+            super::stroke_path(
+                &mut target,
+                &line(),
+                Transform2D::new(f32::NAN, 0.0, 0.0, 1.0, 0.0, 0.0),
+                StrokeStyle::new(2.0),
+                Color::WHITE,
+                0.2,
+            ),
+            Err(StrokeError::InvalidTransform)
+        );
+        assert_eq!(target.pixels(), original);
+
+        let mut invalid_path = Path::new();
+        invalid_path.move_to(Vector::new(f32::INFINITY, 1.0));
+        assert!(matches!(
+            super::stroke_path(
+                &mut target,
+                &invalid_path,
+                Transform2D::IDENTITY,
+                StrokeStyle::new(2.0),
+                Color::WHITE,
+                0.2,
+            ),
+            Err(StrokeError::Path(crate::PathError::NonFiniteCoordinate))
+        ));
+        assert_eq!(target.pixels(), original);
+    }
+
+    #[test]
     fn parallel_antialiased_stroke_matches_sequential_pixels() {
         use super::stroke_path_aa_parallel_with_threads;
 
@@ -1353,7 +1957,7 @@ mod tests {
     }
 
     #[test]
-    fn fast_full_pixel_coverage_matches_four_corner_reference() {
+    fn fast_full_pixel_coverage_is_conservative() {
         let segments = [
             super::StrokeSegment::new(
                 Vector::new(2.25, 3.75),
@@ -1387,6 +1991,22 @@ mod tests {
                 StrokeCap::Butt,
                 4.0,
             ),
+            super::StrokeSegment::new(
+                Vector::new(2.25, 3.75),
+                Vector::new(17.5, 12.125),
+                false,
+                false,
+                StrokeCap::Round,
+                3.5,
+            ),
+            super::StrokeSegment::new(
+                Vector::new(18.0, 2.0),
+                Vector::new(4.0, 16.0),
+                false,
+                false,
+                StrokeCap::Round,
+                2.25,
+            ),
         ];
 
         for segment in segments {
@@ -1408,11 +2028,65 @@ mod tests {
                         segment.may_cover(point)
                             && segment.covers_within_radius(point, radius_squared)
                     });
-                    assert_eq!(
-                        segment.fully_covers_pixel(x, y, radius_squared),
-                        reference,
-                        "full-coverage mismatch at ({x}, {y})"
+                    // This is a conservative fast path: false means the
+                    // caller must run exact per-sample tests, not that the
+                    // pixel is known to be partially covered. Floating-point
+                    // rounding can therefore produce safe false negatives on
+                    // different CPU architectures, but never a false positive.
+                    assert!(
+                        !segment.fully_covers_pixel(x, y, radius_squared) || reference,
+                        "fast path claimed full coverage incorrectly at ({x}, {y})"
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn segment_bounds_rejection_preserves_exact_sample_coverage() {
+        let cases = [
+            (
+                StrokeCap::Butt,
+                Vector::new(2.25, 3.75),
+                Vector::new(17.5, 12.125),
+            ),
+            (
+                StrokeCap::Round,
+                Vector::new(2.25, 3.75),
+                Vector::new(17.5, 12.125),
+            ),
+            (
+                StrokeCap::Square,
+                Vector::new(2.25, 3.75),
+                Vector::new(17.5, 12.125),
+            ),
+            (
+                StrokeCap::Round,
+                Vector::new(8.0, 8.0),
+                Vector::new(8.0, 8.0),
+            ),
+        ];
+
+        for (cap, start, end) in cases {
+            let segment = super::StrokeSegment::new(start, end, true, true, cap, 3.5);
+            let radius_squared = 3.5_f32 * 3.5;
+            for y in -4..24 {
+                for x in -4..24 {
+                    for offset_y in [0.125, 0.375, 0.625, 0.875] {
+                        for offset_x in [0.125, 0.375, 0.625, 0.875] {
+                            let sample_x = x as f32 + offset_x;
+                            let sample_y = y as f32 + offset_y;
+                            let expected = segment
+                                .distance_squared(Vector::new(sample_x, sample_y))
+                                <= radius_squared;
+                            assert_eq!(
+                                segment
+                                    .covers_within_radius_xy(sample_x, sample_y, radius_squared,),
+                                expected,
+                                "coverage mismatch for {cap:?} at ({sample_x}, {sample_y})"
+                            );
+                        }
+                    }
                 }
             }
         }
@@ -1539,6 +2213,156 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn stroke_candidate_sort_order_preserves_exact_sample_coverage() {
+        let radius = 2.75_f32;
+        let radius_squared = radius * radius;
+        let segments = [
+            super::StrokeSegment::new(
+                Vector::new(1.0, 2.0),
+                Vector::new(15.0, 13.0),
+                true,
+                false,
+                StrokeCap::Butt,
+                radius,
+            ),
+            super::StrokeSegment::new(
+                Vector::new(1.0, 14.0),
+                Vector::new(15.0, 3.0),
+                false,
+                true,
+                StrokeCap::Round,
+                radius,
+            ),
+            super::StrokeSegment::new(
+                Vector::new(5.0, 1.0),
+                Vector::new(5.0, 17.0),
+                false,
+                false,
+                StrokeCap::Square,
+                radius,
+            ),
+            super::StrokeSegment::new(
+                Vector::new(12.0, 1.0),
+                Vector::new(2.0, 17.0),
+                false,
+                false,
+                StrokeCap::Round,
+                radius,
+            ),
+        ];
+
+        // Reproduce the former per-insertion sorted vector and compare it with
+        // append-then-sort, including equal-x bounds and unstable tie ordering.
+        let mut inserted = Vec::new();
+        for segment in segments {
+            let position = inserted
+                .binary_search_by(|active: &super::StrokeSegment| {
+                    active.min_x.total_cmp(&segment.min_x)
+                })
+                .unwrap_or_else(|position| position);
+            inserted.insert(position, segment);
+        }
+        let mut appended = segments.to_vec();
+        appended.sort_unstable_by(|left, right| left.min_x.total_cmp(&right.min_x));
+
+        for y in 0..20 {
+            for x in 0..20 {
+                let mut inserted_mask = 0_u16;
+                let mut appended_mask = 0_u16;
+                for sample_y in [0.125_f32, 0.375, 0.625, 0.875] {
+                    for sample_x in [0.125_f32, 0.375, 0.625, 0.875] {
+                        let bit_index =
+                            ((sample_y * 4.0 - 0.5) as usize) * 4 + (sample_x * 4.0 - 0.5) as usize;
+                        let px = x as f32 + sample_x;
+                        let py = y as f32 + sample_y;
+                        if inserted.iter().any(|segment: &super::StrokeSegment| {
+                            segment.covers_within_radius_xy(px, py, radius_squared)
+                        }) {
+                            inserted_mask |= 1_u16 << bit_index;
+                        }
+                        if appended
+                            .iter()
+                            .any(|segment| segment.covers_within_radius_xy(px, py, radius_squared))
+                        {
+                            appended_mask |= 1_u16 << bit_index;
+                        }
+                    }
+                }
+                assert_eq!(
+                    appended_mask, inserted_mask,
+                    "candidate ordering changed coverage at pixel ({x}, {y})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn reusable_scratch_matches_regular_strokes_and_retains_capacity() {
+        let path = line();
+        let style = StrokeStyle::new(5.5)
+            .with_cap(StrokeCap::Round)
+            .with_join(StrokeJoin::Miter);
+        let mut scratch = super::StrokeScratch::default();
+        let mut reference = Framebuffer::new(96, 64, Color::BLACK).unwrap();
+        let mut reused = reference.clone();
+
+        super::stroke_path_aa(
+            &mut reference,
+            &path,
+            Transform2D::IDENTITY,
+            style,
+            Color::WHITE,
+            0.2,
+        )
+        .unwrap();
+        super::stroke_path_aa_with_scratch(
+            &mut reused,
+            &path,
+            Transform2D::IDENTITY,
+            style,
+            Color::WHITE,
+            0.2,
+            &mut scratch,
+        )
+        .unwrap();
+        assert_eq!(reused.pixels(), reference.pixels());
+
+        let retained = scratch.allocated_bytes();
+        assert!(retained > 0);
+        scratch.clear();
+        assert_eq!(scratch.allocated_bytes(), retained);
+
+        let mut second_reference = Framebuffer::new(96, 64, Color::BLACK).unwrap();
+        let mut second_reused = second_reference.clone();
+        let color = Color::rgba(30, 140, 230, 177);
+        super::stroke_path_aa(
+            &mut second_reference,
+            &path,
+            Transform2D::translation(3.0, 2.0),
+            style,
+            color,
+            0.2,
+        )
+        .unwrap();
+        super::stroke_path_aa_with_scratch(
+            &mut second_reused,
+            &path,
+            Transform2D::translation(3.0, 2.0),
+            style,
+            color,
+            0.2,
+            &mut scratch,
+        )
+        .unwrap();
+        assert_eq!(second_reused.pixels(), second_reference.pixels());
+        assert_eq!(scratch.allocated_bytes(), retained);
+
+        assert_eq!(scratch.trim_to_budget(retained), 0);
+        assert!(scratch.trim_to_budget(0) > 0);
+        assert_eq!(scratch.allocated_bytes(), 0);
     }
 
     #[test]

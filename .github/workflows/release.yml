@@ -95,18 +95,18 @@ jobs:
           if [ ! -f Cargo.lock ]; then
             cargo generate-lockfile
           fi
-          if [ ! -f prototypes/ghostengine-amethys-preview/Cargo.lock ]; then
-            cargo update --workspace --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml
+          if [ ! -f apps/desktop/Cargo.lock ]; then
+            cargo update --workspace --manifest-path apps/desktop/Cargo.toml
           fi
 
       - name: Run release tests
         run: cargo test --locked --workspace --all-targets
 
       - name: Check desktop launcher with Clippy
-        run: cargo clippy --locked --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --locked --manifest-path apps/desktop/Cargo.toml --all-targets -- -D warnings
 
       - name: Test desktop launcher
-        run: cargo test --locked --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets
+        run: cargo test --locked --manifest-path apps/desktop/Cargo.toml --all-targets
 
       - name: Build release binaries
         run: cargo build --locked --workspace --release --target ${{ matrix.target }}
@@ -114,7 +114,7 @@ jobs:
       - name: Build desktop launcher
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
-        run: cargo build --locked --release --target ${{ matrix.target }} --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --bin amethys-launcher
+        run: cargo build --locked --release --target ${{ matrix.target }} --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
 
       - name: Stage Windows binaries
         if: runner.os == 'Windows'
@@ -127,11 +127,11 @@ jobs:
           Copy-Item "target/${{ matrix.target }}/release/amethysctl.exe" dist/
           Copy-Item "target/${{ matrix.target }}/release/amethys-launcher.exe" dist/
           New-Item -ItemType Directory -Force dist/assets | Out-Null
-          Copy-Item prototypes/ghostengine-amethys-preview/assets/fonts dist/assets/ -Recurse
-          Copy-Item prototypes/ghostengine-amethys-preview/assets/covers dist/assets/ -Recurse
+          Copy-Item apps/desktop/assets/fonts dist/assets/ -Recurse
+          Copy-Item apps/desktop/assets/covers dist/assets/ -Recurse
           Copy-Item README.md,LICENSE,doc/technical/RELEASES.md -Destination dist/
           @'
-          Amethys Launcher desktop preview — Windows x64
+          Amethys Launcher desktop application — Windows x64
           
           Run amethys-launcher.exe to open the graphical launcher. The agent starts automatically when needed.
           Use amethysctl.exe --help for command-line tools.
@@ -196,11 +196,11 @@ jobs:
           cp "target/${{ matrix.target }}/release/amethysctl" dist/
           cp "target/${{ matrix.target }}/release/amethys-launcher" dist/
           mkdir -p dist/assets
-          cp -R prototypes/ghostengine-amethys-preview/assets/fonts dist/assets/
-          cp -R prototypes/ghostengine-amethys-preview/assets/covers dist/assets/
+          cp -R apps/desktop/assets/fonts dist/assets/
+          cp -R apps/desktop/assets/covers dist/assets/
           cp README.md LICENSE doc/technical/RELEASES.md dist/
           cat > dist/LIRE-MOI.txt <<'EOF'
-          Amethys Launcher desktop preview — Linux x86_64
+          Amethys Launcher desktop application — Linux x86_64
           
           Run ./amethys-launcher to open the graphical launcher. The agent starts automatically when needed.
           Use ./amethysctl --help for command-line tools.

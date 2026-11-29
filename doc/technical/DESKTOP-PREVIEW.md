@@ -1,4 +1,6 @@
-# Desktop application — version 0.2.0
+# Historical desktop preview — version 0.2.0
+
+> This document describes the published 0.2.0 preview only. The current development desktop application is in `apps/desktop` and is rendered by GhostEngine 2D V1. See [DESKTOP-APPLICATION.md](DESKTOP-APPLICATION.md) for the current integration.
 
 Amethys Launcher 0.2.0 is the first published desktop preview. The release is available for Windows x64 and Linux x86_64 GNU as portable archives. It remains experimental and is not a stable or production-ready launcher.
 
@@ -8,7 +10,7 @@ Amethys Launcher 0.2.0 is the first published desktop preview. The release is av
 
 ## Architecture
 
-- The desktop UI is rendered with the vendored GhostEngine source snapshot in `vendor/ghostengine`, consumed by the isolated desktop prototype in `prototypes/ghostengine-amethys-preview`.
+- The desktop UI is rendered with the vendored GhostEngine source snapshot in `vendor/ghostengine`, consumed by the isolated desktop prototype in `apps/desktop`.
 - The desktop client communicates with Amethys Core through the existing versioned IPC protocol.
 - Core remains the only owner of persistent game-library data and its SQLite database. The desktop application does not open the database directly.
 - Desktop-only preferences and imported media are stored in the user's local Amethys data directory.
@@ -43,13 +45,14 @@ Keep official launchers as the source of truth for game installation, updates, a
 From the repository root, with the Rust toolchain specified by `rust-toolchain.toml`:
 
 ```sh
-cargo run --release --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --bin amethys-launcher
+cargo update --manifest-path apps/desktop/Cargo.toml
+cargo run --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
 ```
 
 For a release build:
 
 ```sh
-cargo build --release --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --bin amethys-launcher
+cargo build --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
 ```
 
 ## Validation

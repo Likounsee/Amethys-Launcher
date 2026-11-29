@@ -5,7 +5,8 @@
 //! region IDs and can rebuild an atlas when their asset set changes.
 
 use crate::{
-    draw_texture_region_clipped, Color, Framebuffer, Rect, Texture, TextureError, TextureFilter,
+    draw_texture_region_clipped, draw_texture_region_clipped_with_scratch, Color, Framebuffer,
+    Rect, Texture, TextureDrawScratch, TextureError, TextureFilter,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -40,6 +41,30 @@ pub fn draw_atlas_region_clipped(
     clip: Rect,
 ) {
     draw_texture_region_clipped(target, atlas, region.rect, destination, filter, clip);
+}
+
+/// Draws an atlas entry while reusing bilinear sampling storage between frames.
+///
+/// Keep the scratch object alongside the renderer or scene so repeated draws
+/// of the same sprite can reuse their horizontal samples.
+pub fn draw_atlas_region_clipped_with_scratch(
+    target: &mut Framebuffer,
+    atlas: &Texture,
+    region: AtlasRegion,
+    destination: Rect,
+    filter: TextureFilter,
+    clip: Rect,
+    scratch: &mut TextureDrawScratch,
+) {
+    draw_texture_region_clipped_with_scratch(
+        target,
+        atlas,
+        region.rect,
+        destination,
+        filter,
+        clip,
+        scratch,
+    );
 }
 
 /// A built texture atlas with stable ID-based region lookup.
@@ -84,6 +109,31 @@ impl TextureAtlas {
         draw_atlas_region_clipped(target, &self.texture, region, destination, filter, clip);
         true
     }
+
+    /// Draws a sprite by ID while reusing caller-owned sampling storage.
+    pub fn draw_region_with_scratch(
+        &self,
+        target: &mut Framebuffer,
+        id: u64,
+        destination: Rect,
+        filter: TextureFilter,
+        clip: Rect,
+        scratch: &mut TextureDrawScratch,
+    ) -> bool {
+        let Some(region) = self.region(id) else {
+            return false;
+        };
+        draw_atlas_region_clipped_with_scratch(
+            target,
+            &self.texture,
+            region,
+            destination,
+            filter,
+            clip,
+            scratch,
+        );
+        true
+    }
 }
 
 /// Packs textures into one immutable texture using row-based shelf packing.
@@ -99,16 +149,62 @@ pub struct TextureAtlasBuilder {
 impl TextureAtlasBuilder {
     #[must_use]
     pub fn new(width: u32, height: u32, padding: u32) -> Self {
-        Self {
+        Self::try_with_capacity(width, height, padding, 0)
+            .expect("failed to allocate texture atlas builder")
+    }
+
+    /// Creates an atlas builder with preallocated sprite metadata.
+    pub fn try_with_capacity(
+        width: u32,
+        height: u32,
+        padding: u32,
+        sprite_capacity: usize,
+    ) -> Result<Self, TextureAtlasError> {
+        let mut items = Vec::new();
+        items
+            .try_reserve_exact(sprite_capacity)
+            .map_err(|_| TextureAtlasError::AllocationFailed)?;
+        let mut ids = HashSet::new();
+        ids.try_reserve(sprite_capacity)
+            .map_err(|_| TextureAtlasError::AllocationFailed)?;
+        Ok(Self {
             width,
             height,
             padding,
-            items: Vec::new(),
-            ids: HashSet::new(),
-        }
+            items,
+            ids,
+        })
     }
 
+    /// Reserves metadata for additional sprites before loading their pixels.
+    pub fn try_reserve_sprites(&mut self, additional: usize) -> Result<(), TextureAtlasError> {
+        self.items
+            .try_reserve(additional)
+            .map_err(|_| TextureAtlasError::AllocationFailed)?;
+        self.ids
+            .try_reserve(additional)
+            .map_err(|_| TextureAtlasError::AllocationFailed)
+    }
+
+    /// Adds a texture by cloning its pixel storage.
+    ///
+    /// Use `add_owned` when the caller no longer needs the source texture;
+    /// transferring ownership avoids a full pixel-buffer copy.
     pub fn add(&mut self, id: u64, texture: &Texture) -> Result<(), TextureAtlasError> {
+        // Reject duplicates before cloning potentially large pixel buffers.
+        if self.ids.contains(&id) {
+            return Err(TextureAtlasError::DuplicateId);
+        }
+        let texture = texture.try_clone().map_err(TextureAtlasError::Texture)?;
+        self.add_owned(id, texture)
+    }
+
+    /// Adds a texture by taking ownership of its pixel storage.
+    ///
+    /// This is the allocation-efficient path for loading a collection of
+    /// textures directly into an atlas. Duplicate IDs and reservation failures
+    /// leave the builder's existing entries unchanged.
+    pub fn add_owned(&mut self, id: u64, texture: Texture) -> Result<(), TextureAtlasError> {
         if self.ids.contains(&id) {
             return Err(TextureAtlasError::DuplicateId);
         }
@@ -118,7 +214,6 @@ impl TextureAtlasBuilder {
         self.items
             .try_reserve(1)
             .map_err(|_| TextureAtlasError::AllocationFailed)?;
-        let texture = texture.try_clone().map_err(TextureAtlasError::Texture)?;
         self.ids.insert(id);
         self.items.push(AtlasItem { id, texture });
         Ok(())
@@ -220,7 +315,7 @@ impl TextureAtlasBuilder {
                 return Err(TextureAtlasError::AtlasFull);
             }
             if x.checked_add(padded_width)
-                .map_or(true, |right| right > self.width)
+                .is_none_or(|right| right > self.width)
             {
                 x = 0;
                 y = y
@@ -229,7 +324,7 @@ impl TextureAtlasBuilder {
                 shelf_height = 0;
             }
             if y.checked_add(padded_height)
-                .map_or(true, |bottom| bottom > self.height)
+                .is_none_or(|bottom| bottom > self.height)
             {
                 return Err(TextureAtlasError::AtlasFull);
             }
@@ -285,6 +380,23 @@ mod tests {
         assert_eq!(copied, original);
         assert_ne!(copied.pixels().as_ptr(), original.pixels().as_ptr());
         assert_eq!(copied.pixels(), original.pixels());
+    }
+
+    #[test]
+    fn add_owned_transfers_texture_and_duplicate_ids_preserve_existing_entries() {
+        let texture = Texture::new(2, 1, vec![Color::RED, Color::BLUE]).unwrap();
+        let mut builder = TextureAtlasBuilder::new(4, 2, 0);
+
+        builder.add_owned(5, texture).unwrap();
+        assert_eq!(
+            builder.add_owned(5, Texture::new(1, 1, vec![Color::GREEN]).unwrap()),
+            Err(TextureAtlasError::DuplicateId)
+        );
+        let (atlas, regions) = builder.build().unwrap();
+
+        assert_eq!(regions.len(), 1);
+        assert_eq!(atlas.pixels()[0], Color::RED);
+        assert_eq!(atlas.pixels()[1], Color::BLUE);
     }
 
     #[test]
@@ -396,6 +508,60 @@ mod tests {
     }
 
     #[test]
+    fn atlas_object_reuses_scratch_without_changing_rendered_pixels() {
+        let sprite = Texture::new(
+            2,
+            2,
+            vec![
+                Color::rgba(240, 30, 20, 180),
+                Color::rgba(20, 220, 80, 220),
+                Color::rgba(30, 60, 240, 120),
+                Color::rgba(240, 180, 20, 200),
+            ],
+        )
+        .unwrap();
+        let mut builder = TextureAtlasBuilder::new(8, 8, 1);
+        builder.add(7, &sprite).unwrap();
+        let atlas = builder.build_atlas().unwrap();
+        let destination = Rect::new(0, 0, 8, 8);
+        let clip = Rect::new(0, 0, 8, 8);
+        let mut expected = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+        let mut actual = expected.clone();
+        let mut scratch = TextureDrawScratch::default();
+
+        assert!(atlas.draw_region(&mut expected, 7, destination, TextureFilter::Bilinear, clip,));
+        assert!(atlas.draw_region_with_scratch(
+            &mut actual,
+            7,
+            destination,
+            TextureFilter::Bilinear,
+            clip,
+            &mut scratch,
+        ));
+        assert_eq!(actual.pixels(), expected.pixels());
+        actual.clear(Color::BLACK);
+        assert!(atlas.draw_region_with_scratch(
+            &mut actual,
+            7,
+            destination,
+            TextureFilter::Bilinear,
+            clip,
+            &mut scratch,
+        ));
+        assert_eq!(actual.pixels(), expected.pixels());
+
+        assert!(!atlas.draw_region_with_scratch(
+            &mut actual,
+            999,
+            destination,
+            TextureFilter::Bilinear,
+            clip,
+            &mut scratch,
+        ));
+        assert_eq!(actual.pixels(), expected.pixels());
+    }
+
+    #[test]
     fn atlas_object_resolves_and_draws_regions_by_stable_id() {
         let red = Texture::new(2, 2, vec![Color::RED; 4]).unwrap();
         let blue = Texture::new(2, 2, vec![Color::BLUE; 4]).unwrap();
@@ -424,6 +590,16 @@ mod tests {
             TextureFilter::Nearest,
             Rect::new(0, 0, 4, 4),
         ));
+    }
+
+    #[test]
+    fn fallible_builder_capacity_reserves_sprite_metadata() {
+        let texture = Texture::new(1, 1, vec![Color::RED]).unwrap();
+        let mut builder = TextureAtlasBuilder::try_with_capacity(8, 8, 1, 4).unwrap();
+        builder.try_reserve_sprites(8).unwrap();
+        builder.add(7, &texture).unwrap();
+        let atlas = builder.build_atlas().unwrap();
+        assert_eq!(atlas.region(7).unwrap().rect.width, 1);
     }
 
     #[test]

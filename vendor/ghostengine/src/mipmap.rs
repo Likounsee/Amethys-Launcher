@@ -8,6 +8,34 @@ pub struct MipmapChain {
     levels: Vec<Texture>,
 }
 
+#[derive(Clone, Copy)]
+struct PreparedTrilinear {
+    lower: usize,
+    upper: usize,
+    fraction: f32,
+    lower_inverse_scale: f32,
+    upper_inverse_scale: f32,
+}
+
+impl PreparedTrilinear {
+    fn new(level_count: usize, lod: f32) -> Self {
+        let clamped_lod = if lod.is_finite() {
+            lod.clamp(0.0, (level_count - 1) as f32)
+        } else {
+            0.0
+        };
+        let lower = clamped_lod.floor() as usize;
+        let upper = (lower + 1).min(level_count - 1);
+        Self {
+            lower,
+            upper,
+            fraction: clamped_lod - lower as f32,
+            lower_inverse_scale: 2.0_f32.powi(-(lower as i32)),
+            upper_inverse_scale: 2.0_f32.powi(-(upper as i32)),
+        }
+    }
+}
+
 impl MipmapChain {
     pub fn new(base: &Texture) -> Result<Self, TextureError> {
         let mut levels = Vec::new();
@@ -20,7 +48,9 @@ impl MipmapChain {
             .last()
             .is_some_and(|level| level.width() > 1 || level.height() > 1)
         {
-            let previous = levels.last().expect("base mip level always exists");
+            let Some(previous) = levels.last() else {
+                return Err(TextureError::ZeroDimension);
+            };
             let width = previous.width().div_ceil(2);
             let height = previous.height().div_ceil(2);
             let pixel_count = (width as usize)
@@ -41,7 +71,9 @@ impl MipmapChain {
                     let mut sample_count = 0;
                     for sample_y in y0..=y1 {
                         for sample_x in x0..=x1 {
-                            samples[sample_count] = previous.get_pixel(sample_x, sample_y).unwrap();
+                            let index =
+                                sample_y as usize * previous.width() as usize + sample_x as usize;
+                            samples[sample_count] = previous.pixels()[index];
                             sample_count += 1;
                         }
                     }
@@ -68,31 +100,12 @@ impl MipmapChain {
         if self.levels.is_empty() || !x.is_finite() || !y.is_finite() {
             return Color::TRANSPARENT;
         }
-        let lod = if lod.is_finite() {
-            lod.clamp(0.0, (self.levels.len() - 1) as f32)
-        } else {
-            0.0
-        };
-        let lower = lod.floor() as usize;
-        let upper = (lower + 1).min(self.levels.len() - 1);
-        let fraction = lod - lower as f32;
-        let lower_scale = 2.0_f32.powi(lower as i32);
-        let lower_x = (x + 0.5) / lower_scale - 0.5;
-        let lower_y = (y + 0.5) / lower_scale - 0.5;
-        let a = sample_bilinear(&self.levels[lower], lower_x, lower_y);
-        if lower == upper || fraction <= 0.0 {
-            return a;
-        }
-
-        let upper_scale = 2.0_f32.powi(upper as i32);
-        let upper_x = (x + 0.5) / upper_scale - 0.5;
-        let upper_y = (y + 0.5) / upper_scale - 0.5;
-        let b = sample_bilinear(&self.levels[upper], upper_x, upper_y);
-        interpolate_premultiplied(a, b, fraction)
+        let prepared = PreparedTrilinear::new(self.levels.len(), lod);
+        sample_trilinear_prepared(self, x, y, prepared)
     }
 }
 
-/// Draws a mipmapped texture into a destination rectangle.
+/// Draws a mipmapped texture into a destination rectangle using default render options.
 ///
 /// The level of detail is selected from the downscale ratio. Sampling and
 /// compositing are clipped to the destination framebuffer.
@@ -101,6 +114,26 @@ pub fn draw_mipmapped_texture_clipped(
     mipmaps: &MipmapChain,
     destination: crate::Rect,
     clip: crate::Rect,
+) {
+    draw_mipmapped_texture_clipped_with_options(
+        target,
+        mipmaps,
+        destination,
+        clip,
+        crate::RenderOptions::default(),
+    );
+}
+
+/// Draws a mipmapped texture using caller-selected CPU rendering options.
+///
+/// Large opaque draws can use multiple workers. Pass `RenderOptions::serial()`
+/// to force serial execution or configure a worker limit and pixel threshold.
+pub fn draw_mipmapped_texture_clipped_with_options(
+    target: &mut crate::Framebuffer,
+    mipmaps: &MipmapChain,
+    destination: crate::Rect,
+    clip: crate::Rect,
+    options: crate::RenderOptions,
 ) {
     if destination.width == 0 || destination.height == 0 {
         return;
@@ -112,7 +145,9 @@ pub fn draw_mipmapped_texture_clipped(
         return;
     };
 
-    let base = &mipmaps.levels[0];
+    let Some(base) = mipmaps.levels.first() else {
+        return;
+    };
 
     // Exact 2:1 downscales land on texel centers of mip level 1. Avoid
     // per-pixel LOD calculation and bilinear sampling for this common case.
@@ -157,7 +192,33 @@ pub fn draw_mipmapped_texture_clipped(
     let scale_x = base.width() as f32 / destination.width as f32;
     let scale_y = base.height() as f32 / destination.height as f32;
     let lod = scale_x.max(scale_y).log2().max(0.0);
+    let prepared = PreparedTrilinear::new(mipmaps.levels.len(), lod);
+    let lower = &mipmaps.levels[prepared.lower];
+    let upper = &mipmaps.levels[prepared.upper];
+
+    // Opaque mip levels are common for game and UI assets. Prepare scanline
+    // sampling once per row and write directly, avoiding generic alpha handling
+    // and repeated texture-bound checks for every output pixel.
+    if lower.is_fully_opaque() && upper.is_fully_opaque() {
+        draw_opaque_trilinear_clipped(
+            target,
+            OpaqueTrilinearDraw {
+                base,
+                lower,
+                upper,
+                destination,
+                clip,
+                scale_x,
+                scale_y,
+                prepared,
+                options,
+            },
+        );
+        return;
+    }
+
     let target_width = target.width() as usize;
+    let target_pixels = target.pixels_mut();
 
     for y in clip.y..clip.y + clip.height {
         let source_y = ((y as f32 + 0.5 - destination.y as f32) * scale_y - 0.5)
@@ -165,28 +226,237 @@ pub fn draw_mipmapped_texture_clipped(
         for x in clip.x..clip.x + clip.width {
             let source_x = ((x as f32 + 0.5 - destination.x as f32) * scale_x - 0.5)
                 .clamp(0.0, base.width() as f32 - 1.0);
-            let source = mipmaps.sample_trilinear(source_x, source_y, lod);
+            let source = sample_trilinear_prepared(mipmaps, source_x, source_y, prepared);
             if source.a == 0 {
                 continue;
             }
             let index = y as usize * target_width + x as usize;
-            let destination = &mut target.pixels_mut()[index];
-            *destination = if source.a == 255 {
+            let destination_pixel = &mut target_pixels[index];
+            *destination_pixel = if source.a == 255 {
                 source
             } else {
-                source.blend_over(*destination)
+                source.blend_over(*destination_pixel)
             };
         }
     }
 }
 
+#[derive(Clone, Copy)]
+struct OpaqueTrilinearDraw<'a> {
+    base: &'a Texture,
+    lower: &'a Texture,
+    upper: &'a Texture,
+    destination: crate::Rect,
+    clip: crate::Rect,
+    scale_x: f32,
+    scale_y: f32,
+    prepared: PreparedTrilinear,
+    options: crate::RenderOptions,
+}
+
+fn draw_opaque_trilinear_clipped(target: &mut crate::Framebuffer, draw: OpaqueTrilinearDraw<'_>) {
+    let target_width = target.width() as usize;
+    let clip = draw.clip;
+    let clip_start = clip.y as usize * target_width;
+    let clip_end = (clip.y as usize + clip.height as usize) * target_width;
+    let visible_pixels = &mut target.pixels_mut()[clip_start..clip_end];
+
+    let clipped_pixel_count = u64::from(clip.width).saturating_mul(u64::from(clip.height));
+    let worker_count = draw
+        .options
+        .worker_count(clipped_pixel_count)
+        .min(clip.height as usize)
+        .max(1);
+
+    if worker_count == 1 {
+        draw_opaque_trilinear_rows(visible_pixels, target_width, clip.y as usize, draw);
+        return;
+    }
+
+    let rows_per_worker = (clip.height as usize).div_ceil(worker_count);
+    let pixels_per_worker = rows_per_worker * target_width;
+    std::thread::scope(|scope| {
+        for (worker_index, rows) in visible_pixels.chunks_mut(pixels_per_worker).enumerate() {
+            let first_y = clip.y as usize + worker_index * rows_per_worker;
+            scope.spawn(move || {
+                draw_opaque_trilinear_rows(rows, target_width, first_y, draw);
+            });
+        }
+    });
+}
+
+fn draw_opaque_trilinear_rows(
+    target_rows: &mut [Color],
+    target_width: usize,
+    first_y: usize,
+    draw: OpaqueTrilinearDraw<'_>,
+) {
+    let lower_width = draw.lower.width() as usize;
+    let lower_height = draw.lower.height() as usize;
+    let upper_width = draw.upper.width() as usize;
+    let upper_height = draw.upper.height() as usize;
+    let lower_pixels = draw.lower.pixels();
+    let upper_pixels = draw.upper.pixels();
+    let clip_left = draw.clip.x as usize;
+    let clip_width = draw.clip.width as usize;
+    let interpolate_levels =
+        draw.prepared.lower != draw.prepared.upper && draw.prepared.fraction > 0.0;
+    let row_count = target_rows.len() / target_width;
+
+    if interpolate_levels {
+        for row_index in 0..row_count {
+            let y = first_y + row_index;
+            let source_y = ((y as f32 + 0.5 - draw.destination.y as f32) * draw.scale_y - 0.5)
+                .clamp(0.0, draw.base.height() as f32 - 1.0);
+            let lower_y = ((source_y + 0.5) * draw.prepared.lower_inverse_scale - 0.5)
+                .clamp(0.0, lower_height as f32 - 1.0);
+            let lower_y0 = lower_y.floor() as usize;
+            let lower_y1 = (lower_y0 + 1).min(lower_height - 1);
+            let lower_ty = lower_y - lower_y0 as f32;
+            let lower_top = &lower_pixels[lower_y0 * lower_width..(lower_y0 + 1) * lower_width];
+            let lower_bottom = &lower_pixels[lower_y1 * lower_width..(lower_y1 + 1) * lower_width];
+
+            let upper_y = ((source_y + 0.5) * draw.prepared.upper_inverse_scale - 0.5)
+                .clamp(0.0, upper_height as f32 - 1.0);
+            let upper_y0 = upper_y.floor() as usize;
+            let upper_y1 = (upper_y0 + 1).min(upper_height - 1);
+            let upper_ty = upper_y - upper_y0 as f32;
+            let upper_top = &upper_pixels[upper_y0 * upper_width..(upper_y0 + 1) * upper_width];
+            let upper_bottom = &upper_pixels[upper_y1 * upper_width..(upper_y1 + 1) * upper_width];
+
+            let row_start = row_index * target_width + clip_left;
+            let target_row = &mut target_rows[row_start..row_start + clip_width];
+            for (column, x) in (draw.clip.x..draw.clip.x + draw.clip.width).enumerate() {
+                let source_x = ((x as f32 + 0.5 - draw.destination.x as f32) * draw.scale_x - 0.5)
+                    .clamp(0.0, draw.base.width() as f32 - 1.0);
+                let lower_x = ((source_x + 0.5) * draw.prepared.lower_inverse_scale - 0.5)
+                    .clamp(0.0, lower_width as f32 - 1.0);
+                let lower_x0 = lower_x.floor() as usize;
+                let lower_x1 = (lower_x0 + 1).min(lower_width - 1);
+                let lower_tx = lower_x - lower_x0 as f32;
+                let lower_sample = sample_bilinear_opaque_rows(
+                    lower_top,
+                    lower_bottom,
+                    lower_x0,
+                    lower_x1,
+                    lower_tx,
+                    lower_ty,
+                );
+
+                let upper_x = ((source_x + 0.5) * draw.prepared.upper_inverse_scale - 0.5)
+                    .clamp(0.0, upper_width as f32 - 1.0);
+                let upper_x0 = upper_x.floor() as usize;
+                let upper_x1 = (upper_x0 + 1).min(upper_width - 1);
+                let upper_tx = upper_x - upper_x0 as f32;
+                let upper_sample = sample_bilinear_opaque_rows(
+                    upper_top,
+                    upper_bottom,
+                    upper_x0,
+                    upper_x1,
+                    upper_tx,
+                    upper_ty,
+                );
+
+                target_row[column] =
+                    interpolate_premultiplied(lower_sample, upper_sample, draw.prepared.fraction);
+            }
+        }
+    } else {
+        for row_index in 0..row_count {
+            let y = first_y + row_index;
+            let source_y = ((y as f32 + 0.5 - draw.destination.y as f32) * draw.scale_y - 0.5)
+                .clamp(0.0, draw.base.height() as f32 - 1.0);
+            let lower_y = ((source_y + 0.5) * draw.prepared.lower_inverse_scale - 0.5)
+                .clamp(0.0, lower_height as f32 - 1.0);
+            let lower_y0 = lower_y.floor() as usize;
+            let lower_y1 = (lower_y0 + 1).min(lower_height - 1);
+            let lower_ty = lower_y - lower_y0 as f32;
+            let lower_top = &lower_pixels[lower_y0 * lower_width..(lower_y0 + 1) * lower_width];
+            let lower_bottom = &lower_pixels[lower_y1 * lower_width..(lower_y1 + 1) * lower_width];
+
+            let row_start = row_index * target_width + clip_left;
+            let target_row = &mut target_rows[row_start..row_start + clip_width];
+            for (column, x) in (draw.clip.x..draw.clip.x + draw.clip.width).enumerate() {
+                let source_x = ((x as f32 + 0.5 - draw.destination.x as f32) * draw.scale_x - 0.5)
+                    .clamp(0.0, draw.base.width() as f32 - 1.0);
+                let lower_x = ((source_x + 0.5) * draw.prepared.lower_inverse_scale - 0.5)
+                    .clamp(0.0, lower_width as f32 - 1.0);
+                let lower_x0 = lower_x.floor() as usize;
+                let lower_x1 = (lower_x0 + 1).min(lower_width - 1);
+                let lower_tx = lower_x - lower_x0 as f32;
+                target_row[column] = sample_bilinear_opaque_rows(
+                    lower_top,
+                    lower_bottom,
+                    lower_x0,
+                    lower_x1,
+                    lower_tx,
+                    lower_ty,
+                );
+            }
+        }
+    }
+}
+
+#[inline]
+fn sample_bilinear_opaque_rows(
+    top_row: &[Color],
+    bottom_row: &[Color],
+    x0: usize,
+    x1: usize,
+    tx: f32,
+    ty: f32,
+) -> Color {
+    let top_left = top_row[x0];
+    let top_right = top_row[x1];
+    let bottom_left = bottom_row[x0];
+    let bottom_right = bottom_row[x1];
+    let inverse_x = 1.0 - tx;
+    let inverse_y = 1.0 - ty;
+    let interpolate = |top_left: u8, top_right: u8, bottom_left: u8, bottom_right: u8| {
+        let top = f32::from(top_left) * inverse_x + f32::from(top_right) * tx;
+        let bottom = f32::from(bottom_left) * inverse_x + f32::from(bottom_right) * tx;
+        (top * inverse_y + bottom * ty).round().clamp(0.0, 255.0) as u8
+    };
+
+    Color::rgb(
+        interpolate(top_left.r, top_right.r, bottom_left.r, bottom_right.r),
+        interpolate(top_left.g, top_right.g, bottom_left.g, bottom_right.g),
+        interpolate(top_left.b, top_right.b, bottom_left.b, bottom_right.b),
+    )
+}
+
+#[inline]
+fn sample_trilinear_prepared(
+    mipmaps: &MipmapChain,
+    x: f32,
+    y: f32,
+    prepared: PreparedTrilinear,
+) -> Color {
+    let lower_x = (x + 0.5) * prepared.lower_inverse_scale - 0.5;
+    let lower_y = (y + 0.5) * prepared.lower_inverse_scale - 0.5;
+    let a = sample_bilinear(&mipmaps.levels[prepared.lower], lower_x, lower_y);
+    if prepared.lower == prepared.upper || prepared.fraction <= 0.0 {
+        return a;
+    }
+
+    let upper_x = (x + 0.5) * prepared.upper_inverse_scale - 0.5;
+    let upper_y = (y + 0.5) * prepared.upper_inverse_scale - 0.5;
+    let b = sample_bilinear(&mipmaps.levels[prepared.upper], upper_x, upper_y);
+    interpolate_premultiplied(a, b, prepared.fraction)
+}
+
 fn sample_bilinear(texture: &Texture, x: f32, y: f32) -> Color {
+    if texture.width() == 0 || texture.height() == 0 || !x.is_finite() || !y.is_finite() {
+        return Color::TRANSPARENT;
+    }
     let x = x.clamp(0.0, texture.width() as f32 - 1.0);
     let y = y.clamp(0.0, texture.height() as f32 - 1.0);
     let x0 = x.floor() as u32;
     let y0 = y.floor() as u32;
+    let pixels = texture.pixels();
+    let row_width = texture.width() as usize;
     if x == x0 as f32 && y == y0 as f32 {
-        return texture.get_pixel(x0, y0).unwrap();
+        return pixels[y0 as usize * row_width + x0 as usize];
     }
     if texture.is_fully_opaque() {
         return crate::texture::sample_pixels_bilinear_opaque(
@@ -201,40 +471,42 @@ fn sample_bilinear(texture: &Texture, x: f32, y: f32) -> Color {
     let y1 = (y0 + 1).min(texture.height() - 1);
     let tx = x - x0 as f32;
     let ty = y - y0 as f32;
-    let top = interpolate_premultiplied(
-        texture.get_pixel(x0, y0).unwrap(),
-        texture.get_pixel(x1, y0).unwrap(),
-        tx,
-    );
-    let bottom = interpolate_premultiplied(
-        texture.get_pixel(x0, y1).unwrap(),
-        texture.get_pixel(x1, y1).unwrap(),
-        tx,
-    );
+    let top_left = pixels[y0 as usize * row_width + x0 as usize];
+    let top_right = pixels[y0 as usize * row_width + x1 as usize];
+    let bottom_left = pixels[y1 as usize * row_width + x0 as usize];
+    let bottom_right = pixels[y1 as usize * row_width + x1 as usize];
+    let top = interpolate_premultiplied(top_left, top_right, tx);
+    let bottom = interpolate_premultiplied(bottom_left, bottom_right, tx);
     interpolate_premultiplied(top, bottom, ty)
 }
 
+#[inline]
 fn average_premultiplied(colors: &[Color]) -> Color {
     debug_assert!(!colors.is_empty());
-    let weight = 1.0 / colors.len() as f32;
-    let alpha = colors.iter().map(|color| f32::from(color.a)).sum::<f32>() * weight;
-    if alpha <= f32::EPSILON {
+    let mut alpha_sum = 0u32;
+    let mut red_sum = 0u32;
+    let mut green_sum = 0u32;
+    let mut blue_sum = 0u32;
+
+    for color in colors {
+        let alpha = u32::from(color.a);
+        alpha_sum += alpha;
+        red_sum += u32::from(color.r) * alpha;
+        green_sum += u32::from(color.g) * alpha;
+        blue_sum += u32::from(color.b) * alpha;
+    }
+
+    if alpha_sum == 0 {
         return Color::TRANSPARENT;
     }
 
-    let channel = |select: fn(Color) -> u8| {
-        let premultiplied = colors
-            .iter()
-            .map(|color| f32::from(select(*color)) * f32::from(color.a))
-            .sum::<f32>()
-            * weight;
-        (premultiplied / alpha).round().clamp(0.0, 255.0) as u8
-    };
+    let channel = |sum: u32| ((sum + alpha_sum / 2) / alpha_sum).min(255) as u8;
+    let alpha = ((alpha_sum + colors.len() as u32 / 2) / colors.len() as u32).min(255) as u8;
     Color::rgba(
-        channel(|color| color.r),
-        channel(|color| color.g),
-        channel(|color| color.b),
-        alpha.round().clamp(0.0, 255.0) as u8,
+        channel(red_sum),
+        channel(green_sum),
+        channel(blue_sum),
+        alpha,
     )
 }
 
@@ -403,6 +675,207 @@ mod tests {
         expected.set_pixel(0, 0, source.blend_over(Color::BLUE));
 
         assert_eq!(actual.pixels(), expected.pixels());
+    }
+
+    #[test]
+    fn prepared_trilinear_sampling_matches_public_sampling_across_lods() {
+        let base = Texture::new(
+            7,
+            5,
+            (0..35)
+                .map(|index| {
+                    let alpha = (index * 37 % 256) as u8;
+                    Color::rgba(
+                        (index * 11 % 256) as u8,
+                        (index * 19 % 256) as u8,
+                        (index * 23 % 256) as u8,
+                        alpha,
+                    )
+                })
+                .collect(),
+        )
+        .unwrap();
+        let chain = MipmapChain::new(&base).unwrap();
+
+        for lod in [0.0_f32, 0.25, 1.0, 1.5, 2.0, 20.0] {
+            let clamped = lod.clamp(0.0, (chain.levels.len() - 1) as f32);
+            let lower = clamped.floor() as usize;
+            let upper = (lower + 1).min(chain.levels.len() - 1);
+            let fraction = clamped - lower as f32;
+            for y in [0.0, 1.25, 3.75, 4.0] {
+                for x in [0.0, 0.5, 2.25, 6.0] {
+                    let prepared = sample_trilinear_prepared(
+                        &chain,
+                        x,
+                        y,
+                        PreparedTrilinear {
+                            lower,
+                            upper,
+                            fraction,
+                            lower_inverse_scale: 2.0_f32.powi(-(lower as i32)),
+                            upper_inverse_scale: 2.0_f32.powi(-(upper as i32)),
+                        },
+                    );
+                    assert_eq!(prepared, chain.sample_trilinear(x, y, lod));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fractional_lod_draw_matches_per_pixel_reference_with_alpha_and_clip() {
+        let base = Texture::new(
+            9,
+            7,
+            (0..63)
+                .map(|index| {
+                    Color::rgba(
+                        (index * 17 % 256) as u8,
+                        (index * 29 % 256) as u8,
+                        (index * 41 % 256) as u8,
+                        (index * 13 % 256) as u8,
+                    )
+                })
+                .collect(),
+        )
+        .unwrap();
+        let chain = MipmapChain::new(&base).unwrap();
+        let destination = crate::Rect::new(2, 1, 4, 3);
+        let clip = crate::Rect::new(3, 2, 2, 2);
+        let mut actual = crate::Framebuffer::new(9, 7, Color::rgba(11, 23, 37, 255)).unwrap();
+        let mut expected = actual.clone();
+
+        draw_mipmapped_texture_clipped(&mut actual, &chain, destination, clip);
+
+        let scale_x = base.width() as f32 / destination.width as f32;
+        let scale_y = base.height() as f32 / destination.height as f32;
+        let lod = scale_x.max(scale_y).log2().max(0.0);
+        for y in clip.y..clip.y + clip.height {
+            let source_y = ((y as f32 + 0.5 - destination.y as f32) * scale_y - 0.5)
+                .clamp(0.0, base.height() as f32 - 1.0);
+            for x in clip.x..clip.x + clip.width {
+                let source_x = ((x as f32 + 0.5 - destination.x as f32) * scale_x - 0.5)
+                    .clamp(0.0, base.width() as f32 - 1.0);
+                let source = chain.sample_trilinear(source_x, source_y, lod);
+                let destination_pixel = expected.get_pixel(x, y).unwrap();
+                expected.set_pixel(
+                    x,
+                    y,
+                    if source.a == 255 {
+                        source
+                    } else {
+                        source.blend_over(destination_pixel)
+                    },
+                );
+            }
+        }
+
+        assert_eq!(actual.pixels(), expected.pixels());
+    }
+
+    #[test]
+    fn opaque_fractional_lod_draw_matches_per_pixel_reference_with_clip() {
+        let base = Texture::new(
+            17,
+            11,
+            (0..187)
+                .map(|index| {
+                    Color::rgb(
+                        (index * 17 % 256) as u8,
+                        (index * 29 % 256) as u8,
+                        (index * 41 % 256) as u8,
+                    )
+                })
+                .collect(),
+        )
+        .unwrap();
+        let chain = MipmapChain::new(&base).unwrap();
+        assert!(chain.levels().iter().all(Texture::is_fully_opaque));
+
+        let destination = crate::Rect::new(1, 2, 6, 4);
+        let clip = crate::Rect::new(2, 2, 4, 3);
+        let mut actual = crate::Framebuffer::new(10, 8, Color::rgba(11, 23, 37, 120)).unwrap();
+        let mut expected = actual.clone();
+
+        draw_mipmapped_texture_clipped(&mut actual, &chain, destination, clip);
+
+        let scale_x = base.width() as f32 / destination.width as f32;
+        let scale_y = base.height() as f32 / destination.height as f32;
+        let lod = scale_x.max(scale_y).log2().max(0.0);
+        assert!(lod.fract() > 0.0);
+        for y in clip.y..clip.y + clip.height {
+            let source_y = ((y as f32 + 0.5 - destination.y as f32) * scale_y - 0.5)
+                .clamp(0.0, base.height() as f32 - 1.0);
+            for x in clip.x..clip.x + clip.width {
+                let source_x = ((x as f32 + 0.5 - destination.x as f32) * scale_x - 0.5)
+                    .clamp(0.0, base.width() as f32 - 1.0);
+                expected.set_pixel(x, y, chain.sample_trilinear(source_x, source_y, lod));
+            }
+        }
+
+        assert_eq!(actual.pixels(), expected.pixels());
+    }
+
+    #[test]
+    fn large_opaque_fractional_lod_draw_matches_reference_with_parallel_rows() {
+        let base = Texture::new(
+            1024,
+            768,
+            (0..1024 * 768)
+                .map(|index| {
+                    Color::rgb(
+                        (index * 3 % 256) as u8,
+                        (index * 7 % 256) as u8,
+                        (index * 13 % 256) as u8,
+                    )
+                })
+                .collect(),
+        )
+        .unwrap();
+        let chain = MipmapChain::new(&base).unwrap();
+        let destination = crate::Rect::new(0, 0, 384, 288);
+        let clip = crate::Rect::new(4, 3, 376, 280);
+        let mut actual = crate::Framebuffer::new(390, 292, Color::rgba(11, 23, 37, 120)).unwrap();
+        let mut serial = crate::Framebuffer::new(390, 292, Color::rgba(11, 23, 37, 120)).unwrap();
+        let mut limited = crate::Framebuffer::new(390, 292, Color::rgba(11, 23, 37, 120)).unwrap();
+        let mut expected = actual.clone();
+
+        draw_mipmapped_texture_clipped(&mut actual, &chain, destination, clip);
+        draw_mipmapped_texture_clipped_with_options(
+            &mut serial,
+            &chain,
+            destination,
+            clip,
+            crate::RenderOptions::serial(),
+        );
+        draw_mipmapped_texture_clipped_with_options(
+            &mut limited,
+            &chain,
+            destination,
+            clip,
+            crate::RenderOptions::new()
+                .with_max_threads(2)
+                .with_parallel_threshold(0),
+        );
+
+        let scale_x = base.width() as f32 / destination.width as f32;
+        let scale_y = base.height() as f32 / destination.height as f32;
+        let lod = scale_x.max(scale_y).log2().max(0.0);
+        assert!(lod.fract() > 0.0);
+        assert!(clip.width as usize * clip.height as usize >= 65_536);
+        for y in clip.y..clip.y + clip.height {
+            let source_y = ((y as f32 + 0.5 - destination.y as f32) * scale_y - 0.5)
+                .clamp(0.0, base.height() as f32 - 1.0);
+            for x in clip.x..clip.x + clip.width {
+                let source_x = ((x as f32 + 0.5 - destination.x as f32) * scale_x - 0.5)
+                    .clamp(0.0, base.width() as f32 - 1.0);
+                expected.set_pixel(x, y, chain.sample_trilinear(source_x, source_y, lod));
+            }
+        }
+
+        assert_eq!(actual.pixels(), expected.pixels());
+        assert_eq!(serial.pixels(), expected.pixels());
+        assert_eq!(limited.pixels(), expected.pixels());
     }
 
     #[test]

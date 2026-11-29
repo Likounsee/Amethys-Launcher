@@ -4,20 +4,29 @@
 //! framebuffer. Each command captures the active clip rectangle, so later
 //! clip-stack changes cannot affect commands that were already recorded.
 
-use crate::path::{fill_transformed_path_even_odd_clipped, Path, PathError};
+use crate::path::{
+    fill_flattened_path_even_odd_aa_clipped, fill_flattened_path_even_odd_clipped,
+    fill_flattened_path_non_zero_aa_clipped, fill_flattened_path_non_zero_clipped, FlattenedPath,
+    Path, PathError,
+};
 use crate::rasterizer::{
-    draw_line, fill_rects_clipped, fill_transformed_rect_linear_gradient_clipped,
+    draw_line, draw_line_aa_clipped, fill_rects_clipped,
+    fill_transformed_rect_conic_gradient_clipped, fill_transformed_rect_linear_gradient_clipped,
     fill_transformed_rect_radial_gradient_clipped, Gradient,
 };
 use crate::shaping::{ShapedText, ShapingError};
-use crate::stroke::{stroke_path_clipped, StrokeError, StrokeStyle};
+use crate::stroke::{
+    stroke_prepared_path_aa_clipped_with_scratch, stroke_prepared_path_clipped_with_scratch,
+    StrokeError, StrokeScratch, StrokeStyle,
+};
 use crate::text::{
     draw_text_box_transformed_clipped, draw_text_shaped_transformed_clipped,
     prepare_bidi_shaped_text_box, prepare_shaped_text_box, FontFace, FontFamily, TextLayoutOptions,
 };
 use crate::texture::{
-    draw_texture_clipped_with_scratch, draw_texture_transformed_clipped, Texture,
-    TextureDrawScratch, TextureFilter,
+    draw_texture_clipped_with_scratch, draw_texture_nine_slice_clipped_with_scratch,
+    draw_texture_region_clipped_with_scratch, draw_texture_transformed_clipped, NineSliceMargins,
+    Texture, TextureDrawScratch, TextureFilter,
 };
 use crate::{Color, Framebuffer, Point, Rect, Transform2D};
 use std::sync::Arc;
@@ -37,6 +46,14 @@ impl PartialEq for SharedFont {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PathFillRule {
+    EvenOdd,
+    NonZero,
+    EvenOddAntialiased,
+    NonZeroAntialiased,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Command {
     Clear(Color),
@@ -46,8 +63,7 @@ enum Command {
         clip: Rect,
     },
     StrokeRect {
-        path: Path,
-        transform: Transform2D,
+        geometry: FlattenedPath,
         color: Color,
         clip: Rect,
     },
@@ -55,21 +71,20 @@ enum Command {
         start: Point,
         end: Point,
         color: Color,
+        antialias: bool,
         clip: Rect,
     },
     FillPath {
-        path: Path,
-        transform: Transform2D,
+        geometry: FlattenedPath,
         color: Color,
-        tolerance: f32,
+        fill_rule: PathFillRule,
         clip: Rect,
     },
     StrokePath {
-        path: Path,
-        transform: Transform2D,
+        geometry: FlattenedPath,
         style: StrokeStyle,
         color: Color,
-        tolerance: f32,
+        antialias: bool,
         clip: Rect,
     },
     DrawText {
@@ -98,6 +113,21 @@ enum Command {
         filter: TextureFilter,
         clip: Rect,
     },
+    DrawTextureRegion {
+        texture: Arc<Texture>,
+        source: Rect,
+        destination: Rect,
+        filter: TextureFilter,
+        clip: Rect,
+    },
+    DrawNineSliceTexture {
+        texture: Arc<Texture>,
+        source: Rect,
+        destination: Rect,
+        margins: NineSliceMargins,
+        filter: TextureFilter,
+        clip: Rect,
+    },
     LinearGradient {
         rect: Rect,
         start: crate::Vector,
@@ -114,7 +144,60 @@ enum Command {
         gradient: Gradient,
         clip: Rect,
     },
+    ConicGradient {
+        rect: Rect,
+        center: crate::Vector,
+        start_angle: f32,
+        transform: Transform2D,
+        gradient: Gradient,
+        clip: Rect,
+    },
 }
+
+impl Command {
+    fn clip(&self) -> Option<Rect> {
+        match self {
+            Self::Clear(_) => None,
+            Self::FillRects { clip, .. }
+            | Self::StrokeRect { clip, .. }
+            | Self::Line { clip, .. }
+            | Self::FillPath { clip, .. }
+            | Self::StrokePath { clip, .. }
+            | Self::DrawText { clip, .. }
+            | Self::DrawShapedText { clip, .. }
+            | Self::DrawTexture { clip, .. }
+            | Self::DrawTextureRegion { clip, .. }
+            | Self::DrawNineSliceTexture { clip, .. }
+            | Self::LinearGradient { clip, .. }
+            | Self::RadialGradient { clip, .. }
+            | Self::ConicGradient { clip, .. } => Some(*clip),
+        }
+    }
+}
+
+/// Errors returned by fallible display-list capacity operations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisplayListError {
+    /// The requested command capacity cannot be represented or allocated.
+    AllocationFailed,
+    /// A transform contains non-finite values or composes to a non-finite matrix.
+    InvalidTransform,
+}
+
+impl std::fmt::Display for DisplayListError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::AllocationFailed => {
+                formatter.write_str("could not reserve display-list command storage")
+            }
+            Self::InvalidTransform => {
+                formatter.write_str("display-list transform must contain finite values")
+            }
+        }
+    }
+}
+
+impl std::error::Error for DisplayListError {}
 
 /// Summary of commands executed by one display-list replay.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -132,6 +215,7 @@ pub struct RenderStats {
 #[derive(Debug, Default)]
 pub struct DisplayListRenderer {
     texture_scratch: TextureDrawScratch,
+    stroke_scratch: StrokeScratch,
 }
 
 impl DisplayListRenderer {
@@ -141,9 +225,32 @@ impl DisplayListRenderer {
         Self::default()
     }
 
+    /// Returns logical bytes held by reusable texture-sampling buffers.
+    #[must_use]
+    pub fn allocated_bytes(&self) -> usize {
+        self.texture_scratch
+            .allocated_bytes()
+            .saturating_add(self.stroke_scratch.allocated_bytes())
+    }
+
+    /// Drops retained texture-sampling allocations.
+    pub fn release(&mut self) {
+        self.texture_scratch.release();
+        self.stroke_scratch.release();
+    }
+
+    /// Releases retained sampling allocations when they exceed a budget.
+    pub fn trim_to_budget(&mut self, budget_bytes: usize) -> usize {
+        let texture_released = self.texture_scratch.trim_to_budget(budget_bytes);
+        let remaining_budget = budget_bytes.saturating_sub(self.texture_scratch.allocated_bytes());
+        let stroke_released = self.stroke_scratch.trim_to_budget(remaining_budget);
+        texture_released.saturating_add(stroke_released)
+    }
+
     /// Replays a display list into a framebuffer, retaining temporary storage.
     pub fn replay(&mut self, list: &DisplayList, target: &mut Framebuffer) -> RenderStats {
-        list.replay_with_scratch(target, &mut self.texture_scratch)
+        let _profile_scope = crate::profile_scope!("display_list::renderer_replay");
+        list.replay_with_workspaces(target, &mut self.texture_scratch, &mut self.stroke_scratch)
     }
 }
 
@@ -171,6 +278,20 @@ impl DisplayList {
     }
 
     /// Creates an empty display list with room for at least the requested
+    /// number of drawing commands, reporting capacity/allocation failures.
+    pub fn try_with_capacity(command_capacity: usize) -> Result<Self, DisplayListError> {
+        let mut commands = Vec::new();
+        commands
+            .try_reserve_exact(command_capacity)
+            .map_err(|_| DisplayListError::AllocationFailed)?;
+        Ok(Self {
+            commands,
+            clips: Vec::new(),
+            transforms: Vec::new(),
+        })
+    }
+
+    /// Creates an empty display list with room for at least the requested
     /// number of drawing commands.
     #[must_use]
     pub fn with_capacity(command_capacity: usize) -> Self {
@@ -179,6 +300,48 @@ impl DisplayList {
             clips: Vec::new(),
             transforms: Vec::new(),
         }
+    }
+
+    /// Fallibly reserves room for additional drawing commands.
+    ///
+    /// On failure, the existing command list remains unchanged.
+    pub fn try_reserve_commands(&mut self, additional: usize) -> Result<(), DisplayListError> {
+        self.commands
+            .try_reserve(additional)
+            .map_err(|_| DisplayListError::AllocationFailed)
+    }
+
+    /// Fallibly reserves additional clip and transform stack entries.
+    ///
+    /// Reserve these before recording deeply nested drawing state when the
+    /// maximum nesting depth is known. On failure, the active stack contents
+    /// remain unchanged (either capacity may already have increased).
+    pub fn try_reserve_stacks(
+        &mut self,
+        additional_clips: usize,
+        additional_transforms: usize,
+    ) -> Result<(), DisplayListError> {
+        self.clips
+            .try_reserve(additional_clips)
+            .map_err(|_| DisplayListError::AllocationFailed)?;
+        self.transforms
+            .try_reserve(additional_transforms)
+            .map_err(|_| DisplayListError::AllocationFailed)?;
+        Ok(())
+    }
+
+    /// Returns the number of clip-stack entries that can be stored without
+    /// growing the backing allocation.
+    #[must_use]
+    pub fn clip_stack_capacity(&self) -> usize {
+        self.clips.capacity()
+    }
+
+    /// Returns the number of transform-stack entries that can be stored
+    /// without growing the backing allocation.
+    #[must_use]
+    pub fn transform_stack_capacity(&self) -> usize {
+        self.transforms.capacity()
     }
 
     /// Reserves room for at least the requested number of additional drawing
@@ -197,11 +360,66 @@ impl DisplayList {
         self.commands.capacity()
     }
 
+    /// Returns logical bytes held by the three display-list backing vectors.
+    /// This excludes heap allocations owned by individual commands.
+    #[must_use]
+    pub fn allocated_bytes(&self) -> usize {
+        self.commands
+            .capacity()
+            .saturating_mul(core::mem::size_of::<Command>())
+            .saturating_add(
+                self.clips
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<Rect>()),
+            )
+            .saturating_add(
+                self.transforms
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<Transform2D>()),
+            )
+    }
+
+    /// Returns bytes retained by fill, path-stroke, and rectangle-outline geometry.
+    ///
+    /// The count uses each geometry buffer's allocated capacity, not only its
+    /// initialized elements. It is reported separately from `allocated_bytes`,
+    /// which accounts only for the display list's command and state-stack buffers.
+    #[must_use]
+    pub fn prepared_path_geometry_bytes(&self) -> usize {
+        self.commands.iter().fold(0_usize, |total, command| {
+            let geometry_bytes = match command {
+                Command::FillPath { geometry, .. }
+                | Command::StrokePath { geometry, .. }
+                | Command::StrokeRect { geometry, .. } => geometry.allocated_bytes(),
+                _ => 0,
+            };
+            total.saturating_add(geometry_bytes)
+        })
+    }
+
     /// Removes all commands and clip state while retaining allocated capacity.
     pub fn clear(&mut self) {
         self.commands.clear();
         self.clips.clear();
         self.transforms.clear();
+    }
+
+    /// Drops all retained command and stack allocations.
+    pub fn release(&mut self) {
+        self.clear();
+        self.commands.shrink_to_fit();
+        self.clips.shrink_to_fit();
+        self.transforms.shrink_to_fit();
+    }
+
+    /// Releases all display-list backing storage when its logical footprint exceeds budget.
+    pub fn trim_to_budget(&mut self, budget_bytes: usize) -> usize {
+        let before = self.allocated_bytes();
+        if before <= budget_bytes {
+            return 0;
+        }
+        self.release();
+        before.saturating_sub(self.allocated_bytes())
     }
 
     #[must_use]
@@ -222,6 +440,22 @@ impl DisplayList {
             .last()
             .map_or(Some(clip), |parent| parent.intersection(clip));
         self.clips.push(effective.unwrap_or_default());
+    }
+
+    /// Fallibly pushes a clip rectangle without changing the stack on failure.
+    ///
+    /// Nested clips are intersected with their parent. An empty intersection
+    /// remains empty until the matching pop.
+    pub fn try_push_clip(&mut self, clip: Rect) -> Result<(), DisplayListError> {
+        let effective = self
+            .clips
+            .last()
+            .map_or(Some(clip), |parent| parent.intersection(clip));
+        self.clips
+            .try_reserve(1)
+            .map_err(|_| DisplayListError::AllocationFailed)?;
+        self.clips.push(effective.unwrap_or_default());
+        Ok(())
     }
 
     /// Removes the most recently pushed clip. Returns false for an empty stack.
@@ -250,6 +484,30 @@ impl DisplayList {
         true
     }
 
+    /// Fallibly pushes a composed affine transform.
+    ///
+    /// Invalid transforms and allocation failures leave the active stack
+    /// unchanged.
+    pub fn try_push_transform(&mut self, transform: Transform2D) -> Result<(), DisplayListError> {
+        if !transform.is_finite() {
+            return Err(DisplayListError::InvalidTransform);
+        }
+        let combined = self
+            .transforms
+            .last()
+            .copied()
+            .unwrap_or(Transform2D::IDENTITY)
+            .then(transform);
+        if !combined.is_finite() {
+            return Err(DisplayListError::InvalidTransform);
+        }
+        self.transforms
+            .try_reserve(1)
+            .map_err(|_| DisplayListError::AllocationFailed)?;
+        self.transforms.push(combined);
+        Ok(())
+    }
+
     /// Removes the most recently pushed transform. Returns false for an empty stack.
     pub fn pop_transform(&mut self) -> bool {
         self.transforms.pop().is_some()
@@ -262,14 +520,35 @@ impl DisplayList {
             .unwrap_or(Transform2D::IDENTITY)
     }
 
-    /// Records a full-framebuffer clear. Clear deliberately ignores clip state.
+    fn try_reserve_command_slot(&mut self) -> Result<(), DisplayListError> {
+        self.commands
+            .try_reserve(1)
+            .map_err(|_| DisplayListError::AllocationFailed)
+    }
+
+    /// Fallibly records a full-framebuffer clear, ignoring the active clip.
+    ///
+    /// The display list is unchanged if command storage cannot be reserved.
+    pub fn try_clear_color(&mut self, color: Color) -> Result<(), DisplayListError> {
+        self.try_reserve_command_slot()?;
+        self.commands.push(Command::Clear(color));
+        Ok(())
+    }
+
+    /// Records a full-framebuffer clear. Clear deliberately ignores clip state. Clear deliberately ignores clip state.
     pub fn clear_color(&mut self, color: Color) {
         self.commands.push(Command::Clear(color));
     }
 
+    /// Fallibly records a filled rectangle as a vector contour.
+    pub fn try_fill_rect(&mut self, rect: Rect, color: Color) -> Result<(), PathError> {
+        self.fill_path(rectangle_path(rect), Transform2D::IDENTITY, color, 0.25)
+    }
+
     /// Records a filled rectangle as a transformed vector contour.
+    /// Prefer try_fill_rect when allocation failures must be handled.
     pub fn fill_rect(&mut self, rect: Rect, color: Color) {
-        let _ = self.fill_path(rectangle_path(rect), Transform2D::IDENTITY, color, 0.25);
+        let _ = self.try_fill_rect(rect, color);
     }
 
     /// Records multiple same-color rectangles as one batch command.
@@ -289,19 +568,171 @@ impl DisplayList {
         }
     }
 
-    /// Records a one-pixel rectangle outline using the active affine transform.
-    pub fn stroke_rect(&mut self, rect: Rect, color: Color) {
+    /// Fallibly records multiple same-color rectangles as one batch command.
+    ///
+    /// Both the command buffer and copied rectangle storage are reserved before
+    /// the command is appended. If either reservation fails, the recorded
+    /// display list remains unchanged.
+    pub fn try_fill_rects(
+        &mut self,
+        rectangles: &[Rect],
+        color: Color,
+    ) -> Result<(), DisplayListError> {
+        if rectangles.is_empty() {
+            return Ok(());
+        }
+        let Some(clip) = self.active_clip() else {
+            return Ok(());
+        };
+
+        self.commands
+            .try_reserve(1)
+            .map_err(|_| DisplayListError::AllocationFailed)?;
+
+        let mut owned_rectangles = Vec::new();
+        owned_rectangles
+            .try_reserve_exact(rectangles.len())
+            .map_err(|_| DisplayListError::AllocationFailed)?;
+        owned_rectangles.extend_from_slice(rectangles);
+
+        self.commands.push(Command::FillRects {
+            rectangles: owned_rectangles,
+            color,
+            clip,
+        });
+        Ok(())
+    }
+
+    /// Fallibly records a one-pixel rectangle outline using the active transform.
+    pub fn try_stroke_rect(&mut self, rect: Rect, color: Color) -> Result<(), StrokeError> {
         if rect.width == 0 || rect.height == 0 {
-            return;
+            return Ok(());
         }
-        if let Some(clip) = self.active_clip() {
-            self.commands.push(Command::StrokeRect {
-                path: stroke_rectangle_path(rect),
-                transform: self.active_transform(),
-                color,
-                clip,
-            });
-        }
+        let Some(clip) = self.active_clip() else {
+            return Ok(());
+        };
+        self.commands
+            .try_reserve(1)
+            .map_err(|_| StrokeError::AllocationFailed)?;
+        let geometry = stroke_rectangle_path(rect)
+            .flatten(0.25)?
+            .transformed(self.active_transform())?;
+        self.commands.push(Command::StrokeRect {
+            geometry,
+            color,
+            clip,
+        });
+        Ok(())
+    }
+
+    /// Records a one-pixel rectangle outline using the active affine transform.
+    /// Prefer try_stroke_rect when allocation failures must be handled.
+    pub fn stroke_rect(&mut self, rect: Rect, color: Color) {
+        let _ = self.try_stroke_rect(rect, color);
+    }
+
+    /// Records a filled triangle using the active transform and clip stack.
+    pub fn fill_triangle(
+        &mut self,
+        a: Point,
+        b: Point,
+        c: Point,
+        color: Color,
+    ) -> Result<(), PathError> {
+        self.fill_path(triangle_path(a, b, c), Transform2D::IDENTITY, color, 0.25)
+    }
+
+    /// Records a 4x4 supersampled antialiased triangle fill.
+    pub fn fill_triangle_aa(
+        &mut self,
+        a: Point,
+        b: Point,
+        c: Point,
+        color: Color,
+    ) -> Result<(), PathError> {
+        self.fill_path_aa(triangle_path(a, b, c), Transform2D::IDENTITY, color, 0.25)
+    }
+
+    /// Records a triangle outline using the active transform and clip stack.
+    pub fn stroke_triangle(
+        &mut self,
+        a: Point,
+        b: Point,
+        c: Point,
+        style: StrokeStyle,
+        color: Color,
+    ) -> Result<(), StrokeError> {
+        self.stroke_path(
+            triangle_path(a, b, c),
+            Transform2D::IDENTITY,
+            style,
+            color,
+            0.25,
+        )
+    }
+
+    /// Records a 4x4 supersampled antialiased triangle outline.
+    pub fn stroke_triangle_aa(
+        &mut self,
+        a: Point,
+        b: Point,
+        c: Point,
+        style: StrokeStyle,
+        color: Color,
+    ) -> Result<(), StrokeError> {
+        self.stroke_path_aa(
+            triangle_path(a, b, c),
+            Transform2D::IDENTITY,
+            style,
+            color,
+            0.25,
+        )
+    }
+
+    /// Fallibly records a one-pixel line. Its endpoints are transformed when recorded.
+    ///
+    /// The display list is unchanged if command storage cannot be reserved.
+    pub fn try_line(
+        &mut self,
+        start: Point,
+        end: Point,
+        color: Color,
+    ) -> Result<(), DisplayListError> {
+        self.try_record_line(start, end, color, false)
+    }
+
+    /// Fallibly records a 4x supersampled antialiased line.
+    pub fn try_line_aa(
+        &mut self,
+        start: Point,
+        end: Point,
+        color: Color,
+    ) -> Result<(), DisplayListError> {
+        self.try_record_line(start, end, color, true)
+    }
+
+    fn try_record_line(
+        &mut self,
+        start: Point,
+        end: Point,
+        color: Color,
+        antialias: bool,
+    ) -> Result<(), DisplayListError> {
+        let Some(clip) = self.active_clip() else {
+            return Ok(());
+        };
+        self.try_reserve_command_slot()?;
+        let transform = self.active_transform();
+        let start = transform.transform_point(crate::Vector::new(start.x as f32, start.y as f32));
+        let end = transform.transform_point(crate::Vector::new(end.x as f32, end.y as f32));
+        self.commands.push(Command::Line {
+            start: Point::new(start.x.round() as i32, start.y.round() as i32),
+            end: Point::new(end.x.round() as i32, end.y.round() as i32),
+            color,
+            antialias,
+            clip,
+        });
+        Ok(())
     }
 
     /// Records a one-pixel line. Its endpoints are transformed when recorded.
@@ -315,6 +746,25 @@ impl DisplayList {
                 start: Point::new(start.x.round() as i32, start.y.round() as i32),
                 end: Point::new(end.x.round() as i32, end.y.round() as i32),
                 color,
+                antialias: false,
+                clip,
+            });
+        }
+    }
+
+    /// Records a one-pixel antialiased line using the active affine transform.
+    /// Endpoints are transformed at record time, matching the regular line API.
+    pub fn line_aa(&mut self, start: Point, end: Point, color: Color) {
+        if let Some(clip) = self.active_clip() {
+            let transform = self.active_transform();
+            let start =
+                transform.transform_point(crate::Vector::new(start.x as f32, start.y as f32));
+            let end = transform.transform_point(crate::Vector::new(end.x as f32, end.y as f32));
+            self.commands.push(Command::Line {
+                start: Point::new(start.x.round() as i32, start.y.round() as i32),
+                end: Point::new(end.x.round() as i32, end.y.round() as i32),
+                color,
+                antialias: true,
                 clip,
             });
         }
@@ -329,18 +779,287 @@ impl DisplayList {
         color: Color,
         tolerance: f32,
     ) -> Result<(), PathError> {
+        self.record_fill_path(path, transform, color, tolerance, PathFillRule::EvenOdd)
+    }
+
+    /// Records a filled path using the non-zero winding rule.
+    ///
+    /// Unlike even-odd filling, nested contours with the same winding direction
+    /// remain filled. Geometry validation and active transforms match fill_path.
+    pub fn fill_path_non_zero(
+        &mut self,
+        path: Path,
+        transform: Transform2D,
+        color: Color,
+        tolerance: f32,
+    ) -> Result<(), PathError> {
+        self.record_fill_path(path, transform, color, tolerance, PathFillRule::NonZero)
+    }
+
+    /// Records a 4x4 supersampled antialiased path fill using even-odd coverage.
+    pub fn fill_path_aa(
+        &mut self,
+        path: Path,
+        transform: Transform2D,
+        color: Color,
+        tolerance: f32,
+    ) -> Result<(), PathError> {
+        self.record_fill_path(
+            path,
+            transform,
+            color,
+            tolerance,
+            PathFillRule::EvenOddAntialiased,
+        )
+    }
+
+    /// Records a 4x4 supersampled antialiased path fill using non-zero winding.
+    pub fn fill_path_non_zero_aa(
+        &mut self,
+        path: Path,
+        transform: Transform2D,
+        color: Color,
+        tolerance: f32,
+    ) -> Result<(), PathError> {
+        self.record_fill_path(
+            path,
+            transform,
+            color,
+            tolerance,
+            PathFillRule::NonZeroAntialiased,
+        )
+    }
+
+    fn record_fill_path(
+        &mut self,
+        path: Path,
+        transform: Transform2D,
+        color: Color,
+        tolerance: f32,
+        fill_rule: PathFillRule,
+    ) -> Result<(), PathError> {
         let transform = transform.then(self.active_transform());
-        path.flatten(tolerance)?.transformed(transform)?;
+        let geometry = path.flatten(tolerance)?.try_transformed(transform)?;
         if let Some(clip) = self.active_clip() {
+            self.commands
+                .try_reserve(1)
+                .map_err(|_| PathError::AllocationFailed)?;
             self.commands.push(Command::FillPath {
-                path,
-                transform,
+                geometry,
                 color,
-                tolerance,
+                fill_rule,
                 clip,
             });
         }
         Ok(())
+    }
+
+    /// Records a filled ellipse. The curve is flattened to a 0.25-pixel tolerance.
+    ///
+    /// Ellipses use the same transform stack, clipping, and fill-rule behavior as paths.
+    pub fn fill_ellipse(
+        &mut self,
+        center: Point,
+        radius_x: u32,
+        radius_y: u32,
+        color: Color,
+    ) -> Result<(), PathError> {
+        if radius_x == 0 || radius_y == 0 {
+            return Ok(());
+        }
+        self.fill_path(
+            ellipse_path(center, radius_x, radius_y),
+            Transform2D::IDENTITY,
+            color,
+            0.25,
+        )
+    }
+
+    /// Records a 4x4 supersampled antialiased ellipse fill.
+    pub fn fill_ellipse_aa(
+        &mut self,
+        center: Point,
+        radius_x: u32,
+        radius_y: u32,
+        color: Color,
+    ) -> Result<(), PathError> {
+        if radius_x == 0 || radius_y == 0 {
+            return Ok(());
+        }
+        self.fill_path_aa(
+            ellipse_path(center, radius_x, radius_y),
+            Transform2D::IDENTITY,
+            color,
+            0.25,
+        )
+    }
+
+    /// Records a filled circle using the active transform and clip stack.
+    pub fn fill_circle(
+        &mut self,
+        center: Point,
+        radius: u32,
+        color: Color,
+    ) -> Result<(), PathError> {
+        self.fill_ellipse(center, radius, radius, color)
+    }
+
+    /// Records a 4x4 supersampled antialiased circle fill.
+    pub fn fill_circle_aa(
+        &mut self,
+        center: Point,
+        radius: u32,
+        color: Color,
+    ) -> Result<(), PathError> {
+        self.fill_ellipse_aa(center, radius, radius, color)
+    }
+
+    /// Records a filled rounded rectangle with a radius clamped to its dimensions.
+    pub fn fill_rounded_rect(
+        &mut self,
+        rect: Rect,
+        radius: u32,
+        color: Color,
+    ) -> Result<(), PathError> {
+        if rect.width == 0 || rect.height == 0 {
+            return Ok(());
+        }
+        if radius == 0 {
+            self.fill_rect(rect, color);
+            return Ok(());
+        }
+        self.fill_path(
+            rounded_rect_path(rect, radius),
+            Transform2D::IDENTITY,
+            color,
+            0.25,
+        )
+    }
+
+    /// Records a 4x4 supersampled antialiased rounded-rectangle fill.
+    pub fn fill_rounded_rect_aa(
+        &mut self,
+        rect: Rect,
+        radius: u32,
+        color: Color,
+    ) -> Result<(), PathError> {
+        if rect.width == 0 || rect.height == 0 {
+            return Ok(());
+        }
+        if radius == 0 {
+            self.fill_rect(rect, color);
+            return Ok(());
+        }
+        self.fill_path_aa(
+            rounded_rect_path(rect, radius),
+            Transform2D::IDENTITY,
+            color,
+            0.25,
+        )
+    }
+
+    /// Records an ellipse outline using the active transform and clip stack.
+    pub fn stroke_ellipse(
+        &mut self,
+        center: Point,
+        radius_x: u32,
+        radius_y: u32,
+        style: StrokeStyle,
+        color: Color,
+    ) -> Result<(), StrokeError> {
+        if radius_x == 0 || radius_y == 0 {
+            return Ok(());
+        }
+        self.stroke_path(
+            ellipse_path(center, radius_x, radius_y),
+            Transform2D::IDENTITY,
+            style,
+            color,
+            0.25,
+        )
+    }
+
+    /// Records an antialiased ellipse outline.
+    pub fn stroke_ellipse_aa(
+        &mut self,
+        center: Point,
+        radius_x: u32,
+        radius_y: u32,
+        style: StrokeStyle,
+        color: Color,
+    ) -> Result<(), StrokeError> {
+        if radius_x == 0 || radius_y == 0 {
+            return Ok(());
+        }
+        self.stroke_path_aa(
+            ellipse_path(center, radius_x, radius_y),
+            Transform2D::IDENTITY,
+            style,
+            color,
+            0.25,
+        )
+    }
+
+    /// Records a circle outline using the active transform and clip stack.
+    pub fn stroke_circle(
+        &mut self,
+        center: Point,
+        radius: u32,
+        style: StrokeStyle,
+        color: Color,
+    ) -> Result<(), StrokeError> {
+        self.stroke_ellipse(center, radius, radius, style, color)
+    }
+
+    /// Records an antialiased circle outline.
+    pub fn stroke_circle_aa(
+        &mut self,
+        center: Point,
+        radius: u32,
+        style: StrokeStyle,
+        color: Color,
+    ) -> Result<(), StrokeError> {
+        self.stroke_ellipse_aa(center, radius, radius, style, color)
+    }
+
+    /// Records a rounded-rectangle outline with its radius clamped to its dimensions.
+    pub fn stroke_rounded_rect(
+        &mut self,
+        rect: Rect,
+        radius: u32,
+        style: StrokeStyle,
+        color: Color,
+    ) -> Result<(), StrokeError> {
+        if rect.width == 0 || rect.height == 0 {
+            return Ok(());
+        }
+        self.stroke_path(
+            rounded_rect_path(rect, radius),
+            Transform2D::IDENTITY,
+            style,
+            color,
+            0.25,
+        )
+    }
+
+    /// Records an antialiased rounded-rectangle outline.
+    pub fn stroke_rounded_rect_aa(
+        &mut self,
+        rect: Rect,
+        radius: u32,
+        style: StrokeStyle,
+        color: Color,
+    ) -> Result<(), StrokeError> {
+        if rect.width == 0 || rect.height == 0 {
+            return Ok(());
+        }
+        self.stroke_path_aa(
+            rounded_rect_path(rect, radius),
+            Transform2D::IDENTITY,
+            style,
+            color,
+            0.25,
+        )
     }
 
     /// Records a stroked vector path. Stroke width is measured in framebuffer
@@ -353,6 +1072,30 @@ impl DisplayList {
         color: Color,
         tolerance: f32,
     ) -> Result<(), StrokeError> {
+        self.record_stroke_path(path, transform, style, color, tolerance, false)
+    }
+
+    /// Records a 4x4 supersampled antialiased vector-path stroke.
+    pub fn stroke_path_aa(
+        &mut self,
+        path: Path,
+        transform: Transform2D,
+        style: StrokeStyle,
+        color: Color,
+        tolerance: f32,
+    ) -> Result<(), StrokeError> {
+        self.record_stroke_path(path, transform, style, color, tolerance, true)
+    }
+
+    fn record_stroke_path(
+        &mut self,
+        path: Path,
+        transform: Transform2D,
+        style: StrokeStyle,
+        color: Color,
+        tolerance: f32,
+        antialias: bool,
+    ) -> Result<(), StrokeError> {
         if !style.width.is_finite() || style.width <= 0.0 {
             return Err(StrokeError::InvalidWidth);
         }
@@ -360,22 +1103,25 @@ impl DisplayList {
         if !transform.is_finite() {
             return Err(StrokeError::InvalidTransform);
         }
-        path.flatten(tolerance)?.transformed(transform)?;
+        let geometry = path.flatten(tolerance)?.transformed(transform)?;
         if let Some(clip) = self.active_clip() {
+            self.commands
+                .try_reserve(1)
+                .map_err(|_| StrokeError::AllocationFailed)?;
             self.commands.push(Command::StrokePath {
-                path,
-                transform,
+                geometry,
                 style,
                 color,
-                tolerance,
+                antialias,
                 clip,
             });
         }
         Ok(())
     }
 
-    /// Records a text run using a shared font face. The baseline origin is transformed
-    /// when recorded; glyphs remain screen-aligned until affine glyph rendering is added.
+    /// Records a text run using a shared font face. OpenType shaping and paragraph-level
+    /// bidirectional ordering are prepared while recording; replay rasterizes positioned
+    /// glyph IDs with the active affine transform.
     /// Empty strings and invalid pixel sizes are ignored. Multiple commands can share one
     /// loaded font without copying its internal font data.
     pub fn draw_text(
@@ -396,8 +1142,9 @@ impl DisplayList {
         );
     }
 
-    /// Records a wrapped and aligned text block. Its first baseline is transformed
-    /// when recorded; glyphs themselves remain screen-aligned.
+    /// Records a wrapped and aligned text block. OpenType shaping, bidirectional ordering,
+    /// directional-run segmentation and line placement are prepared while recording. Replay only
+    /// rasterizes the positioned glyph runs using the captured affine transform.
     pub fn draw_text_box(
         &mut self,
         font: Arc<FontFace>,
@@ -421,17 +1168,51 @@ impl DisplayList {
         }
         if let Some(clip) = self.active_clip() {
             let transform = self.active_transform();
-            if transform.is_finite() && transform.inverse().is_some() {
-                self.commands.push(Command::DrawText {
-                    font: SharedFont(font),
-                    text,
-                    baseline,
-                    transform,
-                    pixel_size,
-                    color,
-                    options,
-                    clip,
-                });
+            if !transform.is_finite() || transform.inverse().is_none() {
+                return;
+            }
+
+            // The normal display-list text API shapes and bidi-orders text while
+            // recording. Replay therefore only rasterizes prepared glyph IDs and
+            // never performs OpenType shaping in the frame loop.
+            let family = FontFamily::new(Arc::clone(&font));
+            match prepare_bidi_shaped_text_box(&family, &text, baseline, pixel_size, options) {
+                Ok(prepared) if !prepared.lines.is_empty() => {
+                    for line in prepared.lines {
+                        for run in line.runs {
+                            if run.shaped.glyphs.is_empty() {
+                                continue;
+                            }
+                            let run_transform =
+                                Transform2D::translation(run.offset_x, 0.0).then(transform);
+                            self.commands.push(Command::DrawShapedText {
+                                font: SharedFont(run.font),
+                                shaped: run.shaped,
+                                baseline: line.baseline,
+                                transform: run_transform,
+                                pixel_size,
+                                color,
+                                clip,
+                            });
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    // Keep malformed/unsupported shaping from dropping visible
+                    // text: retain the established scalar-glyph renderer as a
+                    // compatibility fallback for this command.
+                    self.commands.push(Command::DrawText {
+                        font: SharedFont(font),
+                        text,
+                        baseline,
+                        transform,
+                        pixel_size,
+                        color,
+                        options,
+                        clip,
+                    });
+                }
             }
         }
     }
@@ -581,15 +1362,191 @@ impl DisplayList {
         destination: Rect,
         filter: TextureFilter,
     ) {
-        if let Some(clip) = self.active_clip() {
-            self.commands.push(Command::DrawTexture {
-                texture,
-                destination,
-                transform: self.active_transform(),
-                filter,
-                clip,
-            });
+        let _ = self.try_draw_shared_texture(texture, destination, filter);
+    }
+
+    /// Fallibly records an image command using shared texture storage.
+    pub fn try_draw_shared_texture(
+        &mut self,
+        texture: Arc<Texture>,
+        destination: Rect,
+        filter: TextureFilter,
+    ) -> Result<(), DisplayListError> {
+        let Some(clip) = self.active_clip() else {
+            return Ok(());
+        };
+        self.try_reserve_command_slot()?;
+        self.commands.push(Command::DrawTexture {
+            texture,
+            destination,
+            transform: self.active_transform(),
+            filter,
+            clip,
+        });
+        Ok(())
+    }
+
+    /// Records a clipped atlas-region texture draw.
+    /// Returns false for invalid source bounds, empty destinations, or transforms.
+    pub fn draw_texture_region(
+        &mut self,
+        texture: Arc<Texture>,
+        source: Rect,
+        destination: Rect,
+        filter: TextureFilter,
+    ) -> bool {
+        self.try_draw_texture_region(texture, source, destination, filter)
+            .unwrap_or(false)
+    }
+
+    /// Fallibly records a clipped atlas-region texture draw.
+    pub fn try_draw_texture_region(
+        &mut self,
+        texture: Arc<Texture>,
+        source: Rect,
+        destination: Rect,
+        filter: TextureFilter,
+    ) -> Result<bool, DisplayListError> {
+        if self.active_transform() != Transform2D::IDENTITY
+            || source.width == 0
+            || source.height == 0
+            || destination.width == 0
+            || destination.height == 0
+            || u64::from(source.x) + u64::from(source.width) > u64::from(texture.width())
+            || u64::from(source.y) + u64::from(source.height) > u64::from(texture.height())
+            || u64::from(destination.x) + u64::from(destination.width) > u64::from(u32::MAX)
+            || u64::from(destination.y) + u64::from(destination.height) > u64::from(u32::MAX)
+        {
+            return Ok(false);
         }
+        let Some(clip) = self.active_clip() else {
+            return Ok(false);
+        };
+        self.try_reserve_command_slot()?;
+        self.commands.push(Command::DrawTextureRegion {
+            texture,
+            source,
+            destination,
+            filter,
+            clip,
+        });
+        Ok(true)
+    }
+
+    /// Records a nine-slice texture for resizable UI panels.
+    ///
+    /// Nine-slice patches are axis-aligned in framebuffer coordinates. The active
+    /// clip is captured, but an active affine transform is rejected rather than
+    /// silently producing incorrectly scaled borders. Returns false when a
+    /// non-identity transform is active or no visible clip exists.
+    pub fn draw_nine_slice_texture(
+        &mut self,
+        texture: Arc<Texture>,
+        source: Rect,
+        destination: Rect,
+        margins: NineSliceMargins,
+        filter: TextureFilter,
+    ) -> bool {
+        self.try_draw_nine_slice_texture(texture, source, destination, margins, filter)
+            .unwrap_or(false)
+    }
+
+    /// Fallibly records a nine-slice texture for resizable UI panels.
+    pub fn try_draw_nine_slice_texture(
+        &mut self,
+        texture: Arc<Texture>,
+        source: Rect,
+        destination: Rect,
+        margins: NineSliceMargins,
+        filter: TextureFilter,
+    ) -> Result<bool, DisplayListError> {
+        if self.active_transform() != Transform2D::IDENTITY {
+            return Ok(false);
+        }
+        let Some(clip) = self.active_clip() else {
+            return Ok(false);
+        };
+        self.try_reserve_command_slot()?;
+        self.commands.push(Command::DrawNineSliceTexture {
+            texture,
+            source,
+            destination,
+            margins,
+            filter,
+            clip,
+        });
+        Ok(true)
+    }
+
+    /// Fallibly records a linear-gradient rectangle.
+    ///
+    /// The display list is unchanged if command storage cannot be reserved.
+    pub fn try_fill_linear_gradient(
+        &mut self,
+        rect: Rect,
+        start: crate::Vector,
+        end: crate::Vector,
+        gradient: Gradient,
+    ) -> Result<(), DisplayListError> {
+        let Some(clip) = self.active_clip() else {
+            return Ok(());
+        };
+        self.try_reserve_command_slot()?;
+        self.commands.push(Command::LinearGradient {
+            rect,
+            start,
+            end,
+            transform: self.active_transform(),
+            gradient,
+            clip,
+        });
+        Ok(())
+    }
+
+    /// Fallibly records a radial-gradient rectangle.
+    pub fn try_fill_radial_gradient(
+        &mut self,
+        rect: Rect,
+        center: crate::Vector,
+        radius: f32,
+        gradient: Gradient,
+    ) -> Result<(), DisplayListError> {
+        let Some(clip) = self.active_clip() else {
+            return Ok(());
+        };
+        self.try_reserve_command_slot()?;
+        self.commands.push(Command::RadialGradient {
+            rect,
+            center,
+            radius,
+            transform: self.active_transform(),
+            gradient,
+            clip,
+        });
+        Ok(())
+    }
+
+    /// Fallibly records a conic-gradient rectangle.
+    pub fn try_fill_conic_gradient(
+        &mut self,
+        rect: Rect,
+        center: crate::Vector,
+        start_angle: f32,
+        gradient: Gradient,
+    ) -> Result<(), DisplayListError> {
+        let Some(clip) = self.active_clip() else {
+            return Ok(());
+        };
+        self.try_reserve_command_slot()?;
+        self.commands.push(Command::ConicGradient {
+            rect,
+            center,
+            start_angle,
+            transform: self.active_transform(),
+            gradient,
+            clip,
+        });
+        Ok(())
     }
 
     /// Records a linear-gradient rectangle. The rectangle and gradient coordinates
@@ -635,14 +1592,38 @@ impl DisplayList {
         }
     }
 
+    /// Records a conic-gradient rectangle. The center and start angle are local
+    /// to the active affine transform. Angles are measured clockwise in framebuffer
+    /// coordinates, matching the rasterizer's conic-gradient convention.
+    pub fn fill_conic_gradient(
+        &mut self,
+        rect: Rect,
+        center: crate::Vector,
+        start_angle: f32,
+        gradient: Gradient,
+    ) {
+        if let Some(clip) = self.active_clip() {
+            self.commands.push(Command::ConicGradient {
+                rect,
+                center,
+                start_angle,
+                transform: self.active_transform(),
+                gradient,
+                clip,
+            });
+        }
+    }
+
     /// Executes commands in submission order and returns basic replay counters.
     ///
     /// A temporary texture workspace is created for this replay. Applications
     /// rendering many frames should prefer `replay_with_scratch` to retain its
     /// allocations between frames.
     pub fn replay(&self, target: &mut Framebuffer) -> RenderStats {
-        let mut scratch = TextureDrawScratch::default();
-        self.replay_with_scratch(target, &mut scratch)
+        let _profile_scope = crate::profile_scope!("display_list::replay");
+        let mut texture_scratch = TextureDrawScratch::default();
+        let mut stroke_scratch = StrokeScratch::default();
+        self.replay_with_workspaces(target, &mut texture_scratch, &mut stroke_scratch)
     }
 
     /// Replays commands while reusing caller-owned texture sampling storage.
@@ -656,12 +1637,36 @@ impl DisplayList {
         target: &mut Framebuffer,
         scratch: &mut TextureDrawScratch,
     ) -> RenderStats {
+        let mut stroke_scratch = StrokeScratch::default();
+        self.replay_with_workspaces(target, scratch, &mut stroke_scratch)
+    }
+
+    /// Replays commands while reusing texture and vector-stroke workspaces.
+    fn replay_with_workspaces(
+        &self,
+        target: &mut Framebuffer,
+        scratch: &mut TextureDrawScratch,
+        stroke_scratch: &mut StrokeScratch,
+    ) -> RenderStats {
         let mut stats = RenderStats {
             commands_submitted: self.commands.len(),
             ..RenderStats::default()
         };
 
+        let target_bounds = Rect::new(0, 0, target.width(), target.height());
+
         for command in &self.commands {
+            // Commands retain the clip that was active when they were recorded.
+            // Reject clips outside the destination before dispatching to paths,
+            // strokes, text, gradients or texture samplers.
+            if command
+                .clip()
+                .is_some_and(|clip| clip.intersection(target_bounds).is_none())
+            {
+                stats.commands_skipped += 1;
+                continue;
+            }
+
             let executed = match command {
                 Command::Clear(color) => {
                     target.clear(*color);
@@ -676,27 +1681,28 @@ impl DisplayList {
                     !rectangles.is_empty()
                 }
                 Command::StrokeRect {
-                    path,
-                    transform,
+                    geometry,
                     color,
                     clip,
-                } => stroke_path_clipped(
+                } => stroke_prepared_path_clipped_with_scratch(
                     target,
-                    path,
-                    *transform,
+                    geometry,
                     StrokeStyle::new(1.0),
                     *color,
-                    0.25,
                     *clip,
+                    stroke_scratch,
                 )
                 .is_ok(),
                 Command::Line {
                     start,
                     end,
                     color,
+                    antialias,
                     clip,
                 } => {
-                    if let Some((start, end)) = clip_line(*start, *end, *clip) {
+                    if *antialias {
+                        draw_line_aa_clipped(target, *start, *end, *clip, *color)
+                    } else if let Some((start, end)) = clip_line(*start, *end, *clip) {
                         draw_line(target, start, end, *color);
                         true
                     } else {
@@ -704,27 +1710,54 @@ impl DisplayList {
                     }
                 }
                 Command::FillPath {
-                    path,
-                    transform,
+                    geometry,
                     color,
-                    tolerance,
+                    fill_rule,
                     clip,
                 } => {
-                    let result = fill_transformed_path_even_odd_clipped(
-                        target, path, *transform, *color, *tolerance, *clip,
-                    );
+                    let result = match fill_rule {
+                        PathFillRule::EvenOdd => {
+                            fill_flattened_path_even_odd_clipped(target, geometry, *color, *clip)
+                        }
+                        PathFillRule::NonZero => {
+                            fill_flattened_path_non_zero_clipped(target, geometry, *color, *clip)
+                        }
+                        PathFillRule::EvenOddAntialiased => {
+                            fill_flattened_path_even_odd_aa_clipped(target, geometry, *color, *clip)
+                        }
+                        PathFillRule::NonZeroAntialiased => {
+                            fill_flattened_path_non_zero_aa_clipped(target, geometry, *color, *clip)
+                        }
+                    };
                     result.is_ok()
                 }
                 Command::StrokePath {
-                    path,
-                    transform,
+                    geometry,
                     style,
                     color,
-                    tolerance,
+                    antialias,
                     clip,
                 } => {
-                    stroke_path_clipped(target, path, *transform, *style, *color, *tolerance, *clip)
-                        .is_ok()
+                    let result = if *antialias {
+                        stroke_prepared_path_aa_clipped_with_scratch(
+                            target,
+                            geometry,
+                            *style,
+                            *color,
+                            *clip,
+                            stroke_scratch,
+                        )
+                    } else {
+                        stroke_prepared_path_clipped_with_scratch(
+                            target,
+                            geometry,
+                            *style,
+                            *color,
+                            *clip,
+                            stroke_scratch,
+                        )
+                    };
+                    result.is_ok()
                 }
                 Command::DrawText {
                     font,
@@ -807,6 +1840,58 @@ impl DisplayList {
                         )
                     }
                 }
+                Command::DrawTextureRegion {
+                    texture,
+                    source,
+                    destination,
+                    filter,
+                    clip,
+                } => {
+                    let visible = destination.intersection(*clip).is_some_and(|rect| {
+                        rect.intersection(Rect::new(0, 0, target.width(), target.height()))
+                            .is_some()
+                    });
+                    if visible {
+                        draw_texture_region_clipped_with_scratch(
+                            target,
+                            texture,
+                            *source,
+                            *destination,
+                            *filter,
+                            *clip,
+                            scratch,
+                        );
+                    }
+                    visible
+                }
+                Command::DrawNineSliceTexture {
+                    texture,
+                    source,
+                    destination,
+                    margins,
+                    filter,
+                    clip,
+                } => {
+                    let visible = destination.width > 0
+                        && destination.height > 0
+                        && destination.intersection(*clip).is_some_and(|rect| {
+                            rect.intersection(Rect::new(0, 0, target.width(), target.height()))
+                                .is_some()
+                        });
+                    if visible {
+                        draw_texture_nine_slice_clipped_with_scratch(
+                            target,
+                            texture,
+                            *source,
+                            *destination,
+                            *margins,
+                            *filter,
+                            *clip,
+                            scratch,
+                        );
+                    }
+                    visible
+                }
                 Command::LinearGradient {
                     rect,
                     start,
@@ -827,6 +1912,22 @@ impl DisplayList {
                 } => fill_transformed_rect_radial_gradient_clipped(
                     target, *rect, *transform, *center, *radius, gradient, *clip,
                 ),
+                Command::ConicGradient {
+                    rect,
+                    center,
+                    start_angle,
+                    transform,
+                    gradient,
+                    clip,
+                } => fill_transformed_rect_conic_gradient_clipped(
+                    target,
+                    *rect,
+                    *transform,
+                    *center,
+                    *start_angle,
+                    gradient,
+                    *clip,
+                ),
             };
             if executed {
                 stats.commands_executed += 1;
@@ -844,6 +1945,15 @@ impl DisplayList {
             None => Some(Rect::new(0, 0, u32::MAX, u32::MAX)),
         }
     }
+}
+
+fn triangle_path(a: Point, b: Point, c: Point) -> Path {
+    let mut path = Path::new();
+    path.move_to(crate::Vector::new(a.x as f32, a.y as f32))
+        .line_to(crate::Vector::new(b.x as f32, b.y as f32))
+        .line_to(crate::Vector::new(c.x as f32, c.y as f32))
+        .close();
+    path
 }
 
 fn rectangle_path(rect: Rect) -> Path {
@@ -915,10 +2025,137 @@ fn clip_line(start: Point, end: Point, clip: Rect) -> Option<(Point, Point)> {
     Some((point(enter), point(leave)))
 }
 
+const CURVE_KAPPA: f32 = 0.552_284_8;
+
+fn ellipse_path(center: Point, radius_x: u32, radius_y: u32) -> Path {
+    let cx = center.x as f32;
+    let cy = center.y as f32;
+    let rx = radius_x as f32;
+    let ry = radius_y as f32;
+    let kx = rx * CURVE_KAPPA;
+    let ky = ry * CURVE_KAPPA;
+    let mut path = Path::new();
+    path.move_to(crate::Vector::new(cx + rx, cy))
+        .cubic_to(
+            crate::Vector::new(cx + rx, cy + ky),
+            crate::Vector::new(cx + kx, cy + ry),
+            crate::Vector::new(cx, cy + ry),
+        )
+        .cubic_to(
+            crate::Vector::new(cx - kx, cy + ry),
+            crate::Vector::new(cx - rx, cy + ky),
+            crate::Vector::new(cx - rx, cy),
+        )
+        .cubic_to(
+            crate::Vector::new(cx - rx, cy - ky),
+            crate::Vector::new(cx - kx, cy - ry),
+            crate::Vector::new(cx, cy - ry),
+        )
+        .cubic_to(
+            crate::Vector::new(cx + kx, cy - ry),
+            crate::Vector::new(cx + rx, cy - ky),
+            crate::Vector::new(cx + rx, cy),
+        )
+        .close();
+    path
+}
+
+fn rounded_rect_path(rect: Rect, radius: u32) -> Path {
+    let left = rect.x as f32;
+    let top = rect.y as f32;
+    let right = (u64::from(rect.x) + u64::from(rect.width)) as f32;
+    let bottom = (u64::from(rect.y) + u64::from(rect.height)) as f32;
+    let radius = radius.min(rect.width.min(rect.height) / 2) as f32;
+    let k = radius * CURVE_KAPPA;
+    let mut path = Path::new();
+    path.move_to(crate::Vector::new(left + radius, top))
+        .line_to(crate::Vector::new(right - radius, top))
+        .cubic_to(
+            crate::Vector::new(right - radius + k, top),
+            crate::Vector::new(right, top + radius - k),
+            crate::Vector::new(right, top + radius),
+        )
+        .line_to(crate::Vector::new(right, bottom - radius))
+        .cubic_to(
+            crate::Vector::new(right, bottom - radius + k),
+            crate::Vector::new(right - radius + k, bottom),
+            crate::Vector::new(right - radius, bottom),
+        )
+        .line_to(crate::Vector::new(left + radius, bottom))
+        .cubic_to(
+            crate::Vector::new(left + radius - k, bottom),
+            crate::Vector::new(left, bottom - radius + k),
+            crate::Vector::new(left, bottom - radius),
+        )
+        .line_to(crate::Vector::new(left, top + radius))
+        .cubic_to(
+            crate::Vector::new(left, top + radius - k),
+            crate::Vector::new(left + radius - k, top),
+            crate::Vector::new(left + radius, top),
+        )
+        .close();
+    path
+}
+
 #[cfg(test)]
 mod tests {
     use super::DisplayList;
-    use crate::{Color, Framebuffer, Point, Rect};
+    use crate::{Color, Framebuffer, Point, Rect, StrokeStyle, Transform2D};
+
+    #[test]
+    fn fallible_rect_and_texture_recording_preserves_order_and_rejects_invalid_regions() {
+        use crate::{Texture, TextureFilter};
+        use std::sync::Arc;
+        let mut list = DisplayList::try_with_capacity(4).unwrap();
+        list.try_fill_rect(Rect::new(1, 1, 3, 3), Color::RED)
+            .unwrap();
+        list.try_stroke_rect(Rect::new(0, 0, 6, 6), Color::WHITE)
+            .unwrap();
+        let texture = Arc::new(Texture::try_from_pixels(2, 2, &[Color::BLUE; 4]).unwrap());
+        assert!(list
+            .try_draw_texture_region(
+                Arc::clone(&texture),
+                Rect::new(0, 0, 2, 2),
+                Rect::new(4, 4, 2, 2),
+                TextureFilter::Nearest
+            )
+            .unwrap());
+        assert!(!list
+            .try_draw_texture_region(
+                Arc::clone(&texture),
+                Rect::new(1, 1, 2, 2),
+                Rect::new(4, 4, 2, 2),
+                TextureFilter::Nearest
+            )
+            .unwrap());
+        let mut target = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+        assert_eq!(stats.commands_submitted, 3);
+        assert_eq!(stats.commands_executed, 3);
+        assert_eq!(target.get_pixel(2, 2), Some(Color::RED));
+        assert_eq!(target.get_pixel(4, 4), Some(Color::BLUE));
+    }
+
+    #[test]
+    fn replay_skips_commands_whose_recorded_clip_misses_target() {
+        let mut list = DisplayList::new();
+        list.push_clip(Rect::new(100, 100, 20, 20));
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(100.0, 100.0))
+            .line_to(crate::Vector::new(120.0, 100.0))
+            .line_to(crate::Vector::new(120.0, 120.0))
+            .close();
+        list.fill_path(path, Transform2D::IDENTITY, Color::RED, 0.1)
+            .unwrap();
+        list.pop_clip();
+
+        let mut target = Framebuffer::new(16, 16, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+        assert_eq!(stats.commands_submitted, 1);
+        assert_eq!(stats.commands_executed, 0);
+        assert_eq!(stats.commands_skipped, 1);
+        assert!(target.pixels().iter().all(|pixel| *pixel == Color::BLACK));
+    }
 
     #[test]
     fn display_list_capacity_is_reused_between_frames() {
@@ -938,6 +2175,210 @@ mod tests {
 
         list.reserve_commands(16);
         assert!(list.command_capacity() >= 16);
+    }
+
+    #[test]
+    fn fallible_stack_reservation_reuses_clip_and_transform_storage() {
+        let mut list = DisplayList::new();
+        list.try_reserve_stacks(4, 3).unwrap();
+
+        let clip_capacity = list.clip_stack_capacity();
+        let transform_capacity = list.transform_stack_capacity();
+        assert!(clip_capacity >= 4);
+        assert!(transform_capacity >= 3);
+
+        for _ in 0..4 {
+            list.push_clip(Rect::new(0, 0, 8, 8));
+        }
+        for _ in 0..3 {
+            list.push_transform(Transform2D::translation(1.0, 1.0));
+        }
+        assert_eq!(list.clip_stack_capacity(), clip_capacity);
+        assert_eq!(list.transform_stack_capacity(), transform_capacity);
+
+        list.clear();
+        assert_eq!(list.clip_stack_capacity(), clip_capacity);
+        assert_eq!(list.transform_stack_capacity(), transform_capacity);
+    }
+
+    #[test]
+    fn fallible_stack_pushes_preserve_state_and_reject_invalid_transforms() {
+        let mut list = DisplayList::new();
+        list.try_reserve_stacks(2, 2).unwrap();
+
+        list.try_push_clip(Rect::new(0, 0, 10, 10)).unwrap();
+        list.try_push_clip(Rect::new(5, 5, 10, 10)).unwrap();
+        assert!(list.clip_stack_capacity() >= 2);
+
+        list.try_push_transform(Transform2D::translation(2.0, 3.0))
+            .unwrap();
+        let before = list.transform_stack_capacity();
+        assert_eq!(
+            list.try_push_transform(Transform2D::new(f32::NAN, 0.0, 0.0, 1.0, 0.0, 0.0)),
+            Err(super::DisplayListError::InvalidTransform)
+        );
+        assert_eq!(list.transform_stack_capacity(), before);
+        assert!(list.pop_clip());
+        assert!(list.pop_clip());
+        assert!(!list.pop_clip());
+    }
+
+    #[test]
+    fn fallible_path_and_stroke_recording_reuse_reserved_command_storage() {
+        let mut list = DisplayList::try_with_capacity(2).unwrap();
+        let initial_capacity = list.command_capacity();
+
+        list.fill_triangle(
+            Point::new(1, 1),
+            Point::new(7, 1),
+            Point::new(4, 7),
+            Color::RED,
+        )
+        .unwrap();
+        list.stroke_triangle(
+            Point::new(1, 1),
+            Point::new(7, 1),
+            Point::new(4, 7),
+            StrokeStyle::new(1.5),
+            Color::WHITE,
+        )
+        .unwrap();
+
+        assert_eq!(list.len(), 2);
+        assert_eq!(list.command_capacity(), initial_capacity);
+
+        let mut target = Framebuffer::new(9, 9, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+        assert_eq!(stats.commands_submitted, 2);
+        assert_eq!(stats.commands_executed, 2);
+        assert!(target.pixels().contains(&Color::RED));
+        assert!(target.pixels().contains(&Color::WHITE));
+    }
+
+    #[test]
+    fn fallible_path_recording_rejects_invalid_geometry_without_partial_command() {
+        let mut list = DisplayList::new();
+        let mut invalid = crate::Path::new();
+        invalid
+            .move_to(crate::Vector::new(f32::NAN, 0.0))
+            .line_to(crate::Vector::new(4.0, 4.0));
+
+        assert!(list
+            .fill_path(invalid, Transform2D::IDENTITY, Color::RED, 0.25)
+            .is_err());
+        assert!(list.is_empty());
+    }
+
+    #[test]
+    fn fallible_stroke_recording_rejects_invalid_style_without_partial_command() {
+        let mut list = DisplayList::new();
+        let result = list.stroke_triangle(
+            Point::new(1, 1),
+            Point::new(7, 1),
+            Point::new(4, 7),
+            StrokeStyle::new(f32::NAN),
+            Color::WHITE,
+        );
+
+        assert_eq!(result, Err(super::StrokeError::InvalidWidth));
+        assert!(list.is_empty());
+    }
+
+    #[test]
+    fn fallible_clear_and_line_commands_reuse_reserved_storage_and_replay() {
+        let mut list = DisplayList::try_with_capacity(3).unwrap();
+        let capacity = list.command_capacity();
+
+        list.try_clear_color(Color::BLACK).unwrap();
+        list.try_line(Point::new(1, 1), Point::new(6, 1), Color::RED)
+            .unwrap();
+        list.try_line_aa(Point::new(1, 3), Point::new(6, 3), Color::WHITE)
+            .unwrap();
+
+        assert_eq!(list.len(), 3);
+        assert_eq!(list.command_capacity(), capacity);
+
+        let mut target = Framebuffer::new(8, 6, Color::GREEN).unwrap();
+        let stats = list.replay(&mut target);
+        assert_eq!(stats.commands_submitted, 3);
+        assert_eq!(stats.commands_executed, 3);
+        assert_eq!(target.get_pixel(3, 1), Some(Color::RED));
+        assert_eq!(target.get_pixel(3, 3), Some(Color::WHITE));
+        assert_eq!(target.get_pixel(0, 0), Some(Color::BLACK));
+    }
+
+    #[test]
+    fn fallible_gradient_commands_record_all_gradient_kinds_in_order() {
+        use crate::{Gradient, GradientStop, Vector};
+
+        let gradient = || {
+            Gradient::new(vec![
+                GradientStop {
+                    position: 0.0,
+                    color: Color::RED,
+                },
+                GradientStop {
+                    position: 1.0,
+                    color: Color::BLUE,
+                },
+            ])
+            .unwrap()
+        };
+        let mut list = DisplayList::try_with_capacity(3).unwrap();
+        let capacity = list.command_capacity();
+        let rect = Rect::new(0, 0, 8, 8);
+
+        list.try_fill_linear_gradient(
+            rect,
+            Vector::new(0.0, 0.0),
+            Vector::new(8.0, 0.0),
+            gradient(),
+        )
+        .unwrap();
+        list.try_fill_radial_gradient(rect, Vector::new(4.0, 4.0), 4.0, gradient())
+            .unwrap();
+        list.try_fill_conic_gradient(rect, Vector::new(4.0, 4.0), 0.0, gradient())
+            .unwrap();
+
+        assert_eq!(list.len(), 3);
+        assert_eq!(list.command_capacity(), capacity);
+
+        let mut target = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+        assert_eq!(stats.commands_submitted, 3);
+        assert_eq!(stats.commands_executed, 3);
+        assert_ne!(target.get_pixel(4, 4), Some(Color::BLACK));
+    }
+
+    #[test]
+    fn fallible_recording_is_a_no_op_without_an_active_clip() {
+        let mut list = DisplayList::new();
+        list.try_push_clip(Rect::new(0, 0, 0, 0)).unwrap();
+
+        list.try_line(Point::new(0, 0), Point::new(4, 4), Color::RED)
+            .unwrap();
+        list.try_line_aa(Point::new(0, 0), Point::new(4, 4), Color::RED)
+            .unwrap();
+        list.try_fill_linear_gradient(
+            Rect::new(0, 0, 4, 4),
+            crate::Vector::new(0.0, 0.0),
+            crate::Vector::new(4.0, 0.0),
+            crate::Gradient::new(vec![
+                crate::GradientStop {
+                    position: 0.0,
+                    color: Color::RED,
+                },
+                crate::GradientStop {
+                    position: 1.0,
+                    color: Color::BLUE,
+                },
+            ])
+            .unwrap(),
+        )
+        .unwrap();
+        list.try_clear_color(Color::BLACK).unwrap();
+
+        assert_eq!(list.len(), 1, "clear is not affected by clip state");
     }
 
     #[test]
@@ -1107,6 +2548,350 @@ mod tests {
     }
 
     #[test]
+    fn prepared_path_geometry_memory_is_reported_and_cleared() {
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(1.0, 1.0))
+            .cubic_to(
+                crate::Vector::new(2.0, 9.0),
+                crate::Vector::new(8.0, 9.0),
+                crate::Vector::new(9.0, 1.0),
+            )
+            .line_to(crate::Vector::new(1.0, 1.0))
+            .close();
+
+        let mut list = DisplayList::new();
+        list.fill_path(path.clone(), Transform2D::IDENTITY, Color::WHITE, 0.1)
+            .unwrap();
+        list.stroke_path(
+            path,
+            Transform2D::translation(1.0, 0.0),
+            StrokeStyle::new(1.5),
+            Color::RED,
+            0.1,
+        )
+        .unwrap();
+        let geometry_bytes = list.prepared_path_geometry_bytes();
+        assert!(geometry_bytes > 0);
+        let list_allocated_bytes = list.allocated_bytes();
+        assert!(list_allocated_bytes > 0);
+
+        let cloned = list.clone();
+        assert_eq!(cloned, list);
+        assert!(cloned.prepared_path_geometry_bytes() > 0);
+        assert!(cloned.allocated_bytes() > 0);
+
+        list.clear();
+        assert_eq!(list.prepared_path_geometry_bytes(), 0);
+        assert_eq!(list.allocated_bytes(), list_allocated_bytes);
+        assert!(cloned.prepared_path_geometry_bytes() > 0);
+    }
+
+    #[test]
+    fn prepared_display_list_strokes_match_path_apis_for_regular_and_aa_modes() {
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(1.25, 4.0))
+            .cubic_to(
+                crate::Vector::new(3.0, -1.0),
+                crate::Vector::new(9.0, 11.0),
+                crate::Vector::new(13.5, 5.0),
+            )
+            .line_to(crate::Vector::new(16.0, 9.0));
+        let transform =
+            crate::Transform2D::rotation(0.09).then(crate::Transform2D::translation(3.0, 2.0));
+        let clip = Rect::new(2, 1, 15, 13);
+        let style = StrokeStyle::new(2.4)
+            .with_cap(crate::StrokeCap::Round)
+            .with_join(crate::StrokeJoin::Miter)
+            .with_miter_limit(3.5);
+        let color = Color::rgba(70, 190, 245, 177);
+
+        for antialias in [false, true] {
+            let mut list = DisplayList::new();
+            list.push_clip(clip);
+            list.push_transform(transform);
+            if antialias {
+                list.stroke_path_aa(path.clone(), Transform2D::IDENTITY, style, color, 0.16)
+                    .unwrap();
+            } else {
+                list.stroke_path(path.clone(), Transform2D::IDENTITY, style, color, 0.16)
+                    .unwrap();
+            }
+
+            let mut actual = Framebuffer::new(22, 18, Color::BLACK).unwrap();
+            let mut expected = Framebuffer::new(22, 18, Color::BLACK).unwrap();
+            let result = if antialias {
+                crate::stroke_path_aa_clipped(
+                    &mut expected,
+                    &path,
+                    transform,
+                    style,
+                    color,
+                    0.16,
+                    clip,
+                )
+            } else {
+                crate::stroke_path_clipped(
+                    &mut expected,
+                    &path,
+                    transform,
+                    style,
+                    color,
+                    0.16,
+                    clip,
+                )
+            };
+            result.unwrap();
+
+            let stats = list.replay(&mut actual);
+            assert_eq!(stats.commands_executed, 1);
+            assert_eq!(actual.pixels(), expected.pixels(), "antialias={antialias}");
+        }
+    }
+
+    #[test]
+    fn prepared_display_list_fills_match_path_apis_for_all_fill_modes() {
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(1.0, 1.0))
+            .line_to(crate::Vector::new(12.0, 1.0))
+            .cubic_to(
+                crate::Vector::new(15.0, 3.0),
+                crate::Vector::new(14.0, 10.0),
+                crate::Vector::new(9.0, 12.0),
+            )
+            .line_to(crate::Vector::new(1.0, 10.0))
+            .close()
+            .move_to(crate::Vector::new(4.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 8.0))
+            .line_to(crate::Vector::new(4.0, 8.0))
+            .close();
+
+        let transform =
+            crate::Transform2D::rotation(0.11).then(crate::Transform2D::translation(3.0, 2.0));
+        let clip = Rect::new(2, 2, 13, 12);
+        let color = Color::rgba(220, 90, 40, 173);
+        let tolerance = 0.18;
+
+        for mode in 0..4 {
+            let mut list = DisplayList::new();
+            list.push_clip(clip);
+            list.push_transform(transform);
+            match mode {
+                0 => list.fill_path(path.clone(), crate::Transform2D::IDENTITY, color, tolerance),
+                1 => list.fill_path_non_zero(
+                    path.clone(),
+                    crate::Transform2D::IDENTITY,
+                    color,
+                    tolerance,
+                ),
+                2 => {
+                    list.fill_path_aa(path.clone(), crate::Transform2D::IDENTITY, color, tolerance)
+                }
+                _ => list.fill_path_non_zero_aa(
+                    path.clone(),
+                    crate::Transform2D::IDENTITY,
+                    color,
+                    tolerance,
+                ),
+            }
+            .unwrap();
+
+            let mut actual = Framebuffer::new(20, 18, Color::BLACK).unwrap();
+            let mut expected = Framebuffer::new(20, 18, Color::BLACK).unwrap();
+            match mode {
+                0 => crate::fill_transformed_path_even_odd_clipped(
+                    &mut expected,
+                    &path,
+                    transform,
+                    color,
+                    tolerance,
+                    clip,
+                ),
+                1 => crate::fill_transformed_path_non_zero_clipped(
+                    &mut expected,
+                    &path,
+                    transform,
+                    color,
+                    tolerance,
+                    clip,
+                ),
+                2 => crate::fill_transformed_path_even_odd_aa_clipped(
+                    &mut expected,
+                    &path,
+                    transform,
+                    color,
+                    tolerance,
+                    clip,
+                ),
+                _ => crate::fill_transformed_path_non_zero_aa_clipped(
+                    &mut expected,
+                    &path,
+                    transform,
+                    color,
+                    tolerance,
+                    clip,
+                ),
+            }
+            .unwrap();
+
+            let first_stats = list.replay(&mut actual);
+            assert_eq!(first_stats.commands_executed, 1);
+            assert_eq!(actual.pixels(), expected.pixels(), "fill mode {mode}");
+
+            let mut second = Framebuffer::new(20, 18, Color::BLACK).unwrap();
+            let second_stats = list.replay(&mut second);
+            assert_eq!(second_stats, first_stats);
+            assert_eq!(
+                second.pixels(),
+                expected.pixels(),
+                "second replay mode {mode}"
+            );
+        }
+    }
+
+    #[test]
+    fn display_list_supports_non_zero_path_fill_rule() {
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(1.0, 1.0))
+            .line_to(crate::Vector::new(7.0, 1.0))
+            .line_to(crate::Vector::new(7.0, 7.0))
+            .line_to(crate::Vector::new(1.0, 7.0))
+            .close()
+            .move_to(crate::Vector::new(3.0, 3.0))
+            .line_to(crate::Vector::new(5.0, 3.0))
+            .line_to(crate::Vector::new(5.0, 5.0))
+            .line_to(crate::Vector::new(3.0, 5.0))
+            .close();
+
+        let mut even_odd = DisplayList::new();
+        even_odd
+            .fill_path(path.clone(), crate::Transform2D::IDENTITY, Color::RED, 0.25)
+            .unwrap();
+        let mut non_zero = DisplayList::new();
+        non_zero
+            .fill_path_non_zero(path, crate::Transform2D::IDENTITY, Color::RED, 0.25)
+            .unwrap();
+
+        let mut even_target = Framebuffer::new(9, 9, Color::BLACK).unwrap();
+        let mut non_zero_target = Framebuffer::new(9, 9, Color::BLACK).unwrap();
+        even_odd.replay(&mut even_target);
+        non_zero.replay(&mut non_zero_target);
+
+        assert_eq!(even_target.get_pixel(4, 4), Some(Color::BLACK));
+        assert_eq!(non_zero_target.get_pixel(4, 4), Some(Color::RED));
+        assert_eq!(non_zero_target.get_pixel(2, 2), Some(Color::RED));
+    }
+
+    #[test]
+    fn display_list_supports_antialiased_path_strokes() {
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(1.25, 3.5))
+            .line_to(crate::Vector::new(7.25, 3.5));
+
+        let mut list = DisplayList::new();
+        list.stroke_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            StrokeStyle::new(1.0),
+            Color::WHITE,
+            0.25,
+        )
+        .unwrap();
+
+        let mut target = Framebuffer::new(9, 7, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+        let row = (0..9)
+            .filter_map(|x| target.get_pixel(x, 3))
+            .collect::<Vec<_>>();
+        assert!(row.iter().any(|pixel| *pixel != Color::BLACK));
+        assert!(row
+            .iter()
+            .any(|pixel| *pixel != Color::BLACK && *pixel != Color::WHITE));
+        assert_eq!(stats.commands_executed, 1);
+    }
+
+    #[test]
+    fn display_list_fills_ellipse_with_active_transform() {
+        let mut list = DisplayList::new();
+        list.push_transform(Transform2D::translation(2.0, 1.0));
+        list.fill_ellipse(Point::new(4, 4), 2, 2, Color::RED)
+            .unwrap();
+        list.pop_transform();
+
+        let mut target = Framebuffer::new(10, 9, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+        assert_eq!(target.get_pixel(6, 5), Some(Color::RED));
+        assert_eq!(stats.commands_executed, 1);
+    }
+
+    #[test]
+    fn display_list_supports_antialiased_ellipse_and_rounded_rect_strokes() {
+        let mut list = DisplayList::new();
+        let style = StrokeStyle::new(1.5);
+        list.stroke_ellipse_aa(Point::new(5, 4), 3, 2, style, Color::WHITE)
+            .unwrap();
+        list.stroke_rounded_rect_aa(Rect::new(1, 1, 8, 6), 2, style, Color::RED)
+            .unwrap();
+
+        let mut target = Framebuffer::new(12, 9, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+        assert!(target.pixels().iter().any(|pixel| {
+            *pixel != Color::BLACK && *pixel != Color::WHITE && *pixel != Color::RED
+        }));
+        assert_eq!(stats.commands_executed, 2);
+    }
+
+    #[test]
+    fn display_list_fills_rounded_rect_and_antialiased_edges() {
+        let mut list = DisplayList::new();
+        list.fill_rounded_rect_aa(Rect::new(1, 1, 8, 6), 2, Color::WHITE)
+            .unwrap();
+
+        let mut target = Framebuffer::new(10, 8, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+        assert_eq!(target.get_pixel(4, 3), Some(Color::WHITE));
+        assert!(target
+            .pixels()
+            .iter()
+            .any(|pixel| { *pixel != Color::BLACK && *pixel != Color::WHITE }));
+        assert_eq!(stats.commands_executed, 1);
+    }
+
+    #[test]
+    fn display_list_supports_antialiased_path_fills() {
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(1.5, 1.5))
+            .line_to(crate::Vector::new(6.5, 1.5))
+            .line_to(crate::Vector::new(6.5, 6.5))
+            .line_to(crate::Vector::new(1.5, 6.5))
+            .close();
+
+        let mut list = DisplayList::new();
+        list.fill_path_aa(
+            path.clone(),
+            crate::Transform2D::IDENTITY,
+            Color::WHITE,
+            0.25,
+        )
+        .unwrap();
+        list.fill_path_non_zero_aa(
+            path,
+            crate::Transform2D::translation(1.0, 0.0),
+            Color::WHITE,
+            0.25,
+        )
+        .unwrap();
+
+        let mut target = Framebuffer::new(10, 9, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+        let edge = target.get_pixel(1, 3).unwrap();
+        assert_ne!(edge, Color::BLACK);
+        assert_ne!(edge, Color::WHITE);
+        assert_eq!(target.get_pixel(3, 3), Some(Color::WHITE));
+        assert_eq!(stats.commands_executed, 2);
+    }
+
+    #[test]
     fn invalid_path_is_rejected_before_recording() {
         let mut path = crate::Path::new();
         path.line_to(crate::Vector::new(1.0, 1.0));
@@ -1257,6 +3042,40 @@ mod tests {
         assert_eq!(first_pixels, second.pixels());
         assert_eq!(first_stats.commands_submitted, 1);
         assert_eq!(first_stats.commands_executed, 1);
+    }
+
+    #[test]
+    fn fallible_rectangle_batch_records_owned_geometry_and_replays() {
+        let rectangles = [Rect::new(0, 0, 2, 1), Rect::new(2, 0, 2, 1)];
+        let mut list = DisplayList::new();
+        list.push_clip(Rect::new(1, 0, 2, 1));
+        list.try_fill_rects(&rectangles, Color::GREEN).unwrap();
+
+        let mut target = Framebuffer::new(4, 1, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+
+        assert_eq!(
+            target.pixels(),
+            &[Color::BLACK, Color::GREEN, Color::GREEN, Color::BLACK]
+        );
+        assert_eq!(stats.commands_submitted, 1);
+        assert_eq!(stats.commands_executed, 1);
+    }
+
+    #[test]
+    fn fallible_rectangle_batch_without_explicit_clip_uses_unbounded_default_clip() {
+        let mut list = DisplayList::new();
+        list.try_fill_rects(&[Rect::new(0, 0, 2, 2)], Color::WHITE)
+            .unwrap();
+
+        let mut target = Framebuffer::new(3, 3, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+
+        assert_eq!(target.get_pixel(0, 0), Some(Color::WHITE));
+        assert_eq!(target.get_pixel(1, 1), Some(Color::WHITE));
+        assert_eq!(target.get_pixel(2, 2), Some(Color::BLACK));
+        assert_eq!(stats.commands_submitted, 1);
+        assert_eq!(stats.commands_executed, 1);
     }
 
     #[test]
@@ -1492,6 +3311,27 @@ mod tests {
     }
 
     #[test]
+    fn conic_gradient_replays_with_transform_and_nested_clip() {
+        let mut list = DisplayList::new();
+        assert!(list.push_transform(crate::Transform2D::translation(2.0, 1.0)));
+        list.push_clip(Rect::new(2, 1, 3, 3));
+        list.fill_conic_gradient(
+            Rect::new(0, 0, 4, 4),
+            crate::Vector::new(2.0, 2.0),
+            0.0,
+            black_to_white_gradient(),
+        );
+        let mut target = Framebuffer::new(7, 7, Color::RED).unwrap();
+        let stats = list.replay(&mut target);
+
+        assert_eq!(target.get_pixel(2, 1), Some(Color::rgb(159, 159, 159)));
+        assert_eq!(target.get_pixel(4, 3), Some(Color::rgb(32, 32, 32)));
+        assert_eq!(target.get_pixel(5, 3), Some(Color::RED));
+        assert_eq!(stats.commands_submitted, 1);
+        assert_eq!(stats.commands_executed, 1);
+    }
+
+    #[test]
     fn singular_gradient_transform_is_skipped() {
         let mut list = DisplayList::new();
         assert!(list.push_transform(crate::Transform2D::scale(0.0, 1.0)));
@@ -1506,6 +3346,223 @@ mod tests {
         assert_eq!(stats.commands_executed, 0);
         assert_eq!(stats.commands_skipped, 1);
         assert!(target.pixels().iter().all(|pixel| *pixel == Color::RED));
+    }
+
+    #[test]
+    fn display_list_triangle_fills_and_strokes_respect_transform_and_clip() {
+        let mut list = DisplayList::new();
+        assert!(list.push_transform(crate::Transform2D::translation(1.0, 1.0)));
+        list.push_clip(Rect::new(2, 2, 5, 5));
+        list.fill_triangle_aa(
+            Point::new(0, 0),
+            Point::new(5, 0),
+            Point::new(0, 5),
+            Color::WHITE,
+        )
+        .unwrap();
+        list.stroke_triangle_aa(
+            Point::new(0, 0),
+            Point::new(5, 0),
+            Point::new(0, 5),
+            crate::StrokeStyle::new(1.0),
+            Color::RED,
+        )
+        .unwrap();
+
+        let mut target = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+        assert_eq!(stats.commands_submitted, 2);
+        assert_eq!(stats.commands_executed, 2);
+        assert_eq!(target.get_pixel(1, 1), Some(Color::BLACK));
+        assert!(target.pixels().contains(&Color::WHITE));
+        assert!(target
+            .pixels()
+            .iter()
+            .any(|pixel| pixel.r > pixel.g && pixel.r > pixel.b));
+        assert!(target.pixels().iter().any(|pixel| {
+            *pixel != Color::BLACK && *pixel != Color::WHITE && *pixel != Color::RED
+        }));
+    }
+
+    #[test]
+    fn display_list_circle_primitives_support_fill_stroke_and_zero_radius() {
+        let mut list = DisplayList::new();
+        list.fill_circle(Point::new(3, 3), 2, Color::WHITE).unwrap();
+        list.stroke_circle_aa(Point::new(3, 3), 2, StrokeStyle::new(1.0), Color::RED)
+            .unwrap();
+        list.fill_circle_aa(Point::new(6, 6), 0, Color::BLUE)
+            .unwrap();
+        let mut target = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+        assert_eq!(stats.commands_submitted, 2);
+        assert_eq!(stats.commands_executed, 2);
+        assert!(target.pixels().contains(&Color::WHITE));
+        assert!(target
+            .pixels()
+            .iter()
+            .any(|pixel| pixel.r > pixel.g && pixel.r > pixel.b));
+        assert_eq!(target.get_pixel(6, 6), Some(Color::BLACK));
+    }
+
+    #[test]
+    fn antialiased_line_respects_active_transform_and_clip() {
+        let mut list = DisplayList::new();
+        assert!(list.push_transform(crate::Transform2D::translation(1.0, 1.0)));
+        list.push_clip(Rect::new(2, 2, 4, 4));
+        list.line_aa(Point::new(0, 0), Point::new(6, 4), Color::WHITE);
+
+        let mut target = Framebuffer::new(9, 8, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+
+        assert_eq!(stats.commands_submitted, 1);
+        assert_eq!(stats.commands_executed, 1);
+        assert_eq!(target.get_pixel(1, 1), Some(Color::BLACK));
+        assert!(target
+            .pixels()
+            .iter()
+            .any(|pixel| { *pixel != Color::BLACK && *pixel != Color::WHITE }));
+        assert!(target.pixels().contains(&Color::WHITE));
+    }
+
+    #[test]
+    fn texture_region_command_replays_atlas_subrectangle_with_clip() {
+        let texture = std::sync::Arc::new(
+            crate::Texture::new(
+                4,
+                2,
+                vec![
+                    Color::RED,
+                    Color::GREEN,
+                    Color::BLUE,
+                    Color::WHITE,
+                    Color::YELLOW,
+                    Color::CYAN,
+                    Color::MAGENTA,
+                    Color::BLACK,
+                ],
+            )
+            .unwrap(),
+        );
+        let source = Rect::new(1, 0, 2, 2);
+        let destination = Rect::new(1, 1, 4, 4);
+        let clip = Rect::new(2, 0, 2, 5);
+        let mut list = DisplayList::new();
+        list.push_clip(clip);
+        assert!(list.draw_texture_region(
+            std::sync::Arc::clone(&texture),
+            source,
+            destination,
+            crate::TextureFilter::Bilinear,
+        ));
+
+        let mut expected = Framebuffer::new(7, 6, Color::BLACK).unwrap();
+        crate::draw_texture_region_clipped(
+            &mut expected,
+            &texture,
+            source,
+            destination,
+            crate::TextureFilter::Bilinear,
+            clip,
+        );
+        let mut actual = Framebuffer::new(7, 6, Color::BLACK).unwrap();
+        let mut scratch = crate::TextureDrawScratch::default();
+        let stats = list.replay_with_scratch(&mut actual, &mut scratch);
+        assert_eq!(actual.pixels(), expected.pixels());
+        assert_eq!(stats.commands_submitted, 1);
+        assert_eq!(stats.commands_executed, 1);
+        assert_eq!(stats.commands_skipped, 0);
+    }
+
+    #[test]
+    fn texture_region_rejects_invalid_source_and_active_transform() {
+        let texture =
+            std::sync::Arc::new(crate::Texture::new(2, 2, vec![Color::WHITE; 4]).unwrap());
+        let mut list = DisplayList::new();
+        assert!(!list.draw_texture_region(
+            std::sync::Arc::clone(&texture),
+            Rect::new(1, 1, 2, 2),
+            Rect::new(0, 0, 2, 2),
+            crate::TextureFilter::Nearest,
+        ));
+        assert!(list.push_transform(Transform2D::translation(1.0, 0.0)));
+        assert!(!list.draw_texture_region(
+            texture,
+            Rect::new(0, 0, 1, 1),
+            Rect::new(0, 0, 2, 2),
+            crate::TextureFilter::Nearest,
+        ));
+        assert!(list.is_empty());
+    }
+
+    #[test]
+    fn nine_slice_texture_command_replays_with_clip_and_reusable_scratch() {
+        let texture = std::sync::Arc::new(
+            crate::Texture::new(
+                3,
+                3,
+                vec![
+                    Color::RED,
+                    Color::GREEN,
+                    Color::BLUE,
+                    Color::YELLOW,
+                    Color::WHITE,
+                    Color::CYAN,
+                    Color::MAGENTA,
+                    Color::rgb(80, 90, 100),
+                    Color::BLACK,
+                ],
+            )
+            .unwrap(),
+        );
+        let source = Rect::new(0, 0, 3, 3);
+        let destination = Rect::new(1, 1, 7, 5);
+        let margins = crate::NineSliceMargins::new(1, 1, 1, 1);
+        let clip = Rect::new(2, 0, 5, 6);
+
+        let mut list = DisplayList::new();
+        list.push_clip(clip);
+        assert!(list.draw_nine_slice_texture(
+            std::sync::Arc::clone(&texture),
+            source,
+            destination,
+            margins,
+            crate::TextureFilter::Bilinear,
+        ));
+        assert_eq!(list.len(), 1);
+
+        let mut expected = Framebuffer::new(9, 7, Color::BLACK).unwrap();
+        crate::draw_texture_nine_slice_clipped(
+            &mut expected,
+            &texture,
+            source,
+            destination,
+            margins,
+            crate::TextureFilter::Bilinear,
+            clip,
+        );
+        let mut actual = Framebuffer::new(9, 7, Color::BLACK).unwrap();
+        let mut scratch = crate::TextureDrawScratch::default();
+        let stats = list.replay_with_scratch(&mut actual, &mut scratch);
+
+        assert_eq!(actual.pixels(), expected.pixels());
+        assert_eq!(stats.commands_submitted, 1);
+        assert_eq!(stats.commands_executed, 1);
+        assert_eq!(stats.commands_skipped, 0);
+    }
+
+    #[test]
+    fn nine_slice_texture_rejects_active_affine_transform() {
+        let texture = std::sync::Arc::new(crate::Texture::new(1, 1, vec![Color::WHITE]).unwrap());
+        let mut list = DisplayList::new();
+        assert!(list.push_transform(Transform2D::translation(1.0, 0.0)));
+        assert!(!list.draw_nine_slice_texture(
+            texture,
+            Rect::new(0, 0, 1, 1),
+            Rect::new(0, 0, 3, 3),
+            crate::NineSliceMargins::new(0, 0, 0, 0),
+            crate::TextureFilter::Nearest,
+        ));
+        assert!(list.is_empty());
     }
 
     #[test]
@@ -1525,5 +3582,80 @@ mod tests {
         list.clear_color(Color::GREEN);
         list.replay(&mut target);
         assert!(target.pixels().iter().all(|pixel| *pixel == Color::GREEN));
+    }
+
+    #[test]
+    fn display_list_memory_lifecycle_retains_reuses_and_releases_storage() {
+        let mut list = DisplayList::with_capacity(12);
+        list.try_reserve_stacks(4, 5).unwrap();
+        list.push_clip(Rect::new(0, 0, 8, 8));
+        assert!(list.push_transform(Transform2D::translation(1.0, 2.0)));
+        list.clear_color(Color::BLUE);
+        let allocated = list.allocated_bytes();
+        assert!(allocated >= 12 * core::mem::size_of::<super::Command>());
+        assert!(list.clip_stack_capacity() >= 4);
+        assert!(list.transform_stack_capacity() >= 5);
+        list.clear();
+        assert!(list.is_empty());
+        assert_eq!(list.allocated_bytes(), allocated);
+        assert_eq!(list.trim_to_budget(allocated), 0);
+        assert!(list.trim_to_budget(0) > 0);
+        assert_eq!(list.allocated_bytes(), 0);
+        assert_eq!(list.command_capacity(), 0);
+        assert_eq!(list.clip_stack_capacity(), 0);
+        assert_eq!(list.transform_stack_capacity(), 0);
+        list.clear_color(Color::GREEN);
+        assert_eq!(list.len(), 1);
+    }
+
+    #[test]
+    fn renderer_reuses_stroke_workspace_across_display_list_frames() {
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(2.0, 2.0));
+        path.line_to(crate::Vector::new(22.0, 7.0));
+        path.line_to(crate::Vector::new(13.0, 23.0));
+        path.close();
+
+        let mut list = DisplayList::new();
+        list.stroke_path(
+            path.clone(),
+            Transform2D::IDENTITY,
+            crate::StrokeStyle::new(2.5),
+            Color::WHITE,
+            0.2,
+        )
+        .unwrap();
+        list.stroke_path_aa(
+            path,
+            Transform2D::IDENTITY,
+            crate::StrokeStyle::new(1.5),
+            Color::rgba(255, 80, 20, 190),
+            0.2,
+        )
+        .unwrap();
+
+        let mut renderer = super::DisplayListRenderer::new();
+        let mut first = Framebuffer::new(32, 32, Color::BLACK).unwrap();
+        let first_stats = renderer.replay(&list, &mut first);
+        let retained_bytes = renderer.allocated_bytes();
+        assert!(retained_bytes > 0);
+
+        let mut second = Framebuffer::new(32, 32, Color::BLACK).unwrap();
+        let second_stats = renderer.replay(&list, &mut second);
+        assert_eq!(first_stats, second_stats);
+        assert_eq!(first.pixels(), second.pixels());
+        assert_eq!(renderer.allocated_bytes(), retained_bytes);
+
+        let released = renderer.trim_to_budget(0);
+        assert_eq!(released, retained_bytes);
+        assert_eq!(renderer.allocated_bytes(), 0);
+    }
+
+    #[test]
+    fn display_list_renderer_exposes_reusable_scratch_lifecycle() {
+        let mut renderer = crate::DisplayListRenderer::new();
+        assert_eq!(renderer.allocated_bytes(), 0);
+        renderer.release();
+        assert_eq!(renderer.trim_to_budget(0), 0);
     }
 }

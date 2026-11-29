@@ -4,42 +4,62 @@
 //! framebuffer and softbuffer copies those pixels to the native window.
 
 use crate::{
-    input::InputState, Color, Framebuffer, FramebufferError, NativeClipboard, NativeInputAdapter,
+    current_host_platform, input::InputState, Color, Framebuffer, FramebufferError,
+    HostCapabilities, HostError, HostEvent, HostPlatform, HostRunControl, HostWindowConfig,
+    NativeClipboard, NativeInputAdapter,
 };
 use softbuffer::{Context, Surface};
-use std::{error::Error, fmt, num::NonZeroU32, sync::Arc};
+use std::{error::Error, fmt, num::NonZeroU32, sync::Arc, time::Instant};
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
-    event::{ElementState, WindowEvent},
-    event_loop::{ActiveEventLoop, EventLoop, OwnedDisplayHandle},
-    window::{Fullscreen, Window, WindowAttributes, WindowId},
-    keyboard::{KeyCode, PhysicalKey},
+    event::WindowEvent,
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle},
+    window::{Window, WindowAttributes, WindowId},
 };
 
 /// Errors raised while creating or running a native Winit window.
 #[derive(Debug)]
 pub enum NativeWindowError {
     InvalidDimensions,
+    Host(HostError),
     Framebuffer(FramebufferError),
     EventLoop(String),
     Backend(String),
     Clipboard(String),
+    PresentationBufferSizeMismatch { expected: usize, actual: usize },
 }
 
 impl fmt::Display for NativeWindowError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidDimensions => f.write_str("native window dimensions must be non-zero"),
+            Self::Host(error) => write!(f, "invalid native host configuration: {error}"),
             Self::Framebuffer(error) => write!(f, "framebuffer error: {error}"),
             Self::EventLoop(error) => write!(f, "event loop error: {error}"),
             Self::Backend(error) => write!(f, "native presentation error: {error}"),
             Self::Clipboard(error) => write!(f, "native clipboard error: {error}"),
+            Self::PresentationBufferSizeMismatch { expected, actual } => write!(
+                f,
+                "native presentation buffer has {actual} pixels; expected {expected}"
+            ),
         }
     }
 }
 
-impl Error for NativeWindowError {}
+impl Error for NativeWindowError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Host(error) => Some(error),
+            Self::Framebuffer(error) => Some(error),
+            Self::InvalidDimensions
+            | Self::EventLoop(_)
+            | Self::Backend(_)
+            | Self::Clipboard(_)
+            | Self::PresentationBufferSizeMismatch { .. } => None,
+        }
+    }
+}
 
 impl From<FramebufferError> for NativeWindowError {
     fn from(value: FramebufferError) -> Self {
@@ -51,90 +71,182 @@ impl From<FramebufferError> for NativeWindowError {
 ///
 /// The callback is invoked for each redraw with the accumulated native input
 /// frame and a system clipboard handle. It should render into the supplied
-/// framebuffer and return `false` to close the window. Clipboard requests
+/// framebuffer and return `false` to close the window. The control-based runner
+/// also supports explicit wait, immediate and paced redraw scheduling. Animation
+/// timers pause while the drawable is minimized and resume after restoration. Clipboard requests
 /// produced by ComponentTree can be resolved with `clipboard.resolve(&action)`.
 pub struct NativeWindowSurface;
 
-/// AMETHYS PATCH (additive): result of one frame for `run_animated`.
-///
-/// The window loop is event-driven: it only redraws on input events. An
-/// application that is mid-animation sets `redraw_soon` so the loop asks for
-/// another frame instead of freezing halfway through a transition.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FrameOutcome {
-    /// `false` closes the window.
-    pub keep_running: bool,
-    /// `true` requests another frame without waiting for an input event.
-    pub redraw_soon: bool,
-}
-
-impl FrameOutcome {
-    /// Keep running and wait for the next input event.
-    pub const fn idle() -> Self {
-        Self { keep_running: true, redraw_soon: false }
-    }
-
-    /// Keep running and draw again immediately (an animation is in progress).
-    pub const fn animating() -> Self {
-        Self { keep_running: true, redraw_soon: true }
-    }
-
-    /// Close the window.
-    pub const fn quit() -> Self {
-        Self { keep_running: false, redraw_soon: false }
-    }
-}
-
 impl NativeWindowSurface {
+    /// Returns the desktop platform selected for this native window adapter.
+    #[must_use]
+    pub const fn platform() -> HostPlatform {
+        current_host_platform()
+    }
+
+    /// Reports the native services available to an application using this adapter.
+    ///
+    /// Winit provides windowing, display scaling, keyboard/text input and IME
+    /// integration on the supported desktop targets. Clipboard availability is
+    /// runtime-dependent and is read from the initialized clipboard adapter.
+    /// Resizing reflects the configuration used to create the window.
+    #[must_use]
+    pub fn capabilities(clipboard: &NativeClipboard, resizable: bool) -> HostCapabilities {
+        HostCapabilities {
+            windowing: true,
+            high_dpi: true,
+            clipboard: clipboard.is_available(),
+            text_input: true,
+            ime: true,
+            resize: resizable,
+        }
+    }
+
     /// Creates and runs a native window until it is closed.
     ///
     /// This is an event-loop entry point and should normally be called from
     /// the application's main thread. Winit's event loop can only be run once.
-    pub fn run<F>(title: &str, width: u32, height: u32, mut draw: F) -> Result<(), NativeWindowError>
+    pub fn run<F>(
+        title: &str,
+        width: u32,
+        height: u32,
+        mut draw: F,
+    ) -> Result<(), NativeWindowError>
     where
-        F: FnMut(&mut Framebuffer, InputState, &mut NativeClipboard) -> bool + 'static,
+        F: FnMut(&mut Framebuffer, InputState, &mut NativeClipboard) -> bool,
     {
-        Self::run_animated(title, width, height, move |framebuffer, input, clipboard| {
-            if draw(framebuffer, input, clipboard) {
-                FrameOutcome::idle()
+        Self::run_with_host_events(
+            title,
+            width,
+            height,
+            move |framebuffer, events, clipboard| {
+                // The legacy callback has no lifecycle-event parameter, so it
+                // must still honor the native close button instead of silently
+                // discarding CloseRequested and leaving the window alive.
+                if legacy_close_requested(&events) {
+                    return false;
+                }
+                let input = events
+                    .into_iter()
+                    .find_map(|event| match event {
+                        HostEvent::Input(input) => Some(input),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                draw(framebuffer, input, clipboard)
+            },
+        )
+    }
+
+    /// Runs the native window while delivering normalized common host events.
+    ///
+    /// This entry point exposes resize, scale-factor, focus, close, redraw and
+    /// accumulated input events without leaking Winit types to the application.
+    /// Returning false from the callback closes the window.
+    pub fn run_with_host_events<F>(
+        title: &str,
+        width: u32,
+        height: u32,
+        draw: F,
+    ) -> Result<(), NativeWindowError>
+    where
+        F: FnMut(&mut Framebuffer, Vec<HostEvent>, &mut NativeClipboard) -> bool,
+    {
+        Self::run_with_config(HostWindowConfig::new(title, width, height), draw)
+    }
+
+    /// Runs a native window with normalized events and explicit frame scheduling.
+    ///
+    /// Return [`HostRunControl::Wait`] for event-driven interfaces,
+    /// [`HostRunControl::Redraw`] for immediate continuous rendering,
+    /// [`HostRunControl::RedrawAfter`] for paced animation, or
+    /// [`HostRunControl::Exit`] to close the native event loop.
+    /// The callback receives common host events and never needs Winit types.
+    pub fn run_with_host_events_control<F>(
+        title: &str,
+        width: u32,
+        height: u32,
+        draw: F,
+    ) -> Result<(), NativeWindowError>
+    where
+        F: FnMut(&mut Framebuffer, Vec<HostEvent>, &mut NativeClipboard) -> HostRunControl,
+    {
+        Self::run_with_config_control(HostWindowConfig::new(title, width, height), draw)
+    }
+
+    /// Runs a native window using the platform-independent host configuration.
+    ///
+    /// Returning true waits for the next OS/input redraw; returning false closes
+    /// the window. Use run_with_config_control when an application needs to
+    /// schedule continuous animation frames.
+    pub fn run_with_config<F>(
+        config: HostWindowConfig,
+        mut draw: F,
+    ) -> Result<(), NativeWindowError>
+    where
+        F: FnMut(&mut Framebuffer, Vec<HostEvent>, &mut NativeClipboard) -> bool,
+    {
+        Self::run_with_config_control(config, move |framebuffer, events, clipboard| {
+            if draw(framebuffer, events, clipboard) {
+                HostRunControl::Wait
             } else {
-                FrameOutcome::quit()
+                HostRunControl::Exit
             }
         })
     }
 
-    /// Like [`run`](Self::run), but the callback reports whether it needs
-    /// another frame (see [`FrameOutcome`]). Behaviour is otherwise identical.
-    pub fn run_animated<F>(title: &str, width: u32, height: u32, draw: F) -> Result<(), NativeWindowError>
+    /// Runs a native window with explicit redraw scheduling.
+    ///
+    /// Redraw requests another frame after the current frame is presented,
+    /// which supports animation without exposing Winit types to applications.
+    /// Wait sleeps until an OS/input event requests a frame; Exit closes the
+    /// event loop. The configuration is validated before native resources are
+    /// created.
+    pub fn run_with_config_control<F>(
+        config: HostWindowConfig,
+        draw: F,
+    ) -> Result<(), NativeWindowError>
     where
-        F: FnMut(&mut Framebuffer, InputState, &mut NativeClipboard) -> FrameOutcome + 'static,
+        F: FnMut(&mut Framebuffer, Vec<HostEvent>, &mut NativeClipboard) -> HostRunControl,
     {
-        if width == 0 || height == 0 {
-            return Err(NativeWindowError::InvalidDimensions);
-        }
-
+        config.validate().map_err(NativeWindowError::Host)?;
+        let title = config.title;
+        let width = config.width;
+        let height = config.height;
         let event_loop =
             EventLoop::new().map_err(|error| NativeWindowError::EventLoop(error.to_string()))?;
         let context = Context::new(event_loop.owned_display_handle())
             .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
         let framebuffer = Framebuffer::new(width, height, Color::BLACK)?;
-        let clipboard = NativeClipboard::new()
-            .map_err(|error| NativeWindowError::Clipboard(error.to_string()))?;
+        // Clipboard access is optional on several desktop sessions (for
+        // example, minimal Wayland/headless environments). Keep the window
+        // usable and report an explicit error only if the app requests it.
+        let clipboard = NativeClipboard::new().unwrap_or_else(|_| NativeClipboard::unavailable());
 
         let mut app = NativeApp {
             context,
             title: title.to_owned(),
             initial_size: PhysicalSize::new(width, height),
+            resizable: config.resizable,
             framebuffer,
             input: NativeInputAdapter::new(),
             clipboard,
             surface: None,
+            surface_size: None,
+            drawable_size: (width, height),
             window: None,
+            pending_events: Vec::new(),
+            redraw_deadline: None,
+            failure: None,
             draw,
         };
         event_loop
             .run_app(&mut app)
-            .map_err(|error| NativeWindowError::EventLoop(error.to_string()))
+            .map_err(|error| NativeWindowError::EventLoop(error.to_string()))?;
+        if let Some(error) = app.failure.take() {
+            return Err(error);
+        }
+        Ok(())
     }
 }
 
@@ -142,41 +254,62 @@ struct NativeApp<F> {
     context: Context<OwnedDisplayHandle>,
     title: String,
     initial_size: PhysicalSize<u32>,
+    resizable: bool,
     framebuffer: Framebuffer,
     input: NativeInputAdapter,
     clipboard: NativeClipboard,
     surface: Option<Surface<OwnedDisplayHandle, Arc<Window>>>,
+    surface_size: Option<(u32, u32)>,
+    /// Last physical drawable size reported by the window system, including zero-sized minimized states.
+    drawable_size: (u32, u32),
     window: Option<Arc<Window>>,
+    pending_events: Vec<HostEvent>,
+    redraw_deadline: Option<Instant>,
+    failure: Option<NativeWindowError>,
     draw: F,
 }
 
 impl<F> NativeApp<F>
 where
-    F: FnMut(&mut Framebuffer, InputState, &mut NativeClipboard) -> FrameOutcome,
+    F: FnMut(&mut Framebuffer, Vec<HostEvent>, &mut NativeClipboard) -> HostRunControl,
 {
-    fn resize_framebuffer(&mut self, size: PhysicalSize<u32>) {
+    fn resize_framebuffer(&mut self, size: PhysicalSize<u32>) -> Result<(), FramebufferError> {
         if size.width == 0 || size.height == 0 {
-            return;
+            return Ok(());
         }
         if self.framebuffer.width() == size.width && self.framebuffer.height() == size.height {
-            return;
+            return Ok(());
         }
-        let Ok(mut resized) = Framebuffer::new(size.width, size.height, Color::BLACK) else {
-            return;
-        };
-        let copy_width = self.framebuffer.width().min(size.width);
-        let copy_height = self.framebuffer.height().min(size.height);
-        for y in 0..copy_height {
-            for x in 0..copy_width {
-                if let Some(pixel) = self.framebuffer.get_pixel(x, y) {
-                    resized.set_pixel(x, y, pixel);
-                }
-            }
+
+        self.framebuffer
+            .resize_preserving(size.width, size.height, Color::BLACK)?;
+        Ok(())
+    }
+
+    /// Synchronizes the CPU framebuffer with the actual physical drawable size.
+    /// Returns whether the drawable dimensions changed.
+    fn sync_drawable_size(&mut self, size: PhysicalSize<u32>) -> Result<bool, FramebufferError> {
+        let next_size = (size.width, size.height);
+        let changed = drawable_size_changed(self.drawable_size, next_size);
+        self.resize_framebuffer(size)?;
+        if changed {
+            self.drawable_size = next_size;
+            self.pending_events.push(HostEvent::Resized {
+                width: size.width,
+                height: size.height,
+            });
         }
-        self.framebuffer = resized;
+        Ok(changed)
     }
 
     fn present(&mut self) -> Result<(), NativeWindowError> {
+        let _profile_scope = crate::profile_scope!("native_window::present");
+        // A minimized window can have a zero-sized drawable. Keep the last
+        // framebuffer, but do not ask softbuffer to present into an unavailable
+        // surface; the next non-zero resize will resume normal presentation.
+        if !drawable_size_is_nonzero(self.drawable_size.0, self.drawable_size.1) {
+            return Ok(());
+        }
         let Some(surface) = self.surface.as_mut() else {
             return Ok(());
         };
@@ -186,13 +319,17 @@ where
         else {
             return Ok(());
         };
-        surface
-            .resize(width_nz, height_nz)
-            .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
+        if self.surface_size != Some((width, height)) {
+            surface
+                .resize(width_nz, height_nz)
+                .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
+            self.surface_size = Some((width, height));
+        }
 
         let mut buffer = surface
             .buffer_mut()
             .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
+        validate_presentation_buffer_len(self.framebuffer.pixels().len(), buffer.len())?;
         for (destination, source) in buffer.iter_mut().zip(self.framebuffer.pixels()) {
             *destination = pack_softbuffer_pixel(*source);
         }
@@ -207,29 +344,78 @@ where
 
 impl<F> ApplicationHandler for NativeApp<F>
 where
-    F: FnMut(&mut Framebuffer, InputState, &mut NativeClipboard) -> FrameOutcome,
+    F: FnMut(&mut Framebuffer, Vec<HostEvent>, &mut NativeClipboard) -> HostRunControl,
 {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        // Native windows are event-driven by default; animation only advances
+        // when the application explicitly returns a redraw control.
+        event_loop.set_control_flow(ControlFlow::Wait);
         if self.window.is_some() {
             return;
         }
         let attributes = WindowAttributes::default()
             .with_title(self.title.clone())
             .with_inner_size(self.initial_size)
-            .with_min_inner_size(PhysicalSize::new(360, 240));
-        let Ok(window) = event_loop.create_window(attributes) else {
-            event_loop.exit();
-            return;
+            .with_resizable(self.resizable);
+        let window = match event_loop.create_window(attributes) {
+            Ok(window) => window,
+            Err(error) => {
+                self.failure = Some(NativeWindowError::Backend(error.to_string()));
+                event_loop.exit();
+                return;
+            }
         };
         let window = Arc::new(window);
         window.set_ime_allowed(true);
+
+        // Window managers and display scaling can adjust the requested client
+        // size. The actual physical drawable size is authoritative for both
+        // the framebuffer and the first normalized resize event.
+        let actual_size = window.inner_size();
+        self.drawable_size = (actual_size.width, actual_size.height);
+        if let Err(error) = self.resize_framebuffer(actual_size) {
+            self.failure = Some(NativeWindowError::Framebuffer(error));
+            event_loop.exit();
+            return;
+        }
+
         match Surface::new(&self.context, window.clone()) {
             Ok(surface) => {
                 self.surface = Some(surface);
                 self.window = Some(window.clone());
+                self.pending_events.push(HostEvent::Resized {
+                    width: actual_size.width,
+                    height: actual_size.height,
+                });
+                self.pending_events.push(HostEvent::ScaleFactorChanged {
+                    scale_factor: window.scale_factor(),
+                });
                 window.request_redraw();
             }
-            Err(_) => event_loop.exit(),
+            Err(error) => {
+                self.failure = Some(NativeWindowError::Backend(error.to_string()));
+                event_loop.exit();
+            }
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if !drawable_size_is_nonzero(self.drawable_size.0, self.drawable_size.1) {
+            self.redraw_deadline = None;
+            event_loop.set_control_flow(ControlFlow::Wait);
+            return;
+        }
+        let Some(deadline) = self.redraw_deadline else {
+            return;
+        };
+        if Instant::now() < deadline {
+            return;
+        }
+
+        self.redraw_deadline = None;
+        event_loop.set_control_flow(ControlFlow::Wait);
+        if let Some(window) = &self.window {
+            window.request_redraw();
         }
     }
 
@@ -242,68 +428,109 @@ where
         if self
             .window
             .as_ref()
-            .map_or(true, |window| window.id() != window_id)
+            .is_none_or(|window| window.id() != window_id)
         {
             return;
         }
-        // F11 toggles borderless fullscreen. Escape leaves fullscreen first,
-        // allowing the application to keep its normal Escape navigation behaviour.
-        if let WindowEvent::KeyboardInput { event: key, .. } = &event {
-            if key.state == ElementState::Pressed && !key.repeat {
-                if let Some(window) = &self.window {
-                    match key.physical_key {
-                        PhysicalKey::Code(KeyCode::F11) => {
-                            let fullscreen = if window.fullscreen().is_some() {
-                                None
-                            } else {
-                                Some(Fullscreen::Borderless(None))
-                            };
-                            window.set_fullscreen(fullscreen);
-                            return;
-                        }
-                        PhysicalKey::Code(KeyCode::Escape) if window.fullscreen().is_some() => {
-                            window.set_fullscreen(None);
-                            return;
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
-
         self.input.process_window_event(&event);
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                self.pending_events.push(HostEvent::CloseRequested);
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
             WindowEvent::Resized(size) => {
-                self.resize_framebuffer(size);
+                if let Err(error) = self.sync_drawable_size(size) {
+                    self.failure = Some(NativeWindowError::Framebuffer(error));
+                    event_loop.exit();
+                    return;
+                }
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
             }
             WindowEvent::RedrawRequested => {
                 let input = self.input.take_frame();
-                let outcome = (self.draw)(&mut self.framebuffer, input, &mut self.clipboard);
-                if !outcome.keep_running {
+                self.pending_events.push(HostEvent::RedrawRequested);
+                self.pending_events.push(HostEvent::Input(input));
+                let events = std::mem::take(&mut self.pending_events);
+                let control = (self.draw)(&mut self.framebuffer, events, &mut self.clipboard);
+                if control == HostRunControl::Exit {
                     event_loop.exit();
                     return;
                 }
-                if self.present().is_err() {
+                if let Err(error) = self.present() {
+                    self.failure = Some(error);
                     event_loop.exit();
                     return;
                 }
-                if outcome.redraw_soon {
-                    if let Some(window) = &self.window {
-                        window.request_redraw();
+                match control {
+                    HostRunControl::Redraw => {
+                        self.redraw_deadline = None;
+                        event_loop.set_control_flow(ControlFlow::Wait);
+                        if drawable_size_is_nonzero(self.drawable_size.0, self.drawable_size.1) {
+                            if let Some(window) = &self.window {
+                                window.request_redraw();
+                            }
+                        }
                     }
+                    HostRunControl::RedrawAfter(delay) => {
+                        if !drawable_size_is_nonzero(self.drawable_size.0, self.drawable_size.1) {
+                            // Do not burn CPU rendering invisible animation frames
+                            // while minimized. A restore/resize event requests the
+                            // next frame and lets the application resume its cadence.
+                            self.redraw_deadline = None;
+                            event_loop.set_control_flow(ControlFlow::Wait);
+                        } else if let Some(deadline) = Instant::now().checked_add(delay) {
+                            self.redraw_deadline = Some(deadline);
+                            event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
+                        } else {
+                            // An unrepresentably distant deadline must not turn
+                            // into an immediate redraw loop.
+                            self.redraw_deadline = None;
+                            event_loop.set_control_flow(ControlFlow::Wait);
+                        }
+                    }
+                    HostRunControl::Wait => {
+                        self.redraw_deadline = None;
+                        event_loop.set_control_flow(ControlFlow::Wait);
+                    }
+                    HostRunControl::Exit => unreachable!("exit returns before presentation"),
                 }
             }
-            WindowEvent::Focused(_)
-            | WindowEvent::KeyboardInput { .. }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.pending_events
+                    .push(HostEvent::ScaleFactorChanged { scale_factor });
+                // DPI transitions can change the physical drawable even when
+                // the platform does not deliver a distinct Resized event.
+                if let Some(window) = self.window.clone() {
+                    let actual_size = window.inner_size();
+                    if let Err(error) = self.sync_drawable_size(actual_size) {
+                        self.failure = Some(NativeWindowError::Framebuffer(error));
+                        event_loop.exit();
+                        return;
+                    }
+                    window.request_redraw();
+                }
+            }
+            WindowEvent::Focused(focused) => {
+                self.pending_events
+                    .push(HostEvent::FocusChanged { focused });
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
+            // Every event that changes accumulated input must schedule a
+            // redraw; otherwise wheel and modifier-only updates can remain
+            // queued indefinitely when the window is otherwise idle.
+            WindowEvent::KeyboardInput { .. }
+            | WindowEvent::ModifiersChanged(_)
             | WindowEvent::Ime(_)
             | WindowEvent::CursorMoved { .. }
             | WindowEvent::CursorLeft { .. }
-            | WindowEvent::MouseWheel { .. }
-            | WindowEvent::MouseInput { .. } => {
+            | WindowEvent::MouseInput { .. }
+            | WindowEvent::MouseWheel { .. } => {
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
@@ -313,20 +540,173 @@ where
     }
 }
 
-/// Converts a straight-alpha GhostEngine color to softbuffer's 0x00RRGGBB layout.
+/// The legacy input-only callback cannot inspect lifecycle events, so
+/// native close requests must terminate it automatically.
+fn legacy_close_requested(events: &[HostEvent]) -> bool {
+    events
+        .iter()
+        .any(|event| matches!(event, HostEvent::CloseRequested))
+}
+
+/// Returns whether a physical drawable has an area available for presentation.
+fn drawable_size_is_nonzero(width: u32, height: u32) -> bool {
+    width != 0 && height != 0
+}
+
+/// Returns whether the window system reported a drawable-size transition.
+fn drawable_size_changed(previous: (u32, u32), next: (u32, u32)) -> bool {
+    previous != next
+}
+
+/// Checks that softbuffer exposes one RGB pixel for every framebuffer pixel.
+fn validate_presentation_buffer_len(
+    expected: usize,
+    actual: usize,
+) -> Result<(), NativeWindowError> {
+    if expected == actual {
+        Ok(())
+    } else {
+        Err(NativeWindowError::PresentationBufferSizeMismatch { expected, actual })
+    }
+}
+
 fn pack_softbuffer_pixel(color: Color) -> u32 {
-    (u32::from(color.r) << 16) | (u32::from(color.g) << 8) | u32::from(color.b)
+    color.to_rgb24()
 }
 
 #[cfg(test)]
 mod tests {
     use super::pack_softbuffer_pixel;
-    use crate::Color;
+    use crate::{Color, Framebuffer};
 
     #[test]
-    fn converts_rgba_to_softbuffer_rgb_without_alpha() {
+    fn resize_preserves_top_left_pixels_and_clears_new_area() {
+        let mut source = Framebuffer::new(2, 2, Color::BLACK).unwrap();
+        source
+            .pixels_mut()
+            .copy_from_slice(&[Color::RED, Color::GREEN, Color::BLUE, Color::WHITE]);
+
+        let mut resized = source.try_clone().unwrap();
+        resized.resize_preserving(3, 3, Color::BLACK).unwrap();
+        assert_eq!(resized.width(), 3);
+        assert_eq!(resized.height(), 3);
+        assert_eq!(
+            resized.pixels(),
+            &[
+                Color::RED,
+                Color::GREEN,
+                Color::BLACK,
+                Color::BLUE,
+                Color::WHITE,
+                Color::BLACK,
+                Color::BLACK,
+                Color::BLACK,
+                Color::BLACK,
+            ]
+        );
+
+        resized.resize_preserving(1, 1, Color::BLACK).unwrap();
+        assert_eq!(resized.pixels(), &[Color::RED]);
+    }
+
+    #[test]
+    fn rejects_invalid_common_host_configuration_before_starting_event_loop() {
+        let config = crate::HostWindowConfig::new("invalid", 0, 480);
+        let result = super::NativeWindowSurface::run_with_config(config, |_, _, _| true);
+
+        assert!(matches!(
+            result,
+            Err(super::NativeWindowError::Host(
+                crate::HostError::InvalidDimensions
+            ))
+        ));
+    }
+
+    #[test]
+    fn native_window_errors_expose_wrapped_error_sources() {
+        use std::error::Error;
+
+        let host = super::NativeWindowError::Host(crate::HostError::InvalidDimensions);
+        assert_eq!(
+            host.source().map(ToString::to_string).as_deref(),
+            Some("window dimensions must be non-zero")
+        );
+
+        let framebuffer =
+            super::NativeWindowError::Framebuffer(crate::FramebufferError::PixelCountMismatch);
+        assert_eq!(
+            framebuffer.source().map(ToString::to_string).as_deref(),
+            Some("source pixel count does not match framebuffer dimensions")
+        );
+
+        let presentation = super::NativeWindowError::PresentationBufferSizeMismatch {
+            expected: 4,
+            actual: 3,
+        };
+        assert!(presentation.source().is_none());
+    }
+
+    #[test]
+    fn legacy_callback_honors_native_close_requests() {
+        use crate::HostEvent;
+
+        assert!(super::legacy_close_requested(&[HostEvent::CloseRequested]));
+        assert!(!super::legacy_close_requested(&[
+            HostEvent::RedrawRequested,
+            HostEvent::FocusChanged { focused: true },
+        ]));
+    }
+
+    #[test]
+    fn minimized_window_size_is_not_presentable() {
+        assert!(!super::drawable_size_is_nonzero(0, 0));
+        assert!(!super::drawable_size_is_nonzero(640, 0));
+        assert!(!super::drawable_size_is_nonzero(0, 480));
+        assert!(super::drawable_size_is_nonzero(640, 480));
+    }
+
+    #[test]
+    fn drawable_size_tracks_minimize_and_restore_even_when_framebuffer_size_is_unchanged() {
+        let framebuffer_size = (640, 480);
+        let mut reported_size = framebuffer_size;
+
+        let minimized = (0, 0);
+        assert!(super::drawable_size_changed(reported_size, minimized));
+        reported_size = minimized;
+
+        let restored = (640, 480);
+        assert!(super::drawable_size_changed(reported_size, restored));
+        reported_size = restored;
+
+        // The transition is observable even though the retained framebuffer
+        // never changed dimensions while the window was minimized.
+        assert_eq!(reported_size, framebuffer_size);
+        assert!(!super::drawable_size_changed(
+            reported_size,
+            framebuffer_size
+        ));
+    }
+
+    #[test]
+    fn rejects_a_native_presentation_buffer_with_the_wrong_pixel_count() {
+        assert!(super::validate_presentation_buffer_len(4, 4).is_ok());
+        assert!(matches!(
+            super::validate_presentation_buffer_len(4, 3),
+            Err(super::NativeWindowError::PresentationBufferSizeMismatch {
+                expected: 4,
+                actual: 3
+            })
+        ));
+    }
+
+    #[test]
+    fn composites_translucent_rgba_over_black_for_softbuffer_rgb() {
         assert_eq!(
             pack_softbuffer_pixel(Color::rgba(0x12, 0x34, 0x56, 0x78)),
+            0x0008_1828
+        );
+        assert_eq!(
+            pack_softbuffer_pixel(Color::rgba(0x12, 0x34, 0x56, 0xff)),
             0x0012_3456
         );
     }

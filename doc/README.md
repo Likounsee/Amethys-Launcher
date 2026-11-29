@@ -8,6 +8,8 @@ This directory contains the project's documentation. Start with the root [README
 - [Builds and releases](technical/RELEASES.md) — release history, package contents, first-run guidance and release pipeline.
 - [Desktop preview 0.2](technical/DESKTOP-PREVIEW.md) — desktop architecture, capabilities, source build, validation and packaging details.
 
+- [Current desktop application and GhostEngine 2D V1 integration](technical/DESKTOP-APPLICATION.md) — real page rendering, host integration, pinned engine revision and validation.
+
 ## Development roadmap — 0.3
 
 - [0.3 development roadmap](../ROADMAP-0.3.md) — fixed order, dependencies, scope, acceptance criteria and deferred 0.4 quality campaign.

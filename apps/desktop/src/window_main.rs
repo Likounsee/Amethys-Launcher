@@ -1,8 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-//! Amethys Launcher desktop application using the temporary GhostEngine window backend.
+//! Amethys Launcher desktop application rendered by GhostEngine 2D V1 and hosted through its public DesktopHost API.
 //!
-//! Run with: cargo run --release --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --bin amethys-launcher
+//! Run with: cargo run --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
 //! Wheel = scroll; the sidebar switches pages. The Library page loads real Core entries,
 //! refreshes the library, safely launches configured executables and removes local entries.
 //! Tab / Shift+Tab / Enter navigate with the keyboard; Esc cancels, goes back, then quits.
@@ -10,12 +10,13 @@
 //! `--snapshot DIR` replays a scripted session and writes PNG captures without opening a
 //! window. `--size WxH` sets the capture size (default 1440x900).
 
-use amethyst_preview::app::{App, WIN_H, WIN_W};
-use amethyst_preview::core_client;
-use amethyst_preview::covers::CoverStore;
-use amethyst_preview::gfx::{save_png, Action, Fonts, Page, BG};
-use ghostengine::InputState;
-use ghostengine::{Framebuffer, NativeWindowSurface, Point};
+use amethys_desktop::app::{App, WIN_H, WIN_W};
+use amethys_desktop::core_client;
+use amethys_desktop::covers::CoverStore;
+use amethys_desktop::gfx::{save_png, Action, Fonts, Page, BG};
+use ghostengine::prelude::{
+    DesktopHost, Framebuffer, HostEvent, HostRunControl, InputState, Point,
+};
 use std::path::PathBuf;
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets");
@@ -95,9 +96,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
     }
 
-    NativeWindowSurface::run_animated("Amethys Launcher", width, height, move |fb, input, _clipboard| {
-        app.frame(fb, &input)
-    })?;
+    DesktopHost::run_with_host_events_control(
+        "Amethys Launcher",
+        width,
+        height,
+        move |fb, events, _clipboard| {
+            if events
+                .iter()
+                .any(|event| matches!(event, HostEvent::CloseRequested))
+            {
+                return HostRunControl::Exit;
+            }
+            let input = events
+                .into_iter()
+                .find_map(|event| match event {
+                    HostEvent::Input(input) => Some(input),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            let outcome = app.frame(fb, &input);
+            if outcome.should_quit {
+                HostRunControl::Exit
+            } else if outcome.redraw_soon {
+                HostRunControl::RedrawAfter(amethys_desktop::app::FRAME_INTERVAL)
+            } else {
+                HostRunControl::Wait
+            }
+        },
+    )?;
     Ok(())
 }
 
