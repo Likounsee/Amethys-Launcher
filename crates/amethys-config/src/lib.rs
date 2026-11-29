@@ -181,6 +181,37 @@ impl Default for AppConfig {
     }
 }
 
+/// Replaces a configuration file without relying on Windows rename-overwrite semantics.
+async fn replace_config_file(temporary: &Path, path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        if fs::try_exists(path).await? {
+            let backup = path.with_extension(format!("{}.bak", uuid::Uuid::new_v4()));
+            fs::rename(path, &backup).await?;
+            if let Err(replace_error) = fs::rename(temporary, path).await {
+                let restore_result = fs::rename(&backup, path).await;
+                let _cleanup_result = fs::remove_file(temporary).await;
+                return match restore_result {
+                    Ok(()) => Err(replace_error),
+                    Err(restore_error) => Err(io::Error::new(
+                        restore_error.kind(),
+                        format!(
+                            "Replacement failed ({replace_error}); previous configuration remains recoverable at {} ({restore_error}).",
+                            backup.display()
+                        ),
+                    )),
+                };
+            }
+            // The new file is already installed. A stale backup is harmless,
+            // so cleanup failure must not report the successful save as failed.
+            let _cleanup_result = fs::remove_file(backup).await;
+            return Ok(());
+        }
+    }
+
+    fs::rename(temporary, path).await
+}
+
 impl AppConfig {
     /// Loads configuration; defaults are used only when the file is absent.
     pub async fn load(path: impl AsRef<Path>) -> Result<Self, AmethysError> {
@@ -294,7 +325,7 @@ impl AppConfig {
         }
         drop(file);
 
-        if let Err(error) = fs::rename(&temporary, path).await {
+        if let Err(error) = replace_config_file(&temporary, path).await {
             let _cleanup_result = fs::remove_file(&temporary).await;
             return Err(AmethysError::new(
                 ErrorCode::ConfigurationWrite,
@@ -631,6 +662,17 @@ mod tests {
         assert_eq!(
             AppConfig::load(&path).await.expect("replacement loads"),
             second
+        );
+
+        let third = AppConfig {
+            schema_version: 1,
+            start_agent_with_session: true,
+            offline_reminder_days: 3,
+        };
+        third.save(&path).await.expect("second replacement succeeds");
+        assert_eq!(
+            AppConfig::load(&path).await.expect("second replacement loads"),
+            third
         );
         tokio::fs::remove_file(path)
             .await
