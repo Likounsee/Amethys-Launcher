@@ -889,11 +889,16 @@ pub fn epic_launch_executable(
             .get("AppName")
             .and_then(serde_json::Value::as_str)
             .is_some_and(|value| value.trim().eq_ignore_ascii_case(app_id.trim()));
+        // Launcher manifests and discovery may refer to the same directory
+        // through different lexical paths (for example, a junction alias or
+        // a path containing a harmless "." / ".." component). Compare their
+        // canonical locations instead of rejecting a valid launch target.
         let matches_install = manifest
             .get("InstallLocation")
             .and_then(serde_json::Value::as_str)
             .map(str::trim)
-            .is_some_and(|value| Path::new(value) == install_path);
+            .and_then(|value| Path::new(value).canonicalize().ok())
+            .is_some_and(|path| path == canonical_root);
         if !matches_app || !matches_install {
             continue;
         }
@@ -910,7 +915,7 @@ pub fn epic_launch_executable(
         {
             return None;
         }
-        let candidate = install_path.join(relative);
+        let candidate = canonical_root.join(relative);
         let canonical_candidate = candidate.canonicalize().ok()?;
         if !canonical_candidate.is_file() || !canonical_candidate.starts_with(&canonical_root) {
             return None;
@@ -4243,13 +4248,15 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         let install = root.join("Installed").join("Example");
         std::fs::create_dir_all(&manifests).expect("create manifests");
         std::fs::create_dir_all(install.join("Binaries")).expect("create binaries");
+        std::fs::create_dir_all(install.join("Alias")).expect("create path alias");
         std::fs::write(install.join("Binaries").join("Game.exe"), b"test")
             .expect("create executable");
+        let manifest_install = install.join("Alias").join("..");
         std::fs::write(
             manifests.join("game.item"),
             format!(
                 r#"{{"AppName":"ExampleApp","InstallLocation":{},"LaunchExecutable":"Binaries/Game.exe"}}"#,
-                serde_json::to_string(&install.to_string_lossy()).expect("encode path")
+                serde_json::to_string(&manifest_install.to_string_lossy()).expect("encode path")
             ),
         )
         .expect("write manifest");
