@@ -1504,7 +1504,7 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
     } else {
         "Prix issus de pages officielles, avec date de vérification et durée connue"
     };
-    p.text(mx, y + 28, 20, promotion_source_status, 12.0, W::Reg, MUT);
+    p.text_fit(mx, y + 28, 20, promotion_source_status, 12.0, W::Reg, MUT, mw);
     if view.loading {
         button_disabled(p, mx + mw - 136, y - 2, "Actualiser", Some(Icon::Refresh));
     } else {
@@ -2171,7 +2171,7 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
             if index > 0 { p.fill(mx + 24, sy - 8, mw - 48, 1, LINE); }
             let label = store.name.as_deref().unwrap_or(&store.store);
             p.text(mx + 24, sy, 20, label, 13.0, W::Semi, TXT);
-            p.text(mx + 24, sy + 23, 18, store.url.as_deref().unwrap_or("Lien officiel indisponible"), 11.5, W::Reg, if store.url.is_some() { VIO_HI } else { MUT });
+            p.text_fit(mx + 24, sy + 23, 18, store.url.as_deref().unwrap_or("Lien officiel indisponible"), 11.5, W::Reg, if store.url.is_some() { VIO_HI } else { MUT }, mw - 48);
             if store.url.is_some() {
                 p.hit_with(mx + 12, sy - 4, mw - 24, 48, 8, Action::OpenCatalogStore(index), false, Hover::Soft);
             }
@@ -2210,6 +2210,10 @@ pub struct SettingsView<'a> {
     pub library_sort: usize,
     pub scanning: bool,
     pub progress: Option<&'a amethys_discovery::DiscoveryProgress>,
+}
+
+fn settings_privacy_panel_height(paragraph_height: i32) -> i32 {
+    (52 + paragraph_height + 18).max(132)
 }
 
 pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
@@ -2355,7 +2359,9 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     y += sh + GAP;
 
     // ---- privacy and about
-    let ph = 132;
+    let privacy_text = "La bibliothèque et les images personnalisées sont stockées localement. Aucun serveur Amethys payant n'est nécessaire pour utiliser ces fonctions. Les comptes et boutiques connectées arriveront avec leurs services dédiés.";
+    let privacy_text_h = p.paragraph_height(mw - 48, 21, privacy_text, 13.0, W::Reg, 8);
+    let ph = settings_privacy_panel_height(privacy_text_h);
     panel(p, mx, y, mw, ph, 18);
     p.text_fit(mx + 24, y + 18, 24, "Confidentialité et fonctionnement", 16.0, W::Semi, TXT, mw - 48);
     p.paragraph(
@@ -2363,11 +2369,11 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
         y + 52,
         mw - 48,
         21,
-        "La bibliothèque et les images personnalisées sont stockées localement. Aucun serveur Amethys payant n'est nécessaire pour utiliser ces fonctions. Les comptes et boutiques connectées arriveront avec leurs services dédiés.",
+        privacy_text,
         13.0,
         W::Reg,
         MUT,
-        4,
+        8,
     );
     y += ph + GAP;
 
@@ -2497,6 +2503,12 @@ mod tests {
         let positions = compact_sidebar_nav_positions(520);
         assert_eq!(positions, [64, 124, 184]);
         assert!(positions[2] + 36 <= 520 - 16);
+    }
+
+    #[test]
+    fn settings_privacy_panel_grows_to_fit_narrow_wrapped_text() {
+        assert_eq!(settings_privacy_panel_height(40), 132);
+        assert_eq!(settings_privacy_panel_height(126), 196);
     }
 
     #[test]
