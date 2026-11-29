@@ -573,6 +573,61 @@ fn save_install_choice(root: &std::path::Path, game_id: &str, install_path: &str
     Ok(())
 }
 
+/// Applies the same identity-first duplicate rules as the CLI import path.
+fn detected_game_matches_library_entry(
+    saved: &IpcGameEntry,
+    detected: &amethys_discovery::DetectedGame,
+) -> bool {
+    if !saved.platform.eq_ignore_ascii_case(detected.platform) {
+        return false;
+    }
+
+    match (&saved.platform_id, &detected.platform_id) {
+        (Some(saved_id), Some(detected_id)) => saved_id == detected_id,
+        _ => {
+            status::same_install_path(&saved.install_path, &detected.install_path.to_string_lossy())
+                || saved.install_locations.iter().any(|location| {
+                    status::same_install_path(location, &detected.install_path.to_string_lossy())
+                })
+        }
+    }
+}
+
+/// Removes discoveries already represented by a platform identity or known install path.
+/// Newly accepted results are added to the temporary comparison set so duplicates within
+/// one scan cannot produce multiple import cards either.
+fn deduplicate_detected_games(
+    saved_games: &[IpcGameEntry],
+    detected_games: Vec<amethys_discovery::DetectedGame>,
+) -> Vec<amethys_discovery::DetectedGame> {
+    let mut known_games = saved_games.to_vec();
+    let mut unique = Vec::with_capacity(detected_games.len());
+
+    for detected in detected_games {
+        if known_games
+            .iter()
+            .any(|saved| detected_game_matches_library_entry(saved, &detected))
+        {
+            continue;
+        }
+
+        known_games.push(IpcGameEntry {
+            id: format!("scan-preview-{}", known_games.len()),
+            name: detected.name.clone(),
+            platform: detected.platform.to_owned(),
+            platform_id: detected.platform_id.clone(),
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: detected.install_path.to_string_lossy().into_owned(),
+            install_locations: Vec::new(),
+            executable: None,
+        });
+        unique.push(detected);
+    }
+
+    unique
+}
+
 /// Produces a stable path key for comparing discovered and registered installs.
 fn normalized_install_path(path: &std::path::Path) -> String {
     let normalized = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
@@ -2517,23 +2572,9 @@ impl App {
                 ScanMessage::Progress(progress) => self.scan_progress = Some(progress),
                 ScanMessage::Finished(outcome) => {
                     self.finish_scan_state();
-                    // Deduplicate against the saved library and within this scan.
-                    let mut known_install_paths = std::collections::HashSet::new();
-                    for game in &self.games {
-                        known_install_paths.insert(normalized_install_path(std::path::Path::new(&game.install_path)));
-                        for path in &game.install_locations {
-                            known_install_paths.insert(normalized_install_path(std::path::Path::new(path)));
-                        }
-                    }
-                    let mut detected = outcome.games;
-                    detected.retain(|candidate| {
-                        let install_path = normalized_install_path(&candidate.install_path);
-                        if known_install_paths.contains(&install_path) {
-                            return false;
-                        }
-                        known_install_paths.insert(install_path);
-                        true
-                    });
+                    // Match the CLI's identity-first rules: equal paths on different
+                    // platforms or with distinct known IDs must remain separate entries.
+                    let detected = deduplicate_detected_games(&self.games, outcome.games);
                     let count = detected.len();
                     self.detected_games = detected;
                     self.scan_found = Some(count);
@@ -3271,6 +3312,85 @@ mod tests {
         assert_eq!(load_library_preferences(&path), (2, 3));
         assert!(path.exists(), "the backup is restored to the primary preference path");
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn detected_game_deduplication_uses_platform_identity_before_install_path() {
+        let saved = IpcGameEntry {
+            id: "saved".into(),
+            name: "Example".into(),
+            platform: "Steam".into(),
+            platform_id: Some("10".into()),
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: "/games/shared".into(),
+            install_locations: vec!["/games/backup".into()],
+            executable: None,
+        };
+        let detected = vec![
+            amethys_discovery::DetectedGame {
+                name: "Renamed".into(),
+                platform: "steam",
+                platform_id: Some("10".into()),
+                install_path: std::path::PathBuf::from("/different/location"),
+            },
+            amethys_discovery::DetectedGame {
+                name: "Different Steam game".into(),
+                platform: "Steam",
+                platform_id: Some("20".into()),
+                install_path: std::path::PathBuf::from("/games/shared"),
+            },
+            amethys_discovery::DetectedGame {
+                name: "Other store".into(),
+                platform: "Epic Games",
+                platform_id: Some("10".into()),
+                install_path: std::path::PathBuf::from("/games/shared"),
+            },
+        ];
+
+        let unique = deduplicate_detected_games(&[saved], detected);
+        assert_eq!(unique.len(), 2);
+        assert_eq!(unique[0].platform_id.as_deref(), Some("20"));
+        assert_eq!(unique[1].platform, "Epic Games");
+    }
+
+    #[test]
+    fn detected_game_deduplication_checks_secondary_paths_when_identity_is_missing() {
+        let saved = IpcGameEntry {
+            id: "saved".into(),
+            name: "Example".into(),
+            platform: "Steam".into(),
+            platform_id: None,
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: "/games/primary".into(),
+            install_locations: vec!["/games/secondary".into()],
+            executable: None,
+        };
+        let detected = vec![
+            amethys_discovery::DetectedGame {
+                name: "Example".into(),
+                platform: "Steam",
+                platform_id: Some("new-id".into()),
+                install_path: std::path::PathBuf::from("/games/secondary"),
+            },
+            amethys_discovery::DetectedGame {
+                name: "Another copy".into(),
+                platform: "Steam",
+                platform_id: None,
+                install_path: std::path::PathBuf::from("/games/new-copy"),
+            },
+            amethys_discovery::DetectedGame {
+                name: "Duplicate of new copy".into(),
+                platform: "steam",
+                platform_id: None,
+                install_path: std::path::PathBuf::from("/games/new-copy"),
+            },
+        ];
+
+        let unique = deduplicate_detected_games(&[saved], detected);
+        assert_eq!(unique.len(), 1);
+        assert_eq!(unique[0].name, "Another copy");
     }
 
     #[test]
