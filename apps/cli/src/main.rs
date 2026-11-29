@@ -653,10 +653,12 @@ async fn show_catalog_game_json(amethys_id: u64) -> Result<(), Box<dyn Error>> {
     }
 }
 
+type CatalogSearchArguments = (String, usize, bool, Option<String>, bool);
+
 /// Parses a multi-word catalogue query, bounded result limit and JSON output flag.
 fn parse_catalog_search_arguments(
     arguments: &[String],
-) -> Result<Option<(String, usize, bool, Option<String>, bool)>, &'static str> {
+) -> Result<Option<CatalogSearchArguments>, &'static str> {
     if arguments.len() < 2 || arguments[0] != "catalog" || arguments[1] != "search" {
         return Ok(None);
     }
@@ -2078,8 +2080,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        PathCheck, build_catalog_game_detail_report, build_catalog_promotions_report,
-        build_catalog_search_report, build_games_list_report, build_games_search_report,
+        PathCheck, build_catalog_game_detail_report, build_catalog_game_detail_text,
+        build_catalog_promotions_report, build_catalog_search_report,
+        build_games_list_report, build_games_search_report, filter_catalog_search_results,
         format_catalog_price, inspect_path, parse_arguments, parse_catalog_promotions_arguments,
         parse_catalog_search_arguments, parse_catalog_show_arguments, parse_command,
         parse_import_all_arguments, resolve_launch_executable, same_install_location, status_label,
