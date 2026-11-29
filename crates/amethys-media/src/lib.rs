@@ -142,8 +142,8 @@ impl MediaStore {
         // below common filesystem limits even for the maximum accepted ID.
         let mut item_directory = self.catalogue_cache_root().join(provider.as_str());
         for chunk in encoded_id.as_bytes().chunks(128) {
-            let component = String::from_utf8(chunk.to_vec())
-                .map_err(|_| MediaPathError::InvalidProvider)?;
+            let component =
+                String::from_utf8(chunk.to_vec()).map_err(|_| MediaPathError::InvalidProvider)?;
             item_directory.push(component);
         }
 
@@ -243,7 +243,10 @@ impl MediaStore {
             .strip_prefix(&self.root)
             .map_err(|_| MediaPathError::InvalidProvider)?;
         let mut components = relative.components().peekable();
-        if components.clone().any(|component| !matches!(component, Component::Normal(_))) {
+        if components
+            .clone()
+            .any(|component| !matches!(component, Component::Normal(_)))
+        {
             return Err(MediaPathError::InvalidProvider);
         }
 
@@ -630,9 +633,16 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn asset_import_refuses_symlinked_game_directories() {
-        use std::{fs, os::unix::fs::symlink, time::{SystemTime, UNIX_EPOCH}};
+        use std::{
+            fs,
+            os::unix::fs::symlink,
+            time::{SystemTime, UNIX_EPOCH},
+        };
 
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let root = std::env::temp_dir().join(format!(
             "amethys-media-symlink-{}-{nonce}",
             std::process::id()
@@ -644,10 +654,15 @@ mod tests {
         symlink(&outside, data.join("media/library/3000")).unwrap();
 
         let store = MediaStore::new(&data);
-        let destination = store.library_asset("3000", MediaKind::Cover, "png").unwrap();
+        let destination = store
+            .library_asset("3000", MediaKind::Cover, "png")
+            .unwrap();
         let result = store.prepare_asset_path(&destination);
 
-        assert!(result.is_err(), "a symlinked game directory must be rejected");
+        assert!(
+            result.is_err(),
+            "a symlinked game directory must be rejected"
+        );
         assert!(!outside.join("cover.png").exists());
         fs::remove_dir_all(root).unwrap();
     }
