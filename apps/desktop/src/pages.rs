@@ -288,6 +288,20 @@ fn nav_item(p: &mut Painter, y: i32, label: &str, ic: Icon, active: bool, badge:
     p.hit_with(x, y, w, h, 12, Action::Go(page), true, Hover::Soft);
 }
 
+/// Returns non-overlapping compact navigation positions, leaving room for
+/// the Core status dot below the final item.
+fn compact_sidebar_nav_positions(height: i32) -> [i32; 3] {
+    let item_height = 36;
+    let top = 64;
+    let bottom = (height - 16).max(top + item_height * 3 + 12);
+    let gap = ((bottom - top - item_height * 3) / 2).clamp(6, 24);
+    [
+        top,
+        top + item_height + gap,
+        top + 2 * (item_height + gap),
+    ]
+}
+
 pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo) {
     let vh = lay.h;
     let sw = lay.side_w;
@@ -295,27 +309,29 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
     p.fill(sw - 1, 0, 1, vh, alpha(Color::WHITE, 14));
     p.glow(0, 0, 260, Color::rgba(122, 92, 232, 38), 0, 0, sw - 1, 220);
 
-    // Compact windows use an icon rail so navigation remains accessible.
+    // Compact windows use a short icon rail. Its three controls keep a
+    // fixed minimum gap even at the app's 200 px minimum window height.
     if sw < 100 {
         p.icon(Icon::Gem, (sw - 30) / 2, 22, 30, VIO, SIDE);
+        let positions = compact_sidebar_nav_positions(vh);
         let entries = [
-            (88, Icon::Library, Active::Library, Page::Library),
-            (136, Icon::Gem, Active::Store, Page::Store),
-            (vh - 56, Icon::Gear, Active::Settings, Page::Settings),
+            (positions[0], Icon::Library, Active::Library, Page::Library),
+            (positions[1], Icon::Gem, Active::Store, Page::Store),
+            (positions[2], Icon::Gear, Active::Settings, Page::Settings),
         ];
         for (y, icon, item, page) in entries {
             let x = 8;
             let w = sw - 16;
             if active == item {
-                p.rrect(x, y, w, 40, 12, ACT);
-                p.rrect(x, y + 10, 3, 20, 2, VIO);
+                p.rrect(x, y, w, 36, 11, ACT);
+                p.rrect(x, y + 8, 3, 20, 2, VIO);
             }
             let bg = if active == item { ACT } else { SIDE };
-            p.icon(icon, (sw - 20) / 2, y + 10, 20, if active == item { VIO_HI } else { MUT }, bg);
-            p.hit_with(x, y, w, 40, 12, Action::Go(page), true, Hover::Soft);
+            p.icon(icon, (sw - 18) / 2, y + 9, 18, if active == item { VIO_HI } else { MUT }, bg);
+            p.hit_with(x, y, w, 36, 11, Action::Go(page), true, Hover::Soft);
         }
         let status_color = if info.core_loading { VIO_HI } else if info.core_ok { GREEN } else { AMBER };
-        p.circle(sw / 2, vh - 24, 4, status_color);
+        p.circle(sw / 2, vh - 10, 3, status_color);
         return;
     }
 
@@ -1760,7 +1776,25 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                     tw,
                 );
             }
-            button(p, tx, y + hero_h - 54, None, "Découvrir le jeu", Some(Icon::Search), Btn::Primary, PANEL, Some(Action::SelectCatalogGame(featured.amethys_id)));
+            let (cta_label, cta_icon) = if lay.compact() {
+                ("Découvrir", None)
+            } else {
+                ("Découvrir le jeu", Some(Icon::Search))
+            };
+            let cta_width = button_width(p, cta_label, cta_icon);
+            let cta_x = (tx + (tw - cta_width) / 2)
+                .clamp(mx + 12, mx + mw - 12 - cta_width);
+            button(
+                p,
+                cta_x,
+                y + hero_h - 54,
+                Some(cta_width),
+                cta_label,
+                cta_icon,
+                Btn::Primary,
+                PANEL,
+                Some(Action::SelectCatalogGame(featured.amethys_id)),
+            );
             p.hit_with(mx, y, mw, hero_h, 20, Action::SelectCatalogGame(featured.amethys_id), false, Hover::Card);
             y += hero_h + 28;
         }
@@ -2341,7 +2375,7 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     panel(p, mx, y, mw, ah, 18);
     p.icon(Icon::Gem, mx + 24, y + 22, 24, VIO, PANEL);
     p.text_fit(mx + 60, y + 16, 24, "Amethys Launcher 0.2 · version de développement", 14.0, W::Semi, TXT, mw - 84);
-    p.text_fit(mx + 60, y + 44, 20, "Interface rendue par GhostEngine (CPU). Le backend de fenêtre est expérimental et temporaire.", 12.5, W::Reg, MUT, mw - 84);
+    p.text_fit(mx + 60, y + 44, 20, "Rendu 2D CPU par GhostEngine V1 · fenêtre native GhostEngine.", 12.5, W::Reg, MUT, mw - 84);
     y + ah + 40
 }
 
@@ -2445,6 +2479,24 @@ mod tests {
             core_error: None,
             limit: 48,
         }
+    }
+
+    #[test]
+    fn compact_sidebar_navigation_fits_the_minimum_window_without_overlaps() {
+        let positions = compact_sidebar_nav_positions(200);
+        assert_eq!(positions, [64, 106, 148]);
+        for pair in positions.windows(2) {
+            assert!(pair[0] + 36 + 6 <= pair[1]);
+        }
+        assert!(positions[2] + 36 <= 200 - 16);
+        assert!(positions[2] + 36 < 200 - 10 - 3);
+    }
+
+    #[test]
+    fn compact_sidebar_navigation_expands_gaps_on_taller_windows() {
+        let positions = compact_sidebar_nav_positions(520);
+        assert_eq!(positions, [64, 124, 184]);
+        assert!(positions[2] + 36 <= 520 - 16);
     }
 
     #[test]
