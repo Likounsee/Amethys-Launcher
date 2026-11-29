@@ -814,6 +814,19 @@ fn partition_bulk_import_results(
     (imported, failed)
 }
 
+/// Keeps bulk-import feedback useful when several installations fail at once.
+fn bulk_import_failure_summary(failed: &[(amethys_discovery::DetectedGame, String)]) -> String {
+    let mut details = failed
+        .iter()
+        .take(3)
+        .map(|(detected, error)| format!("{} : {error}", detected.name))
+        .collect::<Vec<_>>();
+    if failed.len() > details.len() {
+        details.push(format!("+ {} autre(s)", failed.len() - details.len()));
+    }
+    details.join(" · ")
+}
+
 /// Keeps the Store's offline indicator aligned with the result actually shown.
 fn store_offline_after_result(current: bool, result: &StoreTaskResult) -> bool {
     match result {
@@ -1316,15 +1329,26 @@ impl App {
                 }
                 let imported_count = imported.len();
                 if imported_count > 0 {
+                    let summary = if failed.is_empty() {
+                        format!("{imported_count} installation(s) importée(s), aucun échec.")
+                    } else {
+                        format!(
+                            "{imported_count} installation(s) importée(s), {} échec(s) : {}",
+                            failed.len(),
+                            bulk_import_failure_summary(&failed),
+                        )
+                    };
                     self.notify(
                         if failed.is_empty() { ToastKind::Success } else { ToastKind::Info },
-                        format!("{imported_count} installation(s) importée(s), {} échec(s).", failed.len()),
+                        summary,
                     );
                     self.start_library_refresh();
                 } else {
-                    let detail = failed.first()
-                        .map(|(detected, error)| format!("{} ({}) : {error}", detected.name, detected.platform))
-                        .unwrap_or_else(|| "Aucune installation importée.".to_owned());
+                    let detail = if failed.is_empty() {
+                        "Aucune installation importée.".to_owned()
+                    } else {
+                        bulk_import_failure_summary(&failed)
+                    };
                     self.notify(ToastKind::Error, format!("Import groupé impossible : {detail}"));
                 }
             }
@@ -2911,6 +2935,26 @@ mod tests {
             MAX_EXECUTABLE_PATH_CHARS,
         ));
         assert_eq!(executable.chars().count(), 4_096);
+    }
+
+    #[test]
+    fn bulk_import_failure_summary_reports_multiple_failures_without_unbounded_toasts() {
+        let failed = ["One", "Two", "Three", "Four"].map(|name| {
+            (
+                amethys_discovery::DetectedGame {
+                    platform_id: None,
+                    name: name.to_owned(),
+                    install_path: std::path::PathBuf::from(format!("/games/{name}")),
+                    platform: "Tests",
+                },
+                format!("{name} error"),
+            )
+        });
+        assert_eq!(
+            bulk_import_failure_summary(&failed),
+            "One : One error · Two : Two error · Three : Three error · + 1 autre(s)",
+        );
+        assert_eq!(bulk_import_failure_summary(&failed[..1]), "One : One error");
     }
 
     #[test]

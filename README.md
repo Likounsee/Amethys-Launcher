@@ -80,15 +80,15 @@ Install the Rust toolchain specified by `rust-toolchain.toml`, including the `ru
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo build --workspace
-cargo test --workspace --all-targets
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo build --locked --workspace
+cargo test --locked --workspace --all-targets
 ```
 
 The desktop preview can be run from a source checkout with:
 
 ```sh
-cargo run --release --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --bin amethys-launcher
+cargo run --locked --release --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --bin amethys-launcher
 ```
 
 See the [documentation index](doc/README.md) for technical details, including [builds and releases](doc/technical/RELEASES.md), [desktop preview architecture](doc/technical/DESKTOP-PREVIEW.md), [IPC](doc/technical/IPC.md) and [game discovery](doc/technical/game-discovery.md).
