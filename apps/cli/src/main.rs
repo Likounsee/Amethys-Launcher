@@ -31,7 +31,7 @@ COMMANDES:
     games add <nom> <plateforme> <dossier> [exécutable]
     games remove <id>                 Retire un jeu de la bibliothèque Amethys
     catalog sync                      Télécharge et vérifie l'index catalogue mondial
-    catalog search <terme> [--limit N] [--json] Recherche catalogue (1 à 500 résultats)
+    catalog search <terme> [--genre G] [--sort name|relevance] [--limit N] [--json]
     catalog show <amethys-id> [--json] Affiche une fiche détaillée (texte ou JSON)
     catalog promotions [limite] [--json] Liste les promotions officielles vérifiées
 
@@ -572,7 +572,7 @@ async fn show_catalog_game_json(amethys_id: u64) -> Result<(), Box<dyn Error>> {
 /// Parses a multi-word catalogue query, bounded result limit and JSON output flag.
 fn parse_catalog_search_arguments(
     arguments: &[String],
-) -> Result<Option<(String, usize, bool)>, &'static str> {
+) -> Result<Option<(String, usize, bool, Option<String>, bool)>, &'static str> {
     if arguments.len() < 2 || arguments[0] != "catalog" || arguments[1] != "search" {
         return Ok(None);
     }
@@ -581,6 +581,10 @@ fn parse_catalog_search_arguments(
     let mut limit = 50usize;
     let mut json = false;
     let mut limit_seen = false;
+    let mut genre = None;
+    let mut genre_seen = false;
+    let mut sort_by_name = false;
+    let mut sort_seen = false;
     let mut index = 2;
 
     while index < arguments.len() {
@@ -594,7 +598,7 @@ fn parse_catalog_search_arguments(
             "--limit" => {
                 if limit_seen || index + 1 >= arguments.len() {
                     return Err(
-                        "Utilisation : amethysctl catalog search <terme> [--limit 1..500] [--json].",
+                        "Utilisation : amethysctl catalog search <terme> [--genre <genre>] [--sort name|relevance] [--limit 1..500] [--json].",
                     );
                 }
                 limit_seen = true;
@@ -605,6 +609,30 @@ fn parse_catalog_search_arguments(
                 if !(1..=500).contains(&limit) {
                     return Err("La limite doit être un entier entre 1 et 500.");
                 }
+            }
+            "--genre" => {
+                if genre_seen || index + 1 >= arguments.len() {
+                    return Err("L'option --genre nécessite un genre et ne peut être répétée.");
+                }
+                genre_seen = true;
+                index += 1;
+                let value = arguments[index].trim();
+                if value.is_empty() || value.starts_with("--") || value.len() > 80 {
+                    return Err("Le genre doit contenir entre 1 et 80 caractères.");
+                }
+                genre = Some(value.to_owned());
+            }
+            "--sort" => {
+                if sort_seen || index + 1 >= arguments.len() {
+                    return Err("L'option --sort nécessite name ou relevance et ne peut être répétée.");
+                }
+                sort_seen = true;
+                index += 1;
+                sort_by_name = match arguments[index].as_str() {
+                    "name" => true,
+                    "relevance" => false,
+                    _ => return Err("Le tri doit être name ou relevance."),
+                };
             }
             value if value.starts_with("--") => {
                 return Err("Option inconnue pour catalog search. Consulte --help.");
@@ -617,52 +645,102 @@ fn parse_catalog_search_arguments(
     let query = query_parts.join(" ");
     if query.trim().is_empty() {
         return Err(
-            "Indique un terme : amethysctl catalog search <terme> [--limit 1..500] [--json].",
+            "Indique un terme : amethysctl catalog search <terme> [--genre <genre>] [--sort name|relevance] [--limit 1..500] [--json].",
         );
     }
-    Ok(Some((query.trim().to_owned(), limit, json)))
+    Ok(Some((query.trim().to_owned(), limit, json, genre, sort_by_name)))
 }
 
 fn build_catalog_search_report(
     games: &[amethys_ipc::IpcCatalogSearchEntry],
     query: &str,
+    genre: Option<&str>,
+    sort_by_name: bool,
 ) -> serde_json::Value {
     serde_json::json!({
         "schema_version": 1,
         "read_only": true,
         "query": query,
+        "genre_filter": genre,
+        "sort": if sort_by_name { "name" } else { "relevance" },
         "total_results": games.len(),
         "games": games,
     })
+}
+
+fn filter_catalog_search_results(
+    mut games: Vec<amethys_ipc::IpcCatalogSearchEntry>,
+    genre: Option<&str>,
+    sort_by_name: bool,
+    limit: usize,
+) -> Vec<amethys_ipc::IpcCatalogSearchEntry> {
+    if let Some(genre) = genre {
+        games.retain(|game| {
+            game.genres
+                .iter()
+                .any(|candidate| candidate.trim().eq_ignore_ascii_case(genre.trim()))
+        });
+    }
+    if sort_by_name {
+        games.sort_by(|left, right| {
+            left.name
+                .to_lowercase()
+                .cmp(&right.name.to_lowercase())
+                .then_with(|| left.amethys_id.cmp(&right.amethys_id))
+        });
+    }
+    games.truncate(limit);
+    games
 }
 
 async fn search_catalog(
     query: &str,
     limit: usize,
     json_output: bool,
+    genre: Option<&str>,
+    sort_by_name: bool,
 ) -> Result<(), Box<dyn Error>> {
+    // Core ranks the full cached index. When a local filter or alternate sort is
+    // requested, retrieve the maximum bounded page before applying it locally.
+    let request_limit = if genre.is_some() || sort_by_name {
+        500
+    } else {
+        limit
+    };
     let response = request_core(IpcCommand::SearchMasterCatalog {
         query: query.to_owned(),
-        limit,
+        limit: request_limit,
     })
     .await?;
 
     match response.result {
-        Ok(IpcResponsePayload::CatalogSearchResults { games }) if json_output => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&build_catalog_search_report(&games, query))?
-            );
-            Ok(())
-        }
-        Ok(IpcResponsePayload::CatalogSearchResults { games }) if games.is_empty() => {
-            println!("Aucun résultat dans le catalogue mondial pour « {query} ».");
-            Ok(())
-        }
         Ok(IpcResponsePayload::CatalogSearchResults { games }) => {
-            println!("Résultats du catalogue mondial pour « {query} » :");
-            for game in games {
-                println!("- {} (Amethys ID: {})", game.name, game.amethys_id);
+            let games = filter_catalog_search_results(games, genre, sort_by_name, limit);
+            if json_output {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&build_catalog_search_report(
+                        &games,
+                        query,
+                        genre,
+                        sort_by_name,
+                    ))?
+                );
+            } else if games.is_empty() {
+                let filter_description = genre
+                    .map(|value| format!(" dans le genre « {value} »"))
+                    .unwrap_or_default();
+                println!("Aucun résultat dans le catalogue mondial{filter_description} pour « {query} ».");
+            } else {
+                println!("Résultats du catalogue mondial pour « {query} » :");
+                for game in games {
+                    let genres = if game.genres.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" — {}", game.genres.join(", "))
+                    };
+                    println!("- {} (Amethys ID: {}){genres}", game.name, game.amethys_id);
+                }
             }
             Ok(())
         }
@@ -1614,8 +1692,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let Some((limit, json)) = parse_catalog_promotions_arguments(&arguments)? {
         return list_catalog_promotions(limit, json).await;
     }
-    if let Some((query, limit, json)) = parse_catalog_search_arguments(&arguments)? {
-        return search_catalog(&query, limit, json).await;
+    if let Some((query, limit, json, genre, sort_by_name)) =
+        parse_catalog_search_arguments(&arguments)?
+    {
+        return search_catalog(&query, limit, json, genre.as_deref(), sort_by_name).await;
     }
     if let [group, action, id] = arguments.as_slice() {
         if group == "games" && action == "launch" {
