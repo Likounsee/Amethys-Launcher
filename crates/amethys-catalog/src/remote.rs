@@ -1656,6 +1656,7 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
     }
     if manifest.catalog_version.trim().is_empty()
         || manifest.generated_at.trim().is_empty()
+        || !is_utc_timestamp(&manifest.generated_at)
         || manifest.source.trim().is_empty()
         || manifest.platform.trim().is_empty()
         || manifest.game_count == 0
@@ -2186,9 +2187,13 @@ mod tests {
         promotion_manifest.manifest_schema_version = 3;
         validate_manifest(&promotion_manifest).unwrap();
 
-        let mut future_manifest = manifest;
+        let mut future_manifest = manifest.clone();
         future_manifest.manifest_schema_version = 4;
         assert!(validate_manifest(&future_manifest).is_err());
+
+        let mut malformed_generation_time = manifest;
+        malformed_generation_time.generated_at = "yesterday".into();
+        assert!(validate_manifest(&malformed_generation_time).is_err());
     }
 
     #[test]
