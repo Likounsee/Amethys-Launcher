@@ -1341,6 +1341,9 @@ fn validate_detail_shard(
 fn promotion_is_current(promotion: &CatalogPromotion, now: &str, fresh_after: &str) -> bool {
     promotion.valid_from.as_str() <= now
         && promotion.valid_until.as_str() > now
+        // A pre-sale price check cannot verify the price once the offer starts.
+        // Require a source check at or after the start of the active window.
+        && promotion.checked_at.as_str() >= promotion.valid_from.as_str()
         && promotion.checked_at.as_str() >= fresh_after
         && promotion.checked_at.as_str() <= now
 }
@@ -2040,6 +2043,14 @@ mod tests {
         let mut not_started = promotion.clone();
         not_started.valid_from = "2026-11-28T12:00:01Z".into();
         assert!(!promotion_is_current(&not_started, now, fresh_after));
+
+        // A check made before the sale began does not prove that the sale
+        // price is active, even when that check is still inside the freshness
+        // window. The offer must be re-verified after its start time.
+        let mut checked_before_start = promotion.clone();
+        checked_before_start.valid_from = "2026-11-28T11:30:00Z".into();
+        checked_before_start.checked_at = "2026-11-28T11:00:00Z".into();
+        assert!(!promotion_is_current(&checked_before_start, now, fresh_after));
 
         let mut expired = promotion.clone();
         expired.valid_until = now.to_owned();
