@@ -107,7 +107,7 @@ impl TaskManager {
 }
 
 struct Worker {
-    shutdown: oneshot::Sender<()>,
+    shutdown: Option<oneshot::Sender<()>>,
     join: JoinHandle<()>,
 }
 
@@ -162,7 +162,7 @@ impl WorkerManager {
         }
         let (shutdown, receiver) = oneshot::channel();
         let join = tokio::spawn(run(receiver));
-        self.workers.insert(name.clone(), Worker { shutdown, join });
+        self.workers.insert(name.clone(), Worker { shutdown: Some(shutdown), join });
         if let Some(events) = &self.events {
             let _delivery_count = events.publish(CoreEvent::WorkerStarted { name });
         }
@@ -170,18 +170,23 @@ impl WorkerManager {
     }
 
     pub async fn stop(&mut self, name: &str) -> Result<(), AmethysError> {
-        let worker = self.workers.remove(name).ok_or_else(|| {
+        let worker = self.workers.get_mut(name).ok_or_else(|| {
             AmethysError::new(
                 ErrorCode::WorkerNotFound,
                 format!("Worker '{name}' is not registered."),
             )
         })?;
-        let _signal_result = worker.shutdown.send(());
-        let mut join = worker.join;
+        // Send the one-shot signal only once. Keep the worker in the manager
+        // while awaiting shutdown so cancellation cannot detach its JoinHandle.
+        if let Some(shutdown) = worker.shutdown.take() {
+            let _signal_result = shutdown.send(());
+        }
 
-        match timeout(self.shutdown_timeout, &mut join).await {
-            Ok(result) => {
-                result.map_err(|error| {
+        let result = timeout(self.shutdown_timeout, &mut worker.join).await;
+        match result {
+            Ok(join_result) => {
+                self.workers.remove(name);
+                join_result.map_err(|error| {
                     AmethysError::new(
                         ErrorCode::WorkerFailed,
                         format!("Worker '{name}' failed while stopping: {error}"),
@@ -189,8 +194,10 @@ impl WorkerManager {
                 })?;
             }
             Err(_) => {
-                join.abort();
-                let _abort_result = join.await;
+                if let Some(worker) = self.workers.remove(name) {
+                    worker.join.abort();
+                    let _abort_result = worker.join.await;
+                }
                 return Err(AmethysError::new(
                     ErrorCode::WorkerShutdownTimeout,
                     format!(
@@ -285,6 +292,42 @@ mod tests {
             })
             .expect("start");
         manager.stop("idle").await.expect("stop");
+    }
+
+    #[tokio::test]
+    async fn cancelling_worker_stop_keeps_the_worker_tracked() {
+        use tokio::sync::oneshot;
+
+        let mut manager = WorkerManager::new(EventBus::new(8));
+        let (started_tx, started_rx) = oneshot::channel();
+        let (shutdown_tx, shutdown_rx) = oneshot::channel();
+        let (finish_tx, finish_rx) = oneshot::channel();
+        manager
+            .start("controlled", move |shutdown| async move {
+                let _ = started_tx.send(());
+                let _ = shutdown.await;
+                let _ = shutdown_tx.send(());
+                let _ = finish_rx.await;
+            })
+            .expect("start worker");
+        started_rx.await.expect("worker has started");
+
+        {
+            let stop = manager.stop("controlled");
+            tokio::pin!(stop);
+            tokio::select! {
+                result = &mut stop => panic!("worker unexpectedly stopped: {result:?}"),
+                _ = shutdown_rx => {}
+            }
+        }
+
+        assert!(
+            manager.workers.contains_key("controlled"),
+            "cancelling stop must not detach the worker",
+        );
+        finish_tx.send(()).expect("release worker");
+        manager.stop("controlled").await.expect("stop can be retried");
+        assert!(!manager.workers.contains_key("controlled"));
     }
 
     #[tokio::test]
