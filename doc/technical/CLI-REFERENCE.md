@@ -44,7 +44,7 @@ amethysctl games verify --json
 ```
 
 - `scan` recherche les installations prises en charge en lecture seule ; il ne les importe pas.
-- `import-all --dry-run` compare les installations détectées à la bibliothèque sans rien importer ; la variante `--json` fournit un plan versionné avec le statut de chaque jeu et l'état de complétude du scan.
+- `import-all --dry-run` compare les installations détectées à la bibliothèque sans rien importer ; la variante `--json` fournit un plan versionné avec le statut de chaque jeu (`already_imported`, `duplicate_in_scan` ou `ready_to_import`), les compteurs correspondants et l'état de complétude du scan.
 - `import-all` sans `--dry-run` conserve son comportement : les jeux détectés non encore enregistrés sont importés explicitement.
 - `verify` vérifie les chemins enregistrés et les exécutables sans modifier les installations.
 - Les rapports JSON de scan et de vérification possèdent leur propre numéro de schéma et déclarent `read_only: true`.
