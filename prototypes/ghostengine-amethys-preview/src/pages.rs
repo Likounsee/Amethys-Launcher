@@ -1166,25 +1166,40 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
         }
     }
     if install_locations.len() > 1 {
-        let row_h = 58;
+        // Two action rows keep long installation paths readable even in the
+        // narrowest supported window, without hiding primary-location control.
+        let row_h = 82;
         let h = 58 + install_locations.len() as i32 * row_h + 8;
         panel(p, lx, ly, main_w, h, 18);
         p.text(lx + 24, ly + 18, 24, "Choisir l'installation à lancer", 16.0, W::Semi, TXT);
         for (index, path) in install_locations.iter().enumerate() {
             let row_y = ly + 54 + index as i32 * row_h;
-            p.text_fit(lx + 24, row_y, 24, path, 12.5, W::Med, SOFT, main_w - 190);
+            p.text_fit(lx + 24, row_y, 24, path, 12.5, W::Med, SOFT, main_w - 48);
             let selected = view.selected_install_path == Some(path.as_str());
             button(
                 p,
-                lx + main_w - 24 - 126,
-                row_y - 2,
-                Some(126),
+                lx + 24,
+                row_y + 30,
+                Some(112),
                 if selected { "Sélectionnée" } else { "Utiliser" },
                 if selected { Some(Icon::Check) } else { Some(Icon::Folder) },
                 if selected { Btn::Primary } else { Btn::Secondary },
                 PANEL,
                 if selected { None } else { Some(Action::SelectInstallLocation(index)) },
             );
+            if index > 0 {
+                button(
+                    p,
+                    lx + 144,
+                    row_y + 30,
+                    Some(154),
+                    "Définir principale",
+                    Some(Icon::Check),
+                    Btn::Ghost,
+                    PANEL,
+                    Some(Action::SetPrimaryInstallLocation(index)),
+                );
+            }
         }
         ly += h + GAP;
     }

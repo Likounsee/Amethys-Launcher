@@ -527,6 +527,20 @@ fn send_core_command(
     })
 }
 
+/// Promotes a registered secondary installation to the primary launch location.
+pub fn set_primary_game_location(id: &str, path: &str) -> Result<IpcGameEntry, String> {
+    match send_core_command(
+        IpcCommand::SetPrimaryGameLocation {
+            id: id.to_owned(),
+            path: path.to_owned(),
+        },
+        std::time::Duration::from_secs(30),
+    )? {
+        IpcResponsePayload::GameAdded { game } => Ok(*game),
+        other => Err(format!("Réponse IPC inattendue : {other:?}")),
+    }
+}
+
 /// Downloads and verifies the public master-catalogue index through Core.
 pub fn sync_master_catalog() -> Result<(String, u64), String> {
     match send_core_command(

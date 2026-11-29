@@ -41,6 +41,7 @@ enum CoreMutationTask {
     ImportMany(Vec<amethys_discovery::DetectedGame>),
     Remove { id: String },
     SetExecutable { id: String, executable: String },
+    SetPrimaryLocation { id: String, path: String },
 }
 
 enum StoreTaskResult {
@@ -63,6 +64,11 @@ enum CoreMutationResult {
     Removed(Result<bool, String>),
     ExecutableUpdated {
         id: String,
+        result: Result<IpcGameEntry, String>,
+    },
+    PrimaryLocationUpdated {
+        id: String,
+        path: String,
         result: Result<IpcGameEntry, String>,
     },
 }
@@ -556,6 +562,25 @@ fn known_install_locations(game: &IpcGameEntry) -> Vec<String> {
 fn install_choice_file(root: &std::path::Path, game_id: &str) -> std::path::PathBuf {
     let encoded = game_id.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     root.join(format!("launch-install-{encoded}.choice"))
+}
+
+/// Chooses a still-registered installation after a primary-location change.
+fn selected_install_after_primary_update(
+    game: &IpcGameEntry,
+    preferred_path: Option<&str>,
+    previous_path: Option<&str>,
+) -> String {
+    let locations = known_install_locations(game);
+    [preferred_path, previous_path]
+        .into_iter()
+        .flatten()
+        .find(|candidate| {
+            locations
+                .iter()
+                .any(|known| status::same_install_path(known, candidate))
+        })
+        .map(str::to_owned)
+        .unwrap_or_else(|| game.install_path.clone())
 }
 
 fn load_install_choice(root: &std::path::Path, game: &IpcGameEntry) -> String {
@@ -1298,6 +1323,13 @@ impl App {
                         result: crate::core_client::set_game_executable(&id, &executable),
                     }
                 }
+                CoreMutationTask::SetPrimaryLocation { id, path } => {
+                    CoreMutationResult::PrimaryLocationUpdated {
+                        id: id.clone(),
+                        path: path.clone(),
+                        result: crate::core_client::set_primary_game_location(&id, &path),
+                    }
+                }
             };
             let _ = sender.send(result);
         });
@@ -1400,6 +1432,44 @@ impl App {
                 Err(error) => {
                     self.pending_remove = None;
                     self.notify(ToastKind::Error, format!("Impossible de retirer le jeu : {error}"));
+                }
+            },
+            CoreMutationResult::PrimaryLocationUpdated { id, path, result } => match result {
+                Ok(updated) => {
+                    let previous_path = self.selected_install_locations.get(&id).map(String::as_str);
+                    let selected = selected_install_after_primary_update(
+                        &updated,
+                        Some(&path),
+                        previous_path,
+                    );
+                    if let Some(index) = self.games.iter().position(|game| game.id == id) {
+                        self.games[index] = updated.clone();
+                        self.statuses[index] =
+                            status::status_for_installation(&updated, &selected);
+                    }
+                    self.selected_install_locations.insert(id.clone(), selected.clone());
+                    let preference_error = self.media_store.and_then(|store| {
+                        save_install_choice(store.root(), &id, &selected).err()
+                    });
+                    if let Some(error) = preference_error {
+                        self.notify(
+                            ToastKind::Info,
+                            format!(
+                                "Installation principale mise à jour, mais le choix de lancement n'a pas pu être mémorisé : {error}"
+                            ),
+                        );
+                    } else {
+                        self.notify(
+                            ToastKind::Success,
+                            format!("{} utilise maintenant cette installation comme emplacement principal.", updated.name),
+                        );
+                    }
+                }
+                Err(error) => {
+                    self.notify(
+                        ToastKind::Error,
+                        format!("Impossible de définir cette installation comme principale : {error}"),
+                    );
                 }
             },
             CoreMutationResult::ExecutableUpdated { id, result } => match result {
@@ -2158,6 +2228,38 @@ impl App {
             }
             Action::RefreshLibrary => {
                 self.start_library_refresh();
+            }
+            Action::SetPrimaryInstallLocation(location_index) => {
+                if self.mutation_in_progress {
+                    self.notify(ToastKind::Info, "Attendez la fin de l'opération Core en cours.");
+                    self.render(false);
+                    return;
+                }
+                let Some(game_index) = self.selected_game else {
+                    self.notify(ToastKind::Error, "Aucun jeu n'est sélectionné.");
+                    self.render(false);
+                    return;
+                };
+                let Some(game) = self.games.get(game_index).cloned() else {
+                    self.notify(ToastKind::Error, "Ce jeu n'existe plus dans la bibliothèque chargée.");
+                    self.render(false);
+                    return;
+                };
+                let locations = known_install_locations(&game);
+                let Some(path) = locations.get(location_index).cloned() else {
+                    self.notify(ToastKind::Error, "Cette installation n'est plus disponible.");
+                    self.render(false);
+                    return;
+                };
+                if status::same_install_path(&game.install_path, &path) {
+                    self.notify(ToastKind::Info, "Cette installation est déjà l'emplacement principal.");
+                    self.render(false);
+                    return;
+                }
+                self.start_core_mutation(CoreMutationTask::SetPrimaryLocation {
+                    id: game.id,
+                    path,
+                });
             }
             Action::SelectInstallLocation(location_index) => {
                 let Some(game_index) = self.selected_game else {
@@ -3248,6 +3350,52 @@ mod tests {
         assert_eq!(
             selected_game_index_after_refresh(&previous, Some(99), &refreshed),
             None,
+        );
+    }
+
+    #[test]
+    fn primary_location_update_preserves_only_registered_installation_choices() {
+        let game = IpcGameEntry {
+            id: "primary-update".to_owned(),
+            name: "Example".to_owned(),
+            platform: "Manual".to_owned(),
+            platform_id: None,
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: "/games/new-primary".to_owned(),
+            install_locations: vec![
+                "/games/old-primary".to_owned(),
+                "/games/secondary".to_owned(),
+            ],
+            executable: None,
+        };
+
+        assert_eq!(
+            selected_install_after_primary_update(
+                &game,
+                Some("/games/secondary"),
+                Some("/games/old-primary"),
+            ),
+            "/games/secondary",
+            "the explicitly promoted path takes priority",
+        );
+        assert_eq!(
+            selected_install_after_primary_update(
+                &game,
+                None,
+                Some("/games/old-primary"),
+            ),
+            "/games/old-primary",
+            "an existing selected copy remains selected after a different promotion",
+        );
+        assert_eq!(
+            selected_install_after_primary_update(
+                &game,
+                None,
+                Some("/games/removed"),
+            ),
+            "/games/new-primary",
+            "a stale selection falls back to the new primary path",
         );
     }
 

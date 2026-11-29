@@ -77,6 +77,7 @@ pub enum Action {
     LaunchGame(usize),
     OpenGameFolder(usize),
     SelectInstallLocation(usize),
+    SetPrimaryInstallLocation(usize),
     RemoveGame(usize),
     ConfirmRemoveGame,
     CancelRemoveGame,
