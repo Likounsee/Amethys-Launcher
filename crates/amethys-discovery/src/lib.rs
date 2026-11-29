@@ -494,20 +494,42 @@ pub fn parse_app_manifest(contents: &str) -> Option<(String, String, String)> {
 
 /// Scans known Steam library folders without starting Steam or modifying any files.
 pub fn scan_steam_libraries(libraries: &[PathBuf]) -> Vec<DetectedGame> {
+    scan_steam_libraries_with_report(libraries).games
+}
+
+/// Scans Steam manifests once and returns both accepted games and source health.
+///
+/// Keeping discovery and reporting in the same pass avoids reading every
+/// manifest twice and prevents the report from describing a different
+/// filesystem snapshot than the games returned to the library.
+fn scan_steam_libraries_with_report(libraries: &[PathBuf]) -> DiscoverySourceScan {
     let mut games = Vec::new();
     let mut seen = BTreeSet::new();
-    // Configuration and filesystem enumeration order can vary. Sort both so
-    // duplicate AppIDs resolve consistently across scans and platforms.
+    let mut issues = 0usize;
+    let mut readable_directories = 0usize;
     let mut libraries = libraries.to_vec();
     libraries.sort_by(|left, right| left.as_os_str().cmp(right.as_os_str()));
 
     for library in &libraries {
         let manifests = library.join("steamapps");
         let entries = match fs::read_dir(&manifests) {
-            Ok(entries) => entries,
-            Err(_) => continue,
+            Ok(entries) => {
+                readable_directories += 1;
+                entries
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                issues += 1;
+                continue;
+            }
         };
-        let mut entries: Vec<_> = entries.flatten().collect();
+        let mut entries = Vec::new();
+        for entry in entries {
+            match entry {
+                Ok(entry) => entries.push(entry),
+                Err(_) => issues += 1,
+            }
+        }
         entries.sort_by_key(|entry| entry.file_name());
 
         for entry in entries {
@@ -520,9 +542,11 @@ pub fn scan_steam_libraries(libraries: &[PathBuf]) -> Vec<DetectedGame> {
             }
 
             let Some(contents) = read_bounded_text(&path) else {
+                issues += 1;
                 continue;
             };
             let Some((app_id, name, install_dir)) = parse_app_manifest(&contents) else {
+                issues += 1;
                 continue;
             };
             // Steam's manifest filename and embedded AppID must agree. A stale,
@@ -531,20 +555,21 @@ pub fn scan_steam_libraries(libraries: &[PathBuf]) -> Vec<DetectedGame> {
             let filename_app_id = filename
                 .strip_prefix("appmanifest_")
                 .and_then(|value| value.strip_suffix(".acf"));
-            // Steam AppIDs are decimal identifiers. Reject arbitrary filenames
-            // that merely happen to repeat a non-numeric value in the payload.
             if filename_app_id
                 .and_then(|value| value.parse::<u32>().ok())
                 .is_none()
                 || filename_app_id != Some(app_id.as_str())
             {
+                issues += 1;
                 continue;
             }
+
             let install_path = manifests.join("common").join(install_dir);
-            if install_path.is_dir()
-                && !is_steam_runtime_component(&app_id, &name)
-                && seen.insert(app_id.clone())
-            {
+            if !install_path.is_dir() {
+                issues += 1;
+                continue;
+            }
+            if !is_steam_runtime_component(&app_id, &name) && seen.insert(app_id.clone()) {
                 games.push(DetectedGame {
                     platform_id: Some(app_id),
                     name,
@@ -562,73 +587,6 @@ pub fn scan_steam_libraries(libraries: &[PathBuf]) -> Vec<DetectedGame> {
             game.platform_id.clone(),
         )
     });
-    games
-}
-
-/// Scans Steam libraries and reports unreadable or malformed app manifests.
-fn scan_steam_with_report(libraries: &[PathBuf]) -> DiscoverySourceScan {
-    let games = scan_steam_libraries(libraries);
-    let mut issues = 0usize;
-    let mut readable_directories = 0usize;
-
-    for library in libraries {
-        let manifests = library.join("steamapps");
-        let entries = match fs::read_dir(&manifests) {
-            Ok(entries) => {
-                readable_directories += 1;
-                entries
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                continue;
-            }
-            Err(_) => {
-                issues += 1;
-                continue;
-            }
-        };
-
-        for entry in entries {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(_) => {
-                    issues += 1;
-                    continue;
-                }
-            };
-            let path = entry.path();
-            let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            if !filename.starts_with("appmanifest_") || !filename.ends_with(".acf") {
-                continue;
-            }
-
-            let Some(contents) = read_bounded_text(&path) else {
-                issues += 1;
-                continue;
-            };
-            let Some((app_id, _name, install_dir)) = parse_app_manifest(&contents) else {
-                issues += 1;
-                continue;
-            };
-            let filename_app_id = filename
-                .strip_prefix("appmanifest_")
-                .and_then(|value| value.strip_suffix(".acf"));
-            if filename_app_id
-                .and_then(|value| value.parse::<u32>().ok())
-                .is_none()
-                || filename_app_id != Some(app_id.as_str())
-            {
-                issues += 1;
-                continue;
-            }
-            let install_path = manifests.join("common").join(install_dir);
-            if !install_path.is_dir() {
-                issues += 1;
-            }
-        }
-    }
-
     let status = if issues > 0 {
         "degraded"
     } else if readable_directories == 0 {
@@ -641,6 +599,11 @@ fn scan_steam_with_report(libraries: &[PathBuf]) -> DiscoverySourceScan {
         status,
         issues,
     }
+}
+
+/// Scans Steam manifests and reports unreadable or malformed entries.
+fn scan_steam_with_report(libraries: &[PathBuf]) -> DiscoverySourceScan {
+    scan_steam_libraries_with_report(libraries)
 }
 
 fn is_steam_runtime_component(app_id: &str, name: &str) -> bool {
