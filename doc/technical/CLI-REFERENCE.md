@@ -62,9 +62,12 @@ amethysctl catalog search expedition 33 --limit 100
 amethysctl catalog search --json --limit 100 expedition 33
 amethysctl catalog search --json expedition 33
 amethysctl catalog search expedition 33 --json
+amethysctl catalog search action --genre Action
+amethysctl catalog search expedition 33 --genre "Action RPG" --sort name --limit 25 --json
+amethysctl catalog search elden ring --sort relevance
 ```
 
-La recherche accepte une limite facultative de 1 à 500 résultats (50 par défaut) via `--limit N`, positionnable avant ou après les termes et `--json`. La recherche catalogue utilise le dernier index synchronisé et fonctionne hors ligne. Une première synchronisation nécessite une connexion HTTPS et un catalogue distant compatible. Le résultat JSON contient `schema_version`, `read_only`, `query`, `total_results` et `games`, avec les identifiants Amethys, titres, slugs, genres et références de jaquette disponibles.
+La recherche accepte une limite facultative de 1 à 500 résultats (50 par défaut) via `--limit N`, un filtre de genre exact insensible à la casse via `--genre <genre>`, et un tri `--sort relevance|name` (pertinence par défaut). Les options peuvent être combinées et placées après les termes. Lorsque le filtre ou le tri alphabétique est utilisé, le CLI récupère au plus 500 résultats classés par le Core avant d'appliquer le filtre localement ; le résultat est donc borné à cette fenêtre. La recherche catalogue utilise le dernier index synchronisé et fonctionne hors ligne. Une première synchronisation nécessite une connexion HTTPS et un catalogue distant compatible. Le résultat JSON contient `schema_version`, `read_only`, `query`, `genre_filter`, `sort`, `total_results` et `games`, avec les identifiants Amethys, titres, slugs, genres et références de jaquette disponibles.
 
 ### Lire une fiche et consulter les promotions
 
