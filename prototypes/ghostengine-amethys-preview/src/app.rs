@@ -162,6 +162,40 @@ fn has_recommendation_profile_for_games(games: &[IpcGameEntry]) -> bool {
     !owned_ids.is_empty() || !owned_names.is_empty()
 }
 
+fn normalize_recommendation_title(value: &str) -> String {
+    let mut normalized = String::with_capacity(value.len());
+    for character in value.chars().flat_map(char::to_lowercase) {
+        match character {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => normalized.push('a'),
+            'ç' | 'ć' | 'č' | 'ĉ' => normalized.push('c'),
+            'ď' | 'đ' => normalized.push('d'),
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => normalized.push('e'),
+            'ĝ' | 'ğ' | 'ġ' | 'ģ' => normalized.push('g'),
+            'ĥ' => normalized.push('h'),
+            'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'į' => normalized.push('i'),
+            'ĵ' => normalized.push('j'),
+            'ķ' => normalized.push('k'),
+            'ĺ' | 'ļ' | 'ľ' | 'ł' => normalized.push('l'),
+            'ñ' | 'ń' | 'ň' | 'ņ' => normalized.push('n'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => normalized.push('o'),
+            'ŕ' | 'ř' | 'ŗ' => normalized.push('r'),
+            'ś' | 'š' | 'ş' | 'ŝ' => normalized.push('s'),
+            'ť' | 'ţ' | 'ŧ' => normalized.push('t'),
+            'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ů' | 'ű' | 'ų' => normalized.push('u'),
+            'ŵ' => normalized.push('w'),
+            'ý' | 'ÿ' | 'ŷ' => normalized.push('y'),
+            'ź' | 'ż' | 'ž' => normalized.push('z'),
+            'æ' => normalized.push_str("ae"),
+            'œ' => normalized.push_str("oe"),
+            'ß' => normalized.push_str("ss"),
+            '\u{0300}'..='\u{036f}' => {}
+            character if character.is_alphanumeric() => normalized.push(character),
+            _ => {}
+        }
+    }
+    normalized
+}
+
 fn recommendation_profile_for_games(
     games: &[IpcGameEntry],
 ) -> (Vec<String>, Vec<u64>, Vec<String>) {
@@ -181,23 +215,12 @@ fn recommendation_profile_for_games(
                 .and_then(|value| value.parse::<u64>().ok())
                 .is_some_and(|id| id != 0)
         })
-        .map(|game| {
-            game.name
-                .chars()
-                .filter(|character| character.is_alphanumeric())
-                .flat_map(char::to_lowercase)
-                .collect::<String>()
-        })
+        .map(|game| normalize_recommendation_title(&game.name))
         .filter(|name| !name.is_empty())
         .collect::<std::collections::HashSet<_>>();
 
     for game in games {
-        let normalized_name = game
-            .name
-            .chars()
-            .filter(|character| character.is_alphanumeric())
-            .flat_map(char::to_lowercase)
-            .collect::<String>();
+        let normalized_name = normalize_recommendation_title(&game.name);
         let catalogue_id = game
             .catalogue_game_id
             .as_deref()
@@ -3631,6 +3654,30 @@ mod tests {
             vec!["Legacy Game"]
         );
         assert!(genres.is_empty(), "catalogue client owns genre weighting to avoid duplicate local/catalogue signals");
+    }
+
+    #[test]
+    fn recommendation_profile_deduplicates_titles_with_or_without_latin_diacritics() {
+        let make_game = |id: &str, name: &str| IpcGameEntry {
+            id: format!("local-{id}"),
+            name: name.to_owned(),
+            platform: "manual".to_owned(),
+            platform_id: None,
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: format!("/games/{id}"),
+            install_locations: Vec::new(),
+            executable: None,
+        };
+        let games = vec![
+            make_game("accented", "L'Été en Provence"),
+            make_game("plain", "L'Ete en Provence"),
+            make_game("ligature", "Cœur d'Acier"),
+            make_game("expanded", "Coeur d'Acier"),
+        ];
+        let (_, ids, names) = recommendation_profile_for_games(&games);
+        assert!(ids.is_empty());
+        assert_eq!(names, vec!["L'Été en Provence", "Cœur d'Acier"]);
     }
 
     #[test]
