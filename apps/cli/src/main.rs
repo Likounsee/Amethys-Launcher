@@ -624,7 +624,9 @@ fn parse_catalog_search_arguments(
             }
             "--sort" => {
                 if sort_seen || index + 1 >= arguments.len() {
-                    return Err("L'option --sort nécessite name ou relevance et ne peut être répétée.");
+                    return Err(
+                        "L'option --sort nécessite name ou relevance et ne peut être répétée.",
+                    );
                 }
                 sort_seen = true;
                 index += 1;
@@ -648,7 +650,13 @@ fn parse_catalog_search_arguments(
             "Indique un terme : amethysctl catalog search <terme> [--genre <genre>] [--sort name|relevance] [--limit 1..500] [--json].",
         );
     }
-    Ok(Some((query.trim().to_owned(), limit, json, genre, sort_by_name)))
+    Ok(Some((
+        query.trim().to_owned(),
+        limit,
+        json,
+        genre,
+        sort_by_name,
+    )))
 }
 
 fn build_catalog_search_report(
@@ -730,7 +738,9 @@ async fn search_catalog(
                 let filter_description = genre
                     .map(|value| format!(" dans le genre « {value} »"))
                     .unwrap_or_default();
-                println!("Aucun résultat dans le catalogue mondial{filter_description} pour « {query} ».");
+                println!(
+                    "Aucun résultat dans le catalogue mondial{filter_description} pour « {query} »."
+                );
             } else {
                 println!("Résultats du catalogue mondial pour « {query} » :");
                 for game in games {
@@ -2332,19 +2342,63 @@ mod tests {
         ];
         assert_eq!(
             parse_catalog_search_arguments(&arguments),
-            Ok(Some(("clair".into(), 25, true, Some("Action RPG".into()), true)))
+            Ok(Some((
+                "clair".into(),
+                25,
+                true,
+                Some("Action RPG".into()),
+                true
+            )))
         );
     }
 
     #[test]
     fn catalog_search_arguments_reject_invalid_genres_and_sort_options() {
         for arguments in [
-            vec!["catalog".into(), "search".into(), "game".into(), "--genre".into()],
-            vec!["catalog".into(), "search".into(), "game".into(), "--genre".into(), "".into()],
-            vec!["catalog".into(), "search".into(), "game".into(), "--genre".into(), "Action".into(), "--genre".into(), "RPG".into()],
-            vec!["catalog".into(), "search".into(), "game".into(), "--sort".into()],
-            vec!["catalog".into(), "search".into(), "game".into(), "--sort".into(), "price".into()],
-            vec!["catalog".into(), "search".into(), "game".into(), "--sort".into(), "name".into(), "--sort".into(), "relevance".into()],
+            vec![
+                "catalog".into(),
+                "search".into(),
+                "game".into(),
+                "--genre".into(),
+            ],
+            vec![
+                "catalog".into(),
+                "search".into(),
+                "game".into(),
+                "--genre".into(),
+                "".into(),
+            ],
+            vec![
+                "catalog".into(),
+                "search".into(),
+                "game".into(),
+                "--genre".into(),
+                "Action".into(),
+                "--genre".into(),
+                "RPG".into(),
+            ],
+            vec![
+                "catalog".into(),
+                "search".into(),
+                "game".into(),
+                "--sort".into(),
+            ],
+            vec![
+                "catalog".into(),
+                "search".into(),
+                "game".into(),
+                "--sort".into(),
+                "price".into(),
+            ],
+            vec![
+                "catalog".into(),
+                "search".into(),
+                "game".into(),
+                "--sort".into(),
+                "name".into(),
+                "--sort".into(),
+                "relevance".into(),
+            ],
         ] {
             assert!(
                 parse_catalog_search_arguments(&arguments).is_err(),
@@ -2355,16 +2409,14 @@ mod tests {
 
     #[test]
     fn catalog_search_filter_matches_genres_case_insensitively_and_sorts_stably() {
-        let game = |amethys_id, name: &str, genres: &[&str]| {
-            amethys_ipc::IpcCatalogSearchEntry {
-                amethys_id,
-                name: name.into(),
-                slug: None,
-                genres: genres.iter().map(|genre| (*genre).into()).collect(),
-                cover_url: None,
-                cover_cache_path: None,
-                promotions: Vec::new(),
-            }
+        let game = |amethys_id, name: &str, genres: &[&str]| amethys_ipc::IpcCatalogSearchEntry {
+            amethys_id,
+            name: name.into(),
+            slug: None,
+            genres: genres.iter().map(|genre| (*genre).into()).collect(),
+            cover_url: None,
+            cover_cache_path: None,
+            promotions: Vec::new(),
         };
         let results = filter_catalog_search_results(
             vec![
@@ -2491,7 +2543,12 @@ mod tests {
             promotions: Vec::new(),
         };
 
-        let report = build_catalog_search_report(std::slice::from_ref(&game), "clair obscur", Some("Action"), true);
+        let report = build_catalog_search_report(
+            std::slice::from_ref(&game),
+            "clair obscur",
+            Some("Action"),
+            true,
+        );
         assert_eq!(report["schema_version"], 1);
         assert_eq!(report["read_only"], true);
         assert_eq!(report["query"], "clair obscur");
