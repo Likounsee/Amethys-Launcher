@@ -435,12 +435,12 @@ where
         } => {
             let response =
                 match search_master_catalog(query, *limit, genre.as_deref(), *sort_by_name).await {
-                Ok(payload) => IpcResponse::success(request.request_id, payload),
-                Err(message) => IpcResponse::failure(
-                    request.request_id,
-                    IpcRemoteError::new("AM-CATALOG-0002", message),
-                ),
-            };
+                    Ok(payload) => IpcResponse::success(request.request_id, payload),
+                    Err(message) => IpcResponse::failure(
+                        request.request_id,
+                        IpcRemoteError::new("AM-CATALOG-0002", message),
+                    ),
+                };
             write_message(stream, &response).await?;
             return Ok(());
         }
