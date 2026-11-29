@@ -1140,11 +1140,21 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
     }
 }
 
+fn remove_invalid_cache_file(path: &Path) -> RemoteCatalogResult<()> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        // Another refresh may already have removed the same invalid entry.
+        // Treat that race as successful cleanup and continue with a fresh fetch.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(RemoteCatalogError::Cache(error.to_string())),
+    }
+}
+
 fn load_cached_cover(path: &Path, max_bytes: usize) -> RemoteCatalogResult<Option<Vec<u8>>> {
     let bytes = match read_bounded_cache(path, max_bytes, "cached cover") {
         Ok(bytes) => bytes,
         Err(RemoteCatalogError::InvalidData(_)) => {
-            fs::remove_file(path).map_err(|error| RemoteCatalogError::Cache(error.to_string()))?;
+            remove_invalid_cache_file(path)?;
             return Ok(None);
         }
         Err(error) => return Err(error),
@@ -1153,7 +1163,7 @@ fn load_cached_cover(path: &Path, max_bytes: usize) -> RemoteCatalogResult<Optio
     if image_extension(&bytes).is_some() {
         Ok(Some(bytes))
     } else {
-        fs::remove_file(path).map_err(|error| RemoteCatalogError::Cache(error.to_string()))?;
+        remove_invalid_cache_file(path)?;
         Ok(None)
     }
 }
@@ -1207,7 +1217,7 @@ fn load_cached_detail_shard(
             Ok(Some(records))
         }
         _ => {
-            fs::remove_file(path).map_err(|error| RemoteCatalogError::Cache(error.to_string()))?;
+            remove_invalid_cache_file(path)?;
             Ok(None)
         }
     }
@@ -2080,6 +2090,14 @@ mod tests {
             original,
             cover_cache_stem(42, "https://images.igdb.com/cover/original.jpg")
         );
+    }
+
+    #[test]
+    fn invalid_cache_cleanup_tolerates_a_file_removed_by_another_refresh() {
+        let directory = tempfile::tempdir().unwrap();
+        let missing = directory.path().join("already-removed.cache");
+
+        assert!(remove_invalid_cache_file(&missing).is_ok());
     }
 
     #[test]
