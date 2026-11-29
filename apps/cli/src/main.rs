@@ -566,7 +566,11 @@ fn build_catalog_game_detail_text(game: &amethys_ipc::IpcCatalogGameDetail) -> S
     if !game.genres.is_empty() {
         let _ = writeln!(output, "Genres : {}", game.genres.join(", "));
     }
-    if let Some(summary) = game.summary.as_deref().filter(|value| !value.trim().is_empty()) {
+    if let Some(summary) = game
+        .summary
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+    {
         let _ = writeln!(output, "\nRésumé :\n{summary}");
     }
     if !game.source_ids.is_empty() {
@@ -595,14 +599,8 @@ fn build_catalog_game_detail_text(game: &amethys_ipc::IpcCatalogGameDetail) -> S
     if !game.promotions.is_empty() {
         output.push_str("\nPromotions officielles vérifiées :\n");
         for promotion in &game.promotions {
-            let current = format_catalog_price(
-                promotion.current_price_minor,
-                &promotion.currency,
-            );
-            let regular = format_catalog_price(
-                promotion.regular_price_minor,
-                &promotion.currency,
-            );
+            let current = format_catalog_price(promotion.current_price_minor, &promotion.currency);
+            let regular = format_catalog_price(promotion.regular_price_minor, &promotion.currency);
             let _ = writeln!(
                 output,
                 "- {} : {} au lieu de {} — valable jusqu'au {} (vérifié le {})\n  {}",
@@ -2086,9 +2084,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
 mod tests {
     use super::{
         PathCheck, build_catalog_game_detail_report, build_catalog_game_detail_text,
-        build_catalog_promotions_report, build_catalog_search_report,
-        build_games_list_report, build_games_search_report, filter_catalog_search_results,
-        format_catalog_price, inspect_path, parse_arguments, parse_catalog_promotions_arguments,
+        build_catalog_promotions_report, build_catalog_search_report, build_games_list_report,
+        build_games_search_report, filter_catalog_search_results, format_catalog_price,
+        inspect_path, parse_arguments, parse_catalog_promotions_arguments,
         parse_catalog_search_arguments, parse_catalog_show_arguments, parse_command,
         parse_import_all_arguments, resolve_launch_executable, same_install_location, status_label,
     };
