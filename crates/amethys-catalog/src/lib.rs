@@ -893,6 +893,15 @@ impl CatalogRepository {
                 OR instr(lower(csg.genres_json), lower(?1)) > 0
                 OR instr(lower(csg.catalogue_game_id), lower(?1)) > 0
                 OR instr(CAST(master.amethys_id AS TEXT), ?1) > 0
+                OR EXISTS (
+                    SELECT 1
+                    FROM catalog_offers AS offer
+                    WHERE offer.catalogue_game_id = csg.catalogue_game_id
+                        AND (
+                            instr(lower(offer.provider_id), lower(?1)) > 0
+                            OR instr(lower(offer.external_id), lower(?1)) > 0
+                        )
+                )
              ORDER BY csg.title COLLATE NOCASE, csg.source_id
              LIMIT ?2",
             )
@@ -1267,6 +1276,8 @@ mod tests {
             "test fixture",
             "amethys-game-10001",
             "10001",
+            "external-link",
+            "official-page",
         ] {
             assert_eq!(
                 CatalogRepository::search_games(&database, query, 10)
