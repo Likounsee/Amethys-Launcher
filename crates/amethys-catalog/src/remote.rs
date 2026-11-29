@@ -1013,11 +1013,8 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             .ok_or_else(|| {
                 RemoteCatalogError::InvalidData(format!("no shard for Amethys ID {amethys_id}"))
             })?;
-        let cache_path = detail_shard_cache_path(
-            &self.cache_dir,
-            bucket,
-            &descriptor.compressed_sha256,
-        );
+        let cache_path =
+            detail_shard_cache_path(&self.cache_dir, bucket, &descriptor.compressed_sha256);
         let cached_records = load_cached_detail_shard(
             &cache_path,
             bucket,
@@ -2050,7 +2047,11 @@ mod tests {
         let mut checked_before_start = promotion.clone();
         checked_before_start.valid_from = "2026-11-28T11:30:00Z".into();
         checked_before_start.checked_at = "2026-11-28T11:00:00Z".into();
-        assert!(!promotion_is_current(&checked_before_start, now, fresh_after));
+        assert!(!promotion_is_current(
+            &checked_before_start,
+            now,
+            fresh_after
+        ));
 
         let mut expired = promotion.clone();
         expired.valid_until = now.to_owned();
@@ -2914,7 +2915,9 @@ mod tests {
 
         let error = client.load_cached_index().unwrap_err();
         assert!(
-            error.to_string().contains("generation referenced by the manifest is missing")
+            error
+                .to_string()
+                .contains("generation referenced by the manifest is missing")
         );
     }
 
@@ -3361,7 +3364,10 @@ mod tests {
             .recommend_cached(&entries, &[], &[], &["Pokemon Ecarlate".into()], 10)
             .unwrap();
         assert_eq!(
-            results.iter().map(|game| game.amethys_id).collect::<Vec<_>>(),
+            results
+                .iter()
+                .map(|game| game.amethys_id)
+                .collect::<Vec<_>>(),
             vec![21],
         );
     }
