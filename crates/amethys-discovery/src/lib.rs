@@ -512,7 +512,7 @@ fn scan_steam_libraries_with_report(libraries: &[PathBuf]) -> DiscoverySourceSca
 
     for library in &libraries {
         let manifests = library.join("steamapps");
-        let entries = match fs::read_dir(&manifests) {
+        let directory_entries = match fs::read_dir(&manifests) {
             Ok(entries) => {
                 readable_directories += 1;
                 entries
@@ -524,7 +524,7 @@ fn scan_steam_libraries_with_report(libraries: &[PathBuf]) -> DiscoverySourceSca
             }
         };
         let mut entries = Vec::new();
-        for entry in entries {
+        for entry in directory_entries {
             match entry {
                 Ok(entry) => entries.push(entry),
                 Err(_) => issues += 1,
