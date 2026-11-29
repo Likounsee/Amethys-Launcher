@@ -38,6 +38,17 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
 
+      - name: Regenerate the desktop preview lockfile for extraction
+        run: cargo update --workspace --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml
+
+      - name: Upload regenerated desktop preview lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: amethys-preview-lockfile
+          path: prototypes/ghostengine-amethys-preview/Cargo.lock
+          if-no-files-found: error
+          retention-days: 2
+
       - name: Verify formatting
         run: cargo fmt --all -- --check
 
