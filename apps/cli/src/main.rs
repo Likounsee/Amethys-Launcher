@@ -1704,11 +1704,16 @@ async fn verify_saved_games(json_output: bool) -> Result<(), Box<dyn Error>> {
             }
         }
         println!(
-            "Vérification terminée : {healthy}/{total} jeu(x) cohérent(s),              {available}/{total} jeu(x) avec un dossier disponible, {issues} anomalie(s).              {} installation(s) disponible(s) sur {} ; {} copie(s) manquante(s).              Aucun fichier n'a été modifié.",
+            "Vérification terminée : {healthy}/{total} jeu(x) cohérent(s), {issues} anomalie(s)."
+        );
+        println!("  {available}/{total} jeu(x) avec au moins une installation disponible.");
+        println!(
+            "  {} installation(s) disponible(s) sur {} ; {} copie(s) manquante(s).",
             report["available_installations"].as_u64().unwrap_or(0),
             report["total_installations"].as_u64().unwrap_or(0),
             missing_installations
         );
+        println!("  Aucun fichier n'a été modifié.");
     }
 
     if missing > 0 || issues > 0 || missing_installations > 0 {
