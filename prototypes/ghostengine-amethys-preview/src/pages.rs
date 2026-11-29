@@ -476,7 +476,9 @@ fn library_status_filter_matches(status: Option<&GameStatus>, filter: usize) -> 
         2 => status.is_some_and(|status| status.kind == StatusKind::NeedsExecutable),
         3 => status.is_some_and(|status| status.kind == StatusKind::InvalidExecutable),
         4 => status.is_some_and(|status| status.kind == StatusKind::FolderMissing),
-        _ => true,
+        // Invalid persisted or IPC filter values must never broaden the library
+        // view unexpectedly; valid values are the explicit 0..=4 cases above.
+        _ => false,
     }
 }
 
@@ -2629,6 +2631,13 @@ mod tests {
             store_status_label(false, false, Some("v3"), Some(100)),
             "Découvrez des jeux PC · Catalogue v3 · 100 jeux",
         );
+    }
+
+    #[test]
+    fn invalid_library_status_filters_fail_closed() {
+        assert!(library_status_filter_matches(None, 0));
+        assert!(!library_status_filter_matches(None, 5));
+        assert!(!library_status_filter_matches(None, usize::MAX));
     }
 
     #[test]

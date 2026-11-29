@@ -814,12 +814,30 @@ fn partition_bulk_import_results(
     (imported, failed)
 }
 
+/// Keeps one piece of bulk-import feedback compact and safe for a desktop toast.
+fn bounded_toast_detail(value: &str, max_chars: usize) -> String {
+    let compact = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut characters = compact.chars();
+    let mut bounded = characters.by_ref().take(max_chars).collect::<String>();
+    if characters.next().is_some() {
+        bounded.push('…');
+    }
+    bounded
+}
+
 /// Keeps bulk-import feedback useful when several installations fail at once.
+/// Both the number of failures and every individual detail are bounded.
 fn bulk_import_failure_summary(failed: &[(amethys_discovery::DetectedGame, String)]) -> String {
     let mut details = failed
         .iter()
         .take(3)
-        .map(|(detected, error)| format!("{} : {error}", detected.name))
+        .map(|(detected, error)| {
+            format!(
+                "{} : {}",
+                bounded_toast_detail(&detected.name, 48),
+                bounded_toast_detail(error, 160),
+            )
+        })
         .collect::<Vec<_>>();
     if failed.len() > details.len() {
         details.push(format!("+ {} autre(s)", failed.len() - details.len()));
@@ -2938,7 +2956,7 @@ mod tests {
     }
 
     #[test]
-    fn bulk_import_failure_summary_reports_multiple_failures_without_unbounded_toasts() {
+    fn bulk_import_failure_summary_reports_multiple_failures_and_bounds_each_detail() {
         let failed = ["One", "Two", "Three", "Four"].map(|name| {
             (
                 amethys_discovery::DetectedGame {
@@ -2955,6 +2973,20 @@ mod tests {
             "One : One error · Two : Two error · Three : Three error · + 1 autre(s)",
         );
         assert_eq!(bulk_import_failure_summary(&failed[..1]), "One : One error");
+
+        let oversized = [(
+            amethys_discovery::DetectedGame {
+                platform_id: None,
+                name: "Game ".repeat(100),
+                install_path: std::path::PathBuf::from("/games/oversized"),
+                platform: "Tests",
+            },
+            "system error ".repeat(200),
+        )];
+        let summary = bulk_import_failure_summary(&oversized);
+        assert!(summary.chars().count() <= 48 + 3 + 160 + 1);
+        assert!(summary.contains('…'));
+        assert!(!summary.contains('\n'));
     }
 
     #[test]
