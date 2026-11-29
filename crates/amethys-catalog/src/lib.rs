@@ -891,6 +891,8 @@ impl CatalogRepository {
                 OR instr(lower(COALESCE(csg.developer, '')), lower(?1)) > 0
                 OR instr(lower(COALESCE(csg.publisher, '')), lower(?1)) > 0
                 OR instr(lower(csg.genres_json), lower(?1)) > 0
+                OR instr(lower(csg.catalogue_game_id), lower(?1)) > 0
+                OR instr(CAST(master.amethys_id AS TEXT), ?1) > 0
              ORDER BY csg.title COLLATE NOCASE, csg.source_id
              LIMIT ?2",
             )
@@ -1258,7 +1260,14 @@ mod tests {
         // Store search must cover the catalogue metadata shown on product
         // pages, not only the title. Otherwise users cannot find a game by
         // developer, publisher, genre or a phrase from its description.
-        for query in ["puzzle", "studio", "publisher", "test fixture"] {
+        for query in [
+            "puzzle",
+            "studio",
+            "publisher",
+            "test fixture",
+            "amethys-game-10001",
+            "10001",
+        ] {
             assert_eq!(
                 CatalogRepository::search_games(&database, query, 10)
                     .unwrap()
