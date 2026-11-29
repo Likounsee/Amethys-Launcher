@@ -669,9 +669,14 @@ mod tests {
             start_agent_with_session: true,
             offline_reminder_days: 3,
         };
-        third.save(&path).await.expect("second replacement succeeds");
+        third
+            .save(&path)
+            .await
+            .expect("second replacement succeeds");
         assert_eq!(
-            AppConfig::load(&path).await.expect("second replacement loads"),
+            AppConfig::load(&path)
+                .await
+                .expect("second replacement loads"),
             third
         );
         tokio::fs::remove_file(path)
