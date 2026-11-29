@@ -76,6 +76,18 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      # Some historical tags do not contain Cargo.lock files yet. Bootstrap
+      # only missing lockfiles; once committed, release builds stay fully --locked.
+      - name: Bootstrap missing workspace lockfiles
+        shell: bash
+        run: |
+          if [ ! -f Cargo.lock ]; then
+            cargo generate-lockfile
+          fi
+          if [ ! -f prototypes/ghostengine-amethys-preview/Cargo.lock ]; then
+            cargo update --workspace --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml
+          fi
+
       - name: Run release tests
         run: cargo test --locked --workspace --all-targets
 

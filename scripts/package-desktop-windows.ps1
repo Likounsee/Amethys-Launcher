@@ -15,6 +15,17 @@ if (-not (Test-Path (Join-Path $RepoRoot "vendor/ghostengine/Cargo.toml"))) {
 $env:CARGO_TARGET_DIR = $TargetDir
 Push-Location $RepoRoot
 try {
+    # Older checkouts may not yet contain the two workspace lockfiles.
+    # Generate only missing files so all following Cargo commands remain --locked.
+    if (-not (Test-Path (Join-Path $RepoRoot "Cargo.lock"))) {
+        cargo generate-lockfile
+        if ($LASTEXITCODE -ne 0) { throw "Generating the Core workspace lockfile failed." }
+    }
+    if (-not (Test-Path (Join-Path $RepoRoot "prototypes/ghostengine-amethys-preview/Cargo.lock"))) {
+        cargo update --workspace --manifest-path $Manifest
+        if ($LASTEXITCODE -ne 0) { throw "Generating the desktop preview lockfile failed." }
+    }
+
     if (-not $SkipValidation) {
         # Packaging is a release-like operation: refuse to produce an archive from
         # a tree that fails formatting, linting or tests.
