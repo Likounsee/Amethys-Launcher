@@ -1978,11 +1978,9 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
         y += promotion_h + 18;
     }
 
-    let store_rows = detail.stores.len().min(10);
-    let has_more_stores = detail.stores.len() > store_rows;
-    let store_panel_h = 70
-        + store_rows as i32 * 58
-        + if has_more_stores { 28 } else { 0 };
+    // All validated store identities (maximum 64 per game) remain reachable.
+    let store_rows = detail.stores.len().min(64);
+    let store_panel_h = 70 + store_rows as i32 * 58;
     panel(p, mx, y, mw, store_panel_h, 18);
     p.text(mx + 24, y + 18, 24, "Disponible sur", 17.0, W::Semi, TXT);
     if detail.stores.is_empty() {
@@ -1998,19 +1996,8 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
                 p.hit_with(mx + 12, sy - 4, mw - 24, 48, 8, Action::OpenCatalogStore(index), false, Hover::Soft);
             }
         }
-        if has_more_stores {
-            p.text(
-                mx + 24,
-                y + 54 + store_rows as i32 * 58,
-                18,
-                &format!("+ {} autres boutiques référencées", detail.stores.len() - store_rows),
-                11.5,
-                W::Med,
-                MUT,
-            );
-        }
     }
-    y += 88 + store_rows as i32 * 58 + if has_more_stores { 28 } else { 0 };
+    y += 88 + store_rows as i32 * 58;
     let source_rows = detail.source_ids.len().min(6);
     let source_panel_h = 82 + source_rows as i32 * 24;
     panel(p, mx, y, mw, source_panel_h, 16);
