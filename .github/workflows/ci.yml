@@ -26,6 +26,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Generate the Core workspace lockfile during lockfile bootstrap
+        run: cargo generate-lockfile --manifest-path Cargo.toml
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -388,6 +390,9 @@ jobs:
           path: Amethys-Launcher
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
+      - name: Generate desktop preview lockfile during lockfile bootstrap
+        working-directory: Amethys-Launcher
+        run: cargo generate-lockfile --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml
       - name: Run desktop library and filesystem-safety tests
         working-directory: Amethys-Launcher
         run: cargo test --locked --no-default-features --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --lib
@@ -400,6 +405,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Generate lockfiles during lockfile bootstrap
+        run: |
+          cargo generate-lockfile --manifest-path Cargo.toml
+          cargo generate-lockfile --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml
       - name: Install Linux desktop build dependencies
         run: |
           sudo apt-get update
@@ -477,6 +486,11 @@ jobs:
           path: Amethys-Launcher
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
+      - name: Generate lockfiles during lockfile bootstrap
+        working-directory: Amethys-Launcher
+        run: |
+          cargo generate-lockfile --manifest-path Cargo.toml
+          cargo generate-lockfile --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml
       - name: Lint and test the desktop application against the current engine prototype
         working-directory: Amethys-Launcher
         run: |
