@@ -227,9 +227,10 @@ fn game_is_already_imported(
             // observation has no stable platform ID.
             _ => {
                 same_install_location(&saved.install_path, &detected.install_path)
-                    || saved.install_locations.iter().any(|location| {
-                        same_install_location(location, &detected.install_path)
-                    })
+                    || saved
+                        .install_locations
+                        .iter()
+                        .any(|location| same_install_location(location, &detected.install_path))
             }
         }
     })
