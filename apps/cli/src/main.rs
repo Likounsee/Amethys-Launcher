@@ -225,7 +225,12 @@ fn game_is_already_imported(
             (Some(saved_id), Some(detected_id)) => saved_id == detected_id,
             // Fall back to the installation path only when at least one
             // observation has no stable platform ID.
-            _ => same_install_location(&saved.install_path, &detected.install_path),
+            _ => {
+                same_install_location(&saved.install_path, &detected.install_path)
+                    || saved.install_locations.iter().any(|location| {
+                        same_install_location(location, &detected.install_path)
+                    })
+            }
         }
     })
 }
@@ -2841,6 +2846,44 @@ mod tests {
         };
 
         assert!(!super::game_is_already_imported(&[saved], &detected));
+    }
+
+    #[test]
+    fn detected_import_recognizes_secondary_installations_when_platform_identity_is_missing() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-secondary-dedup-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let primary = root.join("primary");
+        let secondary = root.join("secondary");
+        std::fs::create_dir_all(&primary).expect("primary install");
+        std::fs::create_dir_all(&secondary).expect("secondary install");
+
+        let saved = amethys_ipc::IpcGameEntry {
+            id: "steam-1".to_owned(),
+            name: "Example".to_owned(),
+            platform: "Steam".to_owned(),
+            platform_id: None,
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: primary.to_string_lossy().into_owned(),
+            install_locations: vec![secondary.to_string_lossy().into_owned()],
+            executable: None,
+        };
+        let detected = amethys_discovery::DetectedGame {
+            name: "Example".to_owned(),
+            platform: "steam",
+            platform_id: Some("100".to_owned()),
+            install_path: secondary.clone(),
+        };
+
+        assert!(super::game_is_already_imported(&[saved], &detected));
+
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
