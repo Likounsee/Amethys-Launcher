@@ -97,7 +97,8 @@ jobs:
           $snapshotRoot = Join-Path $env:RUNNER_TEMP "amethys-page-snapshots"
           New-Item -ItemType Directory -Force $dataDir,$snapshotRoot | Out-Null
           $env:AMETHYS_DATA_DIR = $dataDir
-          $agent = Start-Process -FilePath "$target/amethys-agent.exe" -PassThru -NoNewWindow
+          $agentPath = (Resolve-Path "$target/amethys-agent.exe").Path
+          $agent = Start-Process -FilePath $agentPath -PassThru -NoNewWindow
           try {
             $ready = $false
             for ($attempt = 0; $attempt -lt 30; $attempt++) {
@@ -129,7 +130,12 @@ jobs:
               if ($captures.Count -lt 6) {
                 throw "Only $($captures.Count) page captures were generated at $size; expected at least 6."
               }
-              Write-Host "Captured $($captures.Count) GhostEngine pages/states at $size."
+              foreach ($requiredPage in @("01-bibliotheque.png", "12-fiche.png", "18-parametres.png", "19-boutique.png")) {
+                if (-not (Test-Path (Join-Path $snapshotDir $requiredPage) -PathType Leaf)) {
+                  throw "The $requiredPage page was not captured at $size."
+                }
+              }
+              Write-Host "Captured $($captures.Count) GhostEngine pages/states at $size, including Library, Game details, Settings and Store."
             }
           }
           finally {

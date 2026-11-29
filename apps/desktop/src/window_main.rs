@@ -194,6 +194,20 @@ fn replay(app: &mut App, dir: PathBuf, width: u32, height: u32) -> Result<(), Bo
     }
 
     let card = app.find_hit(|a| matches!(a, Action::SelectGame(_)));
+    if card.is_none() {
+        // On narrow layouts the stat tiles and filters can push the first
+        // game card below the initial viewport. Scroll to it so every capture
+        // size exercises the actual local game-detail page.
+        shot(
+            app,
+            "12-bibliotheque-jeux",
+            InputState {
+                scroll_delta_y: 8_000,
+                ..at(Point::new(width as i32 / 2, height as i32 / 2))
+            },
+        )?;
+    }
+    let card = app.find_hit(|a| matches!(a, Action::SelectGame(_)));
     click(app, &mut shot, "12-fiche", card)?;
     let edit = app.find_hit(|a| matches!(a, Action::EditExecutable));
     click(app, &mut shot, "13-fiche-edition", edit)?;
