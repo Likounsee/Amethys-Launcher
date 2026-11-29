@@ -676,11 +676,10 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             });
         }
         if sort_by_name {
-            results.sort_by(|left, right| {
-                left.name
-                    .to_lowercase()
-                    .cmp(&right.name.to_lowercase())
-                    .then_with(|| left.amethys_id.cmp(&right.amethys_id))
+            // Cache each normalized key once: a large filtered catalogue can
+            // contain tens of thousands of matches before the result limit.
+            results.sort_by_cached_key(|entry| {
+                (entry.name.to_lowercase(), entry.amethys_id)
             });
         }
         results.truncate(limit);
@@ -2055,6 +2054,39 @@ mod tests {
         assert!(validate_relative_path("shards/file.json#fragment").is_err());
         assert!(validate_relative_path("shards/000001.json.zst").is_ok());
         assert!(validate_relative_path("index/games-index.json.zst").is_ok());
+    }
+
+    #[test]
+    fn filtered_catalogue_search_sorts_case_insensitively_with_stable_id_ties() {
+        let directory = tempfile::tempdir().unwrap();
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            directory.path(),
+        )
+        .unwrap();
+        let entry = |amethys_id, name: &str, genres: &[&str]| CatalogSearchEntry {
+            amethys_id,
+            name: name.to_owned(),
+            slug: None,
+            genres: genres.iter().map(|genre| (*genre).to_owned()).collect(),
+            cover_url: None,
+            promotions: Vec::new(),
+        };
+        let entries = vec![
+            entry(9, "zeta", &["Action"]),
+            entry(7, "alpha", &["Puzzle"]),
+            entry(3, "Alpha", &["Puzzle"]),
+            entry(5, "middle", &["Puzzle"]),
+        ];
+
+        let results = client
+            .search_cached_filtered(&entries, "", Some("puzzle"), true, 10)
+            .unwrap();
+
+        assert_eq!(
+            results.iter().map(|game| game.amethys_id).collect::<Vec<_>>(),
+            vec![3, 7, 5]
+        );
     }
 
     #[test]
