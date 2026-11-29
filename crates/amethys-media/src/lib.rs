@@ -137,15 +137,21 @@ impl MediaStore {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
-        Ok(self
-            .catalogue_cache_root()
-            .join(provider.as_str())
-            .join(encoded_id)
-            .join(format!(
-                "{}.{}",
-                kind.file_stem(),
-                valid_extension(extension)?
-            )))
+
+        // Hex encoding doubles the input size. Keep every path component
+        // below common filesystem limits even for the maximum accepted ID.
+        let mut item_directory = self.catalogue_cache_root().join(provider.as_str());
+        for chunk in encoded_id.as_bytes().chunks(128) {
+            let component = String::from_utf8(chunk.to_vec())
+                .map_err(|_| MediaPathError::InvalidProvider)?;
+            item_directory.push(component);
+        }
+
+        Ok(item_directory.join(format!(
+            "{}.{}",
+            kind.file_stem(),
+            valid_extension(extension)?
+        )))
     }
 
     /// Imports a user-selected image into the local library media store.
@@ -389,6 +395,33 @@ mod tests {
                 .contains("2e2e2f2e2e2f67616d652f3432")
         );
         assert!(!path.to_string_lossy().contains("../../game"));
+    }
+
+    #[test]
+    fn maximum_catalogue_external_ids_fit_in_safe_path_components() {
+        let store = MediaStore::new("amethys-data");
+        let provider = ProviderKey::new("steam").expect("valid provider");
+        let external_id = "x".repeat(256);
+        let path = store
+            .catalogue_asset(&provider, &external_id, MediaKind::Cover, "png")
+            .expect("maximum external ID is supported");
+        let relative = path
+            .strip_prefix(store.catalogue_cache_root())
+            .expect("catalogue path stays under its root");
+        let components = relative
+            .components()
+            .filter_map(|component| match component {
+                std::path::Component::Normal(value) => Some(value.to_string_lossy().into_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(components.first().map(String::as_str), Some("steam"));
+        assert_eq!(components.last().map(String::as_str), Some("cover.png"));
+        let id_components = &components[1..components.len() - 1];
+        assert_eq!(id_components.len(), 4);
+        assert!(id_components.iter().all(|component| component.len() <= 128));
+        assert_eq!(id_components.concat(), "78".repeat(256));
     }
 
     #[test]
