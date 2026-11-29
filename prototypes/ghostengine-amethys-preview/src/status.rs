@@ -90,9 +90,17 @@ fn normalized_path(path: &str) -> std::path::PathBuf {
         match component {
             Component::CurDir => {}
             Component::ParentDir => {
-                // Do not let lexical cleanup climb above an absolute root.
-                if !matches!(normalized.components().next_back(), Some(Component::RootDir | Component::Prefix(_))) {
-                    normalized.pop();
+                // Collapse a normal component, but preserve leading ".." on
+                // relative paths. Dropping it would make "../games/x" compare
+                // equal to "games/x" and could merge distinct installations.
+                match normalized.components().next_back() {
+                    Some(Component::Normal(_)) => {
+                        normalized.pop();
+                    }
+                    Some(Component::RootDir) => {
+                        // Absolute paths cannot climb above their filesystem root.
+                    }
+                    _ => normalized.push(".."),
                 }
             }
             other => normalized.push(other.as_os_str()),
@@ -185,6 +193,13 @@ mod tests {
             std::path::Path::new(r"C:\\Jeux\\ÉTÉ"),
             std::path::Path::new(r"C:\\Jeux\\Hiver"),
         ));
+    }
+
+    #[test]
+    fn relative_path_normalization_preserves_leading_parent_components() {
+        assert!(!same_install_path("../Games/Hades", "Games/Hades"));
+        assert!(!same_install_path("../../Games/Hades", "../Games/Hades"));
+        assert!(same_install_path("Games/../Hades", "Hades"));
     }
 
     #[test]
