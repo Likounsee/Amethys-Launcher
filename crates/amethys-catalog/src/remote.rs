@@ -193,11 +193,37 @@ pub struct CatalogGameDetail {
 /// Normalizes punctuation and casing so minor title-format differences do not
 /// prevent a local game from contributing to the player's taste profile.
 fn normalize_game_title(value: &str) -> String {
-    value
-        .chars()
-        .filter(|character| character.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
+    let mut normalized = String::with_capacity(value.len());
+    for character in value.chars().flat_map(char::to_lowercase) {
+        match character {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => normalized.push('a'),
+            'ç' | 'ć' | 'č' | 'ĉ' => normalized.push('c'),
+            'ď' | 'đ' => normalized.push('d'),
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => normalized.push('e'),
+            'ĝ' | 'ğ' | 'ġ' | 'ģ' => normalized.push('g'),
+            'ĥ' => normalized.push('h'),
+            'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'į' => normalized.push('i'),
+            'ĵ' => normalized.push('j'),
+            'ķ' => normalized.push('k'),
+            'ĺ' | 'ļ' | 'ľ' | 'ł' => normalized.push('l'),
+            'ñ' | 'ń' | 'ň' | 'ņ' => normalized.push('n'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => normalized.push('o'),
+            'ŕ' | 'ř' | 'ŗ' => normalized.push('r'),
+            'ś' | 'š' | 'ş' | 'ŝ' => normalized.push('s'),
+            'ť' | 'ţ' | 'ŧ' => normalized.push('t'),
+            'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ů' | 'ű' | 'ų' => normalized.push('u'),
+            'ŵ' => normalized.push('w'),
+            'ý' | 'ÿ' | 'ŷ' => normalized.push('y'),
+            'ź' | 'ż' | 'ž' => normalized.push('z'),
+            'æ' => normalized.push_str("ae"),
+            'œ' => normalized.push_str("oe"),
+            'ß' => normalized.push_str("ss"),
+            '\\u{0300}'..='\\u{036f}' => {}
+            character if character.is_alphanumeric() => normalized.push(character),
+            _ => {}
+        }
+    }
+    normalized
 }
 
 /// Accepts one insertion, deletion, substitution, or adjacent transposition.
