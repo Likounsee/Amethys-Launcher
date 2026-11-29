@@ -86,8 +86,9 @@ impl MediaStore {
 
     /// Creates the library and remote-cache roots.
     pub fn prepare(&self) -> Result<(), MediaPathError> {
-        fs::create_dir_all(self.library_root())?;
-        fs::create_dir_all(self.catalogue_cache_root())?;
+        ensure_media_root(&self.root)?;
+        ensure_real_directory(&self.library_root())?;
+        ensure_real_directory(&self.catalogue_cache_root())?;
         Ok(())
     }
 
@@ -240,7 +241,7 @@ impl MediaStore {
             return Err(MediaPathError::InvalidProvider);
         }
 
-        ensure_real_directory(&self.root)?;
+        ensure_media_root(&self.root)?;
         let mut directory = self.root.clone();
         while let Some(component) = components.next() {
             if components.peek().is_none() {
@@ -254,6 +255,13 @@ impl MediaStore {
         }
         Ok(())
     }
+}
+
+fn ensure_media_root(root: &Path) -> Result<(), MediaPathError> {
+    if let Some(parent) = root.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    ensure_real_directory(root)
 }
 
 fn ensure_real_directory(path: &Path) -> Result<(), MediaPathError> {
