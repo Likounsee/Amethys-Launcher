@@ -585,9 +585,10 @@ fn detected_game_matches_library_entry(
     match (&saved.platform_id, &detected.platform_id) {
         (Some(saved_id), Some(detected_id)) => saved_id == detected_id,
         _ => {
-            status::same_install_path(&saved.install_path, &detected.install_path.to_string_lossy())
+            let detected_path = normalized_install_path(&detected.install_path);
+            normalized_install_path(std::path::Path::new(&saved.install_path)) == detected_path
                 || saved.install_locations.iter().any(|location| {
-                    status::same_install_path(location, &detected.install_path.to_string_lossy())
+                    normalized_install_path(std::path::Path::new(location)) == detected_path
                 })
         }
     }
