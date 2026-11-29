@@ -247,7 +247,11 @@ const MAX_EXECUTABLE_PATH_CHARS: usize = 4_096;
 fn append_text_bounded(target: &mut String, text: &str, max_chars: usize) -> bool {
     let remaining = max_chars.saturating_sub(target.chars().count());
     let mut changed = false;
-    for character in text.chars().filter(|character| !character.is_control()).take(remaining) {
+    for character in text
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(remaining)
+    {
         target.push(character);
         changed = true;
     }
