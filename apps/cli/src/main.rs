@@ -2232,7 +2232,7 @@ mod tests {
         ];
         assert_eq!(
             parse_catalog_search_arguments(&trailing),
-            Ok(Some(("clair obscur".into(), 50, true)))
+            Ok(Some(("clair obscur".into(), 50, true, None, false)))
         );
 
         let leading = vec![
@@ -2244,7 +2244,7 @@ mod tests {
         ];
         assert_eq!(
             parse_catalog_search_arguments(&leading),
-            Ok(Some(("clair obscur".into(), 50, true)))
+            Ok(Some(("clair obscur".into(), 50, true, None, false)))
         );
 
         let plain = vec![
@@ -2255,7 +2255,7 @@ mod tests {
         ];
         assert_eq!(
             parse_catalog_search_arguments(&plain),
-            Ok(Some(("clair obscur".into(), 50, false)))
+            Ok(Some(("clair obscur".into(), 50, false, None, false)))
         );
     }
 
@@ -2289,7 +2289,7 @@ mod tests {
         ] {
             assert_eq!(
                 parse_catalog_search_arguments(&arguments),
-                Ok(Some(("clair".into(), 125, true))),
+                Ok(Some(("clair".into(), 125, true, None, false))),
             );
         }
         for limit in ["0", "501", "many"] {
@@ -2314,6 +2314,70 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn catalog_search_arguments_parse_genre_and_sort_options_in_any_order() {
+        let arguments = vec![
+            "catalog".into(),
+            "search".into(),
+            "clair".into(),
+            "--genre".into(),
+            "Action RPG".into(),
+            "--sort".into(),
+            "name".into(),
+            "--limit".into(),
+            "25".into(),
+            "--json".into(),
+        ];
+        assert_eq!(
+            parse_catalog_search_arguments(&arguments),
+            Ok(Some(("clair".into(), 25, true, Some("Action RPG".into()), true)))
+        );
+    }
+
+    #[test]
+    fn catalog_search_arguments_reject_invalid_genres_and_sort_options() {
+        for arguments in [
+            vec!["catalog".into(), "search".into(), "game".into(), "--genre".into()],
+            vec!["catalog".into(), "search".into(), "game".into(), "--genre".into(), "".into()],
+            vec!["catalog".into(), "search".into(), "game".into(), "--genre".into(), "Action".into(), "--genre".into(), "RPG".into()],
+            vec!["catalog".into(), "search".into(), "game".into(), "--sort".into()],
+            vec!["catalog".into(), "search".into(), "game".into(), "--sort".into(), "price".into()],
+            vec!["catalog".into(), "search".into(), "game".into(), "--sort".into(), "name".into(), "--sort".into(), "relevance".into()],
+        ] {
+            assert!(
+                parse_catalog_search_arguments(&arguments).is_err(),
+                "arguments should be rejected: {arguments:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn catalog_search_filter_matches_genres_case_insensitively_and_sorts_stably() {
+        let game = |amethys_id, name: &str, genres: &[&str]| {
+            amethys_ipc::IpcCatalogSearchEntry {
+                amethys_id,
+                name: name.into(),
+                slug: None,
+                genres: genres.iter().map(|genre| (*genre).into()).collect(),
+                cover_url: None,
+                cover_cache_path: None,
+                promotions: Vec::new(),
+            }
+        };
+        let results = filter_catalog_search_results(
+            vec![
+                game(3, "Zulu", &["Action"]),
+                game(2, "alpha", &["RPG", "ACTION"]),
+                game(1, "Beta", &["Adventure"]),
+            ],
+            Some("action"),
+            true,
+            1,
+        );
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].amethys_id, 2);
     }
 
     #[test]
@@ -2427,10 +2491,12 @@ mod tests {
             promotions: Vec::new(),
         };
 
-        let report = build_catalog_search_report(std::slice::from_ref(&game), "clair obscur");
+        let report = build_catalog_search_report(std::slice::from_ref(&game), "clair obscur", Some("Action"), true);
         assert_eq!(report["schema_version"], 1);
         assert_eq!(report["read_only"], true);
         assert_eq!(report["query"], "clair obscur");
+        assert_eq!(report["genre_filter"], "Action");
+        assert_eq!(report["sort"], "name");
         assert_eq!(report["total_results"], 1);
         assert_eq!(report["games"][0]["amethys_id"], 1001);
         assert_eq!(report["games"][0]["genres"][0], "RPG");
@@ -2439,7 +2505,7 @@ mod tests {
 
     #[test]
     fn catalog_search_json_report_handles_no_results() {
-        let report = build_catalog_search_report(&[], "missing");
+        let report = build_catalog_search_report(&[], "missing", None, false);
         assert_eq!(report["schema_version"], 1);
         assert_eq!(report["read_only"], true);
         assert_eq!(report["query"], "missing");
