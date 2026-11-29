@@ -80,13 +80,20 @@ impl TaskManager {
     }
 
     pub async fn wait(&mut self, id: &str) -> Result<(), AmethysError> {
-        let handle = self.tasks.remove(id).ok_or_else(|| {
-            AmethysError::new(
-                ErrorCode::TaskNotFound,
-                format!("Task '{id}' is not registered."),
-            )
-        })?;
-        handle.await.map_err(|error| {
+        // Keep the handle in the manager while awaiting it. If the caller
+        // cancels this wait future, the task remains tracked and can be
+        // awaited again instead of being silently detached.
+        let result = {
+            let handle = self.tasks.get_mut(id).ok_or_else(|| {
+                AmethysError::new(
+                    ErrorCode::TaskNotFound,
+                    format!("Task '{id}' is not registered."),
+                )
+            })?;
+            (&mut *handle).await
+        };
+        self.tasks.remove(id);
+        result.map_err(|error| {
             AmethysError::new(
                 ErrorCode::WorkerFailed,
                 format!("Task '{id}' did not complete cleanly: {error}"),
@@ -235,6 +242,38 @@ mod tests {
         let error = manager.register("steam").expect_err("duplicate must fail");
         assert_eq!(error.code(), ErrorCode::ModuleAlreadyRegistered);
         assert!(error.message().contains("steam"));
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_task_wait_keeps_the_task_tracked() {
+        use tokio::sync::oneshot;
+
+        let mut manager = super::TaskManager::new(EventBus::new(8));
+        let (started_tx, started_rx) = oneshot::channel();
+        let (finish_tx, finish_rx) = oneshot::channel();
+        manager
+            .spawn("controlled", async move {
+                let _ = started_tx.send(());
+                let _ = finish_rx.await;
+            })
+            .expect("spawn task");
+        started_rx.await.expect("task has started");
+
+        {
+            let wait = manager.wait("controlled");
+            tokio::pin!(wait);
+            tokio::select! {
+                result = &mut wait => panic!("task unexpectedly completed: {result:?}"),
+                _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+            }
+        }
+
+        finish_tx.send(()).expect("release task");
+        manager.wait("controlled").await.expect("wait can be retried");
+        assert!(
+            manager.wait("controlled").await.is_err(),
+            "a completed task is removed after a successful wait",
+        );
     }
 
     #[tokio::test]
