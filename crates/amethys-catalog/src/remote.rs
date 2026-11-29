@@ -18,7 +18,8 @@ use url::Url;
 const MAX_MANIFEST_BYTES: usize = 2 * 1024 * 1024;
 const MAX_COMPRESSED_FILE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_DECOMPRESSED_FILE_BYTES: usize = 128 * 1024 * 1024;
-const MAX_SEARCH_RESULTS: usize = 500;
+const MAX_SEARCH_RESULTS: usize = 100_000;
+const MAX_VISIBLE_SEARCH_RESULTS: usize = 500;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RemoteCatalogError {
@@ -625,6 +626,49 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             .take(limit)
             .map(|(_, _, _, _, entry)| entry.clone())
             .collect())
+    }
+
+    /// Applies Store filters to the complete ranked result set before limiting it.
+    ///
+    /// The visible result limit remains small for IPC/UI responsiveness, but
+    /// filters must not run against an already truncated first page.
+    pub fn search_cached_filtered(
+        &self,
+        entries: &[CatalogSearchEntry],
+        query: &str,
+        genre: Option<&str>,
+        sort_by_name: bool,
+        limit: usize,
+    ) -> RemoteCatalogResult<Vec<CatalogSearchEntry>> {
+        if limit == 0 || limit > MAX_VISIBLE_SEARCH_RESULTS {
+            return Err(RemoteCatalogError::InvalidData(
+                "search result limit is outside allowed bounds".into(),
+            ));
+        }
+        let mut results = self.search_cached(entries, query, MAX_SEARCH_RESULTS)?;
+        if let Some(genre) = genre {
+            let genre = genre.trim();
+            if genre.is_empty() || genre.len() > 128 {
+                return Err(RemoteCatalogError::InvalidData(
+                    "genre filter is outside allowed bounds".into(),
+                ));
+            }
+            results.retain(|entry| {
+                entry.genres.iter().any(|candidate| {
+                    candidate.trim().eq_ignore_ascii_case(genre)
+                })
+            });
+        }
+        if sort_by_name {
+            results.sort_by(|left, right| {
+                left.name
+                    .to_lowercase()
+                    .cmp(&right.name.to_lowercase())
+                    .then_with(|| left.amethys_id.cmp(&right.amethys_id))
+            });
+        }
+        results.truncate(limit);
+        Ok(results)
     }
 
     /// Returns only promotions whose validity window is active and whose source
@@ -3221,6 +3265,51 @@ mod tests {
 
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].amethys_id, 1);
+    }
+
+    #[test]
+    fn filtered_search_checks_genres_before_applying_the_visible_result_limit() {
+        let directory = tempfile::tempdir().unwrap();
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            directory.path(),
+        )
+        .unwrap();
+        let entries = (1..=501)
+            .map(|id| CatalogSearchEntry {
+                amethys_id: id,
+                name: format!("Game {id:03}"),
+                slug: None,
+                genres: if id == 501 {
+                    vec!["Action".into()]
+                } else {
+                    vec!["Adventure".into()]
+                },
+                cover_url: None,
+                promotions: Vec::new(),
+            })
+            .collect::<Vec<_>>();
+
+        // The matching Action game sorts after the first 500 unfiltered rows.
+        assert_eq!(client.search_cached(&entries, "game", 500).unwrap().len(), 500);
+        let filtered = client
+            .search_cached_filtered(&entries, "game", Some(" action "), false, 20)
+            .unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].amethys_id, 501);
+
+        let sorted = client
+            .search_cached_filtered(&entries, "game", None, true, 3)
+            .unwrap();
+        assert_eq!(
+            sorted.iter().map(|entry| entry.amethys_id).collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
+        assert!(
+            client
+                .search_cached_filtered(&entries, "game", Some(" "), false, 10)
+                .is_err()
+        );
     }
 
     #[test]

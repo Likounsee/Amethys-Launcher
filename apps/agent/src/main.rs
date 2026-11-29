@@ -147,7 +147,12 @@ async fn search_promotions_catalog(limit: usize) -> Result<IpcResponsePayload, S
     Ok(IpcResponsePayload::CatalogSearchResults { games })
 }
 
-async fn search_master_catalog(query: &str, limit: usize) -> Result<IpcResponsePayload, String> {
+async fn search_master_catalog(
+    query: &str,
+    limit: usize,
+    genre: Option<&str>,
+    sort_by_name: bool,
+) -> Result<IpcResponsePayload, String> {
     let data_dir = amethys_config::prepare_data_directory().map_err(|error| error.to_string())?;
     let base_url = std::env::var("AMETHYS_CATALOG_URL")
         .unwrap_or_else(|_| DEFAULT_MASTER_CATALOG_URL.to_owned());
@@ -160,7 +165,7 @@ async fn search_master_catalog(query: &str, limit: usize) -> Result<IpcResponseP
         .load_cached_index()
         .map_err(|error| error.to_string())?;
     let results = client
-        .search_cached(&entries, query, limit)
+        .search_cached_filtered(&entries, query, genre, sort_by_name, limit)
         .map_err(|error| error.to_string())?;
 
     // Fetch the first visible batch concurrently with a small fixed limit.
@@ -412,7 +417,23 @@ where
             return Ok(());
         }
         IpcCommand::SearchMasterCatalog { query, limit } => {
-            let response = match search_master_catalog(query, *limit).await {
+            let response = match search_master_catalog(query, *limit, None, false).await {
+                Ok(payload) => IpcResponse::success(request.request_id, payload),
+                Err(message) => IpcResponse::failure(
+                    request.request_id,
+                    IpcRemoteError::new("AM-CATALOG-0002", message),
+                ),
+            };
+            write_message(stream, &response).await?;
+            return Ok(());
+        }
+        IpcCommand::SearchMasterCatalogFiltered { query, genre, sort_by_name, limit } => {
+            let response = match search_master_catalog(
+                query,
+                *limit,
+                genre.as_deref(),
+                *sort_by_name,
+            ).await {
                 Ok(payload) => IpcResponse::success(request.request_id, payload),
                 Err(message) => IpcResponse::failure(
                     request.request_id,
@@ -766,6 +787,7 @@ where
                 | IpcCommand::GetStatus
                 | IpcCommand::SyncMasterCatalog
                 | IpcCommand::SearchMasterCatalog { .. }
+                | IpcCommand::SearchMasterCatalogFiltered { .. }
                 | IpcCommand::SearchRecommendedCatalog { .. }
                 | IpcCommand::GetMasterCatalogGame { .. }
                 | IpcCommand::SearchPromotionsCatalog { .. } => unreachable!("handled above"),

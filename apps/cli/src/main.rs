@@ -794,14 +794,11 @@ async fn search_catalog(
 ) -> Result<(), Box<dyn Error>> {
     // Core ranks the full cached index. When a local filter or alternate sort is
     // requested, retrieve the maximum bounded page before applying it locally.
-    let request_limit = if genre.is_some() || sort_by_name {
-        500
-    } else {
-        limit
-    };
-    let response = request_core(IpcCommand::SearchMasterCatalog {
+    let response = request_core(IpcCommand::SearchMasterCatalogFiltered {
         query: query.to_owned(),
-        limit: request_limit,
+        genre: genre.map(str::to_owned),
+        sort_by_name,
+        limit,
     })
     .await?;
 
