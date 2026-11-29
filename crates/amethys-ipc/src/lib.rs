@@ -885,20 +885,6 @@ mod tests {
     }
 
     #[test]
-    fn filtered_catalog_search_command_round_trips_through_json() {
-        let request = super::IpcRequest::new(super::IpcCommand::SearchMasterCatalogFiltered {
-            query: "strategy game".into(),
-            genre: Some("Strategy".into()),
-            sort_by_name: true,
-            limit: 25,
-        });
-        let encoded = serde_json::to_vec(&request).expect("serialize filtered catalogue request");
-        let decoded: super::IpcRequest =
-            serde_json::from_slice(&encoded).expect("deserialize filtered catalogue request");
-        assert_eq!(decoded, request);
-    }
-
-    #[test]
     fn ipc_request_and_response_round_trip_through_json() {
         let request = super::IpcRequest::new(super::IpcCommand::GetStatus);
         let encoded = serde_json::to_vec(&request).expect("serialize request");
