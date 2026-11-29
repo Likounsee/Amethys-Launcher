@@ -156,6 +156,8 @@ fn replay(app: &mut App, dir: PathBuf, width: u32, height: u32) -> Result<(), Bo
             if !app.frame(&mut fb, &rest).redraw_soon {
                 break;
             }
+            // Headless captures have no native event loop to pace animation frames.
+            std::thread::sleep(amethys_desktop::app::FRAME_INTERVAL);
         }
         save_png(&fb, height, &dir.join(format!("{name}.png")))?;
         Ok(())
