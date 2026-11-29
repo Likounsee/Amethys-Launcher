@@ -227,19 +227,46 @@ impl MediaStore {
     }
 
     /// Creates parent directories for a path returned by this store.
+    ///
+    /// Every directory below the media root is checked with symlink_metadata
+    /// before it is used. A symlink in the library/cache hierarchy must not
+    /// redirect an import outside the Amethys data directory.
     pub fn prepare_asset_path(&self, path: &Path) -> Result<(), MediaPathError> {
-        if !path.starts_with(&self.root)
-            || path
-                .components()
-                .any(|component| matches!(component, Component::ParentDir))
-        {
+        let relative = path
+            .strip_prefix(&self.root)
+            .map_err(|_| MediaPathError::InvalidProvider)?;
+        let mut components = relative.components().peekable();
+        if components.clone().any(|component| !matches!(component, Component::Normal(_))) {
             return Err(MediaPathError::InvalidProvider);
         }
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
+
+        ensure_real_directory(&self.root)?;
+        let mut directory = self.root.clone();
+        while let Some(component) = components.next() {
+            if components.peek().is_none() {
+                break;
+            }
+            let Component::Normal(name) = component else {
+                return Err(MediaPathError::InvalidProvider);
+            };
+            directory.push(name);
+            ensure_real_directory(&directory)?;
         }
         Ok(())
     }
+}
+
+fn ensure_real_directory(path: &Path) -> Result<(), MediaPathError> {
+    match fs::create_dir(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error.into()),
+    }
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(MediaPathError::InvalidProvider);
+    }
+    Ok(())
 }
 
 #[cfg(not(windows))]
@@ -557,6 +584,38 @@ mod tests {
         ));
 
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn asset_import_refuses_symlinked_game_directories() {
+        use std::{fs, os::unix::fs::symlink, time::{SystemTime, UNIX_EPOCH}};
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-media-symlink-{}-{nonce}",
+            std::process::id()
+        ));
+        let data = root.join("data");
+        let outside = root.join("outside");
+        fs::create_dir_all(data.join("media/library")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, data.join("media/library/3000")).unwrap();
+
+        let store = MediaStore::new(&data);
+        let destination = store.library_asset("3000", MediaKind::Cover, "png").unwrap();
+        let result = store.prepare_asset_path(&destination);
+
+        assert!(result.is_err(), "a symlinked game directory must be rejected");
+        assert!(!outside.join("cover.png").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn asset_path_preparation_rejects_paths_outside_media_root() {
+        let store = MediaStore::new("amethys-data");
+        let outside = PathBuf::from("other/cover.png");
+        assert!(store.prepare_asset_path(&outside).is_err());
     }
 
     #[test]
