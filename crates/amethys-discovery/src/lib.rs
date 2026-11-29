@@ -473,9 +473,7 @@ pub fn parse_app_manifest(contents: &str) -> Option<(String, String, String)> {
     let name = find_vdf_value(contents, "name")?.trim().to_owned();
     let install_dir = find_vdf_value(contents, "installdir")?.trim().to_owned();
 
-    if app_id
-        .parse::<u32>()
-        !app_id.parse::<u32>().is_ok_and(|value| value > 0)
+    if !app_id.parse::<u32>().is_ok_and(|value| value > 0)
         || name.is_empty()
         || install_dir.is_empty()
     {
