@@ -51,23 +51,34 @@ fn resolve_data_directory(
 
     #[cfg(windows)]
     {
-        let base = app_data.or(local_app_data).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                "APPDATA or LOCALAPPDATA must be set to locate Amethys data",
-            )
-        })?;
+        // Environment variables can be present but empty or relative (for
+        // example in stripped-down launch environments). Never let either
+        // case turn the shared data directory into a path relative to CWD.
+        let base = app_data
+            .filter(|value| !value.is_empty() && Path::new(value).is_absolute())
+            .or_else(|| {
+                local_app_data
+                    .filter(|value| !value.is_empty() && Path::new(value).is_absolute())
+            })
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "APPDATA or LOCALAPPDATA must contain an absolute path to locate Amethys data",
+                )
+            })?;
         Ok(PathBuf::from(base).join("Amethys"))
     }
 
     #[cfg(target_os = "macos")]
     {
-        let home = home.ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                "HOME must be set to locate Amethys data",
-            )
-        })?;
+        let home = home
+            .filter(|value| !value.is_empty() && Path::new(value).is_absolute())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "HOME must contain an absolute path to locate Amethys data",
+                )
+            })?;
         Ok(PathBuf::from(home)
             .join("Library")
             .join("Application Support")
@@ -79,12 +90,14 @@ fn resolve_data_directory(
         if let Some(xdg) = xdg_data_home.filter(|value| Path::new(value).is_absolute()) {
             return Ok(PathBuf::from(xdg).join("amethys"));
         }
-        let home = home.ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                "HOME must be set to locate Amethys data",
-            )
-        })?;
+        let home = home
+            .filter(|value| !value.is_empty() && Path::new(value).is_absolute())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "HOME must contain an absolute path to locate Amethys data",
+                )
+            })?;
         Ok(PathBuf::from(home)
             .join(".local")
             .join("share")
@@ -390,6 +403,20 @@ mod tests {
         assert_eq!(path, Path::new("/home/tester/.local/share/amethys"));
     }
 
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn data_directory_rejects_relative_home_when_xdg_is_unusable() {
+        let error = resolve_data_directory(
+            None,
+            None,
+            None,
+            Some(OsString::from("relative/home")),
+            Some(OsString::from("relative/data")),
+        )
+        .expect_err("relative HOME must not create a CWD-relative data directory");
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    }
+
     #[cfg(unix)]
     #[test]
     fn newly_created_data_directory_is_private_to_its_owner() {
@@ -512,6 +539,22 @@ mod tests {
         )
         .expect("LOCALAPPDATA fallback resolves");
         assert_eq!(path, Path::new(r"C:\Users\tester\AppData\Local\Amethys"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn data_directory_ignores_empty_or_relative_roaming_app_data() {
+        for invalid_app_data in ["", "relative/appdata"] {
+            let path = resolve_data_directory(
+                None,
+                Some(OsString::from(invalid_app_data)),
+                Some(OsString::from(r"C:\Users\tester\AppData\Local")),
+                None,
+                None,
+            )
+            .expect("valid LOCALAPPDATA must be used as fallback");
+            assert_eq!(path, Path::new(r"C:\Users\tester\AppData\Local\Amethys"));
+        }
     }
 
     #[cfg(windows)]
