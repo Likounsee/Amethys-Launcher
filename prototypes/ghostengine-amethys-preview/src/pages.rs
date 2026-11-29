@@ -1321,12 +1321,7 @@ fn store_empty_state_labels(
     recommended: bool,
     genre_filter: usize,
 ) -> (&'static str, &'static str) {
-    if recommended {
-        (
-            "Aucune recommandation personnalisée",
-            "Essayez une recherche pour explorer les autres jeux du catalogue.",
-        )
-    } else if !query.trim().is_empty() {
+    if !query.trim().is_empty() {
         (
             "Aucun jeu trouvé",
             "Essayez un autre titre ou vérifiez l’orthographe de votre recherche.",
@@ -1335,6 +1330,11 @@ fn store_empty_state_labels(
         (
             "Aucun jeu dans ce genre",
             "Essayez un autre genre ou utilisez « Effacer » pour retirer les filtres.",
+        )
+    } else if recommended {
+        (
+            "Aucune recommandation personnalisée",
+            "Essayez une recherche pour explorer les autres jeux du catalogue.",
         )
     } else {
         (
@@ -1782,7 +1782,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         }
     } else {
         p.text(mx, y, 28, "Résultats de recherche", 21.0, W::Semi, TXT);
-        p.text(mx, y + 30, 20, &format!("{} jeu(x) affiché(s)", view.results.len()), 12.5, W::Reg, MUT);
+        p.text(mx, y + 30, 20, &plural(view.results.len(), "jeu affiché", "jeux affichés"), 12.5, W::Reg, MUT);
         y += 62;
     }
 
@@ -2696,7 +2696,17 @@ mod tests {
             "Aucun jeu trouvé",
         );
         assert_eq!(
+            store_empty_state_labels("  hollow knight  ", true, 0).0,
+            "Aucun jeu trouvé",
+            "an active search must take precedence over a stale recommendation flag",
+        );
+        assert_eq!(
             store_empty_state_labels("", true, 1).0,
+            "Aucun jeu dans ce genre",
+            "an explicit genre filter must take precedence over recommendation context",
+        );
+        assert_eq!(
+            store_empty_state_labels("", true, 0).0,
             "Aucune recommandation personnalisée",
         );
         assert_eq!(

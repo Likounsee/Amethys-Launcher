@@ -35,15 +35,15 @@ jobs:
       - name: Verify formatting
         run: cargo fmt --all -- --check
       - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Run tests
-        run: cargo test --workspace --all-targets
+        run: cargo test --locked --workspace --all-targets
       - name: Build release binaries
-        run: cargo build --workspace --release
+        run: cargo build --locked --workspace --release
       - name: Smoke-test CLI package commands
         run: |
-          cargo run --release -p amethys-cli --bin amethysctl -- --version
-          cargo run --release -p amethys-cli --bin amethysctl -- --help
+          cargo run --locked --release -p amethys-cli --bin amethysctl -- --version
+          cargo run --locked --release -p amethys-cli --bin amethysctl -- --help
 
       - name: Smoke-test Windows agent and CLI IPC
         if: runner.os == 'Windows'
@@ -390,7 +390,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Run desktop library and filesystem-safety tests
         working-directory: Amethys-Launcher
-        run: cargo test --no-default-features --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --lib
+        run: cargo test --locked --no-default-features --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --lib
 
 
   desktop-linux-package:
@@ -411,13 +411,13 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
       - name: Build Core and CLI binaries
-        run: cargo build --workspace --release
+        run: cargo build --locked --workspace --release
       - name: Check desktop prototype
         run: |
-          cargo clippy --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets
+          cargo clippy --locked --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets
       - name: Build desktop launcher
-        run: cargo build --release --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --bin amethys-launcher
+        run: cargo build --locked --release --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --bin amethys-launcher
       - name: Assemble and smoke-test portable Linux package
         shell: bash
         run: |
@@ -485,9 +485,9 @@ jobs:
       - name: Lint and test the desktop application against the current engine prototype
         working-directory: Amethys-Launcher
         run: |
-          cargo clippy --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --locked --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { throw "Desktop integration Clippy checks failed." }
-          cargo test --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets
+          cargo test --locked --manifest-path prototypes/ghostengine-amethys-preview/Cargo.toml --all-targets
           if ($LASTEXITCODE -ne 0) { throw "Desktop integration tests failed." }
       - name: Build and smoke-test the portable Windows desktop package
         working-directory: Amethys-Launcher
