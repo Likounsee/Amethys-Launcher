@@ -63,6 +63,13 @@ pub enum IpcCommand {
         query: String,
         limit: usize,
     },
+    /// Searches the full cached index before applying optional genre and name filters.
+    SearchMasterCatalogFiltered {
+        query: String,
+        genre: Option<String>,
+        sort_by_name: bool,
+        limit: usize,
+    },
     /// Lists only current, recently verified official store promotions.
     SearchPromotionsCatalog {
         limit: usize,
@@ -364,6 +371,7 @@ pub fn dispatch_request_with_games(
         | IpcCommand::RemoveOwnedGame { .. }
         | IpcCommand::SyncMasterCatalog
         | IpcCommand::SearchMasterCatalog { .. }
+        | IpcCommand::SearchMasterCatalogFiltered { .. }
         | IpcCommand::SearchPromotionsCatalog { .. }
         | IpcCommand::SearchRecommendedCatalog { .. }
         | IpcCommand::GetMasterCatalogGame { .. } => {
@@ -860,6 +868,20 @@ mod tests {
         };
         assert!(super::game_matches_search_query(&game, "legacy gog"));
         assert!(!super::game_matches_search_query(&game, "adventure"));
+    }
+
+    #[test]
+    fn filtered_catalog_search_command_round_trips_through_json() {
+        let request = super::IpcRequest::new(super::IpcCommand::SearchMasterCatalogFiltered {
+            query: "strategy game".into(),
+            genre: Some("Strategy".into()),
+            sort_by_name: true,
+            limit: 25,
+        });
+        let encoded = serde_json::to_vec(&request).expect("serialize filtered catalogue request");
+        let decoded: super::IpcRequest =
+            serde_json::from_slice(&encoded).expect("deserialize filtered catalogue request");
+        assert_eq!(decoded, request);
     }
 
     #[test]
