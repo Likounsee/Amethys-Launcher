@@ -8,6 +8,7 @@ name: Windows desktop preview
       - 'crates/**'
       - 'prototypes/ghostengine-amethys-preview/**'
       - 'vendor/ghostengine/**'
+      - 'scripts/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
@@ -29,6 +30,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate Windows packaging script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          $scriptPath = (Resolve-Path "scripts/package-desktop-windows.ps1").Path
+          [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            throw "Windows packaging script contains PowerShell syntax errors."
+          }
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
