@@ -81,6 +81,11 @@ jobs:
               throw "CLI JSON scan did not return the expected read-only schema."
             }
 
+            $importPlan = & "$PWD/target/release/amethysctl.exe" games import-all --dry-run --json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $importPlan.schema_version -ne 1 -or $importPlan.read_only -ne $true -or $null -eq $importPlan.scan_complete -or $importPlan.total_detected -ne $importPlan.games.Count -or $importPlan.already_imported -ne 0 -or $importPlan.ready_to_import -ne 0) {
+              throw "CLI read-only import preview did not return the expected empty-library schema."
+            }
+
             $installDir = Join-Path $dataDir "Smoke Game"
             New-Item -ItemType Directory -Force (Join-Path $installDir "bin") | Out-Null
             Set-Content -Path (Join-Path $installDir "bin/game.fixture") -Value "smoke"
@@ -186,6 +191,9 @@ jobs:
           printf '%s' "$verify_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["schema_version"] == 5 and d["read_only"] is True and d["total_games"] == 0 and d["issues"] == 0 and d["launch_ready"] == 0'
           scan_json="$(target/release/amethysctl games scan --json)"
           printf '%s' "$scan_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["schema_version"] == 2 and d["read_only"] is True and isinstance(d["scan_complete"], bool) and isinstance(d["cancelled"], bool) and isinstance(d["sources"], list) and isinstance(d["detected_games"], list) and d["total_detected"] == len(d["detected_games"])'
+
+          import_plan_json="$(target/release/amethysctl games import-all --dry-run --json)"
+          printf '%s' "$import_plan_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["schema_version"] == 1 and d["read_only"] is True and isinstance(d["scan_complete"], bool) and d["total_detected"] == len(d["games"]) and d["already_imported"] == 0 and d["ready_to_import"] == 0'
 
           install_dir="$data_dir/Smoke Game"
           mkdir -p "$install_dir/bin"
