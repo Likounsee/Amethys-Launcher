@@ -1762,13 +1762,11 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     p.text(mx, y, 18, "Genres", 12.0, W::Semi, MUT);
     let mut genre_x = mx;
     let mut genre_y = y + 24;
-    let mut genre_row = 0;
     for (index, genre) in STORE_GENRE_FILTERS.iter().enumerate() {
         let width = p.width(genre, 13.0, W::Semi).round() as i32 + 32;
         if genre_x + width > mx + mw && genre_x > mx {
             genre_x = mx;
             genre_y += 42;
-            genre_row += 1;
         }
         genre_x += pill(
             p,
@@ -1789,12 +1787,18 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         view.genre_filter == 0,
         Action::SetStoreGenre(0),
     );
-    let sort_label = if view.sort_by_name { "Trier : A–Z" } else { "Trier : pertinence" };
+    let sort_label = if view.sort_by_name { "A–Z" } else { "Pertinence" };
     let sort_width = button_width(p, sort_label, None);
+    let controls_y = genre_y + 42;
+    let sort_y = if mw < all_width + sort_width + 8 {
+        controls_y + 42
+    } else {
+        controls_y
+    };
     button(
         p,
         mx + mw - sort_width,
-        genre_y + 42,
+        sort_y,
         Some(sort_width),
         sort_label,
         None,
@@ -1802,8 +1806,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         PANEL,
         Some(Action::ToggleStoreSort),
     );
-    y = genre_y + 42 + BTN_H + 16;
-    let _ = (genre_row, all_width);
+    y = sort_y + BTN_H + 16;
 
     if let Some(error) = view.error {
         let error_h = 104;
@@ -2617,6 +2620,18 @@ mod tests {
         assert_eq!(tiny.side_w, 72);
         assert!(tiny.mw < compact.mw);
         assert_eq!(Layout::new(1200, 400).side_w, 72);
+    }
+
+    #[test]
+    fn store_genre_filters_are_non_empty_and_case_insensitively_unique() {
+        assert!(STORE_GENRE_FILTERS.iter().all(|genre| !genre.trim().is_empty()));
+        let mut normalized = STORE_GENRE_FILTERS
+            .iter()
+            .map(|genre| genre.to_lowercase())
+            .collect::<Vec<_>>();
+        normalized.sort();
+        normalized.dedup();
+        assert_eq!(normalized.len(), STORE_GENRE_FILTERS.len());
     }
 
     #[test]
