@@ -931,17 +931,40 @@ fn build_import_plan_report(
     outcome: &amethys_discovery::DiscoveryOutcome,
     saved_games: &[amethys_ipc::IpcGameEntry],
 ) -> serde_json::Value {
+    let mut known_games = saved_games.to_vec();
     let games = outcome
         .games
         .iter()
-        .map(|game| {
+        .enumerate()
+        .map(|(index, game)| {
             let already_imported = game_is_already_imported(saved_games, game);
+            let duplicate_in_scan = !already_imported
+                && game_is_already_imported(&known_games, game);
+            if !already_imported && !duplicate_in_scan {
+                known_games.push(amethys_ipc::IpcGameEntry {
+                    id: format!("scan-preview-{index}"),
+                    name: game.name.clone(),
+                    platform: game.platform.to_owned(),
+                    platform_id: game.platform_id.clone(),
+                    catalogue_game_id: None,
+                    catalogue_metadata: None,
+                    install_path: game.install_path.to_string_lossy().into_owned(),
+                    install_locations: Vec::new(),
+                    executable: None,
+                });
+            }
             serde_json::json!({
                 "name": game.name,
                 "platform": game.platform,
                 "platform_id": game.platform_id,
                 "install_path": game.install_path.to_string_lossy(),
-                "status": if already_imported { "already_imported" } else { "ready_to_import" },
+                "status": if already_imported {
+                    "already_imported"
+                } else if duplicate_in_scan {
+                    "duplicate_in_scan"
+                } else {
+                    "ready_to_import"
+                },
             })
         })
         .collect::<Vec<_>>();
@@ -949,7 +972,11 @@ fn build_import_plan_report(
         .iter()
         .filter(|game| game["status"] == "already_imported")
         .count();
-    let ready_to_import = games.len() - already_imported;
+    let duplicate_in_scan = games
+        .iter()
+        .filter(|game| game["status"] == "duplicate_in_scan")
+        .count();
+    let ready_to_import = games.len() - already_imported - duplicate_in_scan;
     let source_issues = outcome.sources.iter().map(|source| source.issues).sum::<usize>();
     let incomplete_sources = outcome
         .sources
@@ -970,6 +997,7 @@ fn build_import_plan_report(
         "source_issues": source_issues,
         "total_detected": games.len(),
         "already_imported": already_imported,
+        "duplicate_in_scan": duplicate_in_scan,
         "ready_to_import": ready_to_import,
         "games": games,
         "sources": outcome.sources.iter().map(|source| serde_json::json!({
@@ -2438,8 +2466,20 @@ mod tests {
                 },
                 amethys_discovery::DetectedGame {
                     name: "New Game".into(),
-                    platform: "Epic Games",
+                    platform: "Steam",
                     platform_id: Some("20".into()),
+                    install_path: std::path::PathBuf::from("/games/new"),
+                },
+                amethys_discovery::DetectedGame {
+                    name: "Second copy".into(),
+                    platform: "steam",
+                    platform_id: Some("20".into()),
+                    install_path: std::path::PathBuf::from("/games/new-copy"),
+                },
+                amethys_discovery::DetectedGame {
+                    name: "Distinct identity".into(),
+                    platform: "Steam",
+                    platform_id: Some("21".into()),
                     install_path: std::path::PathBuf::from("/games/new"),
                 },
             ],
@@ -2466,11 +2506,14 @@ mod tests {
         assert_eq!(report["schema_version"], 1);
         assert_eq!(report["read_only"], true);
         assert_eq!(report["scan_complete"], true);
-        assert_eq!(report["total_detected"], 2);
+        assert_eq!(report["total_detected"], 4);
         assert_eq!(report["already_imported"], 1);
-        assert_eq!(report["ready_to_import"], 1);
+        assert_eq!(report["duplicate_in_scan"], 1);
+        assert_eq!(report["ready_to_import"], 2);
         assert_eq!(report["games"][0]["status"], "already_imported");
         assert_eq!(report["games"][1]["status"], "ready_to_import");
+        assert_eq!(report["games"][2]["status"], "duplicate_in_scan");
+        assert_eq!(report["games"][3]["status"], "ready_to_import");
     }
 
     #[test]
