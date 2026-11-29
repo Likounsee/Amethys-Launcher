@@ -1316,6 +1316,34 @@ pub struct StoreView<'a> {
     pub detail: Option<&'a IpcCatalogGameDetail>,
 }
 
+fn store_empty_state_labels(
+    query: &str,
+    recommended: bool,
+    genre_filter: usize,
+) -> (&'static str, &'static str) {
+    if recommended {
+        (
+            "Aucune recommandation personnalisée",
+            "Essayez une recherche pour explorer les autres jeux du catalogue.",
+        )
+    } else if !query.trim().is_empty() {
+        (
+            "Aucun jeu trouvé",
+            "Essayez un autre titre ou vérifiez l’orthographe de votre recherche.",
+        )
+    } else if genre_filter != 0 {
+        (
+            "Aucun jeu dans ce genre",
+            "Essayez un autre genre ou utilisez « Effacer » pour retirer les filtres.",
+        )
+    } else {
+        (
+            "Le catalogue est prêt à explorer",
+            "Synchronisez le catalogue pour charger les jeux disponibles.",
+        )
+    }
+}
+
 fn store_status_label(
     loading: bool,
     offline: bool,
@@ -1849,20 +1877,8 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
 
     if view.results.is_empty() && !view.loading && view.error.is_none() {
         panel(p, mx, y, mw, 116, 18);
-        let empty_title = if view.recommended {
-            "Aucune recommandation personnalisée"
-        } else if view.query.trim().is_empty() {
-            "Le catalogue est prêt à explorer"
-        } else {
-            "Aucun jeu trouvé"
-        };
-        let empty_description = if view.recommended {
-            "Essayez une recherche pour explorer les autres jeux du catalogue."
-        } else if view.query.trim().is_empty() {
-            "Synchronisez le catalogue pour charger les jeux disponibles."
-        } else {
-            "Essayez un autre titre ou vérifiez l’orthographe de votre recherche."
-        };
+        let (empty_title, empty_description) =
+            store_empty_state_labels(view.query, view.recommended, view.genre_filter);
         p.text(mx + 20, y + 18, 26, empty_title, 17.0, W::Semi, TXT);
         p.paragraph(mx + 20, y + 52, mw - 40, 20, empty_description, 12.5, W::Reg, MUT, 3);
         y += 132;
@@ -2660,6 +2676,33 @@ mod tests {
         assert_eq!(STORE_GENRE_FILTERS.get(0), Some(&"Action"));
         assert_eq!(STORE_GENRE_FILTERS.get(STORE_GENRE_FILTERS.len() - 1), Some(&"Strategy"));
         assert!(STORE_GENRE_FILTERS.get(STORE_GENRE_FILTERS.len()).is_none());
+    }
+
+    #[test]
+    fn store_empty_state_explains_active_genre_filters() {
+        assert_eq!(
+            store_empty_state_labels("", false, 1),
+            (
+                "Aucun jeu dans ce genre",
+                "Essayez un autre genre ou utilisez « Effacer » pour retirer les filtres.",
+            ),
+        );
+    }
+
+    #[test]
+    fn store_empty_state_prioritizes_search_and_recommendation_context() {
+        assert_eq!(
+            store_empty_state_labels("  hollow knight  ", false, 1).0,
+            "Aucun jeu trouvé",
+        );
+        assert_eq!(
+            store_empty_state_labels("", true, 1).0,
+            "Aucune recommandation personnalisée",
+        );
+        assert_eq!(
+            store_empty_state_labels("", false, 0).0,
+            "Le catalogue est prêt à explorer",
+        );
     }
 
     #[test]
