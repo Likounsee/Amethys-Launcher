@@ -90,6 +90,7 @@ pub enum Action {
     BackToStore,
     OpenCatalogStore(usize),
     OpenCatalogPromotion(usize, usize),
+    OpenCatalogDetailPromotion(usize),
 }
 
 /// How a hit region reacts when the pointer (or keyboard focus) is on it.

@@ -1930,11 +1930,10 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
         y += desc_h + 18;
     }
     if !detail.promotions.is_empty() {
-        let promotion_rows = detail.promotions.len().min(8);
-        let has_more_promotions = detail.promotions.len() > promotion_rows;
-        let promotion_h = 72
-            + promotion_rows as i32 * 58
-            + if has_more_promotions { 28 } else { 0 };
+        // The catalogue validates a maximum of 64 offers per game. Show the
+        // complete verified set instead of silently hiding offers after row 8.
+        let promotion_rows = detail.promotions.len().min(64);
+        let promotion_h = 72 + promotion_rows as i32 * 58;
         panel(p, mx, y, mw, promotion_h, 18);
         p.text(mx + 24, y + 16, 24, "Promotions vérifiées", 17.0, W::Semi, TXT);
         for (index, promotion) in detail.promotions.iter().take(promotion_rows).enumerate() {
@@ -1963,23 +1962,17 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
                 TXT,
                 mw - 48,
             );
-            if let Some(store_index) = detail.stores.iter().position(|store| {
-                store.store == promotion.store
-                    && store.external_id.as_deref() == Some(promotion.external_id.as_str())
-                    && store.url.as_deref() == Some(promotion.source_url.as_str())
-            }) {
-                p.hit_with(mx + 12, py - 4, mw - 24, 52, 8, Action::OpenCatalogStore(store_index), false, Hover::Soft);
-            }
-        }
-        if has_more_promotions {
-            p.text(
-                mx + 24,
-                y + 54 + promotion_rows as i32 * 58,
-                18,
-                &format!("+ {} autres offres disponibles dans la boutique", detail.promotions.len() - promotion_rows),
-                11.5,
-                W::Med,
-                MUT,
+            // Promotion URLs are validated by the catalogue independently of
+            // optional store listings. Open the offer's own source URL directly.
+            p.hit_with(
+                mx + 12,
+                py - 4,
+                mw - 24,
+                52,
+                8,
+                Action::OpenCatalogDetailPromotion(index),
+                false,
+                Hover::Soft,
             );
         }
         y += promotion_h + 18;
