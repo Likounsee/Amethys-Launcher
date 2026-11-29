@@ -558,6 +558,27 @@ pub fn search_master_catalog(
     }
 }
 
+/// Searches the catalogue with an optional exact genre filter and explicit sort order.
+pub fn search_master_catalog_filtered(
+    query: &str,
+    genre: Option<&str>,
+    sort_by_name: bool,
+    limit: usize,
+) -> Result<Vec<IpcCatalogSearchEntry>, String> {
+    match send_core_command(
+        IpcCommand::SearchMasterCatalogFiltered {
+            query: query.to_owned(),
+            genre: genre.map(str::to_owned),
+            sort_by_name,
+            limit: limit.clamp(1, 500),
+        },
+        std::time::Duration::from_secs(30),
+    )? {
+        IpcResponsePayload::CatalogSearchResults { games } => Ok(games),
+        other => Err(format!("Réponse IPC inattendue : {other:?}")),
+    }
+}
+
 /// Builds a personalized storefront feed from the user's existing local library.
 pub fn recommend_master_catalog(
     genres: Vec<String>,

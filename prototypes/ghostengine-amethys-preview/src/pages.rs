@@ -1285,11 +1285,26 @@ fn measure_rows(p: &mut Painter, inner: i32, rows: &[(&str, bool)]) -> i32 {
 }
 
 // ------------------------------------------------------------------- store
+/// Common catalogue genres exposed as exact filters supported by the index.
+pub const STORE_GENRE_FILTERS: [&str; 8] = [
+    "Action",
+    "Adventure",
+    "Indie",
+    "Puzzle",
+    "Racing",
+    "Role-playing (RPG)",
+    "Shooter",
+    "Strategy",
+];
+
 pub struct StoreView<'a> {
     pub query: &'a str,
     pub focused: bool,
     pub results: &'a [IpcCatalogSearchEntry],
     pub result_limit: usize,
+    /// 0 = all genres; 1..=STORE_GENRE_FILTERS.len() selects one exact genre.
+    pub genre_filter: usize,
+    pub sort_by_name: bool,
     pub recommended: bool,
     pub promotions: bool,
     pub loading: bool,
@@ -1741,6 +1756,54 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         p.text(mx, y + 30, 20, &format!("{} jeu(x) affiché(s)", view.results.len()), 12.5, W::Reg, MUT);
         y += 62;
     }
+
+    // Genre filters operate on the complete cached index through Core, not
+    // merely on the currently visible page. The same filters work offline.
+    p.text(mx, y, 18, "Genres", 12.0, W::Semi, MUT);
+    let mut genre_x = mx;
+    let mut genre_y = y + 24;
+    let mut genre_row = 0;
+    for (index, genre) in STORE_GENRE_FILTERS.iter().enumerate() {
+        let width = p.width(genre, 13.0, W::Semi).round() as i32 + 32;
+        if genre_x + width > mx + mw && genre_x > mx {
+            genre_x = mx;
+            genre_y += 42;
+            genre_row += 1;
+        }
+        genre_x += pill(
+            p,
+            genre_x,
+            genre_y,
+            genre,
+            None,
+            view.genre_filter == index + 1,
+            Action::SetStoreGenre(index + 1),
+        ) + 8;
+    }
+    let all_width = pill(
+        p,
+        mx,
+        genre_y + 42,
+        "Tous",
+        None,
+        view.genre_filter == 0,
+        Action::SetStoreGenre(0),
+    );
+    let sort_label = if view.sort_by_name { "Trier : A–Z" } else { "Trier : pertinence" };
+    let sort_width = button_width(p, sort_label, None);
+    button(
+        p,
+        mx + mw - sort_width,
+        genre_y + 42,
+        Some(sort_width),
+        sort_label,
+        None,
+        Btn::Secondary,
+        PANEL,
+        Some(Action::ToggleStoreSort),
+    );
+    y = genre_y + 42 + BTN_H + 16;
+    let _ = (genre_row, all_width);
 
     if let Some(error) = view.error {
         let error_h = 104;

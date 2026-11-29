@@ -737,6 +737,9 @@ pub struct App {
     store_query: String,
     store_search_focused: bool,
     store_promotions: bool,
+    /// 0 means all genres; the remaining values index STORE_GENRE_FILTERS.
+    store_genre_filter: usize,
+    store_sort_by_name: bool,
     store_results: Vec<IpcCatalogSearchEntry>,
     /// Number of catalogue entries requested for the current Store view.
     store_result_limit: usize,
@@ -897,6 +900,8 @@ impl App {
             store_query: String::new(),
             store_search_focused: false,
             store_promotions: false,
+            store_genre_filter: 0,
+            store_sort_by_name: false,
             store_results: Vec::new(),
             store_result_limit: PAGE_SIZE,
             store_detail: None,
@@ -975,7 +980,14 @@ impl App {
         let (sender, receiver) = std::sync::mpsc::channel();
         let query = self.store_query.trim().to_owned();
         let (genres, owned_ids, owned_names) = self.recommendation_profile();
-        let personalized = query.is_empty() && (!owned_ids.is_empty() || !owned_names.is_empty());
+        let genre = pages::STORE_GENRE_FILTERS
+            .get(self.store_genre_filter.saturating_sub(1))
+            .map(|value| (*value).to_owned());
+        let sort_by_name = self.store_sort_by_name;
+        let has_explicit_filters = genre.is_some() || sort_by_name;
+        let personalized = query.is_empty()
+            && !has_explicit_filters
+            && (!owned_ids.is_empty() || !owned_names.is_empty());
         let result_limit = self.store_result_limit.clamp(PAGE_SIZE, 500);
         let promotions = self.store_promotions;
         std::thread::spawn(move || {
@@ -995,6 +1007,10 @@ impl App {
                             crate::core_client::recommend_master_catalog(
                                 genres, owned_ids, owned_names, result_limit,
                             )
+                        } else if genre.is_some() || sort_by_name {
+                            crate::core_client::search_master_catalog_filtered(
+                                &query, genre.as_deref(), sort_by_name, result_limit,
+                            )
                         } else {
                             crate::core_client::search_master_catalog(&query, result_limit)
                         };
@@ -1010,6 +1026,11 @@ impl App {
             } else if personalized {
                 let result = crate::core_client::recommend_master_catalog(
                     genres, owned_ids, owned_names, result_limit,
+                );
+                let _ = sender.send(StoreTaskResult::Search(result));
+            } else if genre.is_some() || sort_by_name {
+                let result = crate::core_client::search_master_catalog_filtered(
+                    &query, genre.as_deref(), sort_by_name, result_limit,
                 );
                 let _ = sender.send(StoreTaskResult::Search(result));
             } else {
@@ -1498,7 +1519,12 @@ impl App {
                 focused: self.store_search_focused,
                 results: &self.store_results,
                 result_limit: self.store_result_limit,
-                recommended: self.store_query.trim().is_empty() && self.has_recommendation_profile(),
+                genre_filter: self.store_genre_filter,
+                sort_by_name: self.store_sort_by_name,
+                recommended: self.store_query.trim().is_empty()
+                    && self.store_genre_filter == 0
+                    && !self.store_sort_by_name
+                    && self.has_recommendation_profile(),
                 promotions: self.store_promotions,
                 loading: self.store_loading,
                 catalog_version: self.store_catalog_version.as_deref(),
@@ -1729,6 +1755,29 @@ impl App {
                         // Load either current offers or the latest personalized feed.
                         self.start_store_task(false);
                     }
+                }
+            }
+            Action::SetStoreGenre(index) => {
+                let selected = index.min(pages::STORE_GENRE_FILTERS.len());
+                if self.store_genre_filter != selected {
+                    self.store_genre_filter = selected;
+                    self.store_result_limit = PAGE_SIZE;
+                    self.store_results.clear();
+                    if self.store_loading {
+                        self.store_refresh_pending = true;
+                    } else {
+                        self.start_store_task(false);
+                    }
+                }
+            }
+            Action::ToggleStoreSort => {
+                self.store_sort_by_name = !self.store_sort_by_name;
+                self.store_result_limit = PAGE_SIZE;
+                self.store_results.clear();
+                if self.store_loading {
+                    self.store_refresh_pending = true;
+                } else {
+                    self.start_store_task(false);
                 }
             }
             Action::SearchStore => {

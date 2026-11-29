@@ -83,6 +83,8 @@ pub enum Action {
     FocusStoreSearch,
     ClearStoreSearch,
     SetStoreMode(bool),
+    SetStoreGenre(usize),
+    ToggleStoreSort,
     SearchStore,
     ShowMoreStore,
     SyncMasterCatalog,
