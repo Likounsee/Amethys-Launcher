@@ -46,9 +46,7 @@ ENVIRONNEMENT:
 }
 
 /// Parses the optional, read-only import-plan mode for a batch import.
-fn parse_import_all_arguments(
-    arguments: &[String],
-) -> Result<Option<(bool, bool)>, &'static str> {
+fn parse_import_all_arguments(arguments: &[String]) -> Result<Option<(bool, bool)>, &'static str> {
     if arguments.len() < 2 || arguments[0] != "games" || arguments[1] != "import-all" {
         return Ok(None);
     }
@@ -59,13 +57,17 @@ fn parse_import_all_arguments(
         match argument.as_str() {
             "--dry-run" if !dry_run => dry_run = true,
             "--json" if !json => json = true,
-            "--dry-run" => return Err("L'option --dry-run ne doit être indiquée qu'une seule fois."),
+            "--dry-run" => {
+                return Err("L'option --dry-run ne doit être indiquée qu'une seule fois.");
+            }
             "--json" => return Err("L'option --json ne doit être indiquée qu'une seule fois."),
             _ => return Err("Utilisation : amethysctl games import-all [--dry-run [--json]]."),
         }
     }
     if json && !dry_run {
-        return Err("L'option --json nécessite --dry-run pour éviter de mélanger JSON et messages d'import.");
+        return Err(
+            "L'option --json nécessite --dry-run pour éviter de mélanger JSON et messages d'import.",
+        );
     }
 
     Ok(Some((dry_run, json)))
@@ -938,8 +940,8 @@ fn build_import_plan_report(
         .enumerate()
         .map(|(index, game)| {
             let already_imported = game_is_already_imported(saved_games, game);
-            let duplicate_in_scan = !already_imported
-                && game_is_already_imported(&known_games, game);
+            let duplicate_in_scan =
+                !already_imported && game_is_already_imported(&known_games, game);
             if !already_imported && !duplicate_in_scan {
                 known_games.push(amethys_ipc::IpcGameEntry {
                     id: format!("scan-preview-{index}"),
@@ -977,7 +979,11 @@ fn build_import_plan_report(
         .filter(|game| game["status"] == "duplicate_in_scan")
         .count();
     let ready_to_import = games.len() - already_imported - duplicate_in_scan;
-    let source_issues = outcome.sources.iter().map(|source| source.issues).sum::<usize>();
+    let source_issues = outcome
+        .sources
+        .iter()
+        .map(|source| source.issues)
+        .sum::<usize>();
     let incomplete_sources = outcome
         .sources
         .iter()
@@ -1029,7 +1035,11 @@ async fn preview_import_plan(
     for game in report["games"].as_array().into_iter().flatten() {
         println!(
             "- [{}] {} ({}) — {}",
-            if game["status"] == "already_imported" { "DÉJÀ PRÉSENT" } else { "À IMPORTER" },
+            if game["status"] == "already_imported" {
+                "DÉJÀ PRÉSENT"
+            } else {
+                "À IMPORTER"
+            },
             game["name"].as_str().unwrap_or("Jeu inconnu"),
             game["platform"].as_str().unwrap_or("Plateforme inconnue"),
             game["install_path"].as_str().unwrap_or(""),
@@ -1893,8 +1903,7 @@ mod tests {
         build_catalog_search_report, build_games_list_report, build_games_search_report,
         format_catalog_price, inspect_path, parse_arguments, parse_catalog_promotions_arguments,
         parse_catalog_search_arguments, parse_catalog_show_arguments, parse_command,
-        parse_import_all_arguments,
-        resolve_launch_executable, same_install_location, status_label,
+        parse_import_all_arguments, resolve_launch_executable, same_install_location, status_label,
     };
     use amethys_ipc::{IpcCommand, IpcCoreStatus};
 
@@ -2386,11 +2395,7 @@ mod tests {
             Ok(Some((false, false)))
         );
         assert_eq!(
-            parse_import_all_arguments(&[
-                "games".into(),
-                "import-all".into(),
-                "--dry-run".into(),
-            ]),
+            parse_import_all_arguments(&["games".into(), "import-all".into(), "--dry-run".into(),]),
             Ok(Some((true, false)))
         );
         assert_eq!(
@@ -2430,11 +2435,7 @@ mod tests {
                 "--json".into(),
                 "--json".into(),
             ],
-            vec![
-                "games".into(),
-                "import-all".into(),
-                "--force".into(),
-            ],
+            vec!["games".into(), "import-all".into(), "--force".into()],
         ] {
             assert!(
                 parse_import_all_arguments(&arguments).is_err(),
