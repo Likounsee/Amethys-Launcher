@@ -550,6 +550,90 @@ fn build_catalog_game_detail_report(game: &amethys_ipc::IpcCatalogGameDetail) ->
     })
 }
 
+fn build_catalog_game_detail_text(game: &amethys_ipc::IpcCatalogGameDetail) -> String {
+    use std::fmt::Write as _;
+
+    let mut output = format!("{} (Amethys ID: {})\n", game.name, game.amethys_id);
+    if let Some(slug) = game.slug.as_deref() {
+        let _ = writeln!(output, "Slug : {slug}");
+    }
+    if let Some(release_date) = game.release_date.as_deref() {
+        let _ = writeln!(output, "Sortie : {release_date}");
+    }
+    if let Some(igdb_id) = game.igdb_id {
+        let _ = writeln!(output, "IGDB ID : {igdb_id}");
+    }
+    if !game.genres.is_empty() {
+        let _ = writeln!(output, "Genres : {}", game.genres.join(", "));
+    }
+    if let Some(summary) = game.summary.as_deref().filter(|value| !value.trim().is_empty()) {
+        let _ = writeln!(output, "\nRésumé :\n{summary}");
+    }
+    if !game.source_ids.is_empty() {
+        output.push_str("\nIdentités sources :\n");
+        for identity in &game.source_ids {
+            let _ = writeln!(output, "- {} : {}", identity.source, identity.external_id);
+        }
+    }
+    if !game.stores.is_empty() {
+        output.push_str("\nPlateformes et boutiques :\n");
+        for store in &game.stores {
+            let name = store.name.as_deref().unwrap_or(&store.store);
+            let external_id = store
+                .external_id
+                .as_deref()
+                .map(|value| format!(" (ID : {value})"))
+                .unwrap_or_default();
+            let url = store
+                .url
+                .as_deref()
+                .map(|value| format!(" — {value}"))
+                .unwrap_or_default();
+            let _ = writeln!(output, "- {name}{external_id}{url}");
+        }
+    }
+    if !game.promotions.is_empty() {
+        output.push_str("\nPromotions officielles vérifiées :\n");
+        for promotion in &game.promotions {
+            let current = format_catalog_price(
+                promotion.current_price_minor,
+                &promotion.currency,
+            );
+            let regular = format_catalog_price(
+                promotion.regular_price_minor,
+                &promotion.currency,
+            );
+            let _ = writeln!(
+                output,
+                "- {} : {} au lieu de {} — valable jusqu'au {} (vérifié le {})\n  {}",
+                promotion.store,
+                current,
+                regular,
+                promotion.valid_until,
+                promotion.checked_at,
+                promotion.source_url
+            );
+        }
+    }
+    output
+}
+
+async fn show_catalog_game_text(amethys_id: u64) -> Result<(), Box<dyn Error>> {
+    let response = request_core(IpcCommand::GetMasterCatalogGame { amethys_id }).await?;
+    match response.result {
+        Ok(IpcResponsePayload::CatalogGameDetails { game }) => {
+            print!("{}", build_catalog_game_detail_text(&game));
+            Ok(())
+        }
+        Err(error) => Err(format!(
+            "Lecture de la fiche catalogue impossible ({}): {}",
+            error.code, error.message
+        )
+        .into()),
+        Ok(_) => Err("Amethys a envoyé une réponse inattendue pour la fiche catalogue.".into()),
+    }
+}
+
 async fn show_catalog_game_json(amethys_id: u64) -> Result<(), Box<dyn Error>> {
     let response = request_core(IpcCommand::GetMasterCatalogGame { amethys_id }).await?;
     match response.result {
@@ -1696,8 +1780,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
             search_library(&query).await
         };
     }
-    if let Some((amethys_id, true)) = parse_catalog_show_arguments(&arguments)? {
-        return show_catalog_game_json(amethys_id).await;
+    if let Some((amethys_id, json_output)) = parse_catalog_show_arguments(&arguments)? {
+        return if json_output {
+            show_catalog_game_json(amethys_id).await
+        } else {
+            show_catalog_game_text(amethys_id).await
+        };
     }
     if let Some((limit, json)) = parse_catalog_promotions_arguments(&arguments)? {
         return list_catalog_promotions(limit, json).await;
@@ -2499,6 +2587,40 @@ mod tests {
                 "{arguments:?}"
             );
         }
+    }
+
+    #[test]
+    fn catalog_game_detail_text_includes_available_metadata_and_omits_missing_fields() {
+        let game = amethys_ipc::IpcCatalogGameDetail {
+            amethys_id: 123,
+            igdb_id: Some(456),
+            name: "Example Game".into(),
+            slug: Some("example-game".into()),
+            summary: Some("A catalogue summary".into()),
+            release_date: Some("2026-01-02".into()),
+            cover_url: None,
+            cover_cache_path: None,
+            genres: vec!["RPG".into(), "Adventure".into()],
+            source_ids: vec![amethys_ipc::IpcCatalogSourceIdentity {
+                source: "igdb".into(),
+                external_id: "456".into(),
+            }],
+            stores: vec![amethys_ipc::IpcCatalogStoreIdentity {
+                store: "steam".into(),
+                external_id: Some("570".into()),
+                name: Some("Steam".into()),
+                url: Some("https://store.steampowered.com/app/570/".into()),
+            }],
+            promotions: Vec::new(),
+        };
+
+        let text = build_catalog_game_detail_text(&game);
+        assert!(text.contains("Example Game (Amethys ID: 123)"));
+        assert!(text.contains("Genres : RPG, Adventure"));
+        assert!(text.contains("igdb : 456"));
+        assert!(text.contains("Steam (ID : 570)"));
+        assert!(text.contains("A catalogue summary"));
+        assert!(!text.contains("Promotions officielles vérifiées"));
     }
 
     #[test]
