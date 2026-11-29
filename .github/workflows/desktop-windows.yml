@@ -89,6 +89,53 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: cargo build --locked --release --target x86_64-pc-windows-msvc --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
 
+      - name: Render headless page compatibility snapshots
+        shell: pwsh
+        run: |
+          $target = "target/x86_64-pc-windows-msvc/release"
+          $dataDir = Join-Path $env:RUNNER_TEMP ("amethys-page-snapshots-" + [guid]::NewGuid())
+          $snapshotRoot = Join-Path $env:RUNNER_TEMP "amethys-page-snapshots"
+          New-Item -ItemType Directory -Force $dataDir,$snapshotRoot | Out-Null
+          $env:AMETHYS_DATA_DIR = $dataDir
+          $agent = Start-Process -FilePath "$target/amethys-agent.exe" -PassThru -NoNewWindow
+          try {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 30; $attempt++) {
+              if ($agent.HasExited) { throw "Amethys Core exited during page snapshot setup (code $($agent.ExitCode))." }
+              & "$target/amethysctl.exe" ping *> $null
+              if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+              Start-Sleep -Seconds 1
+            }
+            if (-not $ready) { throw "Amethys Core did not become ready for page snapshots." }
+
+            foreach ($size in @("360x420", "720x520", "1440x900", "1920x1080")) {
+              $snapshotDir = Join-Path $snapshotRoot $size
+              & "$target/amethys-launcher.exe" --snapshot $snapshotDir --size $size
+              if ($LASTEXITCODE -ne 0) { throw "GhostEngine page snapshot failed at $size." }
+              if (Test-Path (Join-Path $snapshotDir "snapshot-error.txt")) {
+                throw "GhostEngine page snapshot reported an error at $size."
+              }
+              $captures = @(Get-ChildItem -LiteralPath $snapshotDir -Filter "*.png" -File)
+              if ($captures.Count -lt 6) {
+                throw "Only $($captures.Count) page captures were generated at $size; expected at least 6."
+              }
+              Write-Host "Captured $($captures.Count) GhostEngine pages/states at $size."
+            }
+          }
+          finally {
+            if (-not $agent.HasExited) { Stop-Process -Id $agent.Id -Force }
+            Wait-Process -Id $agent.Id -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $dataDir -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload GhostEngine page snapshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: Amethys-GhostEngine-page-snapshots
+          path: ${{ runner.temp }}/amethys-page-snapshots/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Assemble portable desktop package
         shell: pwsh
         run: |
