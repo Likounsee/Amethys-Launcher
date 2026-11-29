@@ -266,7 +266,7 @@ jobs:
             throw "Packaged Windows CLI version smoke test failed: $versionOutput"
           }
           $helpOutput = & $cli --help
-          if ($LASTEXITCODE -ne 0 -or ($helpOutput -join "`n") -notmatch "games scan" -or ($helpOutput -join "`n") -notmatch "games import-all --dry-run") {
+          if ($LASTEXITCODE -ne 0 -or ($helpOutput -join "`n") -notmatch "games scan" -or ($helpOutput -join "`n") -notmatch "games import-all --dry-run" -or ($helpOutput -join "`n") -notmatch "catalog search <terme>") {
             throw "Packaged Windows CLI help smoke test failed."
           }
 
@@ -313,6 +313,7 @@ jobs:
 
           archive-check/amethysctl --help | grep -Fq "games scan"
           archive-check/amethysctl --help | grep -Fq "games import-all --dry-run"
+          archive-check/amethysctl --help | grep -Fq "catalog search <terme>"
 
           # Exercise the agent and CLI from the extracted archive, not only the build directory.
           data_dir="$(mktemp -d)"
