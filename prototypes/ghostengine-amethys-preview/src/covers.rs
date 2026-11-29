@@ -5,6 +5,25 @@ use std::{collections::HashMap, io::Read, path::Path, time::Instant};
 
 const MAX_COVER_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
+/// Returns the deterministic gradient palette used by generated placeholder covers.
+/// Kept in the cover subsystem so the generator does not depend on mock storefront data.
+pub fn placeholder_cover_colors(title: &str) -> (&'static str, &'static str) {
+    match title {
+        "Cyberpunk 2077" => ("#6b1d7a", "#0a1f3d"),
+        "The Witcher 3" => ("#2a3b2f", "#0f1a14"),
+        "Elden Ring" => ("#4a3a14", "#14110a"),
+        "Alan Wake 2" => ("#1f3a4a", "#0a0f14"),
+        "Forza Horizon 5" => ("#1f5a7a", "#0c1a2a"),
+        "Hades" => ("#7a1f2b", "#1d0a12"),
+        "Baldur's Gate 3" => ("#5a2a1a", "#1a0f1f"),
+        "Balatro" => ("#5a1f6b", "#1a0a2e"),
+        "Celeste" => ("#1f4a6b", "#14122e"),
+        "Stardew Valley" => ("#2f6b3a", "#10261a"),
+        "Disco Elysium" => ("#6b4a1f", "#1a1410"),
+        _ => ("#7a2a3a", "#140a14"),
+    }
+}
+
 fn read_cover_bytes(path: &Path) -> Result<Vec<u8>, String> {
     let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     let size = file.metadata().map_err(|error| error.to_string())?.len();
@@ -231,6 +250,18 @@ mod tests {
         fs,
         time::{SystemTime, UNIX_EPOCH},
     };
+
+    #[test]
+    fn placeholder_palette_is_stable_and_has_a_fallback() {
+        assert_eq!(
+            super::placeholder_cover_colors("Cyberpunk 2077"),
+            ("#6b1d7a", "#0a1f3d")
+        );
+        assert_eq!(
+            super::placeholder_cover_colors("Unknown title"),
+            ("#7a2a3a", "#140a14")
+        );
+    }
 
     #[test]
     fn title_slug_is_stable() {
