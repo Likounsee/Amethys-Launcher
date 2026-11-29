@@ -75,6 +75,7 @@ pub enum Action {
     SaveExecutable,
     CancelExecutableEdit,
     LaunchGame(usize),
+    OpenGameFolder(usize),
     SelectInstallLocation(usize),
     RemoveGame(usize),
     ConfirmRemoveGame,

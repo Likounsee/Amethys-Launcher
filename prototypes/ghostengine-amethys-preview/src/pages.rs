@@ -936,6 +936,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             Act { label: "Lancer indisponible", icon: Icon::Play, kind: Btn::Secondary, action: None }
         },
         Act { label: "Exécutable", icon: Icon::Edit, kind: Btn::Secondary, action: Some(Action::EditExecutable) },
+        Act { label: "Ouvrir le dossier", icon: Icon::Folder, kind: Btn::Ghost, action: Some(Action::OpenGameFolder(view.index)) },
         Act { label: "Jaquette", icon: Icon::Image, kind: Btn::Ghost, action: Some(Action::ChangeGameCover) },
         Act { label: "Par défaut", icon: Icon::Refresh, kind: Btn::Ghost, action: Some(Action::ResetGameCover) },
         Act { label: "Retirer", icon: Icon::Trash, kind: Btn::Danger, action: Some(Action::RemoveGame(view.index)) },

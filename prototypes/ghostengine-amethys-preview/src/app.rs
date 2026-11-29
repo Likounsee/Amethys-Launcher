@@ -676,6 +676,23 @@ fn validate_external_url(url: &str) -> Result<&str, String> {
     Ok(url)
 }
 
+/// Opens a registered installation directory in the operating system's file manager.
+fn open_install_folder(path: &std::path::Path) -> Result<(), String> {
+    if !path.is_absolute() || !path.is_dir() {
+        return Err("Le dossier d'installation n'est pas disponible.".to_owned());
+    }
+    #[cfg(windows)]
+    let mut command = std::process::Command::new("explorer.exe");
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("open");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = std::process::Command::new("xdg-open");
+    command.arg(path);
+    command.spawn().map(|_| ()).map_err(|error| {
+        format!("Impossible d'ouvrir le gestionnaire de fichiers : {error}")
+    })
+}
+
 /// Opens a catalogue-provided store URL only when it is a plain HTTP(S) URL.
 fn open_external_url(url: &str) -> Result<(), String> {
     let url = validate_external_url(url)?;
@@ -2121,6 +2138,23 @@ impl App {
                 match result {
                     Ok(message) => self.notify(ToastKind::Success, message),
                     Err(error) => self.notify(ToastKind::Error, format!("Échec du lancement : {error}")),
+                }
+                self.render(false);
+            }
+            Action::OpenGameFolder(index) => {
+                let folder = self.games.get(index).map(|game| {
+                    self.selected_install_locations
+                        .get(&game.id)
+                        .map(std::path::PathBuf::from)
+                        .unwrap_or_else(|| std::path::PathBuf::from(&game.install_path))
+                });
+                match folder {
+                    Some(path) => {
+                        if let Err(error) = open_install_folder(&path) {
+                            self.notify(ToastKind::Error, error);
+                        }
+                    }
+                    None => self.notify(ToastKind::Info, "Ce jeu n'est plus présent dans la bibliothèque."),
                 }
                 self.render(false);
             }
