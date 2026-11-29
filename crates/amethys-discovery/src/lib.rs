@@ -475,7 +475,7 @@ pub fn parse_app_manifest(contents: &str) -> Option<(String, String, String)> {
 
     if app_id
         .parse::<u32>()
-        .is_ok_and(|value| value > 0) == false
+        !app_id.parse::<u32>().is_ok_and(|value| value > 0)
         || name.is_empty()
         || install_dir.is_empty()
     {
