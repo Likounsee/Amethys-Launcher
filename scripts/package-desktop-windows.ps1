@@ -103,6 +103,38 @@ This is a portable development package, not an MSI installer or a production rel
     New-Item -ItemType Directory -Force $DistDir | Out-Null
     if (Test-Path $Archive) { Remove-Item -LiteralPath $Archive -Force }
     Compress-Archive -Path (Join-Path $StageDir "*") -DestinationPath $Archive -CompressionLevel Optimal
+
+    # Verify the archive itself, not only the staged source directory. This catches
+    # missing or corrupted entries before the portable package is handed to anyone.
+    $VerifyDir = Join-Path $DistDir ("Amethys-verify-" + [guid]::NewGuid())
+    try {
+        Expand-Archive -LiteralPath $Archive -DestinationPath $VerifyDir
+        foreach ($Line in Get-Content -LiteralPath (Join-Path $StageDir "SHA256SUMS.txt")) {
+            $Parts = $Line -split '  ', 2
+            if ($Parts.Count -ne 2) {
+                throw "Malformed staged checksum entry: $Line"
+            }
+            $VerifiedFile = Join-Path $VerifyDir $Parts[1]
+            if (-not (Test-Path -LiteralPath $VerifiedFile -PathType Leaf)) {
+                throw "Portable archive is missing $($Parts[1])."
+            }
+            $VerifiedHash = (Get-FileHash -LiteralPath $VerifiedFile -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($VerifiedHash -ne $Parts[0]) {
+                throw "Portable archive checksum mismatch: $($Parts[1])."
+            }
+        }
+        foreach ($Binary in @("amethys-agent.exe", "amethysctl.exe", "amethys-launcher.exe")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $VerifyDir $Binary) -PathType Leaf)) {
+                throw "Portable archive is missing required binary $Binary."
+            }
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $VerifyDir) {
+            Remove-Item -LiteralPath $VerifyDir -Recurse -Force
+        }
+    }
+
     $ArchiveHash = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
     [System.IO.File]::WriteAllText(
         "$Archive.sha256",

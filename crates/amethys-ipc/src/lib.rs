@@ -6,6 +6,9 @@ use uuid::Uuid;
 pub const PROTOCOL_VERSION: u16 = 1;
 pub const MAX_FRAME_SIZE: usize = 8 * 1024 * 1024;
 
+/// Maximum time a local IPC client waits for the core agent's response.
+const IPC_RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Commands that a local client may request from the core agent.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -399,7 +402,7 @@ where
     let request_id = envelope.request_id;
     write_message(stream, &envelope).await?;
 
-    let response: IpcResponse = read_message(stream).await?;
+    let response: IpcResponse = read_message_with_timeout(stream, IPC_RESPONSE_TIMEOUT).await?;
     if response.request_id != request_id {
         return Err(AmethysError::new(
             ErrorCode::IpcResponseMismatch,
@@ -477,6 +480,23 @@ where
     writer.write_all(&payload).await.map_err(io_error)?;
     writer.flush().await.map_err(io_error)?;
     Ok(())
+}
+
+async fn read_message_with_timeout<R, T>(
+    reader: &mut R,
+    timeout: std::time::Duration,
+) -> Result<T, AmethysError>
+where
+    R: AsyncRead + Unpin,
+    T: DeserializeOwned,
+{
+    match tokio::time::timeout(timeout, read_message(reader)).await {
+        Ok(result) => result,
+        Err(_) => Err(AmethysError::new(
+            ErrorCode::IpcIo,
+            "Timed out while waiting for the IPC response.",
+        )),
+    }
 }
 
 pub async fn read_message<R, T>(reader: &mut R) -> Result<T, AmethysError>
@@ -755,6 +775,19 @@ mod tests {
         .await
         .expect_err("partial frame must time out");
         assert_eq!(error.code(), ErrorCode::IpcIo);
+    }
+
+    #[tokio::test]
+    async fn client_helper_times_out_when_the_core_never_responds() {
+        let (_writer, mut reader) = duplex(8);
+        let error = super::read_message_with_timeout::<_, Payload>(
+            &mut reader,
+            std::time::Duration::from_millis(10),
+        )
+        .await
+        .expect_err("a stalled core response must time out");
+        assert_eq!(error.code(), ErrorCode::IpcIo);
+        assert!(error.message().contains("Timed out"));
     }
 
     #[tokio::test]
