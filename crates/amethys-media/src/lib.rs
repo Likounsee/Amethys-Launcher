@@ -276,7 +276,10 @@ fn replace_file(source: &Path, destination: &Path) -> Result<(), MediaPathError>
 }
 
 fn validate_game_id(value: &str) -> Result<(), MediaPathError> {
+    // A single dot or parent component is technically a valid filename on
+    // common filesystems, but must never be accepted as a library directory ID.
     if value.is_empty()
+        || matches!(value, "." | "..")
         || value.len() > 128
         || !value
             .bytes()
@@ -320,6 +323,16 @@ mod tests {
     #[test]
     fn library_game_ids_are_safe_path_components() {
         let store = MediaStore::new("amethys-data");
+        assert!(
+            store
+                .library_asset(".", MediaKind::Cover, "png")
+                .is_err()
+        );
+        assert!(
+            store
+                .library_asset("..", MediaKind::Cover, "png")
+                .is_err()
+        );
         assert!(
             store
                 .library_asset("../escape", MediaKind::Cover, "png")
