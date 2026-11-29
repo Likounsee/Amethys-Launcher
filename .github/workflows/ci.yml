@@ -93,6 +93,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "CLI game add failed." }
             if ($addOutput -notmatch 'identifiant : ([^)]+)') { throw "CLI game add did not return a game ID." }
             $gameId = $Matches[1]
+            $locations = & "$PWD/target/release/amethysctl.exe" games locations $gameId --json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $locations.schema_version -ne 1 -or $locations.read_only -ne $true -or $locations.game_id -ne $gameId -or $locations.total_locations -ne 1 -or $locations.primary_location -ne $installDir -or $locations.locations[0].primary -ne $true -or $locations.locations[0].path -ne $installDir) {
+              throw "CLI installation-location report did not identify the registered primary location."
+            }
+            $locationsLeadingFlag = & "$PWD/target/release/amethysctl.exe" games locations --json $gameId | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $locationsLeadingFlag.total_locations -ne 1 -or $locationsLeadingFlag.locations[0].primary -ne $true) {
+              throw "CLI installation-location report rejected a leading --json option."
+            }
             $unconfiguredVerify = & "$PWD/target/release/amethysctl.exe" games verify --json | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0 -or $unconfiguredVerify.healthy -ne 1 -or $unconfiguredVerify.launch_ready -ne 0 -or $unconfiguredVerify.games[0].launch_ready -ne $false) {
               throw "CLI verification did not distinguish a healthy unconfigured game from a launch-ready game."
@@ -201,6 +209,10 @@ jobs:
           add_output="$(target/release/amethysctl games add "Smoke Game" CI "$install_dir")"
           game_id="$(printf '%s' "$add_output" | sed -n 's/.*identifiant : \([^)]*\).*/\1/p')"
           if [ -z "$game_id" ]; then echo "CLI game add did not return a game ID."; exit 1; fi
+          locations_json="$(target/release/amethysctl games locations "$game_id" --json)"
+          printf '%s' "$locations_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["schema_version"] == 1 and d["read_only"] is True and d["game_id"] and d["total_locations"] == 1 and d["primary_location"].endswith("Smoke Game") and d["locations"][0]["primary"] is True and d["locations"][0]["path"] == d["primary_location"]'
+          locations_leading_flag="$(target/release/amethysctl games locations --json "$game_id")"
+          printf '%s' "$locations_leading_flag" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["total_locations"] == 1 and d["locations"][0]["primary"] is True'
           unconfigured_verify="$(target/release/amethysctl games verify --json)"
           printf '%s' "$unconfigured_verify" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["healthy"] == 1 and d["launch_ready"] == 0 and d["games"][0]["launch_ready"] is False'
           target/release/amethysctl games set-executable "$game_id" bin/game
