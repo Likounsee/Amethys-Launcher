@@ -431,9 +431,31 @@ pub async fn serve_connection_with_games<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let request: IpcEnvelope<IpcRequest> = read_envelope(stream).await?;
+    let request: IpcEnvelope<IpcRequest> =
+        read_envelope_with_timeout(stream, IPC_REQUEST_TIMEOUT).await?;
     let response = dispatch_request_with_games(request, state, games);
     write_message(stream, &response).await
+}
+
+/// Maximum time an accepted local client may spend sending one complete request.
+/// This prevents idle or partial-frame clients from occupying a connection task forever.
+const IPC_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+async fn read_envelope_with_timeout<R, T>(
+    reader: &mut R,
+    timeout: std::time::Duration,
+) -> Result<IpcEnvelope<T>, AmethysError>
+where
+    R: AsyncRead + Unpin,
+    T: DeserializeOwned,
+{
+    match tokio::time::timeout(timeout, read_envelope(reader)).await {
+        Ok(result) => result,
+        Err(_) => Err(AmethysError::new(
+            ErrorCode::IpcIo,
+            "Timed out while waiting for a complete IPC request.",
+        )),
+    }
 }
 
 pub async fn write_message<W, T>(writer: &mut W, message: &T) -> Result<(), AmethysError>
@@ -705,6 +727,34 @@ mod tests {
                 state: super::IpcCoreStatus::Stopping,
             }),
         );
+    }
+
+    #[tokio::test]
+    async fn connection_handler_times_out_when_client_never_sends_a_frame() {
+        let (_client, mut server) = duplex(1024);
+        let error = super::read_envelope_with_timeout::<_, super::IpcRequest>(
+            &mut server,
+            std::time::Duration::from_millis(10),
+        )
+        .await
+        .expect_err("idle client must not hold the connection forever");
+        assert_eq!(error.code(), ErrorCode::IpcIo);
+        assert!(error.message().contains("Timed out"));
+    }
+
+    #[tokio::test]
+    async fn connection_handler_rejects_a_client_that_stalls_mid_frame() {
+        let (mut client, mut server) = duplex(1024);
+        use tokio::io::AsyncWriteExt;
+        client.write_u32(128).await.expect("write frame header");
+        client.write_all(b"{").await.expect("write partial JSON");
+        let error = super::read_envelope_with_timeout::<_, super::IpcRequest>(
+            &mut server,
+            std::time::Duration::from_millis(10),
+        )
+        .await
+        .expect_err("partial frame must time out");
+        assert_eq!(error.code(), ErrorCode::IpcIo);
     }
 
     #[tokio::test]
