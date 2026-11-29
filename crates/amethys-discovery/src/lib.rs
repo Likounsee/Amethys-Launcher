@@ -564,12 +564,20 @@ fn scan_steam_libraries_with_report(libraries: &[PathBuf]) -> DiscoverySourceSca
                 continue;
             }
 
+            // Runtime redistributables are intentionally excluded from the
+            // user's game library. Their install directory may legitimately
+            // be absent after Steam removes or updates a shared component, so
+            // they must not degrade the health report for actual game scans.
+            if is_steam_runtime_component(&app_id, &name) {
+                continue;
+            }
+
             let install_path = manifests.join("common").join(install_dir);
             if !install_path.is_dir() {
                 issues += 1;
                 continue;
             }
-            if !is_steam_runtime_component(&app_id, &name) && seen.insert(app_id.clone()) {
+            if seen.insert(app_id.clone()) {
                 games.push(DetectedGame {
                     platform_id: Some(app_id),
                     name,
@@ -5786,6 +5794,36 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         assert_eq!(unavailable.status, "unavailable");
         assert_eq!(unavailable.issues, 0);
         assert!(unavailable.games.is_empty());
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn missing_steam_runtime_directories_do_not_degrade_game_discovery() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-steam-runtime-health-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let steamapps = root.join("steamapps");
+        std::fs::create_dir_all(&steamapps).expect("create steamapps");
+        std::fs::write(
+            steamapps.join("appmanifest_228980.acf"),
+            r#""AppState"
+{
+    "appid" "228980"
+    "name" "Steamworks Common Redistributables"
+    "installdir" "Steamworks Common Redistributables"
+}"#,
+        )
+        .expect("write runtime manifest");
+
+        let report = super::scan_steam_with_report(std::slice::from_ref(&root));
+        assert_eq!(report.status, "completed");
+        assert_eq!(report.issues, 0);
+        assert!(report.games.is_empty());
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 
