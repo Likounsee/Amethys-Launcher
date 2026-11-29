@@ -457,14 +457,24 @@ fn visible_games_with_statuses(view: &LibraryView, statuses: &[GameStatus]) -> V
         .filter(|&i| library_matches_query(&view.games[i], view.query))
         .filter(|&i| library_status_filter_matches(statuses.get(i), view.status_filter))
         .collect();
-    visible.sort_by(|&a, &b| {
-        let (ga, gb) = (&view.games[a], &view.games[b]);
-        let ordering = match view.sort % 3 {
-            0 => ga.name.to_lowercase().cmp(&gb.name.to_lowercase()),
-            1 => ga.platform.to_lowercase().cmp(&gb.platform.to_lowercase()),
-            _ => rank(a).cmp(&rank(b)),
-        };
-        ordering.then_with(|| ga.name.to_lowercase().cmp(&gb.name.to_lowercase()))
+    // Cache each normalized key once. A comparator that lowercases both
+    // names/platforms on every comparison does O(n log n) allocations on a
+    // large library and makes sorting noticeably more expensive.
+    visible.sort_by_cached_key(|&index| {
+        let game = &view.games[index];
+        let name = game.name.to_lowercase();
+        let platform = game.platform.to_lowercase();
+        let stable_id = game.id.clone();
+        match view.sort % 3 {
+            0 => (name, String::new(), String::new(), stable_id),
+            1 => (platform, name, String::new(), stable_id),
+            _ => (
+                format!("{:02}", rank(index)),
+                name,
+                platform,
+                stable_id,
+            ),
+        }
     });
     visible
 }
