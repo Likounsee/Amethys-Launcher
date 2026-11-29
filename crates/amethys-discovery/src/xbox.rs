@@ -28,6 +28,9 @@ fn scan_xbox_game_roots_with_report(roots: &[PathBuf]) -> DiscoverySourceScan {
 
     for library in roots {
         if !library.is_absolute() {
+            // A relative root usually means a malformed or incomplete library
+            // configuration. Report it instead of presenting the scan as healthy.
+            issues += 1;
             continue;
         }
         let entries = match fs::read_dir(&library) {
@@ -52,7 +55,17 @@ fn scan_xbox_game_roots_with_report(roots: &[PathBuf]) -> DiscoverySourceScan {
 
         for entry in collected_entries {
             let game_root = entry.path();
-            if !game_root.is_dir() {
+            let game_metadata = match fs::metadata(&game_root) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => {
+                    // Path::is_dir() suppresses I/O errors, which made
+                    // inaccessible game folders look like ordinary non-games.
+                    issues += 1;
+                    continue;
+                }
+            };
+            if !game_metadata.is_dir() {
                 continue;
             }
 
@@ -316,6 +329,14 @@ mod tests {
         assert_eq!(games[0].install_path, root.join("XboxGames/Example Game"));
         assert_eq!(games[0].platform, "Xbox app");
         fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn reports_relative_library_roots_as_discovery_issues() {
+        let report = scan_xbox_game_roots_with_report(&[PathBuf::from("relative/XboxGames")]);
+        assert_eq!(report.status, "degraded");
+        assert_eq!(report.issues, 1);
+        assert!(report.games.is_empty());
     }
 
     #[test]
