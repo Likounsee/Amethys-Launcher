@@ -890,9 +890,11 @@ fn store_offline_after_result(current: bool, result: &StoreTaskResult) -> bool {
         StoreTaskResult::SynchronizedFallback {
             result: Ok(_), ..
         } => true,
-        StoreTaskResult::SynchronizedFallback {
-            result: Err(_), ..
-        } => false,
+        // The network synchronization failed even when the offline cache
+        // is also unavailable. Keep the connection state truthful so the UI
+        // does not imply that the catalogue is online merely because it has
+        // no cards to display.
+        StoreTaskResult::SynchronizedFallback { .. } => true,
         _ => current,
     }
 }
@@ -3138,6 +3140,30 @@ mod tests {
         assert_eq!(failed.len(), 2);
         assert_eq!(failed[0].0.name, "two");
         assert_eq!(failed[1].0.name, "three");
+    }
+
+    #[test]
+    fn store_offline_state_reflects_failed_sync_even_when_cache_is_unavailable() {
+        let successful_sync = StoreTaskResult::Synchronized(Ok(("42".to_owned(), 100)));
+        assert!(!store_offline_after_result(true, &successful_sync));
+
+        let cached_fallback = StoreTaskResult::SynchronizedFallback {
+            sync_error: "network unavailable".to_owned(),
+            result: Ok(Vec::new()),
+        };
+        assert!(store_offline_after_result(false, &cached_fallback));
+
+        let unavailable_cache = StoreTaskResult::SynchronizedFallback {
+            sync_error: "network unavailable".to_owned(),
+            result: Err("cache unavailable".to_owned()),
+        };
+        assert!(
+            store_offline_after_result(false, &unavailable_cache),
+            "a failed network synchronization remains offline even when no cache can be displayed",
+        );
+
+        let ordinary_search = StoreTaskResult::Search(Ok(Vec::new()));
+        assert!(store_offline_after_result(true, &ordinary_search));
     }
 
     #[test]
