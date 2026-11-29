@@ -37,11 +37,15 @@ Tous les termes doivent correspondre aux métadonnées combinées du jeu. Le JSO
 amethysctl games scan
 amethysctl games scan --verbose
 amethysctl games scan --json
+amethysctl games import-all --dry-run
+amethysctl games import-all --dry-run --json
 amethysctl games verify
 amethysctl games verify --json
 ```
 
 - `scan` recherche les installations prises en charge en lecture seule ; il ne les importe pas.
+- `import-all --dry-run` compare les installations détectées à la bibliothèque sans rien importer ; la variante `--json` fournit un plan versionné avec le statut de chaque jeu et l'état de complétude du scan.
+- `import-all` sans `--dry-run` conserve son comportement : les jeux détectés non encore enregistrés sont importés explicitement.
 - `verify` vérifie les chemins enregistrés et les exécutables sans modifier les installations.
 - Les rapports JSON de scan et de vérification possèdent leur propre numéro de schéma et déclarent `read_only: true`.
 - Une vérification qui détecte des problèmes retourne un code de sortie non nul afin de pouvoir être utilisée dans des scripts.
@@ -66,8 +70,8 @@ La recherche accepte une limite facultative de 1 à 500 résultats (50 par défa
 
 ```sh
 amethysctl catalog show 12345
-catalog show 12345 --json
-catalog show --json 12345
+amethysctl catalog show 12345 --json
+amethysctl catalog show --json 12345
 amethysctl catalog promotions
 amethysctl catalog promotions 100
 amethysctl catalog promotions --json
