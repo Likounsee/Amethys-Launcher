@@ -17,6 +17,7 @@ COMMANDES:
     games                             Liste la bibliothèque Amethys
     games list --platform <nom>       Filtre la bibliothèque par plateforme
     games list [--json]                Exporte la bibliothèque au format JSON versionné
+    games locations <id> [--json]     Affiche les emplacements connus d'un jeu
     games list --platform <nom> --json Exporte un filtre de plateforme au format JSON
     games search <terme> [--json]     Recherche dans la bibliothèque Amethys
     games scan [--verbose|--json]      Détecte les jeux sans les importer
@@ -28,6 +29,8 @@ COMMANDES:
     games verify [--json]             Vérifie les chemins sans modifier les installations
     games launch <id>                 Démarre un exécutable configuré et vérifié
     games set-executable <id> <chemin> Configure l'exécutable d'un jeu importé
+    games set-primary-location <id> <chemin> Change la copie principale
+    games remove-location <id> <chemin> Supprime une copie secondaire enregistrée
     games add <nom> <plateforme> <dossier> [exécutable]
     games remove <id>                 Retire un jeu de la bibliothèque Amethys
     catalog sync                      Télécharge et vérifie l'index catalogue mondial
@@ -282,6 +285,75 @@ async fn load_saved_games() -> Result<Vec<amethys_ipc::IpcGameEntry>, Box<dyn Er
         .into()),
         Ok(_) => Err("Amethys a envoyé une réponse inattendue en lisant la bibliothèque.".into()),
     }
+}
+
+/// Parses the read-only installation-location lookup command.
+fn parse_game_locations_arguments(
+    arguments: &[String],
+) -> Result<Option<(String, bool)>, &'static str> {
+    if arguments.len() < 2 || arguments[0] != "games" || arguments[1] != "locations" {
+        return Ok(None);
+    }
+    let values = &arguments[2..];
+    let (id, json) = match values {
+        [id] if !id.starts_with("--") => (id, false),
+        [id, flag] if !id.starts_with("--") && flag == "--json" => (id, true),
+        [flag, id] if flag == "--json" && !id.starts_with("--") => (id, true),
+        _ => return Err("Utilisation : amethysctl games locations <id> [--json]."),
+    };
+    if id.trim().is_empty() {
+        return Err("Indique l'identifiant local du jeu.");
+    }
+    Ok(Some((id.trim().to_owned(), json)))
+}
+
+fn unique_install_locations(game: &amethys_ipc::IpcGameEntry) -> Vec<String> {
+    let mut locations = Vec::new();
+    for path in std::iter::once(&game.install_path).chain(game.install_locations.iter()) {
+        if !locations
+            .iter()
+            .any(|known: &String| same_install_location(known, std::path::Path::new(path)))
+        {
+            locations.push(path.clone());
+        }
+    }
+    locations
+}
+
+fn build_game_locations_report(game: &amethys_ipc::IpcGameEntry) -> serde_json::Value {
+    let locations = unique_install_locations(game);
+    serde_json::json!({
+        "schema_version": 1,
+        "read_only": true,
+        "game_id": game.id,
+        "game_name": game.name,
+        "primary_location": game.install_path,
+        "total_locations": locations.len(),
+        "locations": locations.iter().enumerate().map(|(index, path)| serde_json::json!({
+            "path": path,
+            "primary": index == 0,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// Displays every known installation location for one local library entry.
+async fn show_game_locations(id: &str, json_output: bool) -> Result<(), Box<dyn Error>> {
+    let games = load_saved_games().await?;
+    let game = games
+        .iter()
+        .find(|game| game.id == id)
+        .ok_or_else(|| format!("Aucun jeu de la bibliothèque ne correspond à l'identifiant « {id} »."))?;
+    if json_output {
+        println!("{}", serde_json::to_string_pretty(&build_game_locations_report(game))?);
+    } else {
+        println!("{} ({})", game.name, game.id);
+        let locations = unique_install_locations(game);
+        for (index, path) in locations.iter().enumerate() {
+            println!("  {} {}", if index == 0 { "Principale :" } else { "Copie     :" }, path);
+        }
+        println!("{} emplacement(s) enregistré(s).", locations.len());
+    }
+    Ok(())
 }
 
 /// Filters the saved library by platform name without changing stored entries.
@@ -1775,6 +1847,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     {
         return Err("Indique une plateforme : amethysctl games list --platform <nom>.".into());
     }
+    if let Some((id, json)) = parse_game_locations_arguments(&arguments)? {
+        return show_game_locations(&id, json).await;
+    }
     if let Some((query, json)) = parse_games_search_arguments(&arguments)? {
         return if json {
             search_library_json(&query).await
@@ -2081,9 +2156,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
 mod tests {
     use super::{
         PathCheck, build_catalog_game_detail_report, build_catalog_game_detail_text,
-        build_catalog_promotions_report, build_catalog_search_report, build_games_list_report,
+        build_catalog_promotions_report, build_catalog_search_report, build_game_locations_report, build_games_list_report,
         build_games_search_report, filter_catalog_search_results, format_catalog_price,
-        inspect_path, parse_arguments, parse_catalog_promotions_arguments,
+        inspect_path, parse_arguments, parse_catalog_promotions_arguments, parse_game_locations_arguments,
         parse_catalog_search_arguments, parse_catalog_show_arguments, parse_command,
         parse_import_all_arguments, resolve_launch_executable, same_install_location, status_label,
     };
@@ -2115,6 +2190,57 @@ mod tests {
             "/games/example-copy"
         );
         assert_eq!(report["games"][0]["executable"], "bin/game");
+    }
+
+    #[test]
+    fn games_locations_arguments_accept_json_on_either_side_of_the_id() {
+        assert_eq!(
+            parse_game_locations_arguments(&["games".into(), "locations".into(), "game-1".into()]),
+            Ok(Some(("game-1".into(), false)))
+        );
+        assert_eq!(
+            parse_game_locations_arguments(&["games".into(), "locations".into(), "game-1".into(), "--json".into()]),
+            Ok(Some(("game-1".into(), true)))
+        );
+        assert_eq!(
+            parse_game_locations_arguments(&["games".into(), "locations".into(), "--json".into(), "game-1".into()]),
+            Ok(Some(("game-1".into(), true)))
+        );
+    }
+
+    #[test]
+    fn games_locations_arguments_reject_missing_ids_and_unknown_options() {
+        for arguments in [
+            vec!["games".into(), "locations".into()],
+            vec!["games".into(), "locations".into(), "--json".into()],
+            vec!["games".into(), "locations".into(), "game-1".into(), "--yaml".into()],
+            vec!["games".into(), "locations".into(), "game-1".into(), "--json".into(), "--json".into()],
+        ] {
+            assert!(parse_game_locations_arguments(&arguments).is_err());
+        }
+    }
+
+    #[test]
+    fn games_locations_json_report_marks_primary_and_secondary_copies() {
+        let game = amethys_ipc::IpcGameEntry {
+            id: "local-game-1".into(),
+            name: "Example Game".into(),
+            platform: "Steam".into(),
+            platform_id: Some("570".into()),
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: "/games/main".into(),
+            install_locations: vec!["/games/main".into(), "/games/backup".into()],
+            executable: Some("game.exe".into()),
+        };
+        let report = build_game_locations_report(&game);
+        assert_eq!(report["schema_version"], 1);
+        assert_eq!(report["read_only"], true);
+        assert_eq!(report["total_locations"], 2);
+        assert_eq!(report["locations"][0]["path"], "/games/main");
+        assert_eq!(report["locations"][0]["primary"], true);
+        assert_eq!(report["locations"][1]["path"], "/games/backup");
+        assert_eq!(report["locations"][1]["primary"], false);
     }
 
     #[test]
