@@ -1757,6 +1757,21 @@ impl App {
                 }
                 self.render(false);
             }
+            Action::OpenCatalogPromotion(game_index, promotion_index) => {
+                let url = self.store_results
+                    .get(game_index)
+                    .and_then(|game| game.promotions.get(promotion_index))
+                    .map(|promotion| promotion.source_url.as_str());
+                match url {
+                    Some(url) => {
+                        if let Err(error) = open_external_url(url) {
+                            self.notify(ToastKind::Error, format!("Impossible d'ouvrir l'offre officielle : {error}"));
+                        }
+                    }
+                    None => self.notify(ToastKind::Info, "Cette offre n'est plus disponible dans les résultats actuels."),
+                }
+                self.render(false);
+            }
             Action::SelectCatalogGame(amethys_id) => {
                 // A product selection takes priority over an in-flight search
                 // or pagination request. Replacing the receiver discards its

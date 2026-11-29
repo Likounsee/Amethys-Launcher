@@ -1452,10 +1452,10 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
     let gap = 14;
     let card_w = (mw - gap * (cols - 1)) / cols;
     let art_h = (card_w * 3 / 4).clamp(132, 210);
-    let card_h = art_h + 126;
+    let card_h = art_h + 174;
     let mut displayed = 0usize;
-    for game in view.results {
-        for promotion in &game.promotions {
+    for (game_index, game) in view.results.iter().enumerate() {
+        for (promotion_index, promotion) in game.promotions.iter().enumerate() {
             let col = displayed as i32 % cols;
             let row = displayed as i32 / cols;
             let x = mx + col * (card_w + gap);
@@ -1500,9 +1500,23 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
             );
             let current = format_promotion_price(promotion.current_price_minor, &promotion.currency);
             let regular = format_promotion_price(promotion.regular_price_minor, &promotion.currency);
-            p.text_fit(x + 14, cy + card_h - 40, 20, &current, 15.0, W::Semi, TXT, card_w - 28);
-            p.text_fit(x + 14, cy + card_h - 20, 16, &format!("Au lieu de {regular}"), 10.5, W::Reg, MUT, card_w - 28);
+            p.text_fit(x + 14, cy + art_h + 82, 20, &current, 15.0, W::Semi, TXT, card_w - 28);
+            p.text_fit(x + 14, cy + art_h + 103, 16, &format!("Au lieu de {regular}"), 10.5, W::Reg, MUT, card_w - 28);
             p.hit_with(x, cy, card_w, card_h, 14, Action::SelectCatalogGame(game.amethys_id), false, Hover::Card);
+            // The explicit CTA opens the source-verified offer directly; the
+            // rest of the card still opens Amethys' product detail page.
+            let offer_button_width = 116.min(card_w - 28);
+            button(
+                p,
+                x + card_w - 14 - offer_button_width,
+                cy + art_h + 126,
+                Some(offer_button_width),
+                "Voir l'offre",
+                None,
+                Btn::Secondary,
+                PANEL,
+                Some(Action::OpenCatalogPromotion(game_index, promotion_index)),
+            );
             displayed += 1;
             if displayed >= 500 {
                 break;
