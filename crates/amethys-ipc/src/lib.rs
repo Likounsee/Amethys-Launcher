@@ -504,17 +504,37 @@ pub mod transport;
 /// empty result for an empty query should handle that UI/command policy themselves.
 #[must_use]
 fn normalize_search_text(value: &str) -> String {
-    value
-        .chars()
-        .flat_map(char::to_lowercase)
-        .map(|character| {
-            if character.is_alphanumeric() {
-                character
-            } else {
-                ' '
-            }
-        })
-        .collect()
+    let mut normalized = String::with_capacity(value.len());
+    for character in value.chars().flat_map(char::to_lowercase) {
+        match character {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => normalized.push('a'),
+            'ç' | 'ć' | 'č' | 'ĉ' => normalized.push('c'),
+            'ď' | 'đ' => normalized.push('d'),
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => normalized.push('e'),
+            'ĝ' | 'ğ' | 'ġ' | 'ģ' => normalized.push('g'),
+            'ĥ' => normalized.push('h'),
+            'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'į' => normalized.push('i'),
+            'ĵ' => normalized.push('j'),
+            'ķ' => normalized.push('k'),
+            'ĺ' | 'ļ' | 'ľ' | 'ł' => normalized.push('l'),
+            'ñ' | 'ń' | 'ň' | 'ņ' => normalized.push('n'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => normalized.push('o'),
+            'ŕ' | 'ř' | 'ŗ' => normalized.push('r'),
+            'ś' | 'š' | 'ş' | 'ŝ' => normalized.push('s'),
+            'ť' | 'ţ' | 'ŧ' => normalized.push('t'),
+            'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ů' | 'ű' | 'ų' => normalized.push('u'),
+            'ŵ' => normalized.push('w'),
+            'ý' | 'ÿ' | 'ŷ' => normalized.push('y'),
+            'ź' | 'ż' | 'ž' => normalized.push('z'),
+            'æ' => normalized.push_str("ae"),
+            'œ' => normalized.push_str("oe"),
+            'ß' => normalized.push_str("ss"),
+            '\u{0300}'..='\u{036f}' => {}
+            character if character.is_alphanumeric() => normalized.push(character),
+            _ => normalized.push(' '),
+        }
+    }
+    normalized
 }
 
 pub fn game_matches_search_query(game: &IpcGameEntry, query: &str) -> bool {
@@ -851,6 +871,25 @@ mod tests {
         assert!(super::game_matches_search_query(&game, "steam/1903340"));
         assert!(!super::game_matches_search_query(&game, "!!!"));
         assert!(!super::game_matches_search_query(&game, "/// ???"));
+    }
+
+    #[test]
+    fn library_search_ignores_common_latin_diacritics() {
+        let game = super::IpcGameEntry {
+            id: "summer-1".to_owned(),
+            name: "L'Été en Provence".to_owned(),
+            platform: "GOG".to_owned(),
+            platform_id: None,
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: "/games/ete".to_owned(),
+            install_locations: Vec::new(),
+            executable: None,
+        };
+
+        assert!(super::game_matches_search_query(&game, "ete provence"));
+        assert!(super::game_matches_search_query(&game, "ÉTÉ"));
+        assert!(super::game_matches_search_query(&game, "l ete"));
     }
 
     #[test]
