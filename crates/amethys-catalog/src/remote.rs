@@ -1616,7 +1616,7 @@ fn image_extension(bytes: &[u8]) -> Option<&'static str> {
 fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
     // Schema 2 added source identities; schema 3 adds optional verified
     // store promotions. Older additive catalogue formats remain readable.
-    if !matches!(manifest.manifest_schema_version, 1 | 2)
+    if !matches!(manifest.manifest_schema_version, 1..=3)
         || !matches!(manifest.catalog_schema_version, 1..=3)
     {
         return Err(RemoteCatalogError::InvalidData(
@@ -2059,10 +2059,19 @@ mod tests {
         assert_eq!(manifest.game_count, 1);
 
         // Schema 1 remains readable for caches created by earlier launcher
-        // versions; schema 2 only adds optional provider-independent fields.
-        let mut legacy_manifest = manifest;
+        // versions. Schema 2 added source identities and schema 3 adds
+        // verified store promotions; all three published formats are valid.
+        let mut legacy_manifest = manifest.clone();
         legacy_manifest.manifest_schema_version = 1;
         validate_manifest(&legacy_manifest).unwrap();
+
+        let mut promotion_manifest = manifest.clone();
+        promotion_manifest.manifest_schema_version = 3;
+        validate_manifest(&promotion_manifest).unwrap();
+
+        let mut future_manifest = manifest;
+        future_manifest.manifest_schema_version = 4;
+        assert!(validate_manifest(&future_manifest).is_err());
     }
 
     #[test]
