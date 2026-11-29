@@ -15,8 +15,6 @@ if (-not (Test-Path (Join-Path $RepoRoot "vendor/ghostengine/Cargo.toml"))) {
 $env:CARGO_TARGET_DIR = $TargetDir
 Push-Location $RepoRoot
 try {
-    # Older checkouts may not yet contain the two workspace lockfiles.
-    # Generate only missing files so all following Cargo commands remain --locked.
     if (-not (Test-Path (Join-Path $RepoRoot "Cargo.lock"))) {
         cargo generate-lockfile
         if ($LASTEXITCODE -ne 0) { throw "Generating the Core workspace lockfile failed." }
@@ -27,13 +25,8 @@ try {
     }
 
     if (-not $SkipValidation) {
-        # Packaging is a release-like operation: refuse to produce an archive from
-        # a tree that fails formatting, linting or tests.
         cargo fmt --all -- --check
         if ($LASTEXITCODE -ne 0) { throw "Workspace Rust formatting check failed." }
-        # The desktop prototype is checked and tested separately below. Its
-        # current sources predate the workspace formatting baseline, so do not
-        # make packaging depend on a second, currently noisy fmt gate.
         cargo clippy --locked --workspace --all-targets -- -D warnings
         if ($LASTEXITCODE -ne 0) { throw "Workspace Clippy checks failed." }
         cargo clippy --locked --manifest-path $Manifest --all-targets -- -D warnings
@@ -75,17 +68,6 @@ try {
     Copy-Item (Join-Path $RepoRoot "LICENSE") $StageDir
     Copy-Item (Join-Path $RepoRoot "doc/technical/RELEASES.md") $StageDir
 
-    @'
-Amethys Launcher — Windows x64 (development build)
-
-Run amethys-launcher.exe. It starts amethys-agent.exe automatically when the agent is not already running.
-Use amethysctl.exe from PowerShell to import and manage games (run amethysctl.exe --help for commands).
-Your local Amethys database and configuration remain in the normal per-user Amethys data directory.
-This is a portable development package, not an MSI installer or a production release.
-'@ | Set-Content -Encoding UTF8 (Join-Path $StageDir "LIRE-MOI.txt")
-
-    # Include checksums for every staged file, including the read-me, so a
-    # copied portable package can be verified without the build machine.
     $ManifestLines = Get-ChildItem -LiteralPath $StageDir -File -Recurse |
         Sort-Object FullName |
         ForEach-Object {
@@ -104,12 +86,10 @@ This is a portable development package, not an MSI installer or a production rel
     if (Test-Path $Archive) { Remove-Item -LiteralPath $Archive -Force }
     Compress-Archive -Path (Join-Path $StageDir "*") -DestinationPath $Archive -CompressionLevel Optimal
 
-    # Verify the archive itself, not only the staged source directory. This catches
-    # missing or corrupted entries before the portable package is handed to anyone.
+    # Verify the archive itself, not only the staged source directory.
     $VerifyDir = Join-Path $DistDir ("Amethys-verify-" + [guid]::NewGuid())
     try {
         Expand-Archive -LiteralPath $Archive -DestinationPath $VerifyDir
-
         $StagedManifest = Join-Path $StageDir "SHA256SUMS.txt"
         $ArchivedManifest = Join-Path $VerifyDir "SHA256SUMS.txt"
         if (-not (Test-Path -LiteralPath $ArchivedManifest -PathType Leaf)) {
@@ -120,40 +100,18 @@ This is a portable development package, not an MSI installer or a production rel
             throw "Portable archive checksum manifest differs from the staged manifest."
         }
 
-        # Validate each manifest path before joining it to the extraction root.
-        # This also prevents a malformed manifest from making the verifier read
-        # files outside its temporary directory.
         $ExpectedFiles = [System.Collections.Generic.HashSet[string]]::new(
             [System.StringComparer]::OrdinalIgnoreCase
         )
         foreach ($Line in Get-Content -LiteralPath $StagedManifest) {
-            if ($Line -notmatch '^([0-9a-fA-F]{64})  (.+)
-    }
-    finally {
-        if (Test-Path -LiteralPath $VerifyDir) {
-            Remove-Item -LiteralPath $VerifyDir -Recurse -Force
-        }
-    }
-
-    $ArchiveHash = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
-    [System.IO.File]::WriteAllText(
-        "$Archive.sha256",
-        "$ArchiveHash  $(Split-Path -Leaf $Archive)" + [Environment]::NewLine,
-        [System.Text.UTF8Encoding]::new($false)
-    )
-    Write-Host "Package created: $Archive"
-    Write-Host "SHA-256: $ArchiveHash"
-}
-finally {
-    Pop-Location
-}
-) {
+            $Parts = $Line -split '  ', 2
+            if ($Parts.Count -ne 2 -or
+                -not [regex]::IsMatch($Parts[0], '^[0-9a-fA-F]{64}$')) {
                 throw "Malformed staged checksum entry: $Line"
             }
-            $ExpectedHash = $Matches[1].ToLowerInvariant()
-            $RelativePath = $Matches[2].Replace("/", "\\")
+            $RelativePath = $Parts[1].Replace("/", "\")
             if ([System.IO.Path]::IsPathRooted($RelativePath) -or
-                $RelativePath.Split("\\") -contains ".." -or
+                $RelativePath.Split("\") -contains ".." -or
                 $RelativePath -eq "." -or
                 $RelativePath -eq "SHA256SUMS.txt") {
                 throw "Unsafe or unexpected staged checksum path: $RelativePath"
@@ -164,7 +122,7 @@ finally {
 
             $VerifiedFile = Join-Path $VerifyDir $RelativePath
             $VerifiedFullPath = [System.IO.Path]::GetFullPath($VerifiedFile)
-            $VerifyRoot = [System.IO.Path]::GetFullPath($VerifyDir).TrimEnd("\\") + "\\"
+            $VerifyRoot = [System.IO.Path]::GetFullPath($VerifyDir).TrimEnd("\") + "\"
             if (-not $VerifiedFullPath.StartsWith($VerifyRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
                 throw "Staged checksum path escapes the verification directory: $RelativePath"
             }
@@ -172,15 +130,15 @@ finally {
                 throw "Portable archive is missing $RelativePath."
             }
             $VerifiedHash = (Get-FileHash -LiteralPath $VerifiedFullPath -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($VerifiedHash -ne $ExpectedHash) {
+            if ($VerifiedHash -ne $Parts[0].ToLowerInvariant()) {
                 throw "Portable archive checksum mismatch: $RelativePath."
             }
         }
 
-        # The checksum manifest is intentionally not self-referential. Apart
-        # from that one file, the archive must contain exactly the files listed.
-        $ActualFiles = Get-ChildItem -LiteralPath $VerifyDir -File -Recurse |
-            ForEach-Object { $_.FullName.Substring($VerifyDir.Length + 1) }
+        # The checksum file is not self-referential; all other archive files
+        # must match the complete staged inventory exactly.
+        $ActualFiles = @(Get-ChildItem -LiteralPath $VerifyDir -File -Recurse |
+            ForEach-Object { $_.FullName.Substring($VerifyDir.Length + 1) })
         if ($ActualFiles.Count -ne ($ExpectedFiles.Count + 1)) {
             throw "Portable archive contains missing or unexpected files."
         }
