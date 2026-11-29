@@ -28,6 +28,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
       - name: Generate the Core workspace lockfile only when absent
         shell: pwsh
         run: |
@@ -45,10 +49,6 @@ jobs:
           path: Cargo.lock
           if-no-files-found: error
           retention-days: 2
-      - name: Install stable Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
       - name: Verify formatting
