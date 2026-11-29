@@ -20,6 +20,18 @@ Le JSON de liste utilise le schéma versionné suivant :
 - `total_games` : nombre d'entrées retournées ;
 - `games` : entrées complètes, incluant les identifiants locaux, identités catalogue facultatives, plateforme, chemin principal, emplacements secondaires et exécutable configuré.
 
+### Consulter les emplacements d'installation
+
+```sh
+amethysctl games locations <id>
+amethysctl games locations <id> --json
+amethysctl games locations --json <id>
+```
+
+La commande affiche l'installation principale et toutes les copies secondaires enregistrées pour une entrée locale. Les chemins identiques après résolution des alias sont dédoublonnés. Le rapport JSON est versionné (`schema_version: 1`), indique `read_only: true`, l'identifiant et le nom du jeu, le chemin principal, le nombre d'emplacements et chaque chemin avec son indicateur `primary`. Cette commande ne vérifie pas l'existence des dossiers et ne modifie aucune installation.
+
+Les emplacements peuvent être gérés explicitement avec `games set-primary-location <id> <chemin>` et `games remove-location <id> <chemin>`. Le retrait ne supprime que l'enregistrement secondaire Amethys ; aucun fichier du jeu n'est supprimé.
+
 ### Rechercher dans la bibliothèque
 
 ```sh
@@ -67,7 +79,7 @@ amethysctl catalog search expedition 33 --genre "Action RPG" --sort name --limit
 amethysctl catalog search elden ring --sort relevance
 ```
 
-La recherche accepte une limite facultative de 1 à 500 résultats (50 par défaut) via `--limit N`, un filtre de genre exact insensible à la casse via `--genre <genre>`, et un tri `--sort relevance|name` (pertinence par défaut). Les options peuvent être combinées et placées après les termes. Lorsque le filtre ou le tri alphabétique est utilisé, le CLI récupère au plus 500 résultats classés par le Core avant d'appliquer le filtre localement ; le résultat est donc borné à cette fenêtre. La recherche catalogue utilise le dernier index synchronisé et fonctionne hors ligne. Une première synchronisation nécessite une connexion HTTPS et un catalogue distant compatible. Le résultat JSON contient `schema_version`, `read_only`, `query`, `genre_filter`, `sort`, `total_results` et `games`, avec les identifiants Amethys, titres, slugs, genres et références de jaquette disponibles.
+La recherche accepte une limite facultative de 1 à 500 résultats (50 par défaut) via `--limit N`, un filtre de genre exact insensible à la casse via `--genre <genre>`, et un tri `--sort relevance|name` (pertinence par défaut). Les options peuvent être combinées et placées après les termes. Le Core applique le filtre de genre et le tri avant la limite visible, en parcourant au maximum 100 000 entrées candidates de l'index local ; un résultat correspondant après les 500 premiers éléments ne disparaît donc plus simplement parce que la limite d'affichage est atteinte. La recherche catalogue utilise le dernier index synchronisé et fonctionne hors ligne. Une première synchronisation nécessite une connexion HTTPS et un catalogue distant compatible. Le résultat JSON contient `schema_version`, `read_only`, `query`, `genre_filter`, `sort`, `total_results` et `games`, avec les identifiants Amethys, titres, slugs, genres et références de jaquette disponibles.
 
 ### Lire une fiche et consulter les promotions
 
