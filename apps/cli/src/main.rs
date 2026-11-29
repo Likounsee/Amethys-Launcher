@@ -31,7 +31,7 @@ COMMANDES:
     games add <nom> <plateforme> <dossier> [exécutable]
     games remove <id>                 Retire un jeu de la bibliothèque Amethys
     catalog sync                      Télécharge et vérifie l'index catalogue mondial
-    catalog search <terme> [--genre G] [--sort name|relevance] [--limit N] [--json]
+    catalog search <terme> [--genre <genre>] [--sort name|relevance] [--limit N] [--json]
     catalog show <amethys-id> [--json] Affiche une fiche détaillée (texte ou JSON)
     catalog promotions [limite] [--json] Liste les promotions officielles vérifiées
 
