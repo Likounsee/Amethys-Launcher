@@ -462,15 +462,25 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         };
 
         // New cache generations are immutable and selected by the active
-        // manifest. Fall back to the original flat path only for caches created
-        // by launcher versions that predate generation-based storage.
+        // manifest. Only schema-v1/v2 manifests without uncompressed integrity
+        // metadata may use the pre-generation flat cache. A newer manifest must
+        // never be paired with an unrelated stale legacy index just because the
+        // generation directory is missing or was only partially written.
         let legacy_path = self.cache_dir.join("index").join("games-index.json");
         let path = if let Some(manifest) = manifest.as_ref() {
             let versioned_path = cached_index_path(&self.cache_dir, manifest)?;
             if versioned_path.is_file() {
                 versioned_path
-            } else {
+            } else if manifest.manifest_schema_version <= 2
+                && manifest.search_index.size.is_none()
+                && manifest.search_index.sha256.is_none()
+                && legacy_path.is_file()
+            {
                 legacy_path
+            } else {
+                return Err(RemoteCatalogError::InvalidData(
+                    "cached search index generation referenced by the manifest is missing".into(),
+                ));
             }
         } else {
             legacy_path
@@ -2759,6 +2769,68 @@ mod tests {
         let loaded = client.load_cached_index().unwrap();
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].name, "Old catalogue");
+    }
+
+    #[test]
+    fn current_manifest_does_not_fall_back_to_an_unrelated_legacy_index() {
+        let directory = tempfile::tempdir().unwrap();
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            directory.path(),
+        )
+        .unwrap();
+        let legacy_index = directory.path().join("index").join("games-index.json");
+        fs::create_dir_all(legacy_index.parent().unwrap()).unwrap();
+        fs::write(
+            &legacy_index,
+            r#"[{"amethys_id":1001,"name":"Stale legacy catalogue","slug":null,"genres":[],"cover_url":null}]"#,
+        )
+        .unwrap();
+        let manifest = serde_json::json!({
+            "manifest_schema_version": 3,
+            "catalog_schema_version": 1,
+            "catalog_version": "v3",
+            "generated_at": "2026-11-29T13:00:00Z",
+            "source": "Amethys",
+            "platform": "windows-pc",
+            "game_count": 1,
+            "store_identity_count": 0,
+            "search_index": {
+                "file": "index/games-index.json.zst",
+                "compressed_size": 10,
+                "compressed_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "shards": {
+                "scheme": "amethys-id-range-v1",
+                "bucket_size": 1000,
+                "path_template": "shards/{bucket:06d}.json.zst",
+                "game_count": 1,
+                "files": [{
+                    "file": "shards/000001.json.zst",
+                    "compressed_size": 10,
+                    "compressed_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "bucket": 1,
+                    "game_count": 1
+                }]
+            },
+            "metadata": {
+                "genres": {
+                    "file": "metadata/genres.json",
+                    "size": 10,
+                    "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+            }
+        });
+        fs::write(
+            directory.path().join("manifest.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        let error = client.load_cached_index().unwrap_err();
+        assert!(
+            error.to_string().contains("generation referenced by the manifest is missing")
+        );
     }
 
     #[test]
