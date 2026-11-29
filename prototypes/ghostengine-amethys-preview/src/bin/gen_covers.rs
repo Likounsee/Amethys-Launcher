@@ -5,8 +5,7 @@
 //! The launcher loads these files like any real cover. Replace one by dropping a real
 //! PNG/JPG with the same name (slug of the title) in `assets/covers/`.
 
-use amethyst_preview::covers::slug;
-use amethyst_preview::data::cover;
+use amethyst_preview::covers::{placeholder_cover_colors, slug};
 use amethyst_preview::gfx::{hex, save_png, Fonts, Painter};
 use ghostengine::Color;
 use std::path::PathBuf;
@@ -45,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("Hollow Knight", 4),
     ];
     for (title, motif) in titles {
-        let (top, bottom) = cover(title);
+        let (top, bottom) = placeholder_cover_colors(title);
         let (top, bottom) = (hex(top), hex(bottom));
         let light = mix(top, Color::WHITE, 0.6);
         let mid = mix(top, Color::WHITE, 0.3);
