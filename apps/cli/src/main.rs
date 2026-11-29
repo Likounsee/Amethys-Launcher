@@ -1027,18 +1027,19 @@ async fn preview_import_plan(
     }
 
     println!(
-        "Prévisualisation sans modification : {} ajout(s) possible(s), {} déjà présent(s), {} jeu(x) détecté(s).",
+        "Prévisualisation sans modification : {} ajout(s) possible(s), {} déjà présent(s), {} doublon(s) dans le scan, {} jeu(x) détecté(s).",
         report["ready_to_import"].as_u64().unwrap_or(0),
         report["already_imported"].as_u64().unwrap_or(0),
+        report["duplicate_in_scan"].as_u64().unwrap_or(0),
         report["total_detected"].as_u64().unwrap_or(0),
     );
     for game in report["games"].as_array().into_iter().flatten() {
         println!(
             "- [{}] {} ({}) — {}",
-            if game["status"] == "already_imported" {
-                "DÉJÀ PRÉSENT"
-            } else {
-                "À IMPORTER"
+            match game["status"].as_str().unwrap_or_default() {
+                "already_imported" => "DÉJÀ PRÉSENT",
+                "duplicate_in_scan" => "DOUBLON DU SCAN",
+                _ => "À IMPORTER",
             },
             game["name"].as_str().unwrap_or("Jeu inconnu"),
             game["platform"].as_str().unwrap_or("Plateforme inconnue"),
