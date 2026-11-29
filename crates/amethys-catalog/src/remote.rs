@@ -2062,6 +2062,7 @@ mod tests {
         assert!(!promotion_is_current(&stale, now, fresh_after));
 
         let mut exactly_fresh = promotion.clone();
+        exactly_fresh.valid_from = "2026-11-26T11:00:00Z".into();
         exactly_fresh.checked_at = fresh_after.to_owned();
         assert!(promotion_is_current(&exactly_fresh, now, fresh_after));
 
