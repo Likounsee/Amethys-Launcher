@@ -2602,6 +2602,20 @@ mod tests {
     }
 
     #[test]
+    fn equal_library_sort_keys_use_a_stable_game_id_tiebreaker() {
+        let games = [named("Same title", "Steam"), named("Same title", "GOG")];
+        let statuses: Vec<GameStatus> = games
+            .iter()
+            .map(|_| crate::status::classify(true, true, None))
+            .collect();
+
+        // Both entries have the same title and status. Their stable IDs keep
+        // the order independent from the order returned by SQLite/IPC.
+        assert_eq!(visible_games(&view(&games, &statuses, 0, 0, "")), vec![1, 0]);
+        assert_eq!(visible_games(&view(&games, &statuses, 0, 2, "")), vec![1, 0]);
+    }
+
+    #[test]
     fn status_sort_puts_launchable_games_first() {
         let games = [named("A", "Steam"), named("B", "Steam"), named("C", "Steam")];
         let statuses = vec![
