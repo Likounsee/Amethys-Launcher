@@ -1189,17 +1189,27 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 if selected { None } else { Some(Action::SelectInstallLocation(index)) },
             );
             if index > 0 {
-                button(
-                    p,
-                    if narrow_locations { lx + 24 } else { lx + 144 },
-                    row_y + if narrow_locations { 62 } else { 30 },
-                    Some(154),
-                    "Définir principale",
-                    Some(Icon::Check),
-                    Btn::Ghost,
-                    PANEL,
-                    Some(Action::SetPrimaryInstallLocation(index)),
-                );
+                if std::path::Path::new(path).is_dir() {
+                    button(
+                        p,
+                        if narrow_locations { lx + 24 } else { lx + 144 },
+                        row_y + if narrow_locations { 62 } else { 30 },
+                        Some(154),
+                        "Définir principale",
+                        Some(Icon::Check),
+                        Btn::Ghost,
+                        PANEL,
+                        Some(Action::SetPrimaryInstallLocation(index)),
+                    );
+                } else {
+                    button_disabled(
+                        p,
+                        if narrow_locations { lx + 24 } else { lx + 144 },
+                        row_y + if narrow_locations { 62 } else { 30 },
+                        "Dossier absent",
+                        None,
+                    );
+                }
             }
         }
         ly += h + GAP;

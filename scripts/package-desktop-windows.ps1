@@ -62,6 +62,7 @@ try {
     Copy-Item $CoverSource (Join-Path $StageDir "assets") -Recurse
     Copy-Item (Join-Path $RepoRoot "README.md") $StageDir
     Copy-Item (Join-Path $RepoRoot "LICENSE") $StageDir
+    Copy-Item (Join-Path $RepoRoot "doc/technical/RELEASES.md") $StageDir
 
     @'
 Amethys Launcher — Windows x64 (development build)

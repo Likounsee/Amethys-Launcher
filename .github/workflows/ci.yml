@@ -429,7 +429,7 @@ jobs:
           cp prototypes/ghostengine-amethys-preview/target/release/amethys-launcher "$stage/"
           cp -R prototypes/ghostengine-amethys-preview/assets/fonts "$stage/assets/"
           cp -R prototypes/ghostengine-amethys-preview/assets/covers "$stage/assets/"
-          cp README.md LICENSE "$stage/"
+          cp README.md LICENSE doc/technical/RELEASES.md "$stage/"
           cat > "$stage/LIRE-MOI.txt" <<'EOF'
           Amethys Launcher — Linux x86_64 (development package)
           
@@ -454,6 +454,7 @@ jobs:
           done
           test -d dist/archive-check/assets/fonts
           test -d dist/archive-check/assets/covers
+          test -s dist/archive-check/RELEASES.md
           snapshot="$(mktemp -d)"
           AMETHYS_DATA_DIR="$(mktemp -d)"
           export AMETHYS_DATA_DIR
