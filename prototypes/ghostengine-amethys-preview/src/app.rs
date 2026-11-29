@@ -1797,6 +1797,19 @@ impl App {
                     self.start_store_task(false);
                 }
             }
+            Action::ClearStoreFilters => {
+                if self.store_genre_filter != 0 || self.store_sort_by_name {
+                    self.store_genre_filter = 0;
+                    self.store_sort_by_name = false;
+                    self.store_result_limit = PAGE_SIZE;
+                    self.store_results.clear();
+                    if self.store_loading {
+                        self.store_refresh_pending = true;
+                    } else {
+                        self.start_store_task(false);
+                    }
+                }
+            }
             Action::SearchStore => {
                 self.store_result_limit = PAGE_SIZE;
                 self.store_results.clear();

@@ -1790,12 +1790,32 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     );
     let sort_label = if view.sort_by_name { "A–Z" } else { "Pertinence" };
     let sort_width = button_width(p, sort_label, None);
+    let has_active_filters = view.genre_filter != 0 || view.sort_by_name;
+    let clear_width = if has_active_filters {
+        button_width(p, "Effacer", None)
+    } else {
+        0
+    };
     let controls_y = genre_y + 42;
-    let sort_y = if mw < all_width + sort_width + 8 {
+    let required_width = all_width + sort_width + if has_active_filters { clear_width + 8 } else { 0 } + 8;
+    let sort_y = if mw < required_width {
         controls_y + 42
     } else {
         controls_y
     };
+    if has_active_filters {
+        button(
+            p,
+            mx + mw - sort_width - clear_width - 8,
+            sort_y,
+            Some(clear_width),
+            "Effacer",
+            None,
+            Btn::Ghost,
+            PANEL,
+            Some(Action::ClearStoreFilters),
+        );
+    }
     button(
         p,
         mx + mw - sort_width,
@@ -2633,6 +2653,13 @@ mod tests {
         normalized.sort();
         normalized.dedup();
         assert_eq!(normalized.len(), STORE_GENRE_FILTERS.len());
+    }
+
+    #[test]
+    fn store_genre_filter_indices_are_bounded_by_the_available_genres() {
+        assert_eq!(STORE_GENRE_FILTERS.get(0), Some(&"Action"));
+        assert_eq!(STORE_GENRE_FILTERS.get(STORE_GENRE_FILTERS.len() - 1), Some(&"Strategy"));
+        assert!(STORE_GENRE_FILTERS.get(STORE_GENRE_FILTERS.len()).is_none());
     }
 
     #[test]
