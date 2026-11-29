@@ -128,7 +128,7 @@ async fn request_core(command: IpcCommand) -> Result<amethys_ipc::IpcResponse, B
 fn format_catalog_price(minor: u64, currency: &str) -> String {
     let decimals = match currency {
         "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX"
-        | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
+        | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
         "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
         "CLF" | "UYW" => 4,
         _ => 2,
@@ -339,17 +339,27 @@ fn build_game_locations_report(game: &amethys_ipc::IpcGameEntry) -> serde_json::
 /// Displays every known installation location for one local library entry.
 async fn show_game_locations(id: &str, json_output: bool) -> Result<(), Box<dyn Error>> {
     let games = load_saved_games().await?;
-    let game = games
-        .iter()
-        .find(|game| game.id == id)
-        .ok_or_else(|| format!("Aucun jeu de la bibliothèque ne correspond à l'identifiant « {id} »."))?;
+    let game = games.iter().find(|game| game.id == id).ok_or_else(|| {
+        format!("Aucun jeu de la bibliothèque ne correspond à l'identifiant « {id} ».")
+    })?;
     if json_output {
-        println!("{}", serde_json::to_string_pretty(&build_game_locations_report(game))?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&build_game_locations_report(game))?
+        );
     } else {
         println!("{} ({})", game.name, game.id);
         let locations = unique_install_locations(game);
         for (index, path) in locations.iter().enumerate() {
-            println!("  {} {}", if index == 0 { "Principale :" } else { "Copie     :" }, path);
+            println!(
+                "  {} {}",
+                if index == 0 {
+                    "Principale :"
+                } else {
+                    "Copie     :"
+                },
+                path
+            );
         }
         println!("{} emplacement(s) enregistré(s).", locations.len());
     }
@@ -2156,13 +2166,23 @@ async fn main() -> Result<(), Box<dyn Error>> {
 mod tests {
     use super::{
         PathCheck, build_catalog_game_detail_report, build_catalog_game_detail_text,
-        build_catalog_promotions_report, build_catalog_search_report, build_game_locations_report, build_games_list_report,
-        build_games_search_report, filter_catalog_search_results, format_catalog_price,
-        inspect_path, parse_arguments, parse_catalog_promotions_arguments, parse_game_locations_arguments,
+        build_catalog_promotions_report, build_catalog_search_report, build_game_locations_report,
+        build_games_list_report, build_games_search_report, filter_catalog_search_results,
+        format_catalog_price, inspect_path, parse_arguments, parse_catalog_promotions_arguments,
         parse_catalog_search_arguments, parse_catalog_show_arguments, parse_command,
-        parse_import_all_arguments, resolve_launch_executable, same_install_location, status_label,
+        parse_game_locations_arguments, parse_import_all_arguments, resolve_launch_executable,
+        same_install_location, status_label,
     };
     use amethys_ipc::{IpcCommand, IpcCoreStatus};
+
+    #[test]
+    fn catalog_price_format_uses_the_currency_minor_unit_precision() {
+        assert_eq!(format_catalog_price(1_234, "JPY"), "1234 JPY");
+        assert_eq!(format_catalog_price(12_345, "EUR"), "123.45 EUR");
+        assert_eq!(format_catalog_price(12_345, "KWD"), "12.345 KWD");
+        assert_eq!(format_catalog_price(12_345, "CLF"), "1.2345 CLF");
+        assert_eq!(format_catalog_price(1_234, "UYI"), "1234 UYI");
+    }
 
     #[test]
     fn games_list_json_report_is_versioned_read_only_and_preserves_all_installation_fields() {
@@ -2199,11 +2219,21 @@ mod tests {
             Ok(Some(("game-1".into(), false)))
         );
         assert_eq!(
-            parse_game_locations_arguments(&["games".into(), "locations".into(), "game-1".into(), "--json".into()]),
+            parse_game_locations_arguments(&[
+                "games".into(),
+                "locations".into(),
+                "game-1".into(),
+                "--json".into()
+            ]),
             Ok(Some(("game-1".into(), true)))
         );
         assert_eq!(
-            parse_game_locations_arguments(&["games".into(), "locations".into(), "--json".into(), "game-1".into()]),
+            parse_game_locations_arguments(&[
+                "games".into(),
+                "locations".into(),
+                "--json".into(),
+                "game-1".into()
+            ]),
             Ok(Some(("game-1".into(), true)))
         );
     }
@@ -2213,8 +2243,19 @@ mod tests {
         for arguments in [
             vec!["games".into(), "locations".into()],
             vec!["games".into(), "locations".into(), "--json".into()],
-            vec!["games".into(), "locations".into(), "game-1".into(), "--yaml".into()],
-            vec!["games".into(), "locations".into(), "game-1".into(), "--json".into(), "--json".into()],
+            vec![
+                "games".into(),
+                "locations".into(),
+                "game-1".into(),
+                "--yaml".into(),
+            ],
+            vec![
+                "games".into(),
+                "locations".into(),
+                "game-1".into(),
+                "--json".into(),
+                "--json".into(),
+            ],
         ] {
             assert!(parse_game_locations_arguments(&arguments).is_err());
         }
