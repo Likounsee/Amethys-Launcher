@@ -162,7 +162,13 @@ impl WorkerManager {
         }
         let (shutdown, receiver) = oneshot::channel();
         let join = tokio::spawn(run(receiver));
-        self.workers.insert(name.clone(), Worker { shutdown: Some(shutdown), join });
+        self.workers.insert(
+            name.clone(),
+            Worker {
+                shutdown: Some(shutdown),
+                join,
+            },
+        );
         if let Some(events) = &self.events {
             let _delivery_count = events.publish(CoreEvent::WorkerStarted { name });
         }
@@ -276,7 +282,10 @@ mod tests {
         }
 
         finish_tx.send(()).expect("release task");
-        manager.wait("controlled").await.expect("wait can be retried");
+        manager
+            .wait("controlled")
+            .await
+            .expect("wait can be retried");
         assert!(
             manager.wait("controlled").await.is_err(),
             "a completed task is removed after a successful wait",
@@ -326,7 +335,10 @@ mod tests {
             "cancelling stop must not detach the worker",
         );
         finish_tx.send(()).expect("release worker");
-        manager.stop("controlled").await.expect("stop can be retried");
+        manager
+            .stop("controlled")
+            .await
+            .expect("stop can be retried");
         assert!(!manager.workers.contains_key("controlled"));
     }
 
