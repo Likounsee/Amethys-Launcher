@@ -1568,16 +1568,19 @@ pub fn scan_heroic_legendary_installed(installed_json: &Path) -> Vec<DetectedGam
     let Some(contents) = read_bounded_text(installed_json) else {
         return Vec::new();
     };
-    parse_heroic_legendary_installed(&contents).unwrap_or_default()
+    parse_heroic_legendary_installed(&contents)
+        .map(|(games, _)| games)
+        .unwrap_or_default()
 }
 
 /// Reads Heroic/Legendary installed metadata once and parses its game records.
-fn parse_heroic_legendary_installed(contents: &str) -> Result<Vec<DetectedGame>, ()> {
+fn parse_heroic_legendary_installed(contents: &str) -> Result<(Vec<DetectedGame>, usize), ()> {
     let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
     let entries = serde_json::from_str::<serde_json::Value>(contents).map_err(|_| ())?;
     let entries = entries.as_object().ok_or(())?;
 
     let mut games = Vec::new();
+    let mut issues = 0usize;
     let mut seen_paths = BTreeSet::new();
     let mut seen_app_ids = BTreeSet::new();
     // serde_json map ordering depends on enabled features; sort explicitly so
@@ -1586,6 +1589,7 @@ fn parse_heroic_legendary_installed(contents: &str) -> Result<Vec<DetectedGame>,
     entries.sort_by_key(|(key, _)| *key);
     for (key, value) in entries {
         let Some(record) = value.as_object() else {
+            issues += 1;
             continue;
         };
         let app_name = record
@@ -1594,7 +1598,11 @@ fn parse_heroic_legendary_installed(contents: &str) -> Result<Vec<DetectedGame>,
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .unwrap_or(key.trim());
-        if app_name.is_empty() || seen_app_ids.contains(app_name) {
+        if app_name.is_empty() {
+            issues += 1;
+            continue;
+        }
+        if seen_app_ids.contains(app_name) {
             continue;
         }
         let Some(title) = record
@@ -1603,6 +1611,7 @@ fn parse_heroic_legendary_installed(contents: &str) -> Result<Vec<DetectedGame>,
             .map(str::trim)
             .filter(|value| !value.is_empty())
         else {
+            issues += 1;
             continue;
         };
         let Some(install_location) = record
@@ -1611,10 +1620,16 @@ fn parse_heroic_legendary_installed(contents: &str) -> Result<Vec<DetectedGame>,
             .map(str::trim)
             .filter(|value| !value.is_empty())
         else {
+            issues += 1;
             continue;
         };
         let install_path = PathBuf::from(install_location);
-        if !is_existing_absolute_directory(&install_path) {
+        if !install_path.is_absolute() {
+            issues += 1;
+            continue;
+        }
+        // A missing directory is a stale install record, not malformed JSON.
+        if !install_path.is_dir() {
             continue;
         }
         if !insert_unique_install_path(&mut seen_paths, &install_path) {
@@ -1635,7 +1650,7 @@ fn parse_heroic_legendary_installed(contents: &str) -> Result<Vec<DetectedGame>,
             game.platform_id.clone(),
         )
     });
-    Ok(games)
+    Ok((games, issues))
 }
 
 /// Resolves Linux XDG configuration storage without interpreting relative
@@ -3026,7 +3041,12 @@ fn scan_heroic_with_report(path: &Path) -> DiscoverySourceScan {
     };
     let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
     match parse_heroic_legendary_installed(contents) {
-        Ok(games) => DiscoverySourceScan::completed(games),
+        Ok((games, 0)) => DiscoverySourceScan::completed(games),
+        Ok((games, issues)) => DiscoverySourceScan {
+            games,
+            status: "degraded",
+            issues,
+        },
         Err(()) => DiscoverySourceScan {
             games: Vec::new(),
             status: "invalid_data",
@@ -5690,6 +5710,45 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         assert!(games.iter().all(|game| game.platform_id.is_none()));
         assert!(!games.iter().any(|game| game.name == "Game Data"));
 
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn heroic_source_report_marks_incomplete_records_without_discarding_valid_games() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-heroic-incomplete-report-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let install = root.join("Installed Game");
+        std::fs::create_dir_all(&install).expect("create install");
+        let metadata = root.join("installed.json");
+        let document = serde_json::json!({
+            "valid": {
+                "app_name": "valid",
+                "title": "Valid Game",
+                "install_path": install.to_string_lossy()
+            },
+            "missing_path": {
+                "app_name": "missing_path",
+                "title": "Missing Path"
+            },
+            "relative_path": {
+                "app_name": "relative_path",
+                "title": "Relative Path",
+                "install_path": "Games/Relative"
+            }
+        });
+        std::fs::write(&metadata, document.to_string()).expect("write Heroic metadata");
+
+        let report = super::scan_heroic_with_report(&metadata);
+        assert_eq!(report.status, "degraded");
+        assert_eq!(report.issues, 2);
+        assert_eq!(report.games.len(), 1);
+        assert_eq!(report.games[0].name, "Valid Game");
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 
