@@ -589,7 +589,7 @@ fn search_field(p: &mut Painter, x: i32, y: i32, w: i32, query: &str, focused: b
 }
 
 fn sort_control(p: &mut Painter, right: i32, y: i32, active: usize) {
-    let labels = ["Nom", "Plateforme", "État"];
+    let labels = ["Nom", "Plateforme"];
     let widths: Vec<i32> = labels
         .iter()
         .map(|l| p.width(l, 12.5, W::Semi).round() as i32 + 26)
@@ -631,7 +631,7 @@ fn sort_control(p: &mut Painter, right: i32, y: i32, active: usize) {
 }
 
 fn sort_width(p: &mut Painter) -> i32 {
-    let labels = ["Nom", "Plateforme", "État"];
+    let labels = ["Nom", "Plateforme"];
     let inner: i32 = labels
         .iter()
         .map(|l| p.width(l, 12.5, W::Semi).round() as i32 + 26)
@@ -714,7 +714,7 @@ fn visible_games_with_statuses(view: &LibraryView, statuses: &[GameStatus]) -> V
         let name = game.name.to_lowercase();
         let platform = game.platform.to_lowercase();
         let stable_id = game.id.clone();
-        match view.sort % 3 {
+        match view.sort % 2 {
             0 => (name, String::new(), String::new(), stable_id),
             1 => (platform, name, String::new(), stable_id),
             _ => (format!("{:02}", rank(index)), name, platform, stable_id),
@@ -1169,7 +1169,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         if compact {
             fy += 46;
         }
-        sort_control(p, mx + mw, if compact { fy } else { y }, view.sort % 3);
+        sort_control(p, mx + mw, if compact { fy } else { y }, view.sort % 2);
         y = fy + 34 + if compact { 0 } else { 22 };
         if compact {
             y += 8;
@@ -4565,21 +4565,22 @@ mod tests {
     }
 
     #[test]
-    fn status_sort_puts_launchable_games_first() {
+    fn library_sort_exposes_only_name_and_platform_orders() {
         let games = [
-            named("A", "Steam"),
-            named("B", "Steam"),
-            named("C", "Steam"),
+            named("Zulu", "Steam"),
+            named("Alpha", "GOG"),
+            named("Beta", "Steam"),
         ];
         let statuses = vec![
             crate::status::classify(false, true, Some("x".into())),
             crate::status::classify(true, true, None),
             crate::status::classify(true, false, Some("y".into())),
         ];
-        assert_eq!(
-            visible_games(&view(&games, &statuses, 0, 2, "")),
-            vec![1, 2, 0]
-        );
+
+        assert_eq!(visible_games(&view(&games, &statuses, 0, 0, "")), vec![1, 2, 0]);
+        assert_eq!(visible_games(&view(&games, &statuses, 0, 1, "")), vec![1, 2, 0]);
+        // The removed third option safely falls back to the default name order.
+        assert_eq!(visible_games(&view(&games, &statuses, 0, 2, "")), vec![1, 2, 0]);
     }
 
     #[test]
