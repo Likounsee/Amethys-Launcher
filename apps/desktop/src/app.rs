@@ -71,6 +71,7 @@ enum CoreMutationTask {
     Remove { id: String },
     SetExecutable { id: String, executable: String },
     SetPrimaryLocation { id: String, path: String },
+    RemoveSecondaryLocation { id: String, path: String },
 }
 
 enum StoreTaskResult {
@@ -98,6 +99,10 @@ enum CoreMutationResult {
     PrimaryLocationUpdated {
         id: String,
         path: String,
+        result: Result<IpcGameEntry, String>,
+    },
+    SecondaryLocationRemoved {
+        id: String,
         result: Result<IpcGameEntry, String>,
     },
 }
@@ -389,6 +394,7 @@ fn next_modal_focus_index(hits: &[Hit], current: Option<usize>, backwards: bool)
             matches!(
                 hit.action,
                 Action::CancelRemoveGame | Action::ConfirmRemoveGame
+                    | Action::CancelRemoveSecondaryLocation | Action::ConfirmRemoveSecondaryLocation
             )
             .then_some(index)
         })
@@ -837,6 +843,7 @@ pub struct App {
     pub selected_game: Option<usize>,
     selected_install_locations: HashMap<String, String>,
     pending_remove: Option<usize>,
+    pending_remove_location: Option<(String, String, String)>,
     search_query: String,
     search_focused: bool,
     store_query: String,
@@ -1035,6 +1042,7 @@ impl App {
             selected_game: None,
             selected_install_locations,
             pending_remove: None,
+            pending_remove_location: None,
             search_query: String::new(),
             search_focused: false,
             store_query: String::new(),
@@ -1378,11 +1386,10 @@ impl App {
                     }
                 }
                 CoreMutationTask::SetPrimaryLocation { id, path } => {
-                    CoreMutationResult::PrimaryLocationUpdated {
-                        id: id.clone(),
-                        path: path.clone(),
-                        result: crate::core_client::set_primary_game_location(&id, &path),
-                    }
+                    CoreMutationResult::PrimaryLocationUpdated { id: id.clone(), path: path.clone(), result: crate::core_client::set_primary_game_location(&id, &path) }
+                }
+                CoreMutationTask::RemoveSecondaryLocation { id, path } => {
+                    CoreMutationResult::SecondaryLocationRemoved { id: id.clone(), result: crate::core_client::remove_secondary_game_location(&id, &path) }
                 }
             };
             let _ = sender.send(result);
@@ -1487,6 +1494,23 @@ impl App {
                     self.pending_remove = None;
                     self.notify(ToastKind::Error, format!("Impossible de retirer le jeu : {error}"));
                 }
+            },
+            CoreMutationResult::SecondaryLocationRemoved { id, result } => match result {
+                Ok(updated) => {
+                    let selected = selected_install_after_primary_update(&updated, None, self.selected_install_locations.get(&id).map(String::as_str));
+                    if let Some(index) = self.games.iter().position(|game| game.id == id) {
+                        self.games[index] = updated.clone();
+                        self.statuses[index] = status::status_for_installation(&updated, &selected);
+                    }
+                    self.selected_install_locations.insert(id.clone(), selected.clone());
+                    if let Some(store) = self.media_store {
+                        if let Err(error) = save_install_choice(store.root(), &id, &selected) {
+                            self.notify(ToastKind::Info, format!("Installation retirée, mais la préférence locale n'a pas pu être sauvegardée : {error}"));
+                        }
+                    }
+                    self.notify(ToastKind::Success, format!("Installation secondaire retirée pour {}.", updated.name));
+                }
+                Err(error) => self.notify(ToastKind::Error, format!("Impossible de retirer cette installation : {error}")),
             },
             CoreMutationResult::PrimaryLocationUpdated { id, path, result } => match result {
                 Ok(updated) => {
@@ -1803,10 +1827,12 @@ impl App {
             ),
         };
         if let Some(index) = self.pending_remove {
-            // A modal must be the only interactive layer while it is open.
             p.hits.clear();
             let name = self.games.get(index).map_or("ce jeu", |game| game.name.as_str());
             pages::remove_dialog(&mut p, &lay, name, (self.scroll.offset() as f32 / lay.scale).round() as i32);
+        } else if let Some((_, name, path)) = &self.pending_remove_location {
+            p.hits.clear();
+            pages::remove_secondary_location_dialog(&mut p, &lay, name, path, (self.scroll.offset() as f32 / lay.scale).round() as i32);
         }
         if std::env::var_os("AMETHYS_TIMING").is_some() {
             eprintln!("  paint {:?}: buffer {}x{} alloc {:.1} ms, sidebar {:.1} ms, page {:.1} ms", self.page, self.win_w, buf_h, alloc_ms, side_ms, t_page.elapsed().as_secs_f64() * 1000.0);
@@ -1851,8 +1877,8 @@ impl App {
             .and_then(|action| focus_index_for_action(&self.hits, action));
         // Keep keyboard focus inside the modal and make the safe action the
         // default. Enter therefore dismisses the dialog instead of deleting.
-        if self.pending_remove.is_some() && self.keyboard_focus.is_none() {
-            self.keyboard_focus = self.hits.iter().position(|hit| hit.action == Action::CancelRemoveGame);
+        if (self.pending_remove.is_some() || self.pending_remove_location.is_some()) && self.keyboard_focus.is_none() {
+            self.keyboard_focus = self.hits.iter().position(|hit| matches!(hit.action, Action::CancelRemoveGame | Action::CancelRemoveSecondaryLocation));
         }
         self.page_h = h;
         self.scroll.set_content_extent(h as u32);
@@ -2319,6 +2345,22 @@ impl App {
                     id: game.id,
                     path,
                 });
+            }
+            Action::RemoveSecondaryInstallLocation(location_index) => {
+                if self.mutation_in_progress { self.notify(ToastKind::Info, "Attendez la fin de l'opération Core en cours."); self.render(false); return; }
+                let Some(game_index) = self.selected_game else { self.notify(ToastKind::Error, "Aucun jeu n'est sélectionné."); self.render(false); return; };
+                let Some(game) = self.games.get(game_index) else { self.notify(ToastKind::Error, "Ce jeu n'existe plus dans la bibliothèque chargée."); self.render(false); return; };
+                let Some(path) = game.install_locations.get(location_index) else { self.notify(ToastKind::Error, "Cette installation n'est plus enregistrée."); self.render(false); return; };
+                if status::same_install_path(path, &game.install_path) { self.notify(ToastKind::Error, "L'installation principale ne peut pas être retirée comme copie secondaire."); self.render(false); return; }
+                self.pending_remove_location = Some((game.id.clone(), game.name.clone(), path.clone()));
+                self.keyboard_focus = None; self.render(false);
+            }
+            Action::CancelRemoveSecondaryLocation => { self.pending_remove_location = None; self.keyboard_focus = None; self.render(false); }
+            Action::ConfirmRemoveSecondaryLocation => {
+                if self.mutation_in_progress { self.notify(ToastKind::Info, "Attendez la fin de l'opération Core en cours."); self.render(false); return; }
+                self.keyboard_focus = None;
+                let Some((id, _, path)) = self.pending_remove_location.take() else { self.notify(ToastKind::Error, "Aucune installation secondaire à retirer."); self.render(false); return; };
+                self.start_core_mutation(CoreMutationTask::RemoveSecondaryLocation { id, path });
             }
             Action::SelectInstallLocation(location_index) => {
                 let Some(game_index) = self.selected_game else {
@@ -2891,7 +2933,7 @@ impl App {
     }
 
     fn handle_tab(&mut self, input: &InputState) {
-        self.keyboard_focus = if self.pending_remove.is_some() {
+        self.keyboard_focus = if self.pending_remove.is_some() || self.pending_remove_location.is_some() {
             next_modal_focus_index(&self.hits, self.keyboard_focus, input.shift_down)
         } else {
             next_focus_index(self.keyboard_focus, self.hits.len(), input.shift_down)
@@ -3004,8 +3046,9 @@ impl App {
                     cancel.store(true, Ordering::Relaxed);
                     self.notify(ToastKind::Info, "Annulation de la détection demandée…");
                 }
-            } else if self.pending_remove.is_some() {
+            } else if self.pending_remove.is_some() || self.pending_remove_location.is_some() {
                 self.pending_remove = None;
+                self.pending_remove_location = None;
                 self.keyboard_focus = None;
                 self.render(false);
             } else if self.editing_executable {
