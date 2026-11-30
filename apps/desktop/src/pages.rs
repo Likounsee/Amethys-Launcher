@@ -844,36 +844,10 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
     let games = view.games;
     // The App refreshes these filesystem-backed statuses when library data or
     // the selected installation changes. Rendering must remain filesystem-free.
-    let ready = view
-        .statuses
-        .iter()
-        .filter(|status| status.kind == StatusKind::Ready)
-        .count();
     let visible = visible_games_with_statuses(view, view.statuses);
-    let selected_statuses = view.statuses;
 
     // ---- header
     p.text(mx, 28, 42, "Bibliothèque", 34.0, W::Disp, TXT);
-    let subtitle = if view.refreshing {
-        "Actualisation de la bibliothèque…".to_owned()
-    } else if view.loading {
-        "Connexion à Amethys Core…".to_owned()
-    } else if games.is_empty() {
-        "Aucun jeu enregistré pour le moment".to_owned()
-    } else {
-        format!(
-            "{} · {} {}",
-            plural(games.len(), "jeu", "jeux"),
-            ready,
-            if ready > 1 {
-                "prêts à lancer"
-            } else {
-                "prêt à lancer"
-            }
-        )
-    };
-    p.text(mx, 72, 22, &subtitle, 13.5, W::Reg, MUT);
-
     // ---- toolbar: search, refresh, detect
     let refresh_w = button_width(p, "Actualiser", Some(Icon::Refresh));
     let scan_label = if view.scanning {
@@ -1134,48 +1108,6 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         y += 132 + GAP;
     }
 
-    // ---- stat tiles
-    if !games.is_empty() {
-        let count = |kinds: &[StatusKind]| {
-            selected_statuses
-                .iter()
-                .filter(|s| kinds.contains(&s.kind))
-                .count()
-        };
-        let tiles = [
-            ("Jeux", games.len(), VIO),
-            ("Prêts à lancer", ready, GREEN),
-            (
-                "À configurer",
-                count(&[StatusKind::NeedsExecutable, StatusKind::InvalidExecutable]),
-                AMBER,
-            ),
-            (
-                "Dossiers indisponibles",
-                count(&[StatusKind::FolderMissing]),
-                RED,
-            ),
-        ];
-        let per_row = if mw < 420 {
-            1
-        } else if compact {
-            2
-        } else {
-            4
-        };
-        let tw = (mw - GAP * (per_row - 1)) / per_row;
-        for (i, (label, n, color)) in tiles.iter().enumerate() {
-            let (col, row) = (i as i32 % per_row, i as i32 / per_row);
-            let (x, ty) = (mx + col * (tw + GAP), y + row * (78 + 12));
-            panel(p, x, ty, tw, 78, 16);
-            p.circle(x + 22, ty + 22, 4, *color);
-            p.text(x + 34, ty + 12, 20, label, 12.5, W::Med, MUT);
-            p.text(x + 20, ty + 34, 38, &n.to_string(), 28.0, W::Disp, TXT);
-        }
-        let rows = (tiles.len() as i32 + per_row - 1) / per_row;
-        y += rows * 78 + (rows - 1) * 12 + 24;
-    }
-
     // ---- filters and sort
     if !games.is_empty() {
         let platforms = library_platforms(games);
@@ -1228,59 +1160,6 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         if compact {
             y += 8;
         }
-
-        // Availability filters are independent from platform filters and search.
-        // Their counts describe the complete local library, not the current subset.
-        let status_counts = [
-            games.len(),
-            selected_statuses
-                .iter()
-                .filter(|status| status.kind == StatusKind::Ready)
-                .count(),
-            selected_statuses
-                .iter()
-                .filter(|status| status.kind == StatusKind::NeedsExecutable)
-                .count(),
-            selected_statuses
-                .iter()
-                .filter(|status| status.kind == StatusKind::InvalidExecutable)
-                .count(),
-            selected_statuses
-                .iter()
-                .filter(|status| status.kind == StatusKind::FolderMissing)
-                .count(),
-        ];
-        let status_labels = [
-            "Tous",
-            "Prêts",
-            "À configurer",
-            "Exécutable invalide",
-            "Dossier indisponible",
-        ];
-        p.text(mx, y, 18, "Disponibilité", 11.5, W::Semi, MUT);
-        let (mut sx, mut sy) = (mx, y + 22);
-        for (index, label) in status_labels.iter().enumerate() {
-            let count = status_counts[index];
-            let estimated = p.width(label, 13.0, W::Semi).round() as i32
-                + 32
-                + p.width(&count.to_string(), 11.5, W::Semi).round() as i32
-                + 8;
-            if sx + estimated > mx + mw && sx > mx {
-                sx = mx;
-                sy += 42;
-            }
-            sx += pill(
-                p,
-                sx,
-                sy,
-                label,
-                Some(count),
-                view.status_filter == index,
-                Action::LibStatusFilter(index),
-            ) + 8;
-        }
-        y = sy + 34;
-    }
 
     // ---- grid or empty states
     // Visibility and status ordering use the same selected-install snapshot.
