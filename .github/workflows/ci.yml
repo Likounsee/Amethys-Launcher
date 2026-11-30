@@ -474,6 +474,10 @@ jobs:
           tar -czf dist/Amethys-Linux-x64.tar.gz -C "$stage" .
           (cd dist && sha256sum Amethys-Linux-x64.tar.gz > Amethys-Linux-x64.tar.gz.sha256 && sha256sum --check Amethys-Linux-x64.tar.gz.sha256)
           tar -xzf dist/Amethys-Linux-x64.tar.gz -C dist/archive-check
+          (
+            cd dist/archive-check
+            sha256sum --check SHA256SUMS.txt
+          )
           for binary in amethys-agent amethysctl amethys-launcher; do
             test -s "dist/archive-check/$binary"
             test -x "dist/archive-check/$binary"
