@@ -291,8 +291,8 @@ mod tests {
         let outside = root.join("outside.png");
         fs::create_dir_all(&game).expect("game media directory is created");
         fs::write(&outside, b"outside file").expect("outside file is created");
-        let regular = game.join("cover.jpg");
-        fs::write(&regular, b"regular file").expect("regular cover is created");
+        let regular = root.join("regular.jpg");
+        fs::write(&regular, b"regular file").expect("regular file is created");
 
         assert!(super::is_regular_file(&regular));
         assert!(!super::is_regular_file(&game));
@@ -308,6 +308,13 @@ mod tests {
                 "a symlink must not be followed as a local cover"
             );
         }
+
+        let store = CoverStore::load_with_library(&root.join("catalogue"), Some(&library));
+        assert!(
+            store.failed.is_empty(),
+            "a symlinked cover must be skipped instead of opened"
+        );
+        assert_eq!(store.files, 0, "no cover is loaded from the symlink");
 
         fs::remove_dir_all(root).expect("temporary cover files are cleaned up");
     }
