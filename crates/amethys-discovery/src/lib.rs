@@ -2219,15 +2219,21 @@ pub fn scan_battlenet_product_db(database: &Path) -> Vec<DetectedGame> {
         .take(MAX_DATABASE_SIZE + 1)
         .read_to_end(&mut bytes)
         .is_err()
+        || bytes.is_empty()
         || bytes.len() as u64 > MAX_DATABASE_SIZE
     {
         return Vec::new();
     }
 
-    let mut installs = protobuf_length_delimited_fields(&bytes, 1).unwrap_or_default();
+    scan_battlenet_product_db_bytes(&bytes)
+}
+
+/// Parses an already bounded Battle.net Agent database snapshot.
+fn scan_battlenet_product_db_bytes(bytes: &[u8]) -> Vec<DetectedGame> {
+    let mut installs = protobuf_length_delimited_fields(bytes, 1).unwrap_or_default();
     // Some Agent versions store a single ProductInstall message directly.
     if installs.is_empty()
-        && protobuf_length_delimited_fields(&bytes, 2).is_some_and(|fields| !fields.is_empty())
+        && protobuf_length_delimited_fields(bytes, 2).is_some_and(|fields| !fields.is_empty())
     {
         installs.push(bytes.as_slice());
     }
@@ -2386,7 +2392,8 @@ fn scan_battlenet_product_db_with_report(database: &Path) -> DiscoverySourceScan
     {
         records.push(bytes.as_slice());
     }
-    let games = scan_battlenet_product_db(database);
+    // Reuse the already bounded read above instead of reopening the database.
+    let games = scan_battlenet_product_db_bytes(&bytes);
     let known_games: BTreeSet<String> = games
         .iter()
         .filter_map(|game| game.platform_id.as_deref())
