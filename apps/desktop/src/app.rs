@@ -2089,6 +2089,7 @@ impl App {
                     startup_page: self.desktop_settings.startup_page,
                     close_after_launch: self.desktop_settings.close_after_launch,
                     confirm_before_remove: self.desktop_settings.confirm_before_remove,
+                    notifications_enabled: self.desktop_settings.notifications_enabled,
                 },
             ),
         };
