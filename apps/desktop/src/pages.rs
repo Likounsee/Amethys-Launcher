@@ -765,8 +765,11 @@ fn game_card(
     // Anchor the fade to the actual title block instead of a fixed percentage
     // of the cover. This guarantees the artwork is already dark exactly where
     // the title begins, and remains dark through the final pixel above footer.
-    let fade_fraction = ((ch - (title_y - y)) as f32 / ch.max(1) as f32)
-        .clamp(0.01, 1.0);
+    let title_fade_fraction = (ch - (title_y - y)) as f32 / ch.max(1) as f32;
+    // Keep the title as the visual anchor, but give the fade enough vertical
+    // room to remain perceptible across the artwork instead of concentrating
+    // the whole transition in a narrow strip immediately behind the title.
+    let fade_fraction = title_fade_fraction.max(0.55).clamp(0.01, 1.0);
     p.scrim(x, y, cw, ch, fade_fraction, 255);
     if !has_cover {
         // Make it clear that this is an original temporary placeholder, not
