@@ -15,7 +15,7 @@ use winit::{
     dpi::PhysicalSize,
     event::WindowEvent,
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle},
-    window::{Window, WindowAttributes, WindowId},
+    window::{Fullscreen, Window, WindowAttributes, WindowId},
 };
 
 /// Errors raised while creating or running a native Winit window.
@@ -234,6 +234,8 @@ impl NativeWindowSurface {
             surface: None,
             surface_size: None,
             drawable_size: (width, height),
+            windowed_size: PhysicalSize::new(width, height),
+            fullscreen: false,
             window: None,
             pending_events: Vec::new(),
             redraw_deadline: None,
@@ -262,6 +264,9 @@ struct NativeApp<F> {
     surface_size: Option<(u32, u32)>,
     /// Last physical drawable size reported by the window system, including zero-sized minimized states.
     drawable_size: (u32, u32),
+    /// Windowed client size restored after leaving borderless fullscreen.
+    windowed_size: PhysicalSize<u32>,
+    fullscreen: bool,
     window: Option<Arc<Window>>,
     pending_events: Vec<HostEvent>,
     redraw_deadline: Option<Instant>,
@@ -373,6 +378,9 @@ where
         // the framebuffer and the first normalized resize event.
         let actual_size = window.inner_size();
         self.drawable_size = (actual_size.width, actual_size.height);
+        if !self.fullscreen {
+            self.windowed_size = actual_size;
+        }
         if let Err(error) = self.resize_framebuffer(actual_size) {
             self.failure = Some(NativeWindowError::Framebuffer(error));
             event_loop.exit();
@@ -433,6 +441,20 @@ where
             return;
         }
         self.input.process_window_event(&event);
+        if is_fullscreen_toggle(&event) {
+            if let Some(window) = &self.window {
+                if self.fullscreen {
+                    window.set_fullscreen(None);
+                    let _ = window.request_inner_size(self.windowed_size);
+                    self.fullscreen = false;
+                } else {
+                    self.windowed_size = window.inner_size();
+                    window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+                    self.fullscreen = true;
+                }
+                window.request_redraw();
+            }
+        }
         match event {
             WindowEvent::CloseRequested => {
                 self.pending_events.push(HostEvent::CloseRequested);
@@ -441,6 +463,9 @@ where
                 }
             }
             WindowEvent::Resized(size) => {
+                if !self.fullscreen && size.width != 0 && size.height != 0 {
+                    self.windowed_size = size;
+                }
                 if let Err(error) = self.sync_drawable_size(size) {
                     self.failure = Some(NativeWindowError::Framebuffer(error));
                     event_loop.exit();
@@ -540,6 +565,20 @@ where
     }
 }
 
+/// Detects a non-repeating physical F11 press for the native fullscreen shortcut.
+fn is_fullscreen_toggle(event: &WindowEvent) -> bool {
+    matches!(
+        event,
+        WindowEvent::KeyboardInput { event, .. }
+            if event.state == winit::event::ElementState::Pressed
+                && !event.repeat
+                && matches!(
+                    event.physical_key,
+                    winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::F11)
+                )
+    )
+}
+
 /// The legacy input-only callback cannot inspect lifecycle events, so
 /// native close requests must terminate it automatically.
 fn legacy_close_requested(events: &[HostEvent]) -> bool {
@@ -576,8 +615,12 @@ fn pack_softbuffer_pixel(color: Color) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::pack_softbuffer_pixel;
+    use super::{is_fullscreen_toggle, pack_softbuffer_pixel};
     use crate::{Color, Framebuffer};
+    use winit::{
+        event::{ElementState, KeyEvent, WindowEvent},
+        keyboard::{KeyCode, PhysicalKey},
+    };
 
     #[test]
     fn resize_preserves_top_left_pixels_and_clears_new_area() {
@@ -644,6 +687,42 @@ mod tests {
             actual: 3,
         };
         assert!(presentation.source().is_none());
+    }
+
+    #[test]
+    fn f11_toggles_fullscreen_only_on_a_non_repeating_physical_press() {
+        let event = |state, repeat| WindowEvent::KeyboardInput {
+            device_id: winit::event::DeviceId::dummy(),
+            event: KeyEvent {
+                physical_key: PhysicalKey::Code(KeyCode::F11),
+                logical_key: winit::keyboard::Key::Named(winit::keyboard::NamedKey::F11),
+                text: None,
+                location: winit::keyboard::KeyLocation::Standard,
+                state,
+                repeat,
+                ..KeyEvent::default()
+            },
+            is_synthetic: false,
+        };
+
+        assert!(is_fullscreen_toggle(&event(ElementState::Pressed, false)));
+        assert!(!is_fullscreen_toggle(&event(ElementState::Pressed, true)));
+        assert!(!is_fullscreen_toggle(&event(ElementState::Released, false)));
+
+        let other_key = WindowEvent::KeyboardInput {
+            device_id: winit::event::DeviceId::dummy(),
+            event: KeyEvent {
+                physical_key: PhysicalKey::Code(KeyCode::F10),
+                logical_key: winit::keyboard::Key::Named(winit::keyboard::NamedKey::F10),
+                text: None,
+                location: winit::keyboard::KeyLocation::Standard,
+                state: ElementState::Pressed,
+                repeat: false,
+                ..KeyEvent::default()
+            },
+            is_synthetic: false,
+        };
+        assert!(!is_fullscreen_toggle(&other_key));
     }
 
     #[test]
