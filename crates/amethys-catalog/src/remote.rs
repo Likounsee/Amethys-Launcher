@@ -467,6 +467,12 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         // never be paired with an unrelated stale legacy index just because the
         // generation directory is missing or was only partially written.
         let legacy_path = self.cache_dir.join("index").join("games-index.json");
+        if manifest.is_none() && !legacy_path.is_file() {
+            return Err(RemoteCatalogError::InvalidData(
+                "catalogue cache is not initialized; synchronize the catalogue before searching"
+                    .into(),
+            ));
+        }
         let path = if let Some(manifest) = manifest.as_ref() {
             let versioned_path = cached_index_path(&self.cache_dir, manifest)?;
             if versioned_path.is_file() {
@@ -1428,6 +1434,16 @@ fn validate_promotion_records(
 }
 
 fn is_utc_timestamp(value: &str) -> bool {
+    // Python's datetime.isoformat() emits +00:00 for UTC by default, while
+    // Amethys' canonical wire format uses Z. Accept both exact UTC spellings
+    // so a valid publisher manifest is not rejected by the Rust client.
+    let normalized;
+    let value = if let Some(prefix) = value.strip_suffix("+00:00") {
+        normalized = format!("{prefix}Z");
+        normalized.as_str()
+    } else {
+        value
+    };
     if value.len() != 20 || !value.ends_with('Z') {
         return false;
     }
