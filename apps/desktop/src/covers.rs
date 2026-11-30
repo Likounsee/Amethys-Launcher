@@ -25,9 +25,10 @@ pub fn placeholder_cover_colors(title: &str) -> (&'static str, &'static str) {
 }
 
 fn is_regular_file(path: &Path) -> bool {
-    std::fs::symlink_metadata(path)
-        .map(|metadata| metadata.file_type().is_file())
-        .unwrap_or(false)
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata.file_type().is_file(),
+        Err(_) => false,
+    }
 }
 
 fn read_cover_bytes(path: &Path) -> Result<Vec<u8>, String> {
