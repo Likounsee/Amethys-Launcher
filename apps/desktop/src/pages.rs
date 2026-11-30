@@ -3784,13 +3784,14 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
 
     // Compact layout: categories are grouped in a simple grid above the
     // selected panel, avoiding a second narrow sidebar.
-    let cols = if mw >= 430 { 2 } else { 1 };
+    let cols: usize = if mw >= 430 { 2 } else { 1 };
+    let cols_i32 = cols as i32;
     let gap = 8;
-    let item_w = (mw - 20 - gap * (cols - 1)) / cols;
+    let item_w = (mw - 20 - gap * (cols_i32 - 1)) / cols_i32;
     let rows = SETTINGS_CATEGORIES.len().div_ceil(cols);
     panel(p, mx, y, mw, 32 + rows as i32 * 44, 16);
     p.text(mx + 14, y + 10, 18, "CATÉGORIES", 10.0, W::Semi, MUT);
-    for (index, (label, _, _)) in SETTINGS_CATEGORIES.iter().enumerate() {
+    for index in 0..SETTINGS_CATEGORIES.len() {
         let col = index % cols;
         let row = index / cols;
         let by = y + 34 + row as i32 * 44;
