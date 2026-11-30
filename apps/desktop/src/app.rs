@@ -1617,15 +1617,27 @@ impl App {
                     }
                     self.selected_install_locations
                         .insert(id.clone(), selected.clone());
-                    if let Some(store) = self.media_store {
-                        if let Err(error) = save_install_choice(store.root(), &id, &selected) {
-                            self.notify(ToastKind::Info, format!("Installation retirée, mais la préférence locale n'a pas pu être sauvegardée : {error}"));
-                        }
+                    let preference_error = match self.media_store {
+                        Some(store) => save_install_choice(store.root(), &id, &selected)
+                            .err()
+                            .map(|error| error.to_string()),
+                        None => Some(
+                            "Le stockage local des préférences est indisponible.".to_owned(),
+                        ),
+                    };
+                    if let Some(error) = preference_error {
+                        self.notify(
+                            ToastKind::Info,
+                            format!(
+                                "Installation retirée, mais le choix de lancement n'a pas pu être mémorisé : {error}"
+                            ),
+                        );
+                    } else {
+                        self.notify(
+                            ToastKind::Success,
+                            format!("Installation secondaire retirée pour {}.", updated.name),
+                        );
                     }
-                    self.notify(
-                        ToastKind::Success,
-                        format!("Installation secondaire retirée pour {}.", updated.name),
-                    );
                 }
                 Err(error) => self.notify(
                     ToastKind::Error,
