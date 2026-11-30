@@ -1576,7 +1576,7 @@ pub fn scan_heroic_legendary_installed(installed_json: &Path) -> Vec<DetectedGam
 
 /// Reads Heroic/Legendary installed metadata once and parses its game records.
 fn parse_heroic_legendary_installed(contents: &str) -> Result<(Vec<DetectedGame>, usize), ()> {
-    let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
+    let contents = contents.strip_prefix('\u{feff}').unwrap_or(contents);
     let entries = serde_json::from_str::<serde_json::Value>(contents).map_err(|_| ())?;
     let entries = entries.as_object().ok_or(())?;
 
