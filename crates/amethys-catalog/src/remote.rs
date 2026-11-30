@@ -3900,6 +3900,10 @@ mod tests {
             source_url: "https://store.steampowered.com/app/570/".into(),
         };
         let mut exact_boundary = make("exact-boundary");
+        // The source check must also be at or after the promotion start.
+        // Set both to the same instant so this case isolates the inclusive
+        // 48-hour freshness boundary rather than violating that requirement.
+        exact_boundary.valid_from = fresh_after.clone();
         exact_boundary.checked_at = fresh_after.clone();
         let mut stale_by_one_second = make("stale-by-one-second");
         stale_by_one_second.checked_at =
