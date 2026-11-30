@@ -2402,7 +2402,7 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     let ah = 92;
     panel(p, mx, y, mw, ah, 18);
     p.icon(Icon::Gem, mx + 24, y + 22, 24, VIO, PANEL);
-    p.text_fit(mx + 60, y + 16, 24, "Amethys Launcher 0.2 · version de développement", 14.0, W::Semi, TXT, mw - 84);
+    p.text_fit(mx + 60, y + 16, 24, "Amethys Launcher 0.3 · version de développement", 14.0, W::Semi, TXT, mw - 84);
     p.text_fit(mx + 60, y + 44, 20, "Rendu 2D CPU par GhostEngine V1 · fenêtre native GhostEngine.", 12.5, W::Reg, MUT, mw - 84);
     y + ah + 40
 }
