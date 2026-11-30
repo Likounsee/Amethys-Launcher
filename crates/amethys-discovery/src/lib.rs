@@ -1555,8 +1555,11 @@ pub fn scan_heroic_legendary_installed(installed_json: &Path) -> Vec<DetectedGam
     let Some(contents) = read_bounded_text(installed_json) else {
         return Vec::new();
     };
-    // Some Windows tools export UTF-8 JSON with a BOM. Accept the same
-    // harmless prefix already handled by the Epic manifest reader.
+    parse_heroic_legendary_installed(&contents)
+}
+
+/// Reads Heroic/Legendary installed metadata once and parses its game records.
+fn parse_heroic_legendary_installed(contents: &str) -> Vec<DetectedGame> {
     let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
     let Ok(entries) = serde_json::from_str::<serde_json::Value>(contents) else {
         return Vec::new();
@@ -3024,7 +3027,7 @@ fn scan_heroic_with_report(path: &Path) -> DiscoverySourceScan {
         };
     }
 
-    DiscoverySourceScan::completed(scan_heroic_legendary_installed(path))
+    DiscoverySourceScan::completed(parse_heroic_legendary_installed(contents))
 }
 
 /// Backwards-compatible complete scan for callers that do not need progress.
