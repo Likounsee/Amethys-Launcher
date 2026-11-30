@@ -490,6 +490,18 @@ jobs:
           fi
           test -s "$snapshot/01-bibliotheque.png"
           test -s "$snapshot/18-parametres.png"
+
+          # Exercise the same supported display sizes on Linux as on Windows.
+          for size in 360x420 1280x720 1920x1080 2560x1440 3840x2160; do
+            size_snapshot="$(mktemp -d)"
+            if ! dist/archive-check/amethys-launcher --snapshot "$size_snapshot" --size "$size"; then
+              cat "$size_snapshot/snapshot-error.txt" 2>/dev/null || true
+              exit 1
+            fi
+            test -s "$size_snapshot/01-bibliotheque.png"
+            test -s "$size_snapshot/18-parametres.png"
+            rm -rf "$size_snapshot"
+          done
           rm -rf "$snapshot" "$AMETHYS_DATA_DIR"
 
   desktop-integration:
