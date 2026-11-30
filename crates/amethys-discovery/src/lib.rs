@@ -2235,7 +2235,7 @@ fn scan_battlenet_product_db_bytes(bytes: &[u8]) -> Vec<DetectedGame> {
     if installs.is_empty()
         && protobuf_length_delimited_fields(bytes, 2).is_some_and(|fields| !fields.is_empty())
     {
-        installs.push(bytes.as_slice());
+        installs.push(bytes);
     }
 
     let mut games = Vec::new();
