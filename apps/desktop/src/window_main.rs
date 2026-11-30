@@ -34,10 +34,19 @@ fn parse_size(text: &str) -> Option<(u32, u32)> {
     (size.0 > 0 && size.1 > 0).then_some(size)
 }
 
+fn resolve_size(args: &[String]) -> Result<(u32, u32), String> {
+    let Some(value) = arg_value(args, "--size") else {
+        return Ok((WIN_W, WIN_H));
+    };
+    parse_size(&value).ok_or_else(|| {
+        format!("Dimension invalide pour --size : {value:?}. Format attendu : largeur x hauteur, deux valeurs strictement positives.")
+    })
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let snapshot = arg_value(&args, "--snapshot");
-    let (width, height) = arg_value(&args, "--size").and_then(|s| parse_size(&s)).unwrap_or((WIN_W, WIN_H));
+    let (width, height) = resolve_size(&args).map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
     let font_dir = args
         .iter()
         .enumerate()
@@ -248,6 +257,22 @@ mod tests {
         assert_eq!(parse_size("1280x720"), Some((1280, 720)));
         assert_eq!(parse_size("2560X1440"), Some((2560, 1440)));
         assert_eq!(parse_size(" 3840 x 2160 "), Some((3840, 2160)));
+    }
+
+    #[test]
+    fn resolves_default_and_explicit_snapshot_dimensions() {
+        assert_eq!(resolve_size(&[]).unwrap(), (WIN_W, WIN_H));
+        assert_eq!(
+            resolve_size(&["--size".to_owned(), "2560x1440".to_owned()]).unwrap(),
+            (2560, 1440),
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_explicit_snapshot_dimensions_instead_of_silently_using_default() {
+        let error = resolve_size(&["--size".to_owned(), "0x720".to_owned()]).unwrap_err();
+        assert!(error.contains("--size"));
+        assert!(error.contains("0x720"));
     }
 
     #[test]
