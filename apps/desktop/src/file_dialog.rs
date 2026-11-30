@@ -144,7 +144,7 @@ mod tests {
     #[test]
     fn picker_output_returns_selected_path() {
         assert_eq!(
-            parse_picker_output(true, Some(0), b"/tmp/cover.png\\n").unwrap(),
+            parse_picker_output(true, Some(0), b"/tmp/cover.png\n").unwrap(),
             Some(PathBuf::from("/tmp/cover.png"))
         );
     }
@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn picker_output_rejects_empty_successful_selection() {
-        assert!(parse_picker_output(true, Some(0), b"  \\n").is_err());
+        assert!(parse_picker_output(true, Some(0), b"  \n").is_err());
     }
 }
 
