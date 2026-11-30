@@ -80,7 +80,8 @@ fn scan_xbox_game_roots_with_report(roots: &[PathBuf]) -> DiscoverySourceScan {
                 issues += 1;
                 continue;
             };
-            let Some((identity, title, executable)) = parse_microsoft_game_config(&contents) else {
+            let Some((identity, title, executables)) = parse_microsoft_game_config(&contents)
+            else {
                 issues += 1;
                 continue;
             };
@@ -96,14 +97,14 @@ fn scan_xbox_game_roots_with_report(roots: &[PathBuf]) -> DiscoverySourceScan {
                 continue;
             }
             let content_root = config.parent().unwrap_or(&game_root);
-            let executable_path = content_root.join(executable);
-            let Ok(canonical_executable) = executable_path.canonicalize() else {
-                issues += 1;
-                continue;
-            };
-            if !canonical_executable.starts_with(&canonical_game_root)
-                || !canonical_executable.is_file()
-            {
+            let executable_exists = executables.iter().any(|executable| {
+                let Ok(canonical_executable) = content_root.join(executable).canonicalize() else {
+                    return false;
+                };
+                canonical_executable.starts_with(&canonical_game_root)
+                    && canonical_executable.is_file()
+            });
+            if !executable_exists {
                 issues += 1;
                 continue;
             }
@@ -142,7 +143,7 @@ fn scan_xbox_game_roots_with_report(roots: &[PathBuf]) -> DiscoverySourceScan {
 
 /// Parses the required GDK identity and executable declaration plus the
 /// optional human-readable shell title from MicrosoftGame.config.
-fn parse_microsoft_game_config(contents: &str) -> Option<(String, String, String)> {
+fn parse_microsoft_game_config(contents: &str) -> Option<(String, String, Vec<String>)> {
     let identity = xml_start_tag(contents, "Identity")?;
     let identity_name = xml_attribute(&identity, "Name")?;
     if identity_name.trim().is_empty() {
@@ -152,20 +153,30 @@ fn parse_microsoft_game_config(contents: &str) -> Option<(String, String, String
     let executable_list_start = find_start_tag(contents, "ExecutableList")?;
     let executable_list_end = find_end_tag(contents, "ExecutableList", executable_list_start)?;
     let executable_list = &contents[executable_list_start..executable_list_end];
-    let executable_tag = xml_start_tag(executable_list, "Executable")?;
-    let executable = xml_attribute(&executable_tag, "Name")?;
-    let executable_path = Path::new(&executable);
-    if executable.trim().is_empty()
-        || executable.contains('\\')
-        // A colon can introduce a drive-relative path or an NTFS alternate
-        // data stream on Windows, neither of which is a valid GDK executable.
-        || executable.contains(':')
-        || executable.contains('\0')
-        || executable_path.is_absolute()
-        || executable_path
-            .components()
-            .any(|component| !matches!(component, std::path::Component::Normal(_)))
-    {
+    let mut executables = Vec::new();
+    let mut cursor = 0;
+    while let Some(start) = super::find_xml_tag(executable_list, "Executable", false, cursor) {
+        let end = super::find_xml_tag_end(executable_list, start)?;
+        let tag = executable_list.get(start..=end)?;
+        if let Some(executable) = xml_attribute(tag, "Name") {
+            let executable_path = Path::new(&executable);
+            // A colon can introduce a drive-relative path or an NTFS alternate
+            // data stream on Windows, neither of which is a valid GDK executable.
+            if !executable.trim().is_empty()
+                && !executable.contains('\\')
+                && !executable.contains(':')
+                && !executable.contains('\0')
+                && !executable_path.is_absolute()
+                && executable_path
+                    .components()
+                    .all(|component| matches!(component, std::path::Component::Normal(_)))
+            {
+                executables.push(executable);
+            }
+        }
+        cursor = end + 1;
+    }
+    if executables.is_empty() {
         return None;
     }
 
@@ -174,7 +185,7 @@ fn parse_microsoft_game_config(contents: &str) -> Option<(String, String, String
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| identity_name.clone());
 
-    Some((identity_name, title, executable))
+    Some((identity_name, title, executables))
 }
 
 fn find_start_tag(contents: &str, element: &str) -> Option<usize> {
@@ -459,6 +470,32 @@ mod tests {
             scan_xbox_game_roots(&[library]).is_empty(),
             "an executable reached through a Content junction outside the game root must not be discovered"
         );
+        fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn discovers_game_when_first_declared_executable_is_missing() {
+        let root = fixture_root();
+        let content = root.join("XboxGames/Example Game/Content");
+        fs::create_dir_all(&content).expect("create content");
+        fs::write(content.join("ExampleGame.exe"), b"fixture").expect("write executable");
+        fs::write(
+            content.join("MicrosoftGame.config"),
+            r#"<Game>
+                <Identity Name="Publisher.ExampleGame"/>
+                <ExecutableList>
+                    <Executable Name="OptionalTool.exe" Id="Tool"/>
+                    <Executable Name="ExampleGame.exe" Id="Game"/>
+                </ExecutableList>
+            </Game>"#,
+        )
+        .expect("write config");
+
+        let report = scan_xbox_game_roots_with_report(&[root.join("XboxGames")]);
+        assert_eq!(report.status, "completed");
+        assert_eq!(report.issues, 0);
+        assert_eq!(report.games.len(), 1);
+        assert_eq!(report.games[0].name, "Publisher.ExampleGame");
         fs::remove_dir_all(root).expect("cleanup");
     }
 
