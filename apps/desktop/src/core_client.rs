@@ -168,13 +168,83 @@ pub fn can_launch(game: &IpcGameEntry) -> bool {
     launch_block_reason(game).is_none()
 }
 
+/// Describes how a launch request was dispatched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchOutcome {
+    /// The configured executable was started directly.
+    Executable { process_id: u32 },
+    /// The Steam URI handler was asked to start the game through the official client.
+    Steam,
+}
+
+/// Returns a Steam AppID only when the game has one unambiguous registered installation.
+///
+/// Steam's URI protocol launches the installation selected by the Steam client, not an
+/// arbitrary secondary copy managed by Amethys. Multi-install entries therefore keep
+/// using their selected executable so the user's selected path is respected.
+fn steam_launch_app_id(game: &IpcGameEntry) -> Option<u32> {
+    if !game.platform.trim().eq_ignore_ascii_case("steam") || !game.install_locations.is_empty() {
+        return None;
+    }
+    game.platform_id
+        .as_deref()?
+        .parse::<u32>()
+        .ok()
+        .filter(|app_id| *app_id != 0)
+}
+
+/// Starts a Steam game through the registered official URI handler.
+///
+/// The AppID is numeric and comes from Steam's app manifest discovery, so it cannot
+/// inject shell arguments. No DRM, licence, account or anti-cheat checks are bypassed.
+fn launch_via_steam(app_id: u32) -> Result<(), String> {
+    let uri = format!("steam://run/{app_id}");
+
+    #[cfg(windows)]
+    let spawn_result = {
+        // Explorer delegates the URI to the registered Steam protocol handler.
+        std::process::Command::new("explorer.exe").arg(&uri).spawn()
+    };
+
+    #[cfg(target_os = "linux")]
+    let spawn_result = {
+        match std::process::Command::new("xdg-open").arg(&uri).spawn() {
+            Ok(child) => Ok(child),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                std::process::Command::new("gio")
+                    .args(["open", &uri])
+                    .spawn()
+            }
+            Err(error) => Err(error),
+        }
+    };
+
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let spawn_result: std::io::Result<std::process::Child> = Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Le lancement via le protocole Steam est pris en charge uniquement sous Windows et Linux.",
+    ));
+
+    spawn_result
+        .map(|_| ())
+        .map_err(|error| format!("Impossible de transmettre la demande de lancement à Steam : {error}"))
+}
+
 /// Starts a configured game after validating its executable against the registered installation.
-pub fn launch_game(game: &IpcGameEntry) -> Result<u32, String> {
+pub fn launch_game(game: &IpcGameEntry) -> Result<LaunchOutcome, String> {
     let (root, executable) = resolve_launch_executable(game)?;
+
+    if let Some(app_id) = steam_launch_app_id(game) {
+        launch_via_steam(app_id)?;
+        return Ok(LaunchOutcome::Steam);
+    }
+
     std::process::Command::new(&executable)
         .current_dir(&root)
         .spawn()
-        .map(|child| child.id())
+        .map(|child| LaunchOutcome::Executable {
+            process_id: child.id(),
+        })
         .map_err(|error| format!("Le système n'a pas pu démarrer le jeu : {error}"))
 }
 
@@ -686,6 +756,29 @@ mod tests {
             executable: Some("bin/game.exe".to_owned()),
         };
         (root, game)
+    }
+
+    #[test]
+    fn steam_launch_requires_a_numeric_app_id_and_single_installation() {
+        let (root, mut game) = fixture();
+        game.platform = "Steam".to_owned();
+        game.platform_id = Some("570".to_owned());
+        assert_eq!(steam_launch_app_id(&game), Some(570));
+
+        game.platform_id = Some("steam://run/570".to_owned());
+        assert_eq!(steam_launch_app_id(&game), None);
+
+        game.platform_id = Some("0".to_owned());
+        assert_eq!(steam_launch_app_id(&game), None);
+
+        game.platform_id = Some("570".to_owned());
+        game.install_locations.push(root.to_string_lossy().into_owned());
+        assert_eq!(steam_launch_app_id(&game), None);
+
+        game.install_locations.clear();
+        game.platform = "Epic Games".to_owned();
+        assert_eq!(steam_launch_app_id(&game), None);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
