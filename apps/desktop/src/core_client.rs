@@ -164,7 +164,7 @@ fn is_executable_file(path: &std::path::Path) -> Result<bool, String> {
 }
 
 /// Returns the reason a game cannot currently be launched, using the exact
-/// same validation path as launch_game. None means the executable is ready.
+/// same dispatch eligibility checks as launch_game. None means a launch path is ready.
 pub fn launch_block_reason(game: &IpcGameEntry) -> Option<String> {
     #[cfg(any(windows, target_os = "linux"))]
     if steam_launch_app_id(game).is_some() {
@@ -173,7 +173,7 @@ pub fn launch_block_reason(game: &IpcGameEntry) -> Option<String> {
     resolve_launch_executable(game).err()
 }
 
-/// Whether the configured executable currently passes the same checks as launch.
+/// Whether the configured launch path currently passes the same checks as launch.
 pub fn can_launch(game: &IpcGameEntry) -> bool {
     launch_block_reason(game).is_none()
 }
@@ -238,7 +238,7 @@ fn launch_via_steam(app_id: u32) -> Result<(), String> {
         .map_err(|error| format!("Impossible de transmettre la demande de lancement à Steam : {error}"))
 }
 
-/// Starts a configured game after validating its executable against the registered installation.
+/// Starts a game through its official Steam client when eligible, otherwise through its validated executable.
 pub fn launch_game(game: &IpcGameEntry) -> Result<LaunchOutcome, String> {
     #[cfg(any(windows, target_os = "linux"))]
     if let Some(app_id) = steam_launch_app_id(game) {
