@@ -1935,7 +1935,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     y = sort_y + BTN_H + 16;
 
     if let Some(error) = view.error {
-        let error_h = 104;
+        let error_h = 150;
         panel(p, mx, y, mw, error_h, 16);
         p.text(mx + 20, y + 14, 22, "Catalogue indisponible", 16.0, W::Semi, AMBER);
         p.paragraph(
@@ -1948,6 +1948,17 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             W::Reg,
             SOFT,
             3,
+        );
+        button(
+            p,
+            mx + mw - 144,
+            y + 108,
+            Some(124),
+            "Réessayer",
+            Some(Icon::Refresh),
+            Btn::Secondary,
+            PANEL,
+            Some(Action::SyncMasterCatalog),
         );
         y += error_h + 16;
     }
