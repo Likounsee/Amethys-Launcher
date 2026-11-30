@@ -1,0 +1,56 @@
+name: Linux desktop application
+
+'on':
+  push:
+    branches: [main]
+    paths:
+      - 'apps/**'
+      - 'crates/**'
+      - 'vendor/ghostengine/**'
+      - 'scripts/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/desktop-linux.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: linux-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and package Linux x64 desktop application
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libudev-dev
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build and verify portable Linux package
+        run: bash scripts/package-desktop-linux.sh
+
+      - name: Upload portable package and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: Amethys-Linux-x64-desktop
+          path: |
+            dist/Amethys-Linux-x64.tar.gz
+            dist/Amethys-Linux-x64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
