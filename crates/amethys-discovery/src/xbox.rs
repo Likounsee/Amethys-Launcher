@@ -500,6 +500,31 @@ mod tests {
     }
 
     #[test]
+    fn ignores_unsafe_optional_executable_when_another_declared_executable_is_valid() {
+        let root = fixture_root();
+        let content = root.join("XboxGames/Example Game/Content");
+        fs::create_dir_all(&content).expect("create content");
+        fs::write(content.join("ExampleGame.exe"), b"fixture").expect("write executable");
+        fs::write(
+            content.join("MicrosoftGame.config"),
+            r#"<Game>
+                <Identity Name="Publisher.ExampleGame"/>
+                <ExecutableList>
+                    <Executable Name="../outside.exe" Id="OptionalTool"/>
+                    <Executable Name="ExampleGame.exe" Id="Game"/>
+                </ExecutableList>
+            </Game>"#,
+        )
+        .expect("write config");
+
+        let report = scan_xbox_game_roots_with_report(&[root.join("XboxGames")]);
+        assert_eq!(report.status, "completed");
+        assert_eq!(report.issues, 0);
+        assert_eq!(report.games.len(), 1);
+        fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
     fn rejects_unsafe_declared_executable_paths() {
         for executable in [
             "../game.exe",
