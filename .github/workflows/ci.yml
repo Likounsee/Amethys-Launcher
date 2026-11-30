@@ -275,9 +275,14 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/release/amethys-agent.exe,target/release/amethysctl.exe,README.md,LICENSE,doc/technical/RELEASES.md -Destination dist/
+          $manifest = Get-ChildItem dist -File | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          }
+          $manifest | Set-Content -Path dist/SHA256SUMS.txt -Encoding ascii
           Compress-Archive -Path dist/* -DestinationPath amethys-ci-windows.zip
           Expand-Archive -Path amethys-ci-windows.zip -DestinationPath archive-check
-          $expected = @("amethys-agent.exe", "amethysctl.exe", "README.md", "LICENSE", "RELEASES.md")
+          $expected = @("amethys-agent.exe", "amethysctl.exe", "README.md", "LICENSE", "RELEASES.md", "SHA256SUMS.txt")
           foreach ($file in $expected) {
             if (-not (Test-Path (Join-Path archive-check $file) -PathType Leaf)) {
               throw "Windows release archive is missing $file."
@@ -285,6 +290,26 @@ jobs:
           }
           if ((Get-ChildItem archive-check -File).Count -ne $expected.Count) {
             throw "Windows release archive contains unexpected files."
+          }
+          foreach ($line in Get-Content (Join-Path archive-check "SHA256SUMS.txt")) {
+            $separator = $line.IndexOf('  ')
+            if ($separator -ne 64) { throw "Invalid SHA-256 manifest entry: $line" }
+            $expectedHash = $line.Substring(0, $separator)
+            $relativePath = $line.Substring($separator + 2)
+            if ([System.IO.Path]::GetFileName($relativePath) -ne $relativePath) {
+              throw "Unsafe path in SHA-256 manifest: $relativePath"
+            }
+            $filePath = Join-Path archive-check $relativePath
+            if (-not (Test-Path $filePath -PathType Leaf)) {
+              throw "SHA-256 manifest references a missing file: $relativePath"
+            }
+            $actualHash = (Get-FileHash -LiteralPath $filePath -Algorithm SHA256).Hash
+            if ($actualHash -ne $expectedHash) {
+              throw "SHA-256 verification failed for $relativePath."
+            }
+          }
+          if ((Get-Content (Join-Path archive-check "SHA256SUMS.txt")).Count -ne ($expected.Count - 1)) {
+            throw "Windows release archive checksum manifest is incomplete."
           }
           foreach ($binary in @("amethys-agent.exe", "amethysctl.exe")) {
             if ((Get-Item (Join-Path archive-check $binary)).Length -le 0) {
@@ -330,12 +355,18 @@ jobs:
         run: |
           mkdir -p dist
           cp target/release/amethys-agent target/release/amethysctl README.md LICENSE doc/technical/RELEASES.md dist/
-          tar -czf amethys-ci-linux.tar.gz -C dist amethys-agent amethysctl README.md LICENSE RELEASES.md
+          (
+            cd dist
+            sha256sum amethys-agent amethysctl README.md LICENSE RELEASES.md > SHA256SUMS.txt
+            sha256sum --check SHA256SUMS.txt
+          )
+          tar -czf amethys-ci-linux.tar.gz -C dist amethys-agent amethysctl README.md LICENSE RELEASES.md SHA256SUMS.txt
           tar -tzf amethys-ci-linux.tar.gz | sort > archive-contents.txt
-          printf '%s\n' LICENSE README.md RELEASES.md amethys-agent amethysctl | sort > expected-contents.txt
+          printf '%s\\n' LICENSE README.md RELEASES.md SHA256SUMS.txt amethys-agent amethysctl | sort > expected-contents.txt
           diff -u expected-contents.txt archive-contents.txt
           mkdir archive-check
           tar -xzf amethys-ci-linux.tar.gz -C archive-check
+          (cd archive-check && sha256sum --check SHA256SUMS.txt)
           test -s archive-check/amethys-agent
           test -s archive-check/amethysctl
           test -x archive-check/amethys-agent
