@@ -3565,6 +3565,7 @@ pub struct SettingsView {
     pub confirm_before_remove: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn settings_toggle(
     p: &mut Painter,
     x: i32,
