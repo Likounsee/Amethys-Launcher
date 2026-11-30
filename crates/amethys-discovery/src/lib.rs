@@ -5782,7 +5782,7 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         assert!(invalid.games.is_empty());
 
         let valid_path = root.join("valid.json");
-        std::fs::write(&valid_path, r#"{"installed":{}}"#).expect("write valid JSON");
+        std::fs::write(&valid_path, "{}").expect("write valid empty Legendary metadata");
         let valid = super::scan_heroic_with_report(&valid_path);
         assert_eq!(valid.status, "completed");
         assert_eq!(valid.issues, 0);
