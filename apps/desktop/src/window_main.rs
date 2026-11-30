@@ -29,10 +29,16 @@ fn resolve_snapshot_dir(args: &[String]) -> Result<Option<PathBuf>, String> {
         return Ok(None);
     };
     let Some(value) = args.get(index + 1) else {
-        return Err("Valeur manquante après --snapshot. Indiquez le dossier de sortie des captures.".to_owned());
+        return Err(
+            "Valeur manquante après --snapshot. Indiquez le dossier de sortie des captures."
+                .to_owned(),
+        );
     };
     if value.is_empty() || value.starts_with("--") {
-        return Err("Valeur invalide après --snapshot. Indiquez un dossier de sortie des captures.".to_owned());
+        return Err(
+            "Valeur invalide après --snapshot. Indiquez un dossier de sortie des captures."
+                .to_owned(),
+        );
     }
     Ok(Some(PathBuf::from(value)))
 }
@@ -274,7 +280,8 @@ fn replay(app: &mut App, dir: PathBuf, width: u32, height: u32) -> Result<(), Bo
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_size, resolve_size, WIN_H, WIN_W};
+    use super::{parse_size, resolve_size, resolve_snapshot_dir, WIN_H, WIN_W};
+    use std::path::PathBuf;
 
     #[test]
     fn parses_snapshot_dimensions_with_both_separator_cases() {
@@ -295,7 +302,9 @@ mod tests {
     #[test]
     fn rejects_missing_or_option_like_snapshot_directory() {
         assert!(resolve_snapshot_dir(&["--snapshot".to_owned()]).is_err());
-        assert!(resolve_snapshot_dir(&["--snapshot".to_owned(), "--size".to_owned()]).is_err());
+        assert!(
+            resolve_snapshot_dir(&["--snapshot".to_owned(), "--size".to_owned()]).is_err()
+        );
         assert!(resolve_snapshot_dir(&["--snapshot".to_owned(), String::new()]).is_err());
     }
 
