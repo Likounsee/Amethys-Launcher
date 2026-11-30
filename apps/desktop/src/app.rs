@@ -347,6 +347,7 @@ struct DesktopSettings {
     startup_page: usize,
     close_after_launch: bool,
     confirm_before_remove: bool,
+    notifications_enabled: bool,
 }
 
 impl Default for DesktopSettings {
@@ -355,6 +356,7 @@ impl Default for DesktopSettings {
             startup_page: 0,
             close_after_launch: false,
             confirm_before_remove: true,
+            notifications_enabled: true,
         }
     }
 }
@@ -383,9 +385,15 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
                 "false" => false,
                 _ => return DesktopSettings::default(),
             };
+        } else if let Some(value) = line.strip_prefix("notifications_enabled=") {
+            settings.notifications_enabled = match value {
+                "true" => true,
+                "false" => false,
+                _ => return DesktopSettings::default(),
+            };
         }
     }
-    if schema != Some(1) || settings.startup_page > 1 {
+    if !matches!(schema, Some(1 | 2)) || settings.startup_page > 1 {
         DesktopSettings::default()
     } else {
         settings
@@ -394,10 +402,11 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
 
 fn save_desktop_settings(path: &std::path::Path, settings: DesktopSettings) -> std::io::Result<()> {
     let contents = format!(
-        "schema=1\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\n",
+        "schema=2\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\nnotifications_enabled={}\n",
         settings.startup_page.min(1),
         settings.close_after_launch,
         settings.confirm_before_remove,
+        settings.notifications_enabled,
     );
     write_atomic_text_file(path, &contents)
 }
@@ -1233,6 +1242,9 @@ impl App {
 
     // ------------------------------------------------------------ state helpers
     fn notify(&mut self, kind: ToastKind, text: impl Into<String>) {
+        if !self.desktop_settings.notifications_enabled && kind != ToastKind::Error {
+            return;
+        }
         self.toast = Some(Toast {
             kind,
             text: text.into(),
@@ -2503,6 +2515,12 @@ impl App {
             Action::ToggleConfirmBeforeRemove => {
                 self.desktop_settings.confirm_before_remove =
                     !self.desktop_settings.confirm_before_remove;
+                self.persist_desktop_settings();
+                self.render(false);
+            }
+            Action::ToggleNotifications => {
+                self.desktop_settings.notifications_enabled =
+                    !self.desktop_settings.notifications_enabled;
                 self.persist_desktop_settings();
                 self.render(false);
             }
@@ -4197,20 +4215,21 @@ mod tests {
             startup_page: 1,
             close_after_launch: true,
             confirm_before_remove: false,
+            notifications_enabled: false,
         };
         save_desktop_settings(&path, expected).expect("settings save");
         assert_eq!(load_desktop_settings(&path), expected);
 
         std::fs::write(
             &path,
-            "schema=1\nstartup_page=9\nclose_after_launch=true\nconfirm_before_remove=false\n",
+            "schema=2\nstartup_page=9\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=false\n",
         )
         .expect("invalid startup page");
         assert_eq!(load_desktop_settings(&path), DesktopSettings::default());
 
         std::fs::write(
             &path,
-            "schema=2\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\n",
+            "schema=3\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
         )
         .expect("unknown schema");
         assert_eq!(load_desktop_settings(&path), DesktopSettings::default());
