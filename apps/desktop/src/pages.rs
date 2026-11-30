@@ -3545,6 +3545,19 @@ fn settings_category_index(index: usize) -> usize {
     index.min(SETTINGS_CATEGORIES.len() - 1)
 }
 
+fn settings_category_nav_label(index: usize) -> &'static str {
+    match index {
+        0 => "Général",
+        1 => "Apparence",
+        2 => "Jeux & biblio.",
+        3 => "Boutique",
+        4 => "Comptes",
+        5 => "Notifications",
+        6 => "Sécurité & réseau",
+        _ => "Stockage & aide",
+    }
+}
+
 pub struct SettingsView {
     pub selected_category: usize,
     pub startup_page: usize,
@@ -3653,14 +3666,14 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
 
         panel(p, mx, y, nav_w, 8 * 46 + 18, 16);
         p.text(mx + 16, y + 14, 20, "CATÉGORIES", 10.5, W::Semi, MUT);
-        for (index, (label, _, _)) in SETTINGS_CATEGORIES.iter().enumerate() {
+        for index in 0..SETTINGS_CATEGORIES.len() {
             let by = y + 40 + index as i32 * 46;
             button(
                 p,
                 mx + 10,
                 by,
                 Some(nav_w - 20),
-                label,
+                settings_category_nav_label(index),
                 None,
                 if selected == index { Btn::Primary } else { Btn::Ghost },
                 PANEL,
@@ -3781,14 +3794,7 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
         let row = index / cols;
         let by = y + 34 + row as i32 * 44;
         let bx = mx + 10 + col as i32 * (item_w + gap);
-        let short_label = match index {
-            2 => "Jeux & bibliothèque",
-            4 => "Comptes & plateformes",
-            5 => "Notifications & mises à jour",
-            6 => "Sécurité & réseau",
-            7 => "Stockage & assistance",
-            _ => label,
-        };
+        let short_label = settings_category_nav_label(index);
         button(
             p,
             bx,
@@ -3817,7 +3823,7 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     y += 72;
 
     if selected == 0 {
-        let h = if mw < 300 { 188 } else { 150 };
+        let h = 188;
         panel(p, mx, y, mw, h, 16);
         p.text_fit(mx + 18, y + 14, 22, "Page au démarrage", 14.0, W::Semi, TXT, mw - 36);
         p.text_fit(
