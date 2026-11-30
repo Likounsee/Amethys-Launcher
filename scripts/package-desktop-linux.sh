@@ -15,10 +15,14 @@ TARGET_DIR="$REPO_ROOT/target"
 STAGE_DIR="$REPO_ROOT/dist/Amethys"
 ARCHIVE="$REPO_ROOT/dist/Amethys-Linux-x64.tar.gz"
 VERIFY_DIR=""
+SNAPSHOT_DIR=""
 
 cleanup() {
     if [[ -n "$VERIFY_DIR" && -d "$VERIFY_DIR" ]]; then
         rm -rf -- "$VERIFY_DIR"
+    fi
+    if [[ -n "$SNAPSHOT_DIR" && -d "$SNAPSHOT_DIR" ]]; then
+        rm -rf -- "$SNAPSHOT_DIR"
     fi
 }
 trap cleanup EXIT
@@ -164,6 +168,33 @@ done
     echo "Packaged Linux agent did not become ready within 30 seconds." >&2
     exit 1
 }
+
+# Exercise the packaged App::frame path at common, compact, ultrawide,
+# 1440p and 4K physical drawable sizes without requiring a display server.
+SNAPSHOT_DIR="$(mktemp -d "$REPO_ROOT/dist/Amethys-snapshots.XXXXXX")"
+for size in 800x600 1024x600 1280x720 1280x1024 1600x900 1920x1080 2560x1080 2560x1440 3440x1440 3840x2160; do
+    snapshot="$SNAPSHOT_DIR/$size"
+    mkdir -p "$snapshot"
+    "$VERIFY_DIR/amethys-launcher" --snapshot "$snapshot" --size "$size"
+    [[ ! -f "$snapshot/snapshot-error.txt" ]] || {
+        echo "Packaged Linux layout snapshot failed at $size:"
+        cat "$snapshot/snapshot-error.txt"
+        exit 1
+    }
+    captures="$(find "$snapshot" -maxdepth 1 -type f -name '*.png' | wc -l)"
+    [[ "$captures" -ge 6 ]] || {
+        echo "Only $captures page captures were generated at $size; expected at least 6."
+        exit 1
+    }
+    for required in 01-bibliotheque.png 12-fiche.png 18-parametres.png 19-boutique.png; do
+        [[ -s "$snapshot/$required" ]] || {
+            echo "Missing required $required capture at $size."
+            exit 1
+        }
+    done
+    echo "Captured $captures desktop pages at $size."
+done
+
 "$VERIFY_DIR/amethysctl" status
 
 ARCHIVE_HASH="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
