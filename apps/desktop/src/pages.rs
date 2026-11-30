@@ -771,6 +771,10 @@ fn game_card(
     // the whole transition in a narrow strip immediately behind the title.
     let fade_fraction = title_fade_fraction.max(0.55).clamp(0.01, 1.0);
     p.scrim(x, y, cw, ch, fade_fraction, 255);
+    // Guarantee a fully covered lower edge: raster rounding/scaling can leave
+    // a thin bright seam on the final cover row even when the gradient reaches
+    // the nominal image boundary.
+    p.fill(x, y + ch - 2, cw, 2, Color::rgba(8, 6, 14, 255));
     if !has_cover {
         // Make it clear that this is an original temporary placeholder, not
         // a provider-supplied game image.
