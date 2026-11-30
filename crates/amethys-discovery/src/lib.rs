@@ -5761,6 +5761,39 @@ HKEY_CURRENT_USER\Software\Valve\Steam
     }
 
     #[test]
+    fn reads_heroic_legendary_metadata_with_utf8_bom() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-heroic-bom-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let install = root.join("Installed Game");
+        std::fs::create_dir_all(&install).expect("create install");
+        let metadata = root.join("installed.json");
+        let document = serde_json::json!({
+            "bom-game": {
+                "app_name": "bom-game",
+                "title": "BOM Game",
+                "install_path": install.to_string_lossy()
+            }
+        });
+        let contents = format!("\\u{feff}{}", document);
+        std::fs::write(&metadata, contents).expect("write BOM-prefixed Heroic metadata");
+
+        let report = super::scan_heroic_with_report(&metadata);
+        assert_eq!(report.status, "completed");
+        assert_eq!(report.issues, 0);
+        assert_eq!(report.games.len(), 1);
+        assert_eq!(report.games[0].name, "BOM Game");
+        assert_eq!(report.games[0].platform_id.as_deref(), Some("bom-game"));
+        assert_eq!(report.games[0].install_path, install);
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
     fn heroic_source_report_distinguishes_missing_and_invalid_metadata() {
         let root = std::env::temp_dir().join(format!(
             "amethys-heroic-report-{}-{}",
