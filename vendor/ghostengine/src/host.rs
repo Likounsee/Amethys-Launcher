@@ -17,6 +17,8 @@ pub struct HostWindowConfig {
     /// Requested client-area height in physical pixels.
     pub height: u32,
     pub resizable: bool,
+    /// Optional minimum physical client-area size enforced by the native window.
+    pub min_inner_size: Option<(u32, u32)>,
 }
 
 impl HostWindowConfig {
@@ -28,6 +30,7 @@ impl HostWindowConfig {
             width,
             height,
             resizable: true,
+            min_inner_size: None,
         }
     }
 
@@ -38,9 +41,19 @@ impl HostWindowConfig {
         self
     }
 
+    /// Sets a minimum physical client-area size for native windows.
+    #[must_use]
+    pub fn with_min_inner_size(mut self, width: u32, height: u32) -> Self {
+        self.min_inner_size = Some((width, height));
+        self
+    }
+
     /// Validates dimensions before a platform backend allocates native resources.
     pub fn validate(&self) -> Result<(), HostError> {
         if self.width == 0 || self.height == 0 {
+            return Err(HostError::InvalidDimensions);
+        }
+        if self.min_inner_size.is_some_and(|(width, height)| width == 0 || height == 0) {
             return Err(HostError::InvalidDimensions);
         }
         let pixel_count = (self.width as usize)
@@ -228,6 +241,7 @@ mod tests {
         let config = HostWindowConfig::new("GhostEngine", 1280, 720);
         assert_eq!(config.validate(), Ok(()));
         assert!(config.resizable);
+        assert_eq!(config.min_inner_size, None);
     }
 
     #[test]
