@@ -3818,4 +3818,63 @@ mod tests {
         };
         assert!(validate_promotion_records(&[promotion], &[mismatched]).is_err());
     }
+    #[test]
+    fn promotion_search_enforces_exact_freshness_and_time_window_boundaries() {
+        let directory = tempfile::tempdir().unwrap();
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            directory.path(),
+        )
+        .unwrap();
+        let now_seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let now = utc_timestamp_at(now_seconds);
+        let fresh_after = utc_timestamp_at(now_seconds.saturating_sub(48 * 60 * 60));
+        let make = |id: &str| CatalogPromotion {
+            promotion_id: id.into(),
+            store: "steam".into(),
+            external_id: "570".into(),
+            current_price_minor: 500,
+            regular_price_minor: 1_000,
+            currency: "EUR".into(),
+            valid_from: utc_timestamp_at(now_seconds.saturating_sub(60)),
+            valid_until: utc_timestamp_at(now_seconds + 3_600),
+            checked_at: now.clone(),
+            source_url: "https://store.steampowered.com/app/570/".into(),
+        };
+        let mut exact_boundary = make("exact-boundary");
+        exact_boundary.checked_at = fresh_after.clone();
+        let mut stale_by_one_second = make("stale-by-one-second");
+        stale_by_one_second.checked_at =
+            utc_timestamp_at(now_seconds.saturating_sub(48 * 60 * 60 + 1));
+        let mut future_checked = make("future-checked");
+        future_checked.checked_at = utc_timestamp_at(now_seconds + 1);
+        let mut not_started = make("not-started");
+        not_started.valid_from = utc_timestamp_at(now_seconds + 60);
+        let mut expires_now = make("expires-now");
+        expires_now.valid_until = now.clone();
+
+        let entries = [exact_boundary, stale_by_one_second, future_checked, not_started, expires_now]
+            .into_iter()
+            .enumerate()
+            .map(|(index, promotion)| CatalogSearchEntry {
+                amethys_id: index as u64 + 1,
+                name: promotion.promotion_id.clone(),
+                slug: None,
+                genres: Vec::new(),
+                cover_url: None,
+                promotions: vec![promotion],
+            })
+            .collect::<Vec<_>>();
+
+        let results = client.search_promotions_cached(&entries, 20).unwrap();
+        assert_eq!(
+            results.iter().map(|entry| entry.amethys_id).collect::<Vec<_>>(),
+            vec![1],
+            "the exact 48-hour freshness boundary is inclusive; stale, future-checked, not-yet-started and just-expired offers are excluded",
+        );
+    }
+
 }
