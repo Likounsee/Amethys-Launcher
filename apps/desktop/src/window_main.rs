@@ -10,12 +10,12 @@
 //! `--snapshot DIR` replays a scripted session and writes PNG captures without opening a
 //! window. `--size WxH` sets the capture size (default 1440x900).
 
-use amethys_desktop::app::{App, WIN_H, WIN_W};
+use amethys_desktop::app::{App, MIN_H, MIN_W, WIN_H, WIN_W};
 use amethys_desktop::core_client;
 use amethys_desktop::covers::CoverStore;
 use amethys_desktop::gfx::{save_png, Action, Fonts, Page, BG};
 use ghostengine::prelude::{
-    DesktopHost, Framebuffer, HostEvent, HostRunControl, InputState, Point,
+    DesktopHost, Framebuffer, HostEvent, HostRunControl, HostWindowConfig, InputState, Point,
 };
 use std::{path::PathBuf, time::Instant};
 
@@ -162,10 +162,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
     }
 
-    DesktopHost::run_with_host_events_control(
-        "Amethys Launcher",
-        width,
-        height,
+    let window_config = HostWindowConfig::new("Amethys Launcher", width, height)
+        .with_min_inner_size(MIN_W, MIN_H);
+    DesktopHost::run_with_config_control(
+        window_config,
         move |fb, events, _clipboard| {
             if events
                 .iter()
