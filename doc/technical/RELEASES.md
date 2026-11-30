@@ -72,6 +72,10 @@ Version 0.2.0 remains an experimental development preview, not a production-read
 
 The published 0.2.0 archive does not provide a connected Store, recommendations, promotions, purchases, account management, game downloads or game installation. Cloud saves, cross-device synchronization and automatic updates are also not included. Discovery coverage is adapter-specific, and detecting a game does not guarantee that it will launch. See [launcher discovery coverage](../discovery/LAUNCHER-COVERAGE.md) and [desktop documentation](DESKTOP-PREVIEW.md).
 
+### Portable development packaging
+
+The main branch now has a standalone Linux packaging script, `scripts/package-desktop-linux.sh`, matching the Windows portable package script. It builds the agent, CLI and GhostEngine desktop executable; stages required fonts, covers and documentation; creates a SHA-256 manifest; extracts the archive into a temporary directory; verifies every staged file; and smoke-tests the packaged CLI and agent IPC startup. The dedicated [Linux desktop workflow](../../.github/workflows/desktop-linux.yml) runs this path on Linux CI. The script accepts `--skip-validation` only for local packaging when the caller has already run the validation suite.
+
 ## Current development — 0.3 (not released)
 
 The current `main` branch is developing the 0.3 scope; these changes are not part of the published 0.2.0 packages. The desktop application now connects to the public Amethys master catalogue through Core/IPC and includes catalogue synchronization, offline search, detailed product pages, recommendations derived from the local library and a Promotions view that filters out stale or unverified offers. Library work continues to improve discovery/import deduplication, selected installation handling and launch readiness.
