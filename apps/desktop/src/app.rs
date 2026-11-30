@@ -396,7 +396,7 @@ fn save_desktop_settings(
     settings: DesktopSettings,
 ) -> std::io::Result<()> {
     let contents = format!(
-        "schema=1\\nstartup_page={}\\nclose_after_launch={}\\nconfirm_before_remove={}\\n",
+        "schema=1\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\n",
         settings.startup_page.min(1),
         settings.close_after_launch,
         settings.confirm_before_remove,
@@ -4171,6 +4171,41 @@ mod tests {
             0,
             "an invalid filter must not hide every game",
         );
+    }
+
+    #[test]
+    fn desktop_settings_round_trip_and_reject_invalid_values() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-desktop-settings-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("settings directory");
+        let path = root.join(DESKTOP_SETTINGS_FILE);
+
+        assert_eq!(load_desktop_settings(&path), DesktopSettings::default());
+        let expected = DesktopSettings {
+            startup_page: 1,
+            close_after_launch: true,
+            confirm_before_remove: false,
+        };
+        save_desktop_settings(&path, expected).expect("settings save");
+        assert_eq!(load_desktop_settings(&path), expected);
+
+        std::fs::write(
+            &path,
+            "schema=1\nstartup_page=9\nclose_after_launch=true\nconfirm_before_remove=false\n",
+        )
+        .expect("invalid startup page");
+        assert_eq!(load_desktop_settings(&path), DesktopSettings::default());
+
+        std::fs::write(
+            &path,
+            "schema=2\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\n",
+        )
+        .expect("unknown schema");
+        assert_eq!(load_desktop_settings(&path), DesktopSettings::default());
+        std::fs::remove_dir_all(root).expect("remove settings fixture");
     }
 
     #[test]
