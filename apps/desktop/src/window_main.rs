@@ -28,10 +28,14 @@ fn arg_value(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
 }
 
+/// Headless captures are bounded to 8K UHD to avoid accidental huge framebuffer allocations.
+const MAX_SNAPSHOT_PIXELS: u64 = 7_680 * 4_320;
+
 fn parse_size(text: &str) -> Option<(u32, u32)> {
     let (w, h) = text.split_once(['x', 'X'])?;
     let size = (w.trim().parse().ok()?, h.trim().parse().ok()?);
-    (size.0 > 0 && size.1 > 0).then_some(size)
+    let pixel_count = u64::from(size.0) * u64::from(size.1);
+    (size.0 > 0 && size.1 > 0 && pixel_count <= MAX_SNAPSHOT_PIXELS).then_some(size)
 }
 
 fn resolve_size(args: &[String]) -> Result<(u32, u32), String> {
@@ -287,6 +291,14 @@ mod tests {
         let error = resolve_size(&["--size".to_owned(), "0x720".to_owned()]).unwrap_err();
         assert!(error.contains("--size"));
         assert!(error.contains("0x720"));
+    }
+
+    #[test]
+    fn rejects_snapshot_dimensions_that_exceed_the_8k_pixel_budget() {
+        assert_eq!(parse_size("7680x4320"), Some((7680, 4320)));
+        assert_eq!(parse_size("7681x4320"), None);
+        assert_eq!(parse_size("4294967295x1"), None);
+        assert_eq!(parse_size("1x4294967295"), None);
     }
 
     #[test]
