@@ -739,18 +739,38 @@ fn is_existing_absolute_directory(path: &Path) -> bool {
 }
 
 /// Reads Epic Games Launcher manifests. Invalid or incomplete manifests are ignored.
-pub fn scan_epic_manifests(manifests_dir: &Path) -> Vec<DetectedGame> {
+/// Reads Epic manifests once and returns both accepted games and source health.
+fn scan_epic_manifests_with_report(manifests_dir: &Path) -> DiscoverySourceScan {
     let entries = match fs::read_dir(manifests_dir) {
         Ok(entries) => entries,
-        Err(_) => return Vec::new(),
+        Err(error) => {
+            return DiscoverySourceScan {
+                games: Vec::new(),
+                status: if error.kind() == std::io::ErrorKind::NotFound {
+                    "unavailable"
+                } else {
+                    "degraded"
+                },
+                issues: usize::from(error.kind() != std::io::ErrorKind::NotFound),
+            };
+        }
     };
+
     // Filesystem directory iteration order is unspecified. Sort manifests so
     // duplicate metadata always produces the same result across scans.
-    let mut entries: Vec<_> = entries.flatten().collect();
-    entries.sort_by_key(|entry| {
+    let mut entries = Vec::new();
+    let mut issues = 0;
+    for entry in entries {
+        match entry {
+            Ok(entry) => entries.push(entry),
+            Err(_) => issues += 1,
+        }
+    }
+    entries.sort_by_key(|entry: &std::fs::DirEntry| {
         let filename = entry.file_name();
         (filename.to_string_lossy().to_ascii_lowercase(), filename)
     });
+
     let mut games = Vec::new();
     let mut seen_paths = BTreeSet::new();
     let mut seen_app_ids = BTreeSet::new();
@@ -765,11 +785,13 @@ pub fn scan_epic_manifests(manifests_dir: &Path) -> Vec<DetectedGame> {
             continue;
         }
         let Some(contents) = read_bounded_text(&path) else {
+            issues += 1;
             continue;
         };
         // Epic manifests may be written with a UTF-8 BOM.
         let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
         let Ok(manifest) = serde_json::from_str::<serde_json::Value>(contents) else {
+            issues += 1;
             continue;
         };
         let Some(install_location) = manifest
@@ -824,7 +846,17 @@ pub fn scan_epic_manifests(manifests_dir: &Path) -> Vec<DetectedGame> {
             game.platform_id.clone(),
         )
     });
-    games
+
+    DiscoverySourceScan {
+        games,
+        status: if issues == 0 { "completed" } else { "degraded" },
+        issues,
+    }
+}
+
+/// Performs a read-only scan of Epic Games Launcher manifests.
+pub fn scan_epic_manifests(manifests_dir: &Path) -> Vec<DetectedGame> {
+    scan_epic_manifests_with_report(manifests_dir).games
 }
 
 /// Resolves Epic's declared launch executable for an installed game.
@@ -2962,61 +2994,6 @@ pub fn discover_all_games_with_progress(
     }
 
     run_discovery_stages(stages, cancel, on_progress)
-}
-
-/// Scans Epic manifests and retains a truthful summary of metadata failures.
-fn scan_epic_manifests_with_report(root: &Path) -> DiscoverySourceScan {
-    let entries = match fs::read_dir(root) {
-        Ok(entries) => entries,
-        Err(error) => {
-            return DiscoverySourceScan {
-                games: Vec::new(),
-                status: if error.kind() == std::io::ErrorKind::NotFound {
-                    "unavailable"
-                } else {
-                    "degraded"
-                },
-                issues: if error.kind() == std::io::ErrorKind::NotFound {
-                    0
-                } else {
-                    1
-                },
-            };
-        }
-    };
-
-    let mut issues = 0;
-    for entry in entries {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(_) => {
-                issues += 1;
-                continue;
-            }
-        };
-        let path = entry.path();
-        if !path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("item"))
-        {
-            continue;
-        }
-        let Some(contents) = read_bounded_text(&path) else {
-            issues += 1;
-            continue;
-        };
-        let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
-        if serde_json::from_str::<serde_json::Value>(contents).is_err() {
-            issues += 1;
-        }
-    }
-
-    DiscoverySourceScan {
-        games: scan_epic_manifests(root),
-        status: if issues == 0 { "completed" } else { "degraded" },
-        issues,
-    }
 }
 
 /// Scans Heroic/Legendary metadata and distinguishes missing, invalid and valid files.
