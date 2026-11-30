@@ -30,7 +30,27 @@ fn arg_value(args: &[String], name: &str) -> Option<String> {
 
 fn parse_size(text: &str) -> Option<(u32, u32)> {
     let (w, h) = text.split_once(['x', 'X'])?;
-    Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
+    let size = (w.trim().parse().ok()?, h.trim().parse().ok()?);
+    (size.0 > 0 && size.1 > 0).then_some(size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_size;
+
+    #[test]
+    fn parses_snapshot_dimensions_with_both_separator_cases() {
+        assert_eq!(parse_size("1280x720"), Some((1280, 720)));
+        assert_eq!(parse_size("2560X1440"), Some((2560, 1440)));
+        assert_eq!(parse_size(" 3840 x 2160 "), Some((3840, 2160)));
+    }
+
+    #[test]
+    fn rejects_invalid_or_zero_snapshot_dimensions() {
+        for value in ["", "1280", "x720", "1280x", "0x720", "1280x0", "0x0", "-1x720", "wide x tall"] {
+            assert_eq!(parse_size(value), None, "invalid dimensions accepted: {value}");
+        }
+    }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
