@@ -74,7 +74,7 @@ Le Download Manager, Install Manager, Update Manager et Repair Manager complets 
 
 Seule une préparation proportionnée est autorisée :
 - conserver une distinction explicite entre lien externe, distribution gérée par la plateforme officielle et éventuelle distribution gérée par Amethys ;
-- documenter les capacités d'une source (lancement, installation directe, mise à jour, réparation) sans prétendre qu'elles sont disponibles ;
+- documenter les capacités d'une source (lancement, installation directe, mise à jour, réparation) sans prétendre qu'elles sont disponibles ; voir la matrice réelle et ses limites dans [LAUNCHER-COVERAGE.md](doc/discovery/LAUNCHER-COVERAGE.md#runtime-capability-boundaries-03) ;
 - garder les identités jeu, offre, source et installation séparées ;
 - définir les frontières d'adaptateurs nécessaires pour que de futurs connecteurs puissent être ajoutés sans réécrire la bibliothèque et le catalogue ;
 - ne pas créer de faux jobs, fausses progressions, fausses installations ou écrans de téléchargement sans source autorisée réelle.
