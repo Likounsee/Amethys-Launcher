@@ -443,6 +443,14 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
             while std::time::Instant::now() < deadline {
                 match child.try_wait() {
                     Ok(Some(status)) => {
+                        // Another launcher may have won the startup race and
+                        // bound the IPC endpoint first. If our child exits
+                        // because that endpoint is already owned, accept the
+                        // independently verified Core instead of reporting a
+                        // false startup failure.
+                        if ping_core_with_timeout(std::time::Duration::from_secs(2)).is_ok() {
+                            return list_games();
+                        }
                         return Err(format!(
                             "Amethys Core s'est arrêté pendant son démarrage (code : {}). Dernière erreur IPC : {}",
                             status,
