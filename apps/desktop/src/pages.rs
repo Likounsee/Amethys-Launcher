@@ -3530,182 +3530,377 @@ pub fn store_product(
 }
 
 // ---------------------------------------------------------------- settings
+const SETTINGS_CATEGORIES: [(&str, &str, &str); 8] = [
+    ("Général", "Démarrage et comportement général du launcher.", "général"),
+    ("Apparence", "Thème, couleurs, interface et accessibilité.", "apparence"),
+    ("Jeux", "Lancement des jeux et organisation de la bibliothèque.", "jeux et bibliothèque"),
+    ("Boutique", "Région du catalogue, filtres et recommandations.", "boutique"),
+    ("Comptes", "Connexions et intégrations avec les plateformes.", "comptes et plateformes"),
+    ("Notifications", "Alertes, sons et mises à jour du launcher.", "notifications et mises à jour"),
+    ("Sécurité", "Confidentialité, autorisations et paramètres réseau.", "confidentialité, sécurité et réseau"),
+    ("Stockage", "Caches, données locales, journaux et dépannage.", "stockage et assistance"),
+];
+
+fn settings_category_index(index: usize) -> usize {
+    index.min(SETTINGS_CATEGORIES.len() - 1)
+}
+
 pub struct SettingsView {
+    pub selected_category: usize,
     pub startup_page: usize,
     pub close_after_launch: bool,
     pub confirm_before_remove: bool,
 }
 
+fn settings_toggle(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    w: i32,
+    title: &str,
+    description: &str,
+    enabled: bool,
+    action: Action,
+) -> i32 {
+    let compact = w < 470;
+    let h = if compact { 142 } else { 104 };
+    panel(p, x, y, w, h, 16);
+    p.text_fit(x + 20, y + 16, 24, title, 14.5, W::Semi, TXT, w - 40);
+    p.text_fit(
+        x + 20,
+        y + 43,
+        46,
+        description,
+        12.0,
+        W::Reg,
+        MUT,
+        if compact { w - 40 } else { w - 164 },
+    );
+    let label = if enabled { "Activé" } else { "Désactivé" };
+    let bx = if compact {
+        x + 20
+    } else {
+        x + w - 20 - button_width(p, label, None)
+    };
+    let by = if compact { y + 91 } else { y + 32 };
+    button(
+        p,
+        bx,
+        by,
+        None,
+        label,
+        None,
+        if enabled { Btn::Primary } else { Btn::Secondary },
+        PANEL,
+        Some(action),
+    );
+    h
+}
+
+fn settings_empty_state(p: &mut Painter, x: i32, y: i32, w: i32, category: &str) -> i32 {
+    let h = 176;
+    panel(p, x, y, w, h, 16);
+    p.icon(Icon::Info, x + 22, y + 22, 24, VIO, PANEL);
+    p.text_fit(
+        x + 58,
+        y + 20,
+        26,
+        "Aucun réglage disponible pour le moment",
+        14.0,
+        W::Semi,
+        TXT,
+        w - 82,
+    );
+    p.text_fit(
+        x + 22,
+        y + 64,
+        72,
+        &format!(
+            "Les options de {category} apparaîtront ici lorsqu'elles seront prises en charge par Amethys. Aucun réglage fictif n'est affiché."
+        ),
+        12.5,
+        W::Reg,
+        MUT,
+        w - 44,
+    );
+    h
+}
+
 pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
+    let selected = settings_category_index(view.selected_category);
+    let (category_title, category_description, category_long) = SETTINGS_CATEGORIES[selected];
+
     p.text(mx, 28, 42, "Paramètres", 34.0, W::Disp, TXT);
     p.text(
         mx,
         72,
         22,
-        "Personnalise le comportement d'Amethys",
+        "Configure Amethys selon tes préférences",
         13.5,
         W::Reg,
         MUT,
     );
 
-    let mut y = 118;
-    let panel_h = if mw < 420 { 164 } else { 142 };
-    panel(p, mx, y, mw, panel_h, 18);
-    p.text(mx + 24, y + 16, 24, "Démarrage", 16.0, W::Semi, TXT);
-    p.text_fit(
-        mx + 24,
-        y + 44,
-        22,
-        "Page affichée à l'ouverture du launcher",
-        12.5,
-        W::Reg,
-        MUT,
-        mw - 48,
-    );
-    let buttons_y = y + if mw < 420 { 94 } else { 82 };
-    let mut bx = mx + 24;
-    for (label, page) in [("Bibliothèque", 0usize), ("Boutique", 1usize)] {
-        let selected = view.startup_page == page;
-        let width = button(
+    let mut y = 116;
+    let wide = mw >= 760;
+    if wide {
+        let nav_w = 204;
+        let gap = 16;
+        let content_x = mx + nav_w + gap;
+        let content_w = mw - nav_w - gap;
+
+        panel(p, mx, y, nav_w, 8 * 46 + 18, 16);
+        p.text(mx + 16, y + 14, 20, "CATÉGORIES", 10.5, W::Semi, MUT);
+        for (index, (label, _, _)) in SETTINGS_CATEGORIES.iter().enumerate() {
+            let by = y + 40 + index as i32 * 46;
+            button(
+                p,
+                mx + 10,
+                by,
+                Some(nav_w - 20),
+                label,
+                None,
+                if selected == index { Btn::Primary } else { Btn::Ghost },
+                PANEL,
+                Some(Action::SelectSettingsCategory(index)),
+            );
+        }
+
+        p.text_fit(
+            content_x,
+            y + 4,
+            30,
+            category_title,
+            21.0,
+            W::Semi,
+            TXT,
+            content_w,
+        );
+        p.text_fit(
+            content_x,
+            y + 34,
+            28,
+            category_description,
+            12.0,
+            W::Reg,
+            MUT,
+            content_w,
+        );
+        let mut cy = y + 78;
+        if selected == 0 {
+            let h = 144;
+            panel(p, content_x, cy, content_w, h, 16);
+            p.text(content_x + 20, cy + 16, 22, "Page au démarrage", 14.5, W::Semi, TXT);
+            p.text_fit(
+                content_x + 20,
+                cy + 44,
+                24,
+                "Choisis la page ouverte au lancement d'Amethys.",
+                12.0,
+                W::Reg,
+                MUT,
+                content_w - 40,
+            );
+            let button_y = cy + 86;
+            let inner_w = (content_w - 52) / 2;
+            for (index, label) in ["Bibliothèque", "Boutique"].iter().enumerate() {
+                button(
+                    p,
+                    content_x + 20 + index as i32 * (inner_w + 12),
+                    button_y,
+                    Some(inner_w),
+                    label,
+                    None,
+                    if view.startup_page == index { Btn::Primary } else { Btn::Secondary },
+                    PANEL,
+                    Some(Action::SetStartupPage(index)),
+                );
+            }
+            cy += h + GAP;
+            cy += settings_toggle(
+                p,
+                content_x,
+                cy,
+                content_w,
+                "Après le lancement d'un jeu",
+                "Fermer automatiquement Amethys lorsque le jeu démarre.",
+                view.close_after_launch,
+                Action::ToggleCloseAfterLaunch,
+            ) + GAP;
+        } else if selected == 2 {
+            cy += settings_toggle(
+                p,
+                content_x,
+                cy,
+                content_w,
+                "Confirmation avant retrait",
+                "Demander une confirmation avant de retirer un jeu de la bibliothèque.",
+                view.confirm_before_remove,
+                Action::ToggleConfirmBeforeRemove,
+            ) + GAP;
+        } else {
+            cy += settings_empty_state(p, content_x, cy, content_w, category_long) + GAP;
+        }
+
+        panel(p, content_x, cy, content_w, 64, 14);
+        p.icon(Icon::Gem, content_x + 18, cy + 18, 24, VIO, PANEL);
+        p.text_fit(
+            content_x + 54,
+            cy + 10,
+            20,
+            "Amethys Launcher 0.3 · développement",
+            12.5,
+            W::Semi,
+            TXT,
+            content_w - 70,
+        );
+        p.text(
+            content_x + 54,
+            cy + 34,
+            18,
+            "Les préférences sont enregistrées sur cet appareil.",
+            10.5,
+            W::Reg,
+            MUT,
+        );
+        return cy + 84;
+    }
+
+    // Compact layout: categories are grouped in a simple grid above the
+    // selected panel, avoiding a second narrow sidebar.
+    let cols = if mw >= 430 { 2 } else { 1 };
+    let gap = 8;
+    let item_w = (mw - 20 - gap * (cols - 1)) / cols;
+    let rows = SETTINGS_CATEGORIES.len().div_ceil(cols);
+    panel(p, mx, y, mw, 18 + rows as i32 * 44, 16);
+    p.text(mx + 14, y + 10, 18, "CATÉGORIES", 10.0, W::Semi, MUT);
+    for (index, (label, _, _)) in SETTINGS_CATEGORIES.iter().enumerate() {
+        let col = index % cols;
+        let row = index / cols;
+        let by = y + 34 + row as i32 * 44;
+        let bx = mx + 10 + col as i32 * (item_w + gap);
+        let short_label = match index {
+            2 => "Jeux & bibliothèque",
+            4 => "Comptes & plateformes",
+            5 => "Notifications & mises à jour",
+            6 => "Sécurité & réseau",
+            7 => "Stockage & assistance",
+            _ => label,
+        };
+        button(
             p,
             bx,
-            buttons_y,
+            by,
+            Some(item_w),
+            short_label,
             None,
-            label,
-            None,
-            if selected {
-                Btn::Primary
-            } else {
-                Btn::Secondary
-            },
+            if selected == index { Btn::Primary } else { Btn::Ghost },
             PANEL,
-            Some(Action::SetStartupPage(page)),
+            Some(Action::SelectSettingsCategory(index)),
         );
-        bx += width + 10;
     }
-    y += panel_h + GAP;
+    y += 18 + rows as i32 * 44 + GAP;
 
-    let toggle_h = if mw < 420 { 146 } else { 116 };
-    panel(p, mx, y, mw, toggle_h, 18);
-    p.text(
-        mx + 24,
-        y + 16,
-        24,
-        "Lancement des jeux",
-        16.0,
-        W::Semi,
-        TXT,
-    );
+    p.text_fit(mx, y, 28, category_title, 20.0, W::Semi, TXT, mw);
     p.text_fit(
-        mx + 24,
-        y + 46,
-        40,
-        "Fermer Amethys après avoir lancé un jeu",
-        12.5,
+        mx,
+        y + 28,
+        34,
+        category_description,
+        12.0,
         W::Reg,
         MUT,
-        if mw < 420 { mw - 48 } else { mw - 180 },
+        mw,
     );
-    let close_label = if view.close_after_launch {
-        "Activé"
-    } else {
-        "Désactivé"
-    };
-    let close_x = if mw < 420 {
-        mx + 24
-    } else {
-        mx + mw - 24 - button_width(p, close_label, None)
-    };
-    let close_y = if mw < 420 { y + 94 } else { y + 38 };
-    button(
-        p,
-        close_x,
-        close_y,
-        None,
-        close_label,
-        None,
-        if view.close_after_launch {
-            Btn::Primary
-        } else {
-            Btn::Secondary
-        },
-        PANEL,
-        Some(Action::ToggleCloseAfterLaunch),
-    );
-    y += toggle_h + GAP;
+    y += 72;
 
-    panel(p, mx, y, mw, toggle_h, 18);
-    p.text(
-        mx + 24,
-        y + 16,
-        24,
-        "Protection de la bibliothèque",
-        16.0,
-        W::Semi,
-        TXT,
-    );
-    p.text_fit(
-        mx + 24,
-        y + 46,
-        40,
-        "Demander confirmation avant de retirer un jeu",
-        12.5,
-        W::Reg,
-        MUT,
-        if mw < 420 { mw - 48 } else { mw - 180 },
-    );
-    let confirm_label = if view.confirm_before_remove {
-        "Activé"
+    if selected == 0 {
+        let h = if mw < 300 { 188 } else { 150 };
+        panel(p, mx, y, mw, h, 16);
+        p.text_fit(mx + 18, y + 14, 22, "Page au démarrage", 14.0, W::Semi, TXT, mw - 36);
+        p.text_fit(
+            mx + 18,
+            y + 42,
+            38,
+            "Choisis la page ouverte au lancement d'Amethys.",
+            11.5,
+            W::Reg,
+            MUT,
+            mw - 36,
+        );
+        let bw = mw - 36;
+        button(
+            p,
+            mx + 18,
+            y + 88,
+            Some(bw),
+            "Bibliothèque",
+            None,
+            if view.startup_page == 0 { Btn::Primary } else { Btn::Secondary },
+            PANEL,
+            Some(Action::SetStartupPage(0)),
+        );
+        button(
+            p,
+            mx + 18,
+            y + 132,
+            Some(bw),
+            "Boutique",
+            None,
+            if view.startup_page == 1 { Btn::Primary } else { Btn::Secondary },
+            PANEL,
+            Some(Action::SetStartupPage(1)),
+        );
+        y += h + GAP;
+        y += settings_toggle(
+            p,
+            mx,
+            y,
+            mw,
+            "Après le lancement d'un jeu",
+            "Fermer automatiquement Amethys lorsque le jeu démarre.",
+            view.close_after_launch,
+            Action::ToggleCloseAfterLaunch,
+        ) + GAP;
+    } else if selected == 2 {
+        y += settings_toggle(
+            p,
+            mx,
+            y,
+            mw,
+            "Confirmation avant retrait",
+            "Demander une confirmation avant de retirer un jeu de la bibliothèque.",
+            view.confirm_before_remove,
+            Action::ToggleConfirmBeforeRemove,
+        ) + GAP;
     } else {
-        "Désactivé"
-    };
-    let confirm_x = if mw < 420 {
-        mx + 24
-    } else {
-        mx + mw - 24 - button_width(p, confirm_label, None)
-    };
-    let confirm_y = if mw < 420 { y + 94 } else { y + 38 };
-    button(
-        p,
-        confirm_x,
-        confirm_y,
-        None,
-        confirm_label,
-        None,
-        if view.confirm_before_remove {
-            Btn::Primary
-        } else {
-            Btn::Secondary
-        },
-        PANEL,
-        Some(Action::ToggleConfirmBeforeRemove),
-    );
-    y += toggle_h + GAP;
+        y += settings_empty_state(p, mx, y, mw, category_long) + GAP;
+    }
 
-    panel(p, mx, y, mw, 82, 18);
-    p.icon(Icon::Gem, mx + 24, y + 24, 24, VIO, PANEL);
+    panel(p, mx, y, mw, 64, 14);
+    p.icon(Icon::Gem, mx + 18, y + 18, 24, VIO, PANEL);
     p.text_fit(
-        mx + 60,
-        y + 16,
-        24,
-        "Amethys Launcher 0.3 · version de développement",
-        14.0,
-        W::Semi,
-        TXT,
-        mw - 84,
-    );
-    p.text(
-        mx + 60,
-        y + 44,
+        mx + 54,
+        y + 10,
         20,
-        "Les réglages sont conservés sur cet appareil.",
+        "Amethys Launcher 0.3",
         12.5,
+        W::Semi,
+        TXT,
+        mw - 70,
+    );
+    p.text(
+        mx + 54,
+        y + 34,
+        18,
+        "Préférences enregistrées sur cet appareil.",
+        10.5,
         W::Reg,
         MUT,
     );
-    y + 122
+    y + 84
 }
 
 // ------------------------------------------------------------------ dialog
@@ -4099,9 +4294,11 @@ mod tests {
     }
 
     #[test]
-    fn settings_privacy_panel_grows_to_fit_narrow_wrapped_text() {
-        assert_eq!(settings_privacy_panel_height(40), 132);
-        assert_eq!(settings_privacy_panel_height(126), 196);
+    fn settings_exposes_eight_compact_categories() {
+        assert_eq!(SETTINGS_CATEGORIES.len(), 8);
+        assert_eq!(settings_category_index(0), 0);
+        assert_eq!(settings_category_index(7), 7);
+        assert_eq!(settings_category_index(99), 7);
     }
 
     #[test]
