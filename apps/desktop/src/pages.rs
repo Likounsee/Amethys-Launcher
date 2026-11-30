@@ -4256,7 +4256,10 @@ mod tests {
         for (width, height) in sizes {
             let layout = Layout::new(width, height);
             assert!(layout.scale.is_finite() && layout.scale > 0.0);
-            assert!(layout.w > 0 && layout.h > 0, "invalid logical size at {width}x{height}");
+            assert!(
+                layout.w > 0 && layout.h > 0,
+                "invalid logical size at {width}x{height}"
+            );
             assert!(layout.side_w > 0 && layout.mx >= layout.side_w);
             assert!(layout.mw >= 160, "content collapsed at {width}x{height}");
             assert!(
