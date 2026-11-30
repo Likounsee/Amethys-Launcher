@@ -751,7 +751,11 @@ fn scan_epic_manifests_with_report(manifests_dir: &Path) -> DiscoverySourceScan 
                 } else {
                     "degraded"
                 },
-                issues: if error.kind() == std::io::ErrorKind::NotFound { 0 } else { 1 },
+                issues: if error.kind() == std::io::ErrorKind::NotFound {
+                    0
+                } else {
+                    1
+                },
             };
         }
     };
