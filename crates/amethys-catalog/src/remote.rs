@@ -1296,6 +1296,11 @@ fn validate_detail_shard(
             }
         }
 
+        if !record.promotions.is_empty() && record.stores.is_empty() {
+            return Err(RemoteCatalogError::InvalidData(
+                "detail shard promotions require a matching official store identity".into(),
+            ));
+        }
         validate_promotion_records(&record.promotions, &record.stores)?;
 
         for identity in &record.source_ids {
@@ -2417,6 +2422,45 @@ mod tests {
             }],
         };
         assert!(validate_detail_shard(std::slice::from_ref(&valid), 1, 1000, 1).is_ok());
+
+        // Search-index entries intentionally omit store identities, but detail
+        // records must prove every promotion belongs to a known official store.
+        let mut unlinked_promotion = valid.clone();
+        unlinked_promotion.stores.clear();
+        unlinked_promotion.promotions.push(CatalogPromotion {
+            promotion_id: "steam-sale".into(),
+            store: "steam".into(),
+            external_id: "570".into(),
+            current_price_minor: 500,
+            regular_price_minor: 1_000,
+            currency: "EUR".into(),
+            valid_from: "2026-11-26T00:00:00Z".into(),
+            valid_until: "2026-12-01T00:00:00Z".into(),
+            checked_at: "2026-11-27T00:00:00Z".into(),
+            source_url: "https://store.steampowered.com/app/570/".into(),
+        });
+        assert!(validate_detail_shard(&[unlinked_promotion], 1, 1000, 1).is_err());
+
+        let mut linked_promotion = valid.clone();
+        linked_promotion.promotions.push(CatalogPromotion {
+            promotion_id: "steam-sale".into(),
+            store: "steam".into(),
+            external_id: "570".into(),
+            current_price_minor: 500,
+            regular_price_minor: 1_000,
+            currency: "EUR".into(),
+            valid_from: "2026-11-26T00:00:00Z".into(),
+            valid_until: "2026-12-01T00:00:00Z".into(),
+            checked_at: "2026-11-27T00:00:00Z".into(),
+            source_url: "https://store.steampowered.com/app/570/".into(),
+        });
+        linked_promotion.stores = vec![CatalogStoreIdentity {
+            store: "steam".into(),
+            external_id: Some("570".into()),
+            name: Some("Dota 2".into()),
+            url: Some("https://store.steampowered.com/app/570/".into()),
+        }];
+        assert!(validate_detail_shard(&[linked_promotion], 1, 1000, 1).is_ok());
 
         let mut invalid_name = valid.clone();
         invalid_name.name = "  ".into();
