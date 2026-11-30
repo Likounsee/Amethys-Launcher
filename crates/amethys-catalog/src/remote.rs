@@ -727,17 +727,26 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         entries: &[CatalogSearchEntry],
         limit: usize,
     ) -> RemoteCatalogResult<Vec<CatalogSearchEntry>> {
-        if limit == 0 || limit > MAX_SEARCH_RESULTS {
-            return Err(RemoteCatalogError::InvalidData(
-                "promotion result limit is outside allowed bounds".into(),
-            ));
-        }
         // Take one clock snapshot so the active-window and freshness
         // boundaries cannot disagree if the wall clock ticks between reads.
         let now_seconds = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
+        self.search_promotions_cached_at(entries, limit, now_seconds)
+    }
+
+    fn search_promotions_cached_at(
+        &self,
+        entries: &[CatalogSearchEntry],
+        limit: usize,
+        now_seconds: u64,
+    ) -> RemoteCatalogResult<Vec<CatalogSearchEntry>> {
+        if limit == 0 || limit > MAX_SEARCH_RESULTS {
+            return Err(RemoteCatalogError::InvalidData(
+                "promotion result limit is outside allowed bounds".into(),
+            ));
+        }
         let now = utc_timestamp_at(now_seconds);
         let fresh_after = utc_timestamp_at(now_seconds.saturating_sub(48 * 60 * 60));
         let mut results = entries
@@ -3712,7 +3721,7 @@ mod tests {
                 promotions: vec![stale],
             },
         ];
-        let results = client.search_promotions_cached(&entries, 20).unwrap();
+        let results = client.search_promotions_cached_at(&entries, 20, now_seconds).unwrap();
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].amethys_id, 1);
         assert!(results[0].promotions[0].checked_at >= fresh_after);
