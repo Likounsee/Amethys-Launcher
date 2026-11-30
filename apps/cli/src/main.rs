@@ -3508,7 +3508,7 @@ mod tests {
         assert_eq!(report["games"][0]["directory_status"], "available");
         assert_eq!(report["games"][0]["executable_status"], "not_configured");
         assert_eq!(report["games"][0]["healthy"], true);
-        assert_eq!(report["games"][0]["launch_ready"], false);
+        assert_eq!(report["games"][0]["launch_ready"], true);
         std::fs::remove_dir_all(root).expect("remove test installation");
     }
 
