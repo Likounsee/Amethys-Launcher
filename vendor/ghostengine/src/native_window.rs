@@ -655,7 +655,7 @@ fn pack_softbuffer_pixel(color: Color) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_f11_press, pack_softbuffer_pixel, reconcile_windowed_size};
+    use super::{is_f11_press, pack_softbuffer_pixel, reconcile_windowed_size, PhysicalSize};
     use crate::{Color, Framebuffer};
     use winit::{event::ElementState, keyboard::{KeyCode, PhysicalKey}};
 
