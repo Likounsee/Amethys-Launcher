@@ -24,8 +24,17 @@ const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets");
 type SnapshotResult = Result<(), Box<dyn std::error::Error>>;
 type SnapshotShot<'a> = dyn FnMut(&mut App, &str, InputState) -> SnapshotResult + 'a;
 
-fn arg_value(args: &[String], name: &str) -> Option<String> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+fn resolve_snapshot_dir(args: &[String]) -> Result<Option<PathBuf>, String> {
+    let Some(index) = args.iter().position(|argument| argument == "--snapshot") else {
+        return Ok(None);
+    };
+    let Some(value) = args.get(index + 1) else {
+        return Err("Valeur manquante après --snapshot. Indiquez le dossier de sortie des captures.".to_owned());
+    };
+    if value.is_empty() || value.starts_with("--") {
+        return Err("Valeur invalide après --snapshot. Indiquez un dossier de sortie des captures.".to_owned());
+    }
+    Ok(Some(PathBuf::from(value)))
 }
 
 /// Headless captures are bounded to 8K UHD to avoid accidental huge framebuffer allocations.
@@ -56,7 +65,9 @@ fn resolve_size(args: &[String]) -> Result<(u32, u32), String> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let snapshot = arg_value(&args, "--snapshot");
+    let snapshot = resolve_snapshot_dir(&args).map_err(|error| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, error)
+    })?;
     let (width, height) = resolve_size(&args).map_err(|error| {
         std::io::Error::new(std::io::ErrorKind::InvalidInput, error)
     })?;
@@ -270,6 +281,22 @@ mod tests {
         assert_eq!(parse_size("1280x720"), Some((1280, 720)));
         assert_eq!(parse_size("2560X1440"), Some((2560, 1440)));
         assert_eq!(parse_size(" 3840 x 2160 "), Some((3840, 2160)));
+    }
+
+    #[test]
+    fn resolves_snapshot_output_directory_only_when_flag_is_present() {
+        assert_eq!(resolve_snapshot_dir(&[]).unwrap(), None);
+        assert_eq!(
+            resolve_snapshot_dir(&["--snapshot".to_owned(), "captures".to_owned()]).unwrap(),
+            Some(PathBuf::from("captures")),
+        );
+    }
+
+    #[test]
+    fn rejects_missing_or_option_like_snapshot_directory() {
+        assert!(resolve_snapshot_dir(&["--snapshot".to_owned()]).is_err());
+        assert!(resolve_snapshot_dir(&["--snapshot".to_owned(), "--size".to_owned()]).is_err());
+        assert!(resolve_snapshot_dir(&["--snapshot".to_owned(), String::new()]).is_err());
     }
 
     #[test]
