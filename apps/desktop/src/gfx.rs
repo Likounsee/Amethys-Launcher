@@ -393,6 +393,25 @@ impl<'a> Painter<'a> {
         value * self.scale
     }
 
+    /// Fills the final physical rows up to an absolute logical bottom edge.
+    /// Using the absolute edge avoids one-pixel seams caused by independently
+    /// rounding a position and a height at non-integer UI scales.
+    pub fn fill_to_bottom_edge(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        bottom_y: i32,
+        rows: i32,
+        color: Color,
+    ) {
+        let x0 = self.px(x);
+        let x1 = self.px(x + w);
+        let y1 = self.px(bottom_y);
+        let y0 = (y1 - self.px(rows.max(1))).max(self.px(y));
+        fb_fill(&mut self.fb, x0, y0, x1 - x0, y1 - y0, color);
+    }
+
     pub fn with_covers(mut self, covers: &'a CoverStore) -> Self {
         self.covers = Some(covers);
         self
