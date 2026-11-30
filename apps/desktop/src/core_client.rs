@@ -182,8 +182,11 @@ pub enum LaunchOutcome {
 /// Steam's URI protocol launches the installation selected by the Steam client, not an
 /// arbitrary secondary copy managed by Amethys. Multi-install entries therefore keep
 /// using their selected executable so the user's selected path is respected.
+#[cfg(any(windows, target_os = "linux", test))]
 fn steam_launch_app_id(game: &IpcGameEntry) -> Option<u32> {
-    if !game.platform.trim().eq_ignore_ascii_case("steam") || !game.install_locations.is_empty() {
+    // The IPC list includes the primary path as well as secondary paths.
+    // Zero entries is possible for legacy records; one entry is one install.
+    if !game.platform.trim().eq_ignore_ascii_case("steam") || game.install_locations.len() > 1 {
         return None;
     }
     game.platform_id
@@ -197,6 +200,7 @@ fn steam_launch_app_id(game: &IpcGameEntry) -> Option<u32> {
 ///
 /// The AppID is numeric and comes from Steam's app manifest discovery, so it cannot
 /// inject shell arguments. No DRM, licence, account or anti-cheat checks are bypassed.
+#[cfg(any(windows, target_os = "linux"))]
 fn launch_via_steam(app_id: u32) -> Result<(), String> {
     let uri = format!("steam://run/{app_id}");
 
@@ -219,12 +223,6 @@ fn launch_via_steam(app_id: u32) -> Result<(), String> {
         }
     };
 
-    #[cfg(not(any(windows, target_os = "linux")))]
-    let spawn_result: std::io::Result<std::process::Child> = Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "Le lancement via le protocole Steam est pris en charge uniquement sous Windows et Linux.",
-    ));
-
     spawn_result
         .map(|_| ())
         .map_err(|error| format!("Impossible de transmettre la demande de lancement à Steam : {error}"))
@@ -234,6 +232,7 @@ fn launch_via_steam(app_id: u32) -> Result<(), String> {
 pub fn launch_game(game: &IpcGameEntry) -> Result<LaunchOutcome, String> {
     let (root, executable) = resolve_launch_executable(game)?;
 
+    #[cfg(any(windows, target_os = "linux"))]
     if let Some(app_id) = steam_launch_app_id(game) {
         launch_via_steam(app_id)?;
         return Ok(LaunchOutcome::Steam);
@@ -771,8 +770,12 @@ mod tests {
         game.platform_id = Some("0".to_owned());
         assert_eq!(steam_launch_app_id(&game), None);
 
-        game.platform_id = Some("570".to_owned());
-        game.install_locations.push(root.to_string_lossy().into_owned());
+        // Storage lists the primary path too: a single item is not a
+        // multi-install game and may safely use Steam's registered URI.
+        game.install_locations = vec![root.to_string_lossy().into_owned()];
+        assert_eq!(steam_launch_app_id(&game), Some(570));
+
+        game.install_locations.push(root.join("secondary").to_string_lossy().into_owned());
         assert_eq!(steam_launch_app_id(&game), None);
 
         game.install_locations.clear();
