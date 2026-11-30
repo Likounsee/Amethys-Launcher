@@ -1082,10 +1082,8 @@ mod tests {
 
     #[test]
     fn development_workspace_is_detected_only_for_cargo_target_binaries() {
-        let root = std::env::temp_dir().join(format!(
-            "amethys-dev-workspace-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("amethys-dev-workspace-{}", std::process::id()));
         let manifest = root.join("apps/desktop");
         let target_launcher = manifest.join("target/release/amethys-launcher");
         std::fs::create_dir_all(target_launcher.parent().unwrap()).unwrap();
@@ -1102,7 +1100,10 @@ mod tests {
         let installed_launcher = root.join("installed/amethys-launcher.exe");
         std::fs::create_dir_all(installed_launcher.parent().unwrap()).unwrap();
         std::fs::write(&installed_launcher, b"launcher").unwrap();
-        assert_eq!(development_workspace_root(&installed_launcher, &manifest), None);
+        assert_eq!(
+            development_workspace_root(&installed_launcher, &manifest),
+            None
+        );
 
         std::fs::remove_dir_all(root).unwrap();
     }
