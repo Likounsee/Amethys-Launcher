@@ -1712,7 +1712,11 @@ fn json_verify_summary(summary: VerifySummary) -> serde_json::Value {
     })
 }
 
-fn steam_launch_app_id(platform: &str, platform_id: Option<&str>, installation_count: usize) -> Option<u32> {
+fn steam_launch_app_id(
+    platform: &str,
+    platform_id: Option<&str>,
+    installation_count: usize,
+) -> Option<u32> {
     if !platform.trim().eq_ignore_ascii_case("steam") || installation_count > 1 {
         return None;
     }
@@ -1733,14 +1737,16 @@ fn launch_via_steam(app_id: u32) -> Result<(), String> {
     let result = match std::process::Command::new("xdg-open").arg(&uri).spawn() {
         Ok(child) => Ok(child),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            std::process::Command::new("gio").args(["open", &uri]).spawn()
+            std::process::Command::new("gio")
+                .args(["open", &uri])
+                .spawn()
         }
         Err(error) => Err(error),
     };
 
-    result
-        .map(|_| ())
-        .map_err(|error| format!("Impossible de transmettre la demande de lancement à Steam : {error}"))
+    result.map(|_| ()).map_err(|error| {
+        format!("Impossible de transmettre la demande de lancement à Steam : {error}")
+    })
 }
 
 fn resolve_install_root(install_path: &str) -> Result<std::path::PathBuf, String> {
@@ -2239,7 +2245,10 @@ mod tests {
     fn steam_launch_app_id_requires_one_installation_and_numeric_identity() {
         assert_eq!(steam_launch_app_id("Steam", Some("570"), 1), Some(570));
         assert_eq!(steam_launch_app_id("Steam", Some("0"), 1), None);
-        assert_eq!(steam_launch_app_id("Steam", Some("steam://run/570"), 1), None);
+        assert_eq!(
+            steam_launch_app_id("Steam", Some("steam://run/570"), 1),
+            None
+        );
         assert_eq!(steam_launch_app_id("Steam", Some("570"), 2), None);
         assert_eq!(steam_launch_app_id("Epic Games", Some("570"), 1), None);
     }
@@ -2270,7 +2279,10 @@ mod tests {
         let report = super::build_verify_report(&[game]);
         assert_eq!(report["launch_ready"], 1);
         assert_eq!(report["games"][0]["launch_ready"], true);
-        assert_eq!(report["games"][0]["installations"][0]["executable_status"], "not_configured");
+        assert_eq!(
+            report["games"][0]["installations"][0]["executable_status"],
+            "not_configured"
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
