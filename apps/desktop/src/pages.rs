@@ -3560,6 +3560,7 @@ fn settings_category_nav_label(index: usize) -> &'static str {
 
 pub struct SettingsView {
     pub selected_category: usize,
+    pub library_sort: usize,
     pub startup_page: usize,
     pub close_after_launch: bool,
     pub confirm_before_remove: bool,
@@ -3745,6 +3746,26 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
                 Action::ToggleCloseAfterLaunch,
             ) + GAP;
         } else if selected == 2 {
+            let sort_h = 112;
+            panel(p, content_x, cy, content_w, sort_h, 16);
+            p.text(content_x + 20, cy + 14, 22, "Tri par défaut", 14.5, W::Semi, TXT);
+            p.text_fit(content_x + 20, cy + 40, 22, "Ordre utilisé dans la bibliothèque.", 12.0, W::Reg, MUT, content_w - 40);
+            let button_y = cy + 70;
+            let inner_w = (content_w - 52) / 2;
+            for (index, label) in ["Nom", "Plateforme"].iter().enumerate() {
+                button(
+                    p,
+                    content_x + 20 + index as i32 * (inner_w + 12),
+                    button_y,
+                    Some(inner_w),
+                    label,
+                    None,
+                    if view.library_sort == index { Btn::Primary } else { Btn::Secondary },
+                    PANEL,
+                    Some(Action::SetLibrarySort(index)),
+                );
+            }
+            cy += sort_h + GAP;
             cy += settings_toggle(
                 p,
                 content_x,
@@ -3885,6 +3906,34 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
             Action::ToggleCloseAfterLaunch,
         ) + GAP;
     } else if selected == 2 {
+        let sort_h = 164;
+        panel(p, mx, y, mw, sort_h, 16);
+        p.text_fit(mx + 18, y + 14, 22, "Tri par défaut", 14.0, W::Semi, TXT, mw - 36);
+        p.text_fit(mx + 18, y + 42, 38, "Ordre utilisé dans la bibliothèque.", 11.5, W::Reg, MUT, mw - 36);
+        let bw = mw - 36;
+        button(
+            p,
+            mx + 18,
+            y + 88,
+            Some(bw),
+            "Nom",
+            None,
+            if view.library_sort == 0 { Btn::Primary } else { Btn::Secondary },
+            PANEL,
+            Some(Action::SetLibrarySort(0)),
+        );
+        button(
+            p,
+            mx + 18,
+            y + 132,
+            Some(bw),
+            "Plateforme",
+            None,
+            if view.library_sort == 1 { Btn::Primary } else { Btn::Secondary },
+            PANEL,
+            Some(Action::SetLibrarySort(1)),
+        );
+        y += sort_h + GAP;
         y += settings_toggle(
             p,
             mx,
