@@ -845,6 +845,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
     // The App refreshes these filesystem-backed statuses when library data or
     // the selected installation changes. Rendering must remain filesystem-free.
     let visible = visible_games_with_statuses(view, view.statuses);
+    let selected_statuses = view.statuses;
 
     // ---- header
     p.text(mx, 28, 42, "Bibliothèque", 34.0, W::Disp, TXT);
