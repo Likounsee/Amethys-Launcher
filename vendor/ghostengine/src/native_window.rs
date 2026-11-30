@@ -566,16 +566,24 @@ where
 }
 
 /// Detects a non-repeating physical F11 press for the native fullscreen shortcut.
+fn is_f11_press(
+    state: winit::event::ElementState,
+    repeat: bool,
+    physical_key: winit::keyboard::PhysicalKey,
+) -> bool {
+    state == winit::event::ElementState::Pressed
+        && !repeat
+        && matches!(
+            physical_key,
+            winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::F11)
+        )
+}
+
 fn is_fullscreen_toggle(event: &WindowEvent) -> bool {
     matches!(
         event,
         WindowEvent::KeyboardInput { event, .. }
-            if event.state == winit::event::ElementState::Pressed
-                && !event.repeat
-                && matches!(
-                    event.physical_key,
-                    winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::F11)
-                )
+            if is_f11_press(event.state, event.repeat, event.physical_key)
     )
 }
 
@@ -615,12 +623,9 @@ fn pack_softbuffer_pixel(color: Color) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_fullscreen_toggle, pack_softbuffer_pixel};
+    use super::{is_f11_press, pack_softbuffer_pixel};
     use crate::{Color, Framebuffer};
-    use winit::{
-        event::{ElementState, KeyEvent, WindowEvent},
-        keyboard::{KeyCode, PhysicalKey},
-    };
+    use winit::{event::ElementState, keyboard::{KeyCode, PhysicalKey}};
 
     #[test]
     fn resize_preserves_top_left_pixels_and_clears_new_area() {
@@ -691,38 +696,31 @@ mod tests {
 
     #[test]
     fn f11_toggles_fullscreen_only_on_a_non_repeating_physical_press() {
-        let event = |state, repeat| WindowEvent::KeyboardInput {
-            device_id: winit::event::DeviceId::dummy(),
-            event: KeyEvent {
-                physical_key: PhysicalKey::Code(KeyCode::F11),
-                logical_key: winit::keyboard::Key::Named(winit::keyboard::NamedKey::F11),
-                text: None,
-                location: winit::keyboard::KeyLocation::Standard,
-                state,
-                repeat,
-                ..KeyEvent::default()
-            },
-            is_synthetic: false,
-        };
-
-        assert!(is_fullscreen_toggle(&event(ElementState::Pressed, false)));
-        assert!(!is_fullscreen_toggle(&event(ElementState::Pressed, true)));
-        assert!(!is_fullscreen_toggle(&event(ElementState::Released, false)));
-
-        let other_key = WindowEvent::KeyboardInput {
-            device_id: winit::event::DeviceId::dummy(),
-            event: KeyEvent {
-                physical_key: PhysicalKey::Code(KeyCode::F10),
-                logical_key: winit::keyboard::Key::Named(winit::keyboard::NamedKey::F10),
-                text: None,
-                location: winit::keyboard::KeyLocation::Standard,
-                state: ElementState::Pressed,
-                repeat: false,
-                ..KeyEvent::default()
-            },
-            is_synthetic: false,
-        };
-        assert!(!is_fullscreen_toggle(&other_key));
+        assert!(is_f11_press(
+            ElementState::Pressed,
+            false,
+            PhysicalKey::Code(KeyCode::F11)
+        ));
+        assert!(!is_f11_press(
+            ElementState::Pressed,
+            true,
+            PhysicalKey::Code(KeyCode::F11)
+        ));
+        assert!(!is_f11_press(
+            ElementState::Released,
+            false,
+            PhysicalKey::Code(KeyCode::F11)
+        ));
+        assert!(!is_f11_press(
+            ElementState::Pressed,
+            false,
+            PhysicalKey::Code(KeyCode::F10)
+        ));
+        assert!(!is_f11_press(
+            ElementState::Pressed,
+            false,
+            PhysicalKey::Unidentified(winit::keyboard::NativeKeyCode::Unidentified)
+        ));
     }
 
     #[test]
