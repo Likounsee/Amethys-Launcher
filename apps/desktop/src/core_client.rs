@@ -824,6 +824,9 @@ mod tests {
         game.platform_id = Some("0".to_owned());
         assert_eq!(steam_launch_app_id(&game), None);
 
+        // Restore a valid Steam identity before checking the single-install case.
+        game.platform_id = Some("570".to_owned());
+
         // The primary path lives in install_path. A single secondary
         // location therefore means two physical installations.
         game.install_locations = vec![root.join("secondary").to_string_lossy().into_owned()];
