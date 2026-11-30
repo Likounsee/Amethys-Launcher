@@ -41,14 +41,22 @@ impl Layout {
     pub fn new(physical_w: i32, physical_h: i32) -> Self {
         // Use a 1280x800 logical design baseline. Larger displays scale every
         // primitive and font together; the cap prevents oversized controls on 4K.
-        let scale = (((physical_w as f32 / 1280.0).min(physical_h as f32 / 800.0)) * 0.96).clamp(0.96, 1.58);
+        let scale = (((physical_w as f32 / 1280.0).min(physical_h as f32 / 800.0)) * 0.96)
+            .clamp(0.96, 1.58);
         let w = (physical_w as f32 / scale).round() as i32;
         let h = (physical_h as f32 / scale).round() as i32;
         let side_w = if w < 900 || h < 520 { 72 } else { SIDE_W };
         let gutter = if w < 520 { 12 } else { 20 };
         let mx = side_w + gutter;
         let mw = (w - mx - gutter).max(160);
-        Self { w, h, mx, mw, side_w, scale }
+        Self {
+            w,
+            h,
+            mx,
+            mw,
+            side_w,
+            scale,
+        }
     }
 
     /// Narrow windows stack toolbars and columns instead of placing them side by side.
@@ -58,7 +66,11 @@ impl Layout {
 
     /// Number of game-card columns for the current width.
     pub fn columns(&self) -> i32 {
-        if self.mw < MIN_CARD_W * 2 + GAP { 1 } else { ((self.mw + GAP) / (MIN_CARD_W + GAP)).clamp(1, 8) }
+        if self.mw < MIN_CARD_W * 2 + GAP {
+            1
+        } else {
+            ((self.mw + GAP) / (MIN_CARD_W + GAP)).clamp(1, 8)
+        }
     }
 
     pub fn card_width(&self) -> i32 {
@@ -114,8 +126,26 @@ fn tail_fit(p: &mut Painter, s: &str, size: f32, w: W, max_w: i32) -> String {
 /// Soft violet light at the top of every page.
 fn backdrop(p: &mut Painter, lay: &Layout) {
     let (x, w) = (lay.side_w, lay.w - lay.side_w);
-    p.glow(x + w / 3, 0, 640, Color::rgba(122, 92, 232, 40), x, 0, w, 460);
-    p.glow(x + w - 120, 60, 420, Color::rgba(70, 120, 235, 16), x, 0, w, 420);
+    p.glow(
+        x + w / 3,
+        0,
+        640,
+        Color::rgba(122, 92, 232, 40),
+        x,
+        0,
+        w,
+        460,
+    );
+    p.glow(
+        x + w - 120,
+        60,
+        420,
+        Color::rgba(70, 120, 235, 16),
+        x,
+        0,
+        w,
+        420,
+    );
 }
 
 fn panel(p: &mut Painter, x: i32, y: i32, w: i32, h: i32, r: i32) {
@@ -140,7 +170,17 @@ fn button_width(p: &mut Painter, label: &str, icon: Option<Icon>) -> i32 {
 /// Draws a button and, when `action` is given, registers its hit region.
 /// Returns the button width.
 #[allow(clippy::too_many_arguments)]
-fn button(p: &mut Painter, x: i32, y: i32, w: Option<i32>, label: &str, icon: Option<Icon>, kind: Btn, bg: Color, action: Option<Action>) -> i32 {
+fn button(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    w: Option<i32>,
+    label: &str,
+    icon: Option<Icon>,
+    kind: Btn,
+    bg: Color,
+    action: Option<Action>,
+) -> i32 {
     let bw = w.unwrap_or_else(|| button_width(p, label, icon));
     let (ink, icon_bg, hover) = match kind {
         Btn::Primary => {
@@ -192,11 +232,21 @@ fn button_disabled(p: &mut Painter, x: i32, y: i32, label: &str, icon: Option<Ic
 }
 
 /// Filter pill with an optional count. Returns its width.
-fn pill(p: &mut Painter, x: i32, y: i32, label: &str, count: Option<usize>, on: bool, action: Action) -> i32 {
+fn pill(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    label: &str,
+    count: Option<usize>,
+    on: bool,
+    action: Action,
+) -> i32 {
     let wt = if on { W::Semi } else { W::Med };
     let tw = p.width(label, 13.0, wt).round() as i32;
     let count_text = count.map(|c| c.to_string());
-    let cw = count_text.as_deref().map_or(0, |t| p.width(t, 11.5, W::Semi).round() as i32 + 8);
+    let cw = count_text
+        .as_deref()
+        .map_or(0, |t| p.width(t, 11.5, W::Semi).round() as i32 + 8);
     let w = 32 + tw + cw;
     if on {
         p.rrect(x, y, w, 34, 17, ACT);
@@ -205,9 +255,25 @@ fn pill(p: &mut Painter, x: i32, y: i32, label: &str, count: Option<usize>, on: 
         p.rrect(x, y, w, 34, 17, PANEL);
         p.rrect_line(x, y, w, 34, 17, alpha(Color::WHITE, 22));
     }
-    p.text(x + 16, y, 34, label, 13.0, wt, if on { VIO_HI } else { SOFT });
+    p.text(
+        x + 16,
+        y,
+        34,
+        label,
+        13.0,
+        wt,
+        if on { VIO_HI } else { SOFT },
+    );
     if let Some(t) = count_text.as_deref() {
-        p.text(x + 16 + tw + 8, y, 34, t, 11.5, W::Semi, if on { alpha(VIO_HI, 190) } else { FAINT });
+        p.text(
+            x + 16 + tw + 8,
+            y,
+            34,
+            t,
+            11.5,
+            W::Semi,
+            if on { alpha(VIO_HI, 190) } else { FAINT },
+        );
     }
     p.hit(x, y, w, 34, 17, action, false);
     w
@@ -240,13 +306,40 @@ fn icon_badge(p: &mut Painter, x: i32, y: i32, size: i32, ic: Icon, fg: Color, b
 
 /// Big empty state with an optional call to action. Returns the height used.
 #[allow(clippy::too_many_arguments)]
-fn empty_state(p: &mut Painter, x: i32, y: i32, w: i32, ic: Icon, title: &str, description: &str, cta: Option<(&str, Action, Btn)>) -> i32 {
+fn empty_state(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    w: i32,
+    ic: Icon,
+    title: &str,
+    description: &str,
+    cta: Option<(&str, Action, Btn)>,
+) -> i32 {
     let h = if cta.is_some() { 286 } else { 226 };
     panel(p, x, y, w, h, 20);
-    p.glow(x + w / 2, y + 40, 260, Color::rgba(122, 92, 232, 40), x + 1, y + 1, w - 2, h / 2);
+    p.glow(
+        x + w / 2,
+        y + 40,
+        260,
+        Color::rgba(122, 92, 232, 40),
+        x + 1,
+        y + 1,
+        w - 2,
+        h / 2,
+    );
     p.round_corners(x, y, w, h, 20, BG);
     let cx = x + w / 2;
-    p.gradient_rrect(cx - 30, y + 32, 60, 60, 20, 135.0, &[(0.0, ACT), (1.0, hex("#1B1432"))], PANEL);
+    p.gradient_rrect(
+        cx - 30,
+        y + 32,
+        60,
+        60,
+        20,
+        135.0,
+        &[(0.0, ACT), (1.0, hex("#1B1432"))],
+        PANEL,
+    );
     p.rrect_line(cx - 30, y + 32, 60, 60, 20, alpha(VIO, 90));
     p.icon(ic, cx - 14, y + 48, 28, VIO_HI, ACT);
     p.text_center(x, w, y + 106, 30, title, 20.0, W::Disp, TXT);
@@ -257,22 +350,55 @@ fn empty_state(p: &mut Painter, x: i32, y: i32, w: i32, ic: Icon, title: &str, d
     }
     if let Some((label, action, kind)) = cta {
         let bw = button_width(p, label, None) + 16;
-        button(p, cx - bw / 2, y + 142 + dh + 18, Some(bw), label, None, kind, PANEL, Some(action));
+        button(
+            p,
+            cx - bw / 2,
+            y + 142 + dh + 18,
+            Some(bw),
+            label,
+            None,
+            kind,
+            PANEL,
+            Some(action),
+        );
     }
     h
 }
 
 // ------------------------------------------------------------------ sidebar
 #[allow(clippy::too_many_arguments)]
-fn nav_item(p: &mut Painter, y: i32, label: &str, ic: Icon, active: bool, badge: Option<(&str, bool)>, page: Page) {
+fn nav_item(
+    p: &mut Painter,
+    y: i32,
+    label: &str,
+    ic: Icon,
+    active: bool,
+    badge: Option<(&str, bool)>,
+    page: Page,
+) {
     let (x, w, h) = (14, SIDE_W - 28, 44);
     if active {
         p.rrect(x, y, w, h, 12, ACT);
         p.rrect(x, y + 12, 3, 20, 2, VIO);
     }
     let bg = if active { ACT } else { SIDE };
-    p.icon(ic, x + 16, y + 12, 20, if active { VIO_HI } else { MUT }, bg);
-    p.text(x + 48, y, h, label, 14.0, if active { W::Semi } else { W::Med }, if active { TXT } else { MUT });
+    p.icon(
+        ic,
+        x + 16,
+        y + 12,
+        20,
+        if active { VIO_HI } else { MUT },
+        bg,
+    );
+    p.text(
+        x + 48,
+        y,
+        h,
+        label,
+        14.0,
+        if active { W::Semi } else { W::Med },
+        if active { TXT } else { MUT },
+    );
     if let Some((text, strong)) = badge {
         let tw = p.width(text, 11.0, W::Semi).round() as i32;
         let bw = tw + 16;
@@ -295,11 +421,7 @@ fn compact_sidebar_nav_positions(height: i32) -> [i32; 3] {
     let top = 64;
     let bottom = (height - 16).max(top + item_height * 3 + 12);
     let gap = ((bottom - top - item_height * 3) / 2).clamp(6, 24);
-    [
-        top,
-        top + item_height + gap,
-        top + 2 * (item_height + gap),
-    ]
+    [top, top + item_height + gap, top + 2 * (item_height + gap)]
 }
 
 pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo) {
@@ -327,10 +449,23 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
                 p.rrect(x, y + 8, 3, 20, 2, VIO);
             }
             let bg = if active == item { ACT } else { SIDE };
-            p.icon(icon, (sw - 18) / 2, y + 9, 18, if active == item { VIO_HI } else { MUT }, bg);
+            p.icon(
+                icon,
+                (sw - 18) / 2,
+                y + 9,
+                18,
+                if active == item { VIO_HI } else { MUT },
+                bg,
+            );
             p.hit_with(x, y, w, 36, 11, Action::Go(page), true, Hover::Soft);
         }
-        let status_color = if info.core_loading { VIO_HI } else if info.core_ok { GREEN } else { AMBER };
+        let status_color = if info.core_loading {
+            VIO_HI
+        } else if info.core_ok {
+            GREEN
+        } else {
+            AMBER
+        };
         p.circle(sw / 2, vh - 10, 3, status_color);
         return;
     }
@@ -339,19 +474,55 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
     p.text(64, 24, 30, "Amethys", 21.0, W::Disp, TXT);
     p.text(28, 84, 16, "NAVIGATION", 10.5, W::Semi, FAINT);
     let count = info.game_count.to_string();
-    nav_item(p, 106, "Bibliothèque", Icon::Library, active == Active::Library, Some((&count, true)), Page::Library);
-    nav_item(p, 156, "Boutique", Icon::Gem, active == Active::Store, None, Page::Store);
-    nav_item(p, vh - 144, "Paramètres", Icon::Gear, active == Active::Settings, None, Page::Settings);
+    nav_item(
+        p,
+        106,
+        "Bibliothèque",
+        Icon::Library,
+        active == Active::Library,
+        Some((&count, true)),
+        Page::Library,
+    );
+    nav_item(
+        p,
+        156,
+        "Boutique",
+        Icon::Gem,
+        active == Active::Store,
+        None,
+        Page::Store,
+    );
+    nav_item(
+        p,
+        vh - 144,
+        "Paramètres",
+        Icon::Gear,
+        active == Active::Settings,
+        None,
+        Page::Settings,
+    );
 
     let (fx, fy, fw, fh) = (14, vh - 84, sw - 28, 62);
     p.rrect(fx, fy, fw, fh, 14, PANEL);
     p.rrect_line(fx, fy, fw, fh, 14, alpha(Color::WHITE, 15));
     let (dot, title, sub) = if info.core_loading && info.core_refreshing {
-        (VIO_HI, "Actualisation Core", "Mise à jour de la bibliothèque…".to_owned())
+        (
+            VIO_HI,
+            "Actualisation Core",
+            "Mise à jour de la bibliothèque…".to_owned(),
+        )
     } else if info.core_loading {
-        (VIO_HI, "Connexion à Core", "Chargement de la bibliothèque…".to_owned())
+        (
+            VIO_HI,
+            "Connexion à Core",
+            "Chargement de la bibliothèque…".to_owned(),
+        )
     } else if info.core_ok {
-        (GREEN, "Core connecté", format!("{} en local", plural(info.game_count, "jeu", "jeux")))
+        (
+            GREEN,
+            "Core connecté",
+            format!("{} en local", plural(info.game_count, "jeu", "jeux")),
+        )
     } else {
         (AMBER, "Core hors ligne", "Connexion impossible".to_owned())
     };
@@ -370,7 +541,14 @@ fn search_field(p: &mut Painter, x: i32, y: i32, w: i32, query: &str, focused: b
     } else {
         p.rrect_line(x, y, w, BTN_H, 12, alpha(Color::WHITE, 24));
     }
-    p.icon(Icon::Search, x + 14, y + 12, 16, if focused { VIO_HI } else { MUT }, PANEL_HI);
+    p.icon(
+        Icon::Search,
+        x + 14,
+        y + 12,
+        16,
+        if focused { VIO_HI } else { MUT },
+        PANEL_HI,
+    );
     let reserve = if query.is_empty() { 0 } else { 34 };
     let max_w = w - 44 - 14 - reserve;
     if query.is_empty() {
@@ -385,16 +563,37 @@ fn search_field(p: &mut Painter, x: i32, y: i32, w: i32, query: &str, focused: b
             p.rrect(x + 43 + tw, y + 11, 2, 18, 1, VIO_HI);
         }
     }
-    p.hit_with(x, y, w, BTN_H, 12, Action::FocusLibrarySearch, false, Hover::Soft);
+    p.hit_with(
+        x,
+        y,
+        w,
+        BTN_H,
+        12,
+        Action::FocusLibrarySearch,
+        false,
+        Hover::Soft,
+    );
     if !query.is_empty() {
         p.icon(Icon::Close, x + w - 30, y + 12, 16, MUT, PANEL_HI);
-        p.hit_with(x + w - 36, y + 6, 28, 28, 14, Action::ClearSearch, false, Hover::Glow);
+        p.hit_with(
+            x + w - 36,
+            y + 6,
+            28,
+            28,
+            14,
+            Action::ClearSearch,
+            false,
+            Hover::Glow,
+        );
     }
 }
 
 fn sort_control(p: &mut Painter, right: i32, y: i32, active: usize) {
     let labels = ["Nom", "Plateforme", "État"];
-    let widths: Vec<i32> = labels.iter().map(|l| p.width(l, 12.5, W::Semi).round() as i32 + 26).collect();
+    let widths: Vec<i32> = labels
+        .iter()
+        .map(|l| p.width(l, 12.5, W::Semi).round() as i32 + 26)
+        .collect();
     let total: i32 = widths.iter().sum::<i32>() + 8;
     let x0 = right - total;
     let cap_w = p.width("Trier par", 12.5, W::Reg).round() as i32;
@@ -408,15 +607,35 @@ fn sort_control(p: &mut Painter, right: i32, y: i32, active: usize) {
             p.rrect(sx, y + 4, sw, 26, 13, ACT);
             p.rrect_line(sx, y + 4, sw, 26, 13, alpha(VIO, 90));
         }
-        p.text(sx + 13, y + 4, 26, label, 12.5, W::Semi, if i == active { VIO_HI } else { MUT });
-        p.hit_with(sx, y + 4, sw, 26, 13, Action::SetLibrarySort(i), false, Hover::Soft);
+        p.text(
+            sx + 13,
+            y + 4,
+            26,
+            label,
+            12.5,
+            W::Semi,
+            if i == active { VIO_HI } else { MUT },
+        );
+        p.hit_with(
+            sx,
+            y + 4,
+            sw,
+            26,
+            13,
+            Action::SetLibrarySort(i),
+            false,
+            Hover::Soft,
+        );
         sx += sw;
     }
 }
 
 fn sort_width(p: &mut Painter) -> i32 {
     let labels = ["Nom", "Plateforme", "État"];
-    let inner: i32 = labels.iter().map(|l| p.width(l, 12.5, W::Semi).round() as i32 + 26).sum();
+    let inner: i32 = labels
+        .iter()
+        .map(|l| p.width(l, 12.5, W::Semi).round() as i32 + 26)
+        .sum();
     inner + 8 + p.width("Trier par", 12.5, W::Reg).round() as i32 + 12
 }
 
@@ -470,11 +689,20 @@ pub struct LibraryView<'a> {
 /// Indices of the games to show, filtered then sorted. Pure and testable.
 fn visible_games_with_statuses(view: &LibraryView, statuses: &[GameStatus]) -> Vec<usize> {
     let platforms = library_platforms(view.games);
-    let active = if view.filter <= platforms.len() { view.filter } else { 0 };
-    let selected = active.checked_sub(1).and_then(|i| platforms.get(i)).map(String::as_str);
+    let active = if view.filter <= platforms.len() {
+        view.filter
+    } else {
+        0
+    };
+    let selected = active
+        .checked_sub(1)
+        .and_then(|i| platforms.get(i))
+        .map(String::as_str);
     let rank = |i: usize| statuses.get(i).map_or(9, |status| status.kind.rank());
     let mut visible: Vec<usize> = (0..view.games.len())
-        .filter(|&i| selected.is_none_or(|pl| view.games[i].platform.trim().eq_ignore_ascii_case(pl)))
+        .filter(|&i| {
+            selected.is_none_or(|pl| view.games[i].platform.trim().eq_ignore_ascii_case(pl))
+        })
         .filter(|&i| library_matches_query(&view.games[i], view.query))
         .filter(|&i| library_status_filter_matches(statuses.get(i), view.status_filter))
         .collect();
@@ -489,12 +717,7 @@ fn visible_games_with_statuses(view: &LibraryView, statuses: &[GameStatus]) -> V
         match view.sort % 3 {
             0 => (name, String::new(), String::new(), stable_id),
             1 => (platform, name, String::new(), stable_id),
-            _ => (
-                format!("{:02}", rank(index)),
-                name,
-                platform,
-                stable_id,
-            ),
+            _ => (format!("{:02}", rank(index)), name, platform, stable_id),
         }
     });
     visible
@@ -519,7 +742,17 @@ pub fn visible_games(view: &LibraryView) -> Vec<usize> {
 
 // -------------------------------------------------------------- game card
 #[allow(clippy::too_many_arguments)] // Page layout helpers receive explicit geometry and content.
-fn game_card(p: &mut Painter, x: i32, y: i32, cw: i32, ch: i32, index: usize, game: &IpcGameEntry, install_path: &str, status: Option<&GameStatus>) {
+fn game_card(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    cw: i32,
+    ch: i32,
+    index: usize,
+    game: &IpcGameEntry,
+    install_path: &str,
+    status: Option<&GameStatus>,
+) {
     let total_h = ch + FOOTER_H;
     let kind = status.map_or(StatusKind::NeedsExecutable, |s| s.kind);
     p.shadow(x, y, cw, total_h, 14, 9, 40);
@@ -544,11 +777,28 @@ fn game_card(p: &mut Painter, x: i32, y: i32, cw: i32, ch: i32, index: usize, ga
     if kind != StatusKind::Ready {
         let (fg, _) = tone(kind);
         p.circle(x + cw - 21, y + 21, 11, Color::rgba(8, 6, 14, 200));
-        p.icon(Icon::Alert, x + cw - 27, y + 15, 12, fg, Color::rgba(8, 6, 14, 255));
+        p.icon(
+            Icon::Alert,
+            x + cw - 27,
+            y + 15,
+            12,
+            fg,
+            Color::rgba(8, 6, 14, 255),
+        );
     }
     let lh = 20;
     let lines = p.paragraph_height(cw - 28, lh, &game.name, 16.0, W::Disp, 2);
-    p.paragraph(x + 14, y + ch - 14 - lines, cw - 28, lh, &game.name, 16.0, W::Disp, Color::WHITE, 2);
+    p.paragraph(
+        x + 14,
+        y + ch - 14 - lines,
+        cw - 28,
+        lh,
+        &game.name,
+        16.0,
+        W::Disp,
+        Color::WHITE,
+        2,
+    );
 
     let (fg, _) = tone(kind);
     let fy = y + ch;
@@ -559,12 +809,30 @@ fn game_card(p: &mut Painter, x: i32, y: i32, cw: i32, ch: i32, index: usize, ga
 
     p.round_corners(x, y, cw, total_h, 14, BG);
     p.rrect_line(x, y, cw, total_h, 14, alpha(Color::WHITE, 20));
-    p.hit_with(x, y, cw, total_h, 14, Action::SelectGame(index), false, Hover::Card);
+    p.hit_with(
+        x,
+        y,
+        cw,
+        total_h,
+        14,
+        Action::SelectGame(index),
+        false,
+        Hover::Card,
+    );
     if kind == StatusKind::Ready {
         let (bx, by) = (x + cw - 14 - 32, fy + 10);
         p.circle(bx + 16, by + 16, 16, VIO);
         p.icon(Icon::Play, bx + 9, by + 9, 14, VIO_DARK, VIO);
-        p.hit_with(bx - 2, by - 2, 36, 36, 18, Action::LaunchGame(index), false, Hover::Glow);
+        p.hit_with(
+            bx - 2,
+            by - 2,
+            36,
+            36,
+            18,
+            Action::LaunchGame(index),
+            false,
+            Hover::Glow,
+        );
     }
 }
 
@@ -593,48 +861,144 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
     } else if games.is_empty() {
         "Aucun jeu enregistré pour le moment".to_owned()
     } else {
-        format!("{} · {} {}", plural(games.len(), "jeu", "jeux"), ready, if ready > 1 { "prêts à lancer" } else { "prêt à lancer" })
+        format!(
+            "{} · {} {}",
+            plural(games.len(), "jeu", "jeux"),
+            ready,
+            if ready > 1 {
+                "prêts à lancer"
+            } else {
+                "prêt à lancer"
+            }
+        )
     };
     p.text(mx, 72, 22, &subtitle, 13.5, W::Reg, MUT);
 
     // ---- toolbar: search, refresh, detect
     let refresh_w = button_width(p, "Actualiser", Some(Icon::Refresh));
-    let scan_label = if view.scanning { "Annuler" } else { "Détecter les jeux" };
-    let scan_icon = if view.scanning { Icon::Close } else { Icon::Search };
+    let scan_label = if view.scanning {
+        "Annuler"
+    } else {
+        "Détecter les jeux"
+    };
+    let scan_icon = if view.scanning {
+        Icon::Close
+    } else {
+        Icon::Search
+    };
     let scan_w = button_width(p, scan_label, Some(scan_icon));
     let search_w = if compact { mw } else { 300 };
     let toolbar_w = search_w + 12 + refresh_w + 12 + scan_w;
-    let (tx, ty) = if compact { (mx, 108) } else { (mx + mw - toolbar_w, 30) };
+    let (tx, ty) = if compact {
+        (mx, 108)
+    } else {
+        (mx + mw - toolbar_w, 30)
+    };
     search_field(p, tx, ty, search_w, view.query, view.search_focused);
     // On narrow windows, put the actions on a second row rather than forcing
     // the search field and buttons outside the content column.
     let stack_actions = compact && mw < refresh_w + scan_w + 12;
-    let actions_x = if stack_actions { mx } else if compact { mx + mw - refresh_w - 12 - scan_w } else { tx + search_w + 12 };
+    let actions_x = if stack_actions {
+        mx
+    } else if compact {
+        mx + mw - refresh_w - 12 - scan_w
+    } else {
+        tx + search_w + 12
+    };
     let actions_y = if compact { ty + BTN_H + 12 } else { ty };
-    let scan_x = if stack_actions { mx } else { actions_x + refresh_w + 12 };
+    let scan_x = if stack_actions {
+        mx
+    } else {
+        actions_x + refresh_w + 12
+    };
     let scan_y = actions_y + if stack_actions { BTN_H + 8 } else { 0 };
     if view.loading || view.mutating {
-        button_disabled(p, actions_x, actions_y, if view.mutating { "Opération…" } else { "Actualiser" }, Some(Icon::Refresh));
+        button_disabled(
+            p,
+            actions_x,
+            actions_y,
+            if view.mutating {
+                "Opération…"
+            } else {
+                "Actualiser"
+            },
+            Some(Icon::Refresh),
+        );
     } else {
-        button(p, actions_x, actions_y, Some(refresh_w), "Actualiser", Some(Icon::Refresh), Btn::Secondary, BG, Some(Action::RefreshLibrary));
+        button(
+            p,
+            actions_x,
+            actions_y,
+            Some(refresh_w),
+            "Actualiser",
+            Some(Icon::Refresh),
+            Btn::Secondary,
+            BG,
+            Some(Action::RefreshLibrary),
+        );
     }
     if view.scanning {
-        button(p, scan_x, scan_y, Some(scan_w), scan_label, Some(scan_icon), Btn::Secondary, BG, Some(Action::CancelScan));
+        button(
+            p,
+            scan_x,
+            scan_y,
+            Some(scan_w),
+            scan_label,
+            Some(scan_icon),
+            Btn::Secondary,
+            BG,
+            Some(Action::CancelScan),
+        );
     } else if view.loading || view.mutating {
-        button_disabled(p, scan_x, scan_y, if view.mutating { "Opération en cours" } else { scan_label }, Some(scan_icon));
+        button_disabled(
+            p,
+            scan_x,
+            scan_y,
+            if view.mutating {
+                "Opération en cours"
+            } else {
+                scan_label
+            },
+            Some(scan_icon),
+        );
     } else {
-        button(p, scan_x, scan_y, Some(scan_w), scan_label, Some(scan_icon), Btn::Primary, BG, Some(Action::ScanGames));
+        button(
+            p,
+            scan_x,
+            scan_y,
+            Some(scan_w),
+            scan_label,
+            Some(scan_icon),
+            Btn::Primary,
+            BG,
+            Some(Action::ScanGames),
+        );
     }
     let mut y = if compact { scan_y + BTN_H + 22 } else { 118 };
 
     // ---- scan progress
     if view.scanning {
         panel(p, mx, y, mw, 78, 16);
-        p.text(mx + 22, y + 14, 22, "Détection des jeux installés", 14.0, W::Semi, TXT);
+        p.text(
+            mx + 22,
+            y + 14,
+            22,
+            "Détection des jeux installés",
+            14.0,
+            W::Semi,
+            TXT,
+        );
         let (label, ratio) = match view.progress {
             Some(pr) => (
-                format!("{} · {}/{} sources · {} trouvé(s)", pr.source, pr.completed, pr.total, pr.found),
-                if pr.total > 0 { pr.completed as f32 / pr.total as f32 } else { 0.0 },
+                format!(
+                    "{} · {}/{} sources · {} trouvé(s)",
+                    pr.source, pr.completed, pr.total, pr.found
+                ),
+                if pr.total > 0 {
+                    pr.completed as f32 / pr.total as f32
+                } else {
+                    0.0
+                },
             ),
             None => ("Préparation de l'analyse…".to_owned(), 0.0),
         };
@@ -642,9 +1006,19 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         p.text(mx + 22, y + 36, 18, &label, 12.0, W::Reg, MUT);
         let bar_w = mw - 44;
         p.rrect(mx + 22, y + 60, bar_w, 6, 3, alpha(Color::WHITE, 18));
-        let fill = ((bar_w as f32 * ratio.clamp(0.0, 1.0)) as i32).max(if view.progress.is_some() { 10 } else { 0 });
+        let fill = ((bar_w as f32 * ratio.clamp(0.0, 1.0)) as i32)
+            .max(if view.progress.is_some() { 10 } else { 0 });
         if fill > 0 {
-            p.gradient_rrect(mx + 22, y + 60, fill, 6, 3, 90.0, &[(0.0, VIO_LO), (1.0, VIO_HI)], PANEL);
+            p.gradient_rrect(
+                mx + 22,
+                y + 60,
+                fill,
+                6,
+                3,
+                90.0,
+                &[(0.0, VIO_LO), (1.0, VIO_HI)],
+                PANEL,
+            );
         }
         y += 78 + GAP;
     }
@@ -654,24 +1028,68 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         let narrow_error = mw < 420;
         let msg_w = if narrow_error { mw - 40 } else { mw - 200 };
         let msg_h = p.paragraph_height(msg_w, 19, error, 12.5, W::Reg, 3);
-        let h = if narrow_error { (msg_h + 148).max(180) } else { (msg_h + 62).max(92) };
+        let h = if narrow_error {
+            (msg_h + 148).max(180)
+        } else {
+            (msg_h + 62).max(92)
+        };
         panel(p, mx, y, mw, h, 16);
         icon_badge(p, mx + 20, y + 20, 44, Icon::Alert, AMBER, AMBER_DARK);
         if narrow_error {
             p.text(mx + 76, y + 16, 24, "Core indisponible", 15.0, W::Semi, TXT);
             p.paragraph(mx + 20, y + 72, msg_w, 19, error, 12.5, W::Reg, MUT, 3);
             if view.loading {
-                button_disabled(p, mx + 20, y + h - 20 - BTN_H, "Réessayer", Some(Icon::Refresh));
+                button_disabled(
+                    p,
+                    mx + 20,
+                    y + h - 20 - BTN_H,
+                    "Réessayer",
+                    Some(Icon::Refresh),
+                );
             } else {
-                button(p, mx + 20, y + h - 20 - BTN_H, Some(120), "Réessayer", Some(Icon::Refresh), Btn::Secondary, PANEL, Some(Action::RefreshLibrary));
+                button(
+                    p,
+                    mx + 20,
+                    y + h - 20 - BTN_H,
+                    Some(120),
+                    "Réessayer",
+                    Some(Icon::Refresh),
+                    Btn::Secondary,
+                    PANEL,
+                    Some(Action::RefreshLibrary),
+                );
             }
         } else {
-            p.text(mx + 80, y + 16, 24, "Connexion à Amethys Core impossible", 16.0, W::Semi, TXT);
+            p.text(
+                mx + 80,
+                y + 16,
+                24,
+                "Connexion à Amethys Core impossible",
+                16.0,
+                W::Semi,
+                TXT,
+            );
             p.paragraph(mx + 80, y + 44, mw - 240, 19, error, 12.5, W::Reg, MUT, 3);
             if view.loading {
-                button_disabled(p, mx + mw - 20 - 120, y + (h - BTN_H) / 2, "Réessayer", Some(Icon::Refresh));
+                button_disabled(
+                    p,
+                    mx + mw - 20 - 120,
+                    y + (h - BTN_H) / 2,
+                    "Réessayer",
+                    Some(Icon::Refresh),
+                );
             } else {
-                button(p, mx + mw - 20 - 120, y + (h - BTN_H) / 2, Some(120), "Réessayer", Some(Icon::Refresh), Btn::Secondary, PANEL, Some(Action::RefreshLibrary));
+                button(
+                    p,
+                    mx + mw - 20 - 120,
+                    y + (h - BTN_H) / 2,
+                    Some(120),
+                    "Réessayer",
+                    Some(Icon::Refresh),
+                    Btn::Secondary,
+                    PANEL,
+                    Some(Action::RefreshLibrary),
+                );
             }
         }
         y += h + GAP;
@@ -681,7 +1099,16 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
     if view.loading && games.is_empty() && view.core_error.is_none() {
         panel(p, mx, y, mw, 132, 18);
         icon_badge(p, mx + 22, y + 24, 44, Icon::Refresh, VIO_HI, ACT);
-        p.text_fit(mx + 82, y + 22, 24, "Chargement de la bibliothèque", 16.0, W::Semi, TXT, mw - 106);
+        p.text_fit(
+            mx + 82,
+            y + 22,
+            24,
+            "Chargement de la bibliothèque",
+            16.0,
+            W::Semi,
+            TXT,
+            mw - 106,
+        );
         p.paragraph(
             mx + 82,
             y + 52,
@@ -694,20 +1121,48 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
             2,
         );
         p.rrect(mx + 82, y + 104, mw - 104, 5, 3, alpha(Color::WHITE, 18));
-        p.gradient_rrect(mx + 82, y + 104, (mw - 104) / 3, 5, 3, 90.0, &[(0.0, VIO_LO), (1.0, VIO_HI)], PANEL);
+        p.gradient_rrect(
+            mx + 82,
+            y + 104,
+            (mw - 104) / 3,
+            5,
+            3,
+            90.0,
+            &[(0.0, VIO_LO), (1.0, VIO_HI)],
+            PANEL,
+        );
         y += 132 + GAP;
     }
 
     // ---- stat tiles
     if !games.is_empty() {
-        let count = |kinds: &[StatusKind]| selected_statuses.iter().filter(|s| kinds.contains(&s.kind)).count();
+        let count = |kinds: &[StatusKind]| {
+            selected_statuses
+                .iter()
+                .filter(|s| kinds.contains(&s.kind))
+                .count()
+        };
         let tiles = [
             ("Jeux", games.len(), VIO),
             ("Prêts à lancer", ready, GREEN),
-            ("À configurer", count(&[StatusKind::NeedsExecutable, StatusKind::InvalidExecutable]), AMBER),
-            ("Dossiers indisponibles", count(&[StatusKind::FolderMissing]), RED),
+            (
+                "À configurer",
+                count(&[StatusKind::NeedsExecutable, StatusKind::InvalidExecutable]),
+                AMBER,
+            ),
+            (
+                "Dossiers indisponibles",
+                count(&[StatusKind::FolderMissing]),
+                RED,
+            ),
         ];
-        let per_row = if mw < 420 { 1 } else if compact { 2 } else { 4 };
+        let per_row = if mw < 420 {
+            1
+        } else if compact {
+            2
+        } else {
+            4
+        };
         let tw = (mw - GAP * (per_row - 1)) / per_row;
         for (i, (label, n, color)) in tiles.iter().enumerate() {
             let (col, row) = (i as i32 % per_row, i as i32 / per_row);
@@ -724,20 +1179,46 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
     // ---- filters and sort
     if !games.is_empty() {
         let platforms = library_platforms(games);
-        let active = if view.filter <= platforms.len() { view.filter } else { 0 };
+        let active = if view.filter <= platforms.len() {
+            view.filter
+        } else {
+            0
+        };
         let sort_w = sort_width(p);
         let avail = if compact { mw } else { mw - sort_w - 24 };
         let (mut fx, mut fy) = (mx, y);
-        let w_all = pill(p, fx, fy, "Tous", Some(games.len()), active == 0, Action::LibFilter(0));
+        let w_all = pill(
+            p,
+            fx,
+            fy,
+            "Tous",
+            Some(games.len()),
+            active == 0,
+            Action::LibFilter(0),
+        );
         fx += w_all + 8;
         for (i, platform) in platforms.iter().enumerate() {
-            let n = games.iter().filter(|g| g.platform.trim().eq_ignore_ascii_case(platform)).count();
-            let est = p.width(platform, 13.0, W::Semi).round() as i32 + 32 + p.width(&n.to_string(), 11.5, W::Semi).round() as i32 + 8;
+            let n = games
+                .iter()
+                .filter(|g| g.platform.trim().eq_ignore_ascii_case(platform))
+                .count();
+            let est = p.width(platform, 13.0, W::Semi).round() as i32
+                + 32
+                + p.width(&n.to_string(), 11.5, W::Semi).round() as i32
+                + 8;
             if fx + est > mx + avail && fx > mx {
                 fx = mx;
                 fy += 42;
             }
-            fx += pill(p, fx, fy, platform, Some(n), active == i + 1, Action::LibFilter(i + 1)) + 8;
+            fx += pill(
+                p,
+                fx,
+                fy,
+                platform,
+                Some(n),
+                active == i + 1,
+                Action::LibFilter(i + 1),
+            ) + 8;
         }
         if compact {
             fy += 46;
@@ -752,23 +1233,51 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         // Their counts describe the complete local library, not the current subset.
         let status_counts = [
             games.len(),
-            selected_statuses.iter().filter(|status| status.kind == StatusKind::Ready).count(),
-            selected_statuses.iter().filter(|status| status.kind == StatusKind::NeedsExecutable).count(),
-            selected_statuses.iter().filter(|status| status.kind == StatusKind::InvalidExecutable).count(),
-            selected_statuses.iter().filter(|status| status.kind == StatusKind::FolderMissing).count(),
+            selected_statuses
+                .iter()
+                .filter(|status| status.kind == StatusKind::Ready)
+                .count(),
+            selected_statuses
+                .iter()
+                .filter(|status| status.kind == StatusKind::NeedsExecutable)
+                .count(),
+            selected_statuses
+                .iter()
+                .filter(|status| status.kind == StatusKind::InvalidExecutable)
+                .count(),
+            selected_statuses
+                .iter()
+                .filter(|status| status.kind == StatusKind::FolderMissing)
+                .count(),
         ];
-        let status_labels = ["Tous", "Prêts", "À configurer", "Exécutable invalide", "Dossier indisponible"];
+        let status_labels = [
+            "Tous",
+            "Prêts",
+            "À configurer",
+            "Exécutable invalide",
+            "Dossier indisponible",
+        ];
         p.text(mx, y, 18, "Disponibilité", 11.5, W::Semi, MUT);
         let (mut sx, mut sy) = (mx, y + 22);
         for (index, label) in status_labels.iter().enumerate() {
             let count = status_counts[index];
-            let estimated = p.width(label, 13.0, W::Semi).round() as i32 + 32
-                + p.width(&count.to_string(), 11.5, W::Semi).round() as i32 + 8;
+            let estimated = p.width(label, 13.0, W::Semi).round() as i32
+                + 32
+                + p.width(&count.to_string(), 11.5, W::Semi).round() as i32
+                + 8;
             if sx + estimated > mx + mw && sx > mx {
                 sx = mx;
                 sy += 42;
             }
-            sx += pill(p, sx, sy, label, Some(count), view.status_filter == index, Action::LibStatusFilter(index)) + 8;
+            sx += pill(
+                p,
+                sx,
+                sy,
+                label,
+                Some(count),
+                view.status_filter == index,
+                Action::LibStatusFilter(index),
+            ) + 8;
         }
         y = sy + 34;
     }
@@ -776,10 +1285,15 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
     // ---- grid or empty states
     // Visibility and status ordering use the same selected-install snapshot.
     if games.is_empty() && view.core_error.is_none() && !view.loading {
-        let cta = if view.scanning { None } else { Some(("Détecter les jeux", Action::ScanGames, Btn::Primary)) };
+        let cta = if view.scanning {
+            None
+        } else {
+            Some(("Détecter les jeux", Action::ScanGames, Btn::Primary))
+        };
         y += empty_state(p, mx, y, mw, Icon::Gem, "Votre bibliothèque est vide", "Lancez la détection pour retrouver les jeux déjà installés sur vos plateformes prises en charge. Rien n'est modifié sur votre disque.", cta) + GAP;
     } else if !games.is_empty() && visible.is_empty() {
-        let filters_active = !view.query.trim().is_empty() || view.status_filter != 0 || view.filter != 0;
+        let filters_active =
+            !view.query.trim().is_empty() || view.status_filter != 0 || view.filter != 0;
         let (title, desc, cta) = if filters_active {
             (
                 "Aucun résultat",
@@ -793,10 +1307,31 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
                 ("Afficher tous les jeux", Action::LibFilter(0)),
             )
         };
-        y += empty_state(p, mx, y, mw, Icon::Search, title, desc, Some((cta.0, cta.1, Btn::Secondary))) + GAP;
+        y += empty_state(
+            p,
+            mx,
+            y,
+            mw,
+            Icon::Search,
+            title,
+            desc,
+            Some((cta.0, cta.1, Btn::Secondary)),
+        ) + GAP;
     } else if !visible.is_empty() {
         if visible.len() != games.len() {
-            p.text(mx, y - 8, 22, &format!("{} sur {} affichés", visible.len(), plural(games.len(), "jeu", "jeux")), 12.5, W::Reg, MUT);
+            p.text(
+                mx,
+                y - 8,
+                22,
+                &format!(
+                    "{} sur {} affichés",
+                    visible.len(),
+                    plural(games.len(), "jeu", "jeux")
+                ),
+                12.5,
+                W::Reg,
+                MUT,
+            );
             y += 22;
         }
         let cols = lay.columns();
@@ -807,8 +1342,22 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         for (n, &index) in visible.iter().take(shown).enumerate() {
             let (col, row) = (n as i32 % cols, n as i32 / cols);
             let game = &games[index];
-            let install_path = view.selected_install_paths.get(&game.id).map(String::as_str).unwrap_or(&game.install_path);
-            game_card(p, mx + col * (cw + GAP), y + row * row_h, cw, ch, index, game, install_path, selected_statuses.get(index));
+            let install_path = view
+                .selected_install_paths
+                .get(&game.id)
+                .map(String::as_str)
+                .unwrap_or(&game.install_path);
+            game_card(
+                p,
+                mx + col * (cw + GAP),
+                y + row * row_h,
+                cw,
+                ch,
+                index,
+                game,
+                install_path,
+                selected_statuses.get(index),
+            );
         }
         let rows = (shown as i32 + cols - 1) / cols;
         y += rows * row_h + 6;
@@ -816,8 +1365,27 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
             let more = (visible.len() - shown).min(48);
             let label = format!("Afficher {} de plus", plural(more, "jeu", "jeux"));
             let bw = button_width(p, &label, None) + 24;
-            button(p, mx + (mw - bw) / 2, y, Some(bw), &label, None, Btn::Secondary, BG, Some(Action::ShowMoreGames));
-            p.text_center(mx, mw, y + BTN_H + 8, 18, &format!("{shown} affichés sur {}", visible.len()), 12.0, W::Reg, FAINT);
+            button(
+                p,
+                mx + (mw - bw) / 2,
+                y,
+                Some(bw),
+                &label,
+                None,
+                Btn::Secondary,
+                BG,
+                Some(Action::ShowMoreGames),
+            );
+            p.text_center(
+                mx,
+                mw,
+                y + BTN_H + 8,
+                18,
+                &format!("{shown} affichés sur {}", visible.len()),
+                12.0,
+                W::Reg,
+                FAINT,
+            );
             y += BTN_H + 40;
         }
     }
@@ -826,14 +1394,32 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
     if !view.detected.is_empty() {
         y += 14;
         p.text(mx, y, 30, "Installations détectées", 22.0, W::Disp, TXT);
-        p.text_right(mx + mw, y, 30, &format!("{} à importer", view.detected.len()), 13.0, W::Reg, MUT);
+        p.text_right(
+            mx + mw,
+            y,
+            30,
+            &format!("{} à importer", view.detected.len()),
+            13.0,
+            W::Reg,
+            MUT,
+        );
         y += 42;
         let bulk_label = format!("Tout importer ({})", view.detected.len());
         let bulk_width = button_width(p, &bulk_label, Some(Icon::Check));
         if view.mutating {
             button_disabled(p, mx, y, &bulk_label, Some(Icon::Check));
         } else {
-            button(p, mx, y, Some(bulk_width), &bulk_label, Some(Icon::Check), Btn::Primary, BG, Some(Action::ImportAllDetectedGames));
+            button(
+                p,
+                mx,
+                y,
+                Some(bulk_width),
+                &bulk_label,
+                Some(Icon::Check),
+                Btn::Primary,
+                BG,
+                Some(Action::ImportAllDetectedGames),
+            );
         }
         y += BTN_H + 12;
         for (index, game) in view.detected.iter().take(DETECTED_LIMIT).enumerate() {
@@ -845,10 +1431,21 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
                 if view.mutating {
                     button_disabled(p, mx + mw - 18 - 92, y + 8, "En cours…", None);
                 } else {
-                    button(p, mx + mw - 18 - 92, y + 8, Some(92), "Importer", None, Btn::Primary, PANEL, Some(Action::ImportDetectedGame(index)));
+                    button(
+                        p,
+                        mx + mw - 18 - 92,
+                        y + 8,
+                        Some(92),
+                        "Importer",
+                        None,
+                        Btn::Primary,
+                        PANEL,
+                        Some(Action::ImportDetectedGame(index)),
+                    );
                 }
                 p.text_fit(mx + 18, y + 38, 22, &game.name, 13.0, W::Semi, TXT, mw - 36);
-                let path = p.ellipsize_path(&game.install_path.to_string_lossy(), 10.5, W::Reg, mw - 36);
+                let path =
+                    p.ellipsize_path(&game.install_path.to_string_lossy(), 10.5, W::Reg, mw - 36);
                 p.text(mx + 18, y + 64, 16, &path, 10.5, W::Reg, FAINT);
                 y += 96 + 10;
             } else {
@@ -859,12 +1456,23 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
                 let text_x = mx + 18 + pw + 16;
                 let max_w = mw - (text_x - mx) - 150;
                 p.text_fit(text_x, y + 10, 24, &game.name, 14.5, W::Semi, TXT, max_w);
-                let path = p.ellipsize_path(&game.install_path.to_string_lossy(), 11.5, W::Reg, max_w);
+                let path =
+                    p.ellipsize_path(&game.install_path.to_string_lossy(), 11.5, W::Reg, max_w);
                 p.text(text_x, y + 34, 18, &path, 11.5, W::Reg, FAINT);
                 if view.mutating {
                     button_disabled(p, mx + mw - 18 - 112, y + 13, "En cours…", None);
                 } else {
-                    button(p, mx + mw - 18 - 112, y + 13, Some(112), "Importer", None, Btn::Primary, PANEL, Some(Action::ImportDetectedGame(index)));
+                    button(
+                        p,
+                        mx + mw - 18 - 112,
+                        y + 13,
+                        Some(112),
+                        "Importer",
+                        None,
+                        Btn::Primary,
+                        PANEL,
+                        Some(Action::ImportDetectedGame(index)),
+                    );
                 }
                 y += 66 + 10;
             }
@@ -877,7 +1485,15 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         y += 8;
         panel(p, mx, y, mw, 72, 16);
         icon_badge(p, mx + 18, y + 16, 40, Icon::Check, GREEN, GREEN_DARK);
-        p.text(mx + 72, y, 72, "Aucune nouvelle installation à importer.", 14.0, W::Med, TXT);
+        p.text(
+            mx + 72,
+            y,
+            72,
+            "Aucune nouvelle installation à importer.",
+            14.0,
+            W::Med,
+            TXT,
+        );
         y += 72 + GAP;
     }
     y + 40
@@ -895,7 +1511,17 @@ pub struct DetailView<'a> {
 
 /// One label / value row of an information panel. Returns the row height.
 #[allow(clippy::too_many_arguments)] // Page layout helpers receive explicit geometry and content.
-fn info_row(p: &mut Painter, x: i32, y: i32, w: i32, first: bool, label: &str, value: &str, color: Color, ic: Option<Icon>) -> i32 {
+fn info_row(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    w: i32,
+    first: bool,
+    label: &str,
+    value: &str,
+    color: Color,
+    ic: Option<Icon>,
+) -> i32 {
     if !first {
         p.fill(x, y, w, 1, alpha(Color::WHITE, 12));
     }
@@ -913,7 +1539,9 @@ fn info_row(p: &mut Painter, x: i32, y: i32, w: i32, first: bool, label: &str, v
         } else {
             value.to_owned()
         };
-        let h = p.paragraph_height(value_w, 18, &shown, 12.5, W::Med, 3).max(18);
+        let h = p
+            .paragraph_height(value_w, 18, &shown, 12.5, W::Med, 3)
+            .max(18);
         p.paragraph(value_x, y + 27, value_w, 18, &shown, 12.5, W::Med, color, 3);
         return h + 48;
     }
@@ -926,23 +1554,63 @@ fn info_row(p: &mut Painter, x: i32, y: i32, w: i32, first: bool, label: &str, v
         p.icon(i, vx, y + 12, 16, color, PANEL);
         text_x += 24;
     }
-    let shown = if value.contains('/') || value.contains('\\') { p.ellipsize_path(value, 13.0, W::Med, vw - (text_x - vx)) } else { value.to_owned() };
+    let shown = if value.contains('/') || value.contains('\\') {
+        p.ellipsize_path(value, 13.0, W::Med, vw - (text_x - vx))
+    } else {
+        value.to_owned()
+    };
     let lh = 20;
     let h = p.paragraph_height(vw - (text_x - vx), lh, &shown, 13.0, W::Med, 3);
-    p.paragraph(text_x, y + 12, vw - (text_x - vx), lh, &shown, 13.0, W::Med, color, 3);
+    p.paragraph(
+        text_x,
+        y + 12,
+        vw - (text_x - vx),
+        lh,
+        &shown,
+        13.0,
+        W::Med,
+        color,
+        3,
+    );
     h.max(20) + 24
 }
 
 pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
-    button(p, mx, 26, None, "Bibliothèque", Some(Icon::Back), Btn::Ghost, BG, Some(Action::Go(Page::Library)));
+    button(
+        p,
+        mx,
+        26,
+        None,
+        "Bibliothèque",
+        Some(Icon::Back),
+        Btn::Ghost,
+        BG,
+        Some(Action::Go(Page::Library)),
+    );
 
     let Some(game) = view.game else {
-        empty_state(p, mx, 100, mw, Icon::Info, "Aucun jeu sélectionné", "Retournez à la bibliothèque pour choisir un jeu.", Some(("Retour à la bibliothèque", Action::Go(Page::Library), Btn::Secondary)));
+        empty_state(
+            p,
+            mx,
+            100,
+            mw,
+            Icon::Info,
+            "Aucun jeu sélectionné",
+            "Retournez à la bibliothèque pour choisir un jeu.",
+            Some((
+                "Retour à la bibliothèque",
+                Action::Go(Page::Library),
+                Btn::Secondary,
+            )),
+        );
         return 420;
     };
-    let status = view.status.clone().unwrap_or_else(|| crate::status::classify(false, game.executable.is_some(), None));
+    let status = view
+        .status
+        .clone()
+        .unwrap_or_else(|| crate::status::classify(false, game.executable.is_some(), None));
     let ready = status.is_ready();
 
     // ---- hero geometry
@@ -950,8 +1618,20 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
     let compact = lay.compact();
     // Hide the side poster on very narrow windows so the title and actions
     // retain the full hero width instead of being squeezed into a thin column.
-    let (poster_w, poster_h, pad) = if mw < 420 { (0, 0, 16) } else if compact { (112, 149, 20) } else { (200, 267, 32) };
-    let poster_gap = if poster_w == 0 { 0 } else if compact { 16 } else { 36 };
+    let (poster_w, poster_h, pad) = if mw < 420 {
+        (0, 0, 16)
+    } else if compact {
+        (112, 149, 20)
+    } else {
+        (200, 267, 32)
+    };
+    let poster_gap = if poster_w == 0 {
+        0
+    } else if compact {
+        16
+    } else {
+        36
+    };
     let cx0 = mx + pad + poster_w + poster_gap;
     let cw = mx + mw - pad - cx0;
 
@@ -964,17 +1644,55 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
     }
     let acts = [
         if ready {
-            Act { label: "Lancer", icon: Icon::Play, kind: Btn::Primary, action: Some(Action::LaunchGame(view.index)) }
+            Act {
+                label: "Lancer",
+                icon: Icon::Play,
+                kind: Btn::Primary,
+                action: Some(Action::LaunchGame(view.index)),
+            }
         } else {
-            Act { label: "Lancer indisponible", icon: Icon::Play, kind: Btn::Secondary, action: None }
+            Act {
+                label: "Lancer indisponible",
+                icon: Icon::Play,
+                kind: Btn::Secondary,
+                action: None,
+            }
         },
-        Act { label: "Exécutable", icon: Icon::Edit, kind: Btn::Secondary, action: Some(Action::EditExecutable) },
-        Act { label: "Ouvrir le dossier", icon: Icon::Folder, kind: Btn::Ghost, action: Some(Action::OpenGameFolder(view.index)) },
-        Act { label: "Jaquette", icon: Icon::Image, kind: Btn::Ghost, action: Some(Action::ChangeGameCover) },
-        Act { label: "Par défaut", icon: Icon::Refresh, kind: Btn::Ghost, action: Some(Action::ResetGameCover) },
-        Act { label: "Retirer", icon: Icon::Trash, kind: Btn::Danger, action: Some(Action::RemoveGame(view.index)) },
+        Act {
+            label: "Exécutable",
+            icon: Icon::Edit,
+            kind: Btn::Secondary,
+            action: Some(Action::EditExecutable),
+        },
+        Act {
+            label: "Ouvrir le dossier",
+            icon: Icon::Folder,
+            kind: Btn::Ghost,
+            action: Some(Action::OpenGameFolder(view.index)),
+        },
+        Act {
+            label: "Jaquette",
+            icon: Icon::Image,
+            kind: Btn::Ghost,
+            action: Some(Action::ChangeGameCover),
+        },
+        Act {
+            label: "Par défaut",
+            icon: Icon::Refresh,
+            kind: Btn::Ghost,
+            action: Some(Action::ResetGameCover),
+        },
+        Act {
+            label: "Retirer",
+            icon: Icon::Trash,
+            kind: Btn::Danger,
+            action: Some(Action::RemoveGame(view.index)),
+        },
     ];
-    let widths: Vec<i32> = acts.iter().map(|a| button_width(p, a.label, Some(a.icon))).collect();
+    let widths: Vec<i32> = acts
+        .iter()
+        .map(|a| button_width(p, a.label, Some(a.icon)))
+        .collect();
     let mut placements = Vec::new();
     let (mut bx, mut brow) = (0, 0);
     for w in &widths {
@@ -990,22 +1708,44 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
     // text stack above the buttons
     let title_lines = p.wrap(&game.name, 38.0, W::Disp, cw).len().clamp(1, 2) as i32;
     let metadata = game.catalogue_metadata.as_ref();
-    let subtitle = metadata.map(|m| {
-        [m.developer.as_deref(), m.publisher.as_deref()]
-            .iter()
-            .flatten()
-            .map(|s| s.to_string())
-            .collect::<Vec<_>>()
-            .join(" · ")
-    }).filter(|s| !s.is_empty());
+    let subtitle = metadata
+        .map(|m| {
+            [m.developer.as_deref(), m.publisher.as_deref()]
+                .iter()
+                .flatten()
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>()
+                .join(" · ")
+        })
+        .filter(|s| !s.is_empty());
     let top_h = 28 + 12 + title_lines * 44 + 8 + if subtitle.is_some() { 30 } else { 0 };
     let hero_h = (poster_h + 2 * pad).max(pad + top_h + 20 + rows * (BTN_H + 10) - 10 + pad);
 
     // ---- hero background: blurred artwork, darkened
     let artwork_id = game.catalogue_game_id.as_deref().unwrap_or(&game.id);
     p.blurred_cover_banner(artwork_id, &game.id, &game.name, mx, hero_y, mw, hero_h);
-    p.gradient(mx, hero_y, mw, hero_h, 90.0, &[(0.0, Color::rgba(11, 10, 17, 170)), (1.0, Color::rgba(11, 10, 17, 120))]);
-    p.gradient(mx, hero_y, mw, hero_h, 180.0, &[(0.0, Color::rgba(11, 10, 17, 0)), (1.0, Color::rgba(11, 10, 17, 190))]);
+    p.gradient(
+        mx,
+        hero_y,
+        mw,
+        hero_h,
+        90.0,
+        &[
+            (0.0, Color::rgba(11, 10, 17, 170)),
+            (1.0, Color::rgba(11, 10, 17, 120)),
+        ],
+    );
+    p.gradient(
+        mx,
+        hero_y,
+        mw,
+        hero_h,
+        180.0,
+        &[
+            (0.0, Color::rgba(11, 10, 17, 0)),
+            (1.0, Color::rgba(11, 10, 17, 190)),
+        ],
+    );
     p.round_corners(mx, hero_y, mw, hero_h, 22, BG);
     p.rrect_line(mx, hero_y, mw, hero_h, 22, alpha(Color::WHITE, 24));
 
@@ -1043,7 +1783,17 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
         if act.action.is_none() {
             button_disabled(p, x, y, act.label, Some(act.icon));
         } else {
-            button(p, x, y, Some(widths[i]), act.label, Some(act.icon), act.kind, Color::rgb(0x12, 0x10, 0x1A), act.action);
+            button(
+                p,
+                x,
+                y,
+                Some(widths[i]),
+                act.label,
+                Some(act.icon),
+                act.kind,
+                Color::rgb(0x12, 0x10, 0x1A),
+                act.action,
+            );
         }
     }
 
@@ -1054,7 +1804,15 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
         let narrow_edit = mw < 420;
         let h = if narrow_edit { 220 } else { 168 };
         panel(p, mx, y, mw, h, 18);
-        p.text(mx + 24, y + 18, 24, "Configurer l'exécutable", 16.0, W::Semi, TXT);
+        p.text(
+            mx + 24,
+            y + 18,
+            24,
+            "Configurer l'exécutable",
+            16.0,
+            W::Semi,
+            TXT,
+        );
         p.text_fit(mx + 24, y + 44, 20, "Chemin relatif au dossier du jeu (ex. bin/game.exe), ou chemin absolu situé dans ce dossier.", 12.5, W::Reg, MUT, mw - 48);
         let (fx, fy, fw) = (mx + 24, y + 74, mw - 48);
         p.rrect(fx, fy, fw, BTN_H, 12, PANEL_HI);
@@ -1065,17 +1823,59 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             p.rrect(fx + 14, fy + 11, 2, 18, 1, VIO_HI);
         } else {
             let shown = tail_fit(p, view.executable_draft, 13.5, W::Reg, fw - 40);
-            let tw = p.text(fx + 14, fy, BTN_H, &shown, 13.5, W::Reg, TXT).round() as i32;
+            let tw = p
+                .text(fx + 14, fy, BTN_H, &shown, 13.5, W::Reg, TXT)
+                .round() as i32;
             p.rrect(fx + 15 + tw, fy + 11, 2, 18, 1, VIO_HI);
         }
         let bw = 130;
         if narrow_edit {
             let by = y + 74 + BTN_H + 14;
-            button(p, mx + 24, by, Some(120), "Enregistrer", Some(Icon::Check), Btn::Primary, PANEL, Some(Action::SaveExecutable));
-            button(p, mx + 24, by + BTN_H + 8, Some(110), "Annuler", None, Btn::Ghost, PANEL, Some(Action::CancelExecutableEdit));
+            button(
+                p,
+                mx + 24,
+                by,
+                Some(120),
+                "Enregistrer",
+                Some(Icon::Check),
+                Btn::Primary,
+                PANEL,
+                Some(Action::SaveExecutable),
+            );
+            button(
+                p,
+                mx + 24,
+                by + BTN_H + 8,
+                Some(110),
+                "Annuler",
+                None,
+                Btn::Ghost,
+                PANEL,
+                Some(Action::CancelExecutableEdit),
+            );
         } else {
-            button(p, mx + mw - 24 - bw, y + 74 + BTN_H + 14, Some(bw), "Enregistrer", Some(Icon::Check), Btn::Primary, PANEL, Some(Action::SaveExecutable));
-            button(p, mx + mw - 24 - bw - 10 - 110, y + 74 + BTN_H + 14, Some(110), "Annuler", None, Btn::Ghost, PANEL, Some(Action::CancelExecutableEdit));
+            button(
+                p,
+                mx + mw - 24 - bw,
+                y + 74 + BTN_H + 14,
+                Some(bw),
+                "Enregistrer",
+                Some(Icon::Check),
+                Btn::Primary,
+                PANEL,
+                Some(Action::SaveExecutable),
+            );
+            button(
+                p,
+                mx + mw - 24 - bw - 10 - 110,
+                y + 74 + BTN_H + 14,
+                Some(110),
+                "Annuler",
+                None,
+                Btn::Ghost,
+                PANEL,
+                Some(Action::CancelExecutableEdit),
+            );
         }
         y += h + GAP;
     }
@@ -1097,27 +1897,79 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             None => ("Prêt à lancer".to_owned(), GREEN, Icon::Check),
             Some(reason) => (reason.clone(), AMBER, Icon::Alert),
         };
-        let (dir_text, dir_color, dir_icon) = if status.directory_exists { ("Présent sur le disque", GREEN, Icon::Check) } else { ("Indisponible — disque déconnecté, déplacé ou accès refusé", RED, Icon::Alert) };
+        let (dir_text, dir_color, dir_icon) = if status.directory_exists {
+            ("Présent sur le disque", GREEN, Icon::Check)
+        } else {
+            (
+                "Indisponible — disque déconnecté, déplacé ou accès refusé",
+                RED,
+                Icon::Alert,
+            )
+        };
         // Measure first so the panel fits its rows.
         let start = p.hits.len();
         let mut probe = 62;
         let mut tmp_y = 0;
         let _ = (&mut probe, &mut tmp_y);
         let _ = start;
-        let rows_h = measure_rows(p, inner, &[
-            (game.install_path.as_str(), false),
-            (dir_text, true),
-            (exec_text.as_str(), false),
-            (avail_text.as_str(), true),
-        ]);
+        let rows_h = measure_rows(
+            p,
+            inner,
+            &[
+                (game.install_path.as_str(), false),
+                (dir_text, true),
+                (exec_text.as_str(), false),
+                (avail_text.as_str(), true),
+            ],
+        );
         let h = 58 + rows_h + 8;
         panel(p, lx, ly, main_w, h, 18);
         p.text(lx + 24, ly + 18, 24, "Installation", 16.0, W::Semi, TXT);
         let mut ry = ly + 54;
-        ry += info_row(p, lx + 24, ry, inner, true, "Dossier d'installation", &game.install_path, TXT, Some(Icon::Folder));
-        ry += info_row(p, lx + 24, ry, inner, false, "État du dossier", dir_text, dir_color, Some(dir_icon));
-        ry += info_row(p, lx + 24, ry, inner, false, "Exécutable configuré", &exec_text, exec_color, None);
-        info_row(p, lx + 24, ry, inner, false, "Disponibilité", &avail_text, avail_color, Some(avail_icon));
+        ry += info_row(
+            p,
+            lx + 24,
+            ry,
+            inner,
+            true,
+            "Dossier d'installation",
+            &game.install_path,
+            TXT,
+            Some(Icon::Folder),
+        );
+        ry += info_row(
+            p,
+            lx + 24,
+            ry,
+            inner,
+            false,
+            "État du dossier",
+            dir_text,
+            dir_color,
+            Some(dir_icon),
+        );
+        ry += info_row(
+            p,
+            lx + 24,
+            ry,
+            inner,
+            false,
+            "Exécutable configuré",
+            &exec_text,
+            exec_color,
+            None,
+        );
+        info_row(
+            p,
+            lx + 24,
+            ry,
+            inner,
+            false,
+            "Disponibilité",
+            &avail_text,
+            avail_color,
+            Some(avail_icon),
+        );
         ly += h + GAP;
     }
 
@@ -1140,15 +1992,27 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             .zip(&secondary_statuses)
             .map(|(path, install_status)| {
                 measure_rows(p, inner, &[(path.as_str(), false)])
-                    + measure_rows(p, inner, &[(install_status.kind.label(), true)]) + BTN_H + 8
+                    + measure_rows(p, inner, &[(install_status.kind.label(), true)])
+                    + BTN_H
+                    + 8
             })
             .sum::<i32>();
         let h = 58 + rows_h + 8;
         panel(p, lx, ly, main_w, h, 18);
-        p.text(lx + 24, ly + 18, 24, "Autres installations détectées", 16.0, W::Semi, TXT);
+        p.text(
+            lx + 24,
+            ly + 18,
+            24,
+            "Autres installations détectées",
+            16.0,
+            W::Semi,
+            TXT,
+        );
         let mut row_y = ly + 54;
-        for (index, (path, install_status)) in
-            secondary_locations.iter().zip(&secondary_statuses).enumerate()
+        for (index, (path, install_status)) in secondary_locations
+            .iter()
+            .zip(&secondary_statuses)
+            .enumerate()
         {
             row_y += info_row(
                 p,
@@ -1177,9 +2041,22 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 color,
                 Some(icon),
             );
-            if let Some(location_index) = game.install_locations.iter().position(|known| crate::status::same_install_path(known, path)) {
-                button(p, lx + 24, row_y + 8, Some(116), "Retirer", Some(Icon::Trash),
-                    Btn::Danger, PANEL, Some(Action::RemoveSecondaryInstallLocation(location_index)));
+            if let Some(location_index) = game
+                .install_locations
+                .iter()
+                .position(|known| crate::status::same_install_path(known, path))
+            {
+                button(
+                    p,
+                    lx + 24,
+                    row_y + 8,
+                    Some(116),
+                    "Retirer",
+                    Some(Icon::Trash),
+                    Btn::Danger,
+                    PANEL,
+                    Some(Action::RemoveSecondaryInstallLocation(location_index)),
+                );
                 row_y += BTN_H + 8;
             }
         }
@@ -1208,7 +2085,15 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
         let row_h = if narrow_locations { 112 } else { 82 };
         let h = 58 + install_locations.len() as i32 * row_h + 8;
         panel(p, lx, ly, main_w, h, 18);
-        p.text(lx + 24, ly + 18, 24, "Choisir l'installation à lancer", 16.0, W::Semi, TXT);
+        p.text(
+            lx + 24,
+            ly + 18,
+            24,
+            "Choisir l'installation à lancer",
+            16.0,
+            W::Semi,
+            TXT,
+        );
         for (index, path) in install_locations.iter().enumerate() {
             let row_y = ly + 54 + index as i32 * row_h;
             p.text_fit(lx + 24, row_y, 24, path, 12.5, W::Med, SOFT, main_w - 48);
@@ -1218,11 +2103,27 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 lx + 24,
                 row_y + 30,
                 Some(112),
-                if selected { "Sélectionnée" } else { "Utiliser" },
-                if selected { Some(Icon::Check) } else { Some(Icon::Folder) },
-                if selected { Btn::Primary } else { Btn::Secondary },
+                if selected {
+                    "Sélectionnée"
+                } else {
+                    "Utiliser"
+                },
+                if selected {
+                    Some(Icon::Check)
+                } else {
+                    Some(Icon::Folder)
+                },
+                if selected {
+                    Btn::Primary
+                } else {
+                    Btn::Secondary
+                },
                 PANEL,
-                if selected { None } else { Some(Action::SelectInstallLocation(index)) },
+                if selected {
+                    None
+                } else {
+                    Some(Action::SelectInstallLocation(index))
+                },
             );
             if index > 0 {
                 if std::path::Path::new(path).is_dir() {
@@ -1254,8 +2155,12 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
     // about
     {
         let inner = main_w - 48;
-        let genres: Vec<&str> = metadata.map(|m| m.genres.iter().map(String::as_str).collect()).unwrap_or_default();
-        let description = metadata.and_then(|m| m.description.as_deref()).filter(|d| !d.trim().is_empty());
+        let genres: Vec<&str> = metadata
+            .map(|m| m.genres.iter().map(String::as_str).collect())
+            .unwrap_or_default();
+        let description = metadata
+            .and_then(|m| m.description.as_deref())
+            .filter(|d| !d.trim().is_empty());
         let mut h = 58;
         if metadata.is_some() {
             h += 3 * 44 - 8;
@@ -1273,9 +2178,42 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
         p.text(lx + 24, ly + 18, 24, "À propos", 16.0, W::Semi, TXT);
         let mut ay = ly + 54;
         if let Some(m) = metadata {
-            ay += info_row(p, lx + 24, ay, inner, true, "Développeur", m.developer.as_deref().unwrap_or("Non renseigné"), if m.developer.is_some() { TXT } else { FAINT }, None).max(44);
-            ay += info_row(p, lx + 24, ay, inner, false, "Éditeur", m.publisher.as_deref().unwrap_or("Non renseigné"), if m.publisher.is_some() { TXT } else { FAINT }, None).max(44);
-            ay += info_row(p, lx + 24, ay, inner, false, "Date de sortie", m.release_date.as_deref().unwrap_or("Non renseignée"), if m.release_date.is_some() { TXT } else { FAINT }, None).max(44);
+            ay += info_row(
+                p,
+                lx + 24,
+                ay,
+                inner,
+                true,
+                "Développeur",
+                m.developer.as_deref().unwrap_or("Non renseigné"),
+                if m.developer.is_some() { TXT } else { FAINT },
+                None,
+            )
+            .max(44);
+            ay += info_row(
+                p,
+                lx + 24,
+                ay,
+                inner,
+                false,
+                "Éditeur",
+                m.publisher.as_deref().unwrap_or("Non renseigné"),
+                if m.publisher.is_some() { TXT } else { FAINT },
+                None,
+            )
+            .max(44);
+            ay += info_row(
+                p,
+                lx + 24,
+                ay,
+                inner,
+                false,
+                "Date de sortie",
+                m.release_date.as_deref().unwrap_or("Non renseignée"),
+                if m.release_date.is_some() { TXT } else { FAINT },
+                None,
+            )
+            .max(44);
             if !genres.is_empty() {
                 ay += 10;
                 let mut gx = lx + 24;
@@ -1297,7 +2235,16 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             }
         } else {
             p.icon(Icon::Info, lx + 24, ay + 6, 18, FAINT, PANEL);
-            p.text_fit(lx + 52, ay, 30, "Aucune métadonnée catalogue n'est encore associée à ce jeu.", 13.0, W::Reg, MUT, inner - 28);
+            p.text_fit(
+                lx + 52,
+                ay,
+                30,
+                "Aucune métadonnée catalogue n'est encore associée à ce jeu.",
+                13.0,
+                W::Reg,
+                MUT,
+                inner - 28,
+            );
         }
         ly += h + GAP;
     }
@@ -1307,14 +2254,41 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
     {
         let inner = tech_w - 48;
         let rows: [(&str, String); 3] = [
-            ("Game ID Amethys", game.catalogue_game_id.clone().unwrap_or_else(|| "Non attribué".to_owned())),
+            (
+                "Game ID Amethys",
+                game.catalogue_game_id
+                    .clone()
+                    .unwrap_or_else(|| "Non attribué".to_owned()),
+            ),
             ("ID d'installation locale", game.id.clone()),
-            ("Identifiant de plateforme", game.platform_id.clone().unwrap_or_else(|| "Non fourni".to_owned())),
+            (
+                "Identifiant de plateforme",
+                game.platform_id
+                    .clone()
+                    .unwrap_or_else(|| "Non fourni".to_owned()),
+            ),
         ];
         let h = 80 + rows.len() as i32 * 54 + 10;
         panel(p, rx, ry, tech_w, h, 18);
-        p.text(rx + 24, ry + 18, 24, "Détails techniques", 16.0, W::Semi, TXT);
-        p.text_fit(rx + 24, ry + 42, 18, "Pour le diagnostic et le support", 12.0, W::Reg, FAINT, inner);
+        p.text(
+            rx + 24,
+            ry + 18,
+            24,
+            "Détails techniques",
+            16.0,
+            W::Semi,
+            TXT,
+        );
+        p.text_fit(
+            rx + 24,
+            ry + 42,
+            18,
+            "Pour le diagnostic et le support",
+            12.0,
+            W::Reg,
+            FAINT,
+            inner,
+        );
         let mut ty = ry + 76;
         for (i, (label, value)) in rows.iter().enumerate() {
             if i > 0 {
@@ -1332,19 +2306,39 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
 /// Height of the rows `info_row` would draw, without drawing them.
 fn measure_rows(p: &mut Painter, inner: i32, rows: &[(&str, bool)]) -> i32 {
     if inner < 280 {
-        return rows.iter().map(|(value, has_icon)| {
-            let width = inner - if *has_icon { 24 } else { 0 };
-            let shown = if value.contains('/') || value.contains('\\') { p.ellipsize_path(value, 12.5, W::Med, width) } else { (*value).to_owned() };
-            p.paragraph_height(width, 18, &shown, 12.5, W::Med, 3).max(18) + 48
-        }).sum();
+        return rows
+            .iter()
+            .map(|(value, has_icon)| {
+                let width = inner - if *has_icon { 24 } else { 0 };
+                let shown = if value.contains('/') || value.contains('\\') {
+                    p.ellipsize_path(value, 12.5, W::Med, width)
+                } else {
+                    (*value).to_owned()
+                };
+                p.paragraph_height(width, 18, &shown, 12.5, W::Med, 3)
+                    .max(18)
+                    + 48
+            })
+            .sum();
     }
     let label_w = 150.min(inner / 3);
     let vw = inner - label_w - 12;
     rows.iter()
         .map(|(value, has_icon)| {
-            let width = vw - if *has_icon || value.contains('/') || value.contains('\\') { 24 } else { 0 };
-            let shown = if value.contains('/') || value.contains('\\') { p.ellipsize_path(value, 13.0, W::Med, width) } else { (*value).to_owned() };
-            p.paragraph_height(width, 20, &shown, 13.0, W::Med, 3).max(20) + 24
+            let width = vw
+                - if *has_icon || value.contains('/') || value.contains('\\') {
+                    24
+                } else {
+                    0
+                };
+            let shown = if value.contains('/') || value.contains('\\') {
+                p.ellipsize_path(value, 13.0, W::Med, width)
+            } else {
+                (*value).to_owned()
+            };
+            p.paragraph_height(width, 20, &shown, 13.0, W::Med, 3)
+                .max(20)
+                + 24
         })
         .sum()
 }
@@ -1444,7 +2438,14 @@ pub fn redraw_store_search(p: &mut Painter, lay: &Layout, query: &str, focused: 
     } else {
         p.rrect_line(x, y, search_w, BTN_H, 12, alpha(Color::WHITE, 24));
     }
-    p.icon(Icon::Search, x + 14, y + 12, 16, if focused { VIO_HI } else { MUT }, PANEL_HI);
+    p.icon(
+        Icon::Search,
+        x + 14,
+        y + 12,
+        16,
+        if focused { VIO_HI } else { MUT },
+        PANEL_HI,
+    );
     if query.is_empty() {
         p.text(x + 42, y, BTN_H, "Rechercher un jeu…", 13.5, W::Reg, FAINT);
         if focused {
@@ -1459,9 +2460,27 @@ pub fn redraw_store_search(p: &mut Painter, lay: &Layout, query: &str, focused: 
         }
         p.icon(Icon::Close, x + search_w - 30, y + 12, 16, MUT, PANEL_HI);
     }
-    p.hit_with(x, y, search_w, BTN_H, 12, Action::FocusStoreSearch, false, Hover::Glow);
+    p.hit_with(
+        x,
+        y,
+        search_w,
+        BTN_H,
+        12,
+        Action::FocusStoreSearch,
+        false,
+        Hover::Glow,
+    );
     if !query.is_empty() {
-        p.hit_with(x + search_w - 36, y + 6, 28, 28, 14, Action::ClearStoreSearch, false, Hover::Glow);
+        p.hit_with(
+            x + search_w - 36,
+            y + 6,
+            28,
+            28,
+            14,
+            Action::ClearStoreSearch,
+            false,
+            Hover::Glow,
+        );
     }
 }
 
@@ -1469,8 +2488,7 @@ fn promotion_discount_percent(current: u64, regular: u64) -> u64 {
     if regular == 0 {
         return 0;
     }
-    let discount = (u128::from(regular.saturating_sub(current)) * 100
-        + u128::from(regular) / 2)
+    let discount = (u128::from(regular.saturating_sub(current)) * 100 + u128::from(regular) / 2)
         / u128::from(regular);
     discount.min(100) as u64
 }
@@ -1486,7 +2504,8 @@ fn promotion_discount_label(current: u64, regular: u64) -> String {
 
 fn format_promotion_price(minor: u64, currency: &str) -> String {
     let decimals = match currency {
-        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX" | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
+        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX"
+        | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
         "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
         "CLF" | "UYW" => 4,
         _ => 2,
@@ -1497,7 +2516,10 @@ fn format_promotion_price(minor: u64, currency: &str) -> String {
         format!("{whole} {currency}")
     } else {
         let fraction = minor % divisor;
-        format!("{whole},{fraction:0width$} {currency}", width = decimals as usize)
+        format!(
+            "{whole},{fraction:0width$} {currency}",
+            width = decimals as usize
+        )
     }
 }
 
@@ -1509,7 +2531,16 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
     } else {
         "Prix issus de pages officielles, avec date de vérification et durée connue"
     };
-    p.text_fit(mx, y + 28, 20, promotion_source_status, 12.0, W::Reg, MUT, mw);
+    p.text_fit(
+        mx,
+        y + 28,
+        20,
+        promotion_source_status,
+        12.0,
+        W::Reg,
+        MUT,
+        mw,
+    );
     if view.loading {
         button_disabled(p, mx + mw - 136, y - 2, "Actualiser", Some(Icon::Refresh));
     } else {
@@ -1529,13 +2560,37 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
 
     if view.loading {
         panel(p, mx, y, mw, 104, 16);
-        p.text(mx + 20, y + 18, 24, "Recherche des promotions…", 16.0, W::Semi, TXT);
-        p.text(mx + 20, y + 52, 18, "Lecture du catalogue local vérifié", 12.0, W::Reg, MUT);
+        p.text(
+            mx + 20,
+            y + 18,
+            24,
+            "Recherche des promotions…",
+            16.0,
+            W::Semi,
+            TXT,
+        );
+        p.text(
+            mx + 20,
+            y + 52,
+            18,
+            "Lecture du catalogue local vérifié",
+            12.0,
+            W::Reg,
+            MUT,
+        );
         return y + 124;
     }
     if let Some(error) = view.error {
         panel(p, mx, y, mw, 150, 16);
-        p.text(mx + 20, y + 14, 22, "Promotions indisponibles", 16.0, W::Semi, AMBER);
+        p.text(
+            mx + 20,
+            y + 14,
+            22,
+            "Promotions indisponibles",
+            16.0,
+            W::Semi,
+            AMBER,
+        );
         p.paragraph(mx + 20, y + 44, mw - 40, 19, error, 12.0, W::Reg, MUT, 3);
         button(
             p,
@@ -1552,7 +2607,15 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
     }
     if view.results.is_empty() {
         panel(p, mx, y, mw, 132, 18);
-        p.text(mx + 20, y + 18, 24, "Aucune promotion vérifiée actuellement", 17.0, W::Semi, TXT);
+        p.text(
+            mx + 20,
+            y + 18,
+            24,
+            "Aucune promotion vérifiée actuellement",
+            17.0,
+            W::Semi,
+            TXT,
+        );
         p.paragraph(
             mx + 20,
             y + 54,
@@ -1594,14 +2657,18 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
                 promotion.current_price_minor,
                 promotion.regular_price_minor,
             );
-            chip(
-                p,
-                x + 12,
-                cy + 12,
-                &discount,
-                (card_w - 24).min(88),
+            chip(p, x + 12, cy + 12, &discount, (card_w - 24).min(88));
+            p.paragraph(
+                x + 14,
+                cy + art_h + 9,
+                card_w - 28,
+                21,
+                &game.name,
+                14.0,
+                W::Semi,
+                TXT,
+                2,
             );
-            p.paragraph(x + 14, cy + art_h + 9, card_w - 28, 21, &game.name, 14.0, W::Semi, TXT, 2);
             p.text_fit(
                 x + 14,
                 cy + art_h + 54,
@@ -1609,19 +2676,54 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
                 &format!(
                     "{} · vérifié {} · fin {}",
                     promotion.store,
-                    promotion.checked_at.get(..10).unwrap_or(&promotion.checked_at),
-                    promotion.valid_until.get(..10).unwrap_or(&promotion.valid_until)
+                    promotion
+                        .checked_at
+                        .get(..10)
+                        .unwrap_or(&promotion.checked_at),
+                    promotion
+                        .valid_until
+                        .get(..10)
+                        .unwrap_or(&promotion.valid_until)
                 ),
                 11.0,
                 W::Med,
                 MUT,
                 card_w - 28,
             );
-            let current = format_promotion_price(promotion.current_price_minor, &promotion.currency);
-            let regular = format_promotion_price(promotion.regular_price_minor, &promotion.currency);
-            p.text_fit(x + 14, cy + art_h + 82, 20, &current, 15.0, W::Semi, TXT, card_w - 28);
-            p.text_fit(x + 14, cy + art_h + 103, 16, &format!("Au lieu de {regular}"), 10.5, W::Reg, MUT, card_w - 28);
-            p.hit_with(x, cy, card_w, card_h, 14, Action::SelectCatalogGame(game.amethys_id), false, Hover::Card);
+            let current =
+                format_promotion_price(promotion.current_price_minor, &promotion.currency);
+            let regular =
+                format_promotion_price(promotion.regular_price_minor, &promotion.currency);
+            p.text_fit(
+                x + 14,
+                cy + art_h + 82,
+                20,
+                &current,
+                15.0,
+                W::Semi,
+                TXT,
+                card_w - 28,
+            );
+            p.text_fit(
+                x + 14,
+                cy + art_h + 103,
+                16,
+                &format!("Au lieu de {regular}"),
+                10.5,
+                W::Reg,
+                MUT,
+                card_w - 28,
+            );
+            p.hit_with(
+                x,
+                cy,
+                card_w,
+                card_h,
+                14,
+                Action::SelectCatalogGame(game.amethys_id),
+                false,
+                Hover::Card,
+            );
             // The explicit CTA opens the source-verified offer directly; the
             // rest of the card still opens Amethys' product detail page.
             let offer_button_width = 116.min(card_w - 28);
@@ -1740,7 +2842,11 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     if view.query.trim().is_empty() {
         if let Some(featured) = view.results.first() {
             let hero_h = if view.recommended {
-                if lay.compact() { 238 } else { 250 }
+                if lay.compact() {
+                    238
+                } else {
+                    250
+                }
             } else if lay.compact() {
                 204
             } else {
@@ -1750,7 +2856,15 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             let art_w = if lay.compact() { 116 } else { 164 };
             let art_x = mx + 14;
             let art_y = y + 14;
-            p.cover_or_placeholder(&featured.amethys_id.to_string(), "", &featured.name, art_x, art_y, art_w, hero_h - 28);
+            p.cover_or_placeholder(
+                &featured.amethys_id.to_string(),
+                "",
+                &featured.name,
+                art_x,
+                art_y,
+                art_w,
+                hero_h - 28,
+            );
             p.scrim(art_x, art_y, art_w, hero_h - 28, 0.35, 170);
             let tx = art_x + art_w + 20;
             let tw = mw - art_w - 58;
@@ -1758,7 +2872,11 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 p,
                 tx,
                 y + 22,
-                if view.recommended { "RECOMMANDÉ" } else { "À EXPLORER" },
+                if view.recommended {
+                    "RECOMMANDÉ"
+                } else {
+                    "À EXPLORER"
+                },
                 tw.min(140),
             );
             p.paragraph(tx, y + 58, tw, 28, &featured.name, 23.0, W::Disp, TXT, 2);
@@ -1781,16 +2899,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 // Core places only the genres that actually contributed to this
                 // recommendation's score in this response field.
                 let genres = format!("Correspondances : {}", featured.genres.join(" · "));
-                p.text_fit(
-                    tx,
-                    y + 148,
-                    17,
-                    &genres,
-                    11.0,
-                    W::Med,
-                    VIO_HI,
-                    tw,
-                );
+                p.text_fit(tx, y + 148, 17, &genres, 11.0, W::Med, VIO_HI, tw);
             }
             let (cta_label, cta_icon) = if lay.compact() {
                 ("Découvrir", None)
@@ -1798,8 +2907,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 ("Découvrir le jeu", Some(Icon::Search))
             };
             let cta_width = button_width(p, cta_label, cta_icon);
-            let cta_x = (tx + (tw - cta_width) / 2)
-                .clamp(mx + 12, mx + mw - 12 - cta_width);
+            let cta_x = (tx + (tw - cta_width) / 2).clamp(mx + 12, mx + mw - 12 - cta_width);
             button(
                 p,
                 cta_x,
@@ -1811,7 +2919,16 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 PANEL,
                 Some(Action::SelectCatalogGame(featured.amethys_id)),
             );
-            p.hit_with(mx, y, mw, hero_h, 20, Action::SelectCatalogGame(featured.amethys_id), false, Hover::Card);
+            p.hit_with(
+                mx,
+                y,
+                mw,
+                hero_h,
+                20,
+                Action::SelectCatalogGame(featured.amethys_id),
+                false,
+                Hover::Card,
+            );
             y += hero_h + 28;
         }
         let heading = if view.recommended && view.results.is_empty() {
@@ -1851,13 +2968,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             y += 108;
         } else {
             if view.loading {
-                button_disabled(
-                    p,
-                    mx + mw - 140,
-                    y + 4,
-                    "Actualiser",
-                    Some(Icon::Refresh),
-                );
+                button_disabled(p, mx + mw - 140, y + 4, "Actualiser", Some(Icon::Refresh));
             } else {
                 button(
                     p,
@@ -1875,7 +2986,15 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         }
     } else {
         p.text(mx, y, 28, "Résultats de recherche", 21.0, W::Semi, TXT);
-        p.text(mx, y + 30, 20, &plural(view.results.len(), "jeu affiché", "jeux affichés"), 12.5, W::Reg, MUT);
+        p.text(
+            mx,
+            y + 30,
+            20,
+            &plural(view.results.len(), "jeu affiché", "jeux affichés"),
+            12.5,
+            W::Reg,
+            MUT,
+        );
         y += 62;
     }
 
@@ -1909,7 +3028,11 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         view.genre_filter == 0,
         Action::SetStoreGenre(0),
     );
-    let sort_label = if view.sort_by_name { "A–Z" } else { "Pertinence" };
+    let sort_label = if view.sort_by_name {
+        "A–Z"
+    } else {
+        "Pertinence"
+    };
     let sort_width = button_width(p, sort_label, None);
     let has_active_filters = view.genre_filter != 0 || view.sort_by_name;
     let clear_width = if has_active_filters {
@@ -1918,7 +3041,14 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         0
     };
     let controls_y = genre_y + 42;
-    let required_width = all_width + sort_width + if has_active_filters { clear_width + 8 } else { 0 } + 8;
+    let required_width = all_width
+        + sort_width
+        + if has_active_filters {
+            clear_width + 8
+        } else {
+            0
+        }
+        + 8;
     let sort_y = if mw < required_width {
         controls_y + 42
     } else {
@@ -1953,18 +3083,16 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     if let Some(error) = view.error {
         let error_h = 150;
         panel(p, mx, y, mw, error_h, 16);
-        p.text(mx + 20, y + 14, 22, "Catalogue indisponible", 16.0, W::Semi, AMBER);
-        p.paragraph(
+        p.text(
             mx + 20,
-            y + 44,
-            mw - 40,
-            19,
-            error,
-            12.5,
-            W::Reg,
-            SOFT,
-            3,
+            y + 14,
+            22,
+            "Catalogue indisponible",
+            16.0,
+            W::Semi,
+            AMBER,
         );
+        p.paragraph(mx + 20, y + 44, mw - 40, 19, error, 12.5, W::Reg, SOFT, 3);
         button(
             p,
             mx + mw - 144,
@@ -1984,7 +3112,17 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         let (empty_title, empty_description) =
             store_empty_state_labels(view.query, view.recommended, view.genre_filter);
         p.text(mx + 20, y + 18, 26, empty_title, 17.0, W::Semi, TXT);
-        p.paragraph(mx + 20, y + 52, mw - 40, 20, empty_description, 12.5, W::Reg, MUT, 3);
+        p.paragraph(
+            mx + 20,
+            y + 52,
+            mw - 40,
+            20,
+            empty_description,
+            12.5,
+            W::Reg,
+            MUT,
+            3,
+        );
         y += 132;
     }
 
@@ -1999,19 +3137,39 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     let card_h = art_h + if view.recommended { 116 } else { 96 };
     let mut displayed = 0usize;
     for (index, game) in view.results.iter().enumerate() {
-        if view.query.trim().is_empty() && index == 0 { continue; }
+        if view.query.trim().is_empty() && index == 0 {
+            continue;
+        }
         let col = displayed as i32 % cols;
         let row = displayed as i32 / cols;
         let x = mx + col * (card_w + gap);
         let cy = y + row * (card_h + gap);
         panel(p, x, cy, card_w, card_h, 14);
-        p.cover_or_placeholder(&game.amethys_id.to_string(), "", &game.name, x + 1, cy + 1, card_w - 2, art_h);
+        p.cover_or_placeholder(
+            &game.amethys_id.to_string(),
+            "",
+            &game.name,
+            x + 1,
+            cy + 1,
+            card_w - 2,
+            art_h,
+        );
         p.scrim(x + 1, cy + 1, card_w - 2, art_h, 0.42, 175);
         // Match the card's rounded frame and reveal its real panel surface at
         // the image corners rather than leaving square artwork underneath.
         p.round_corners(x + 1, cy + 1, card_w - 2, art_h, 14, PANEL);
         chip(p, x + 12, cy + 12, "PC", card_w - 24);
-        p.paragraph(x + 14, cy + art_h + 10, card_w - 28, 21, &game.name, 14.0, W::Semi, TXT, 2);
+        p.paragraph(
+            x + 14,
+            cy + art_h + 10,
+            card_w - 28,
+            21,
+            &game.name,
+            14.0,
+            W::Semi,
+            TXT,
+            2,
+        );
         if view.recommended && !game.genres.is_empty() {
             let reasons = format!("Correspondances : {}", game.genres.join(" · "));
             p.text_fit(
@@ -2025,11 +3183,37 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 card_w - 28,
             );
         }
-        p.text(x + 14, cy + card_h - 29, 11, "Consulter la fiche produit", 11.5, W::Med, VIO_HI);
-        p.icon(Icon::Info, x + card_w - 30, cy + card_h - 28, 14, VIO_HI, PANEL);
-        p.hit_with(x, cy, card_w, card_h, 14, Action::SelectCatalogGame(game.amethys_id), false, Hover::Card);
+        p.text(
+            x + 14,
+            cy + card_h - 29,
+            11,
+            "Consulter la fiche produit",
+            11.5,
+            W::Med,
+            VIO_HI,
+        );
+        p.icon(
+            Icon::Info,
+            x + card_w - 30,
+            cy + card_h - 28,
+            14,
+            VIO_HI,
+            PANEL,
+        );
+        p.hit_with(
+            x,
+            cy,
+            card_w,
+            card_h,
+            14,
+            Action::SelectCatalogGame(game.amethys_id),
+            false,
+            Hover::Card,
+        );
         displayed += 1;
-        if displayed >= view.result_limit { break; }
+        if displayed >= view.result_limit {
+            break;
+        }
     }
     let rows = (displayed as i32 + cols - 1) / cols;
     y += rows * (card_h + gap) + 24;
@@ -2080,19 +3264,69 @@ fn product_store_cta_label(has_store_records: bool, has_valid_url: bool) -> &'st
     }
 }
 
-pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGameDetail>, loading: bool, error: Option<&str>) -> i32 {
+pub fn store_product(
+    p: &mut Painter,
+    lay: &Layout,
+    detail: Option<&IpcCatalogGameDetail>,
+    loading: bool,
+    error: Option<&str>,
+) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
-    button(p, mx, 24, None, "Retour à la boutique", Some(Icon::Library), Btn::Secondary, PANEL, Some(Action::BackToStore));
+    button(
+        p,
+        mx,
+        24,
+        None,
+        "Retour à la boutique",
+        Some(Icon::Library),
+        Btn::Secondary,
+        PANEL,
+        Some(Action::BackToStore),
+    );
     let Some(detail) = detail else {
         let y = 88;
         panel(p, mx, y, mw, 150, 18);
         if loading {
-            p.text(mx + 22, y + 22, 26, "Chargement de la fiche produit…", 19.0, W::Semi, TXT);
-            p.text(mx + 22, y + 62, 20, "Récupération des informations du catalogue.", 13.0, W::Reg, MUT);
+            p.text(
+                mx + 22,
+                y + 22,
+                26,
+                "Chargement de la fiche produit…",
+                19.0,
+                W::Semi,
+                TXT,
+            );
+            p.text(
+                mx + 22,
+                y + 62,
+                20,
+                "Récupération des informations du catalogue.",
+                13.0,
+                W::Reg,
+                MUT,
+            );
         } else {
-            p.text(mx + 22, y + 22, 26, "Fiche produit indisponible", 19.0, W::Semi, TXT);
-            p.paragraph(mx + 22, y + 62, mw - 44, 20, error.unwrap_or("Impossible de récupérer les informations de ce jeu."), 13.0, W::Reg, MUT, 3);
+            p.text(
+                mx + 22,
+                y + 22,
+                26,
+                "Fiche produit indisponible",
+                19.0,
+                W::Semi,
+                TXT,
+            );
+            p.paragraph(
+                mx + 22,
+                y + 62,
+                mw - 44,
+                20,
+                error.unwrap_or("Impossible de récupérer les informations de ce jeu."),
+                13.0,
+                W::Reg,
+                MUT,
+                3,
+            );
         }
         return y + 180;
     };
@@ -2101,39 +3335,120 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
     let hero_y = 88;
     let hero_h = if compact { 490 } else { 340 };
     panel(p, mx, hero_y, mw, hero_h, 20);
-    let cover_w = if compact { mw - 32 } else { (mw * 34 / 100).clamp(190, 280) };
+    let cover_w = if compact {
+        mw - 32
+    } else {
+        (mw * 34 / 100).clamp(190, 280)
+    };
     let cover_h = if compact { 190 } else { hero_h - 28 };
     let cover_x = mx + 14;
     let cover_y = hero_y + 14;
-    p.cover_or_placeholder(&detail.amethys_id.to_string(), "", &detail.name, cover_x, cover_y, cover_w, cover_h);
+    p.cover_or_placeholder(
+        &detail.amethys_id.to_string(),
+        "",
+        &detail.name,
+        cover_x,
+        cover_y,
+        cover_w,
+        cover_h,
+    );
     p.scrim(cover_x, cover_y, cover_w, cover_h, 0.30, 170);
 
-    let info_x = if compact { mx + 20 } else { cover_x + cover_w + 24 };
-    let info_y = if compact { cover_y + cover_h + 18 } else { hero_y + 26 };
+    let info_x = if compact {
+        mx + 20
+    } else {
+        cover_x + cover_w + 24
+    };
+    let info_y = if compact {
+        cover_y + cover_h + 18
+    } else {
+        hero_y + 26
+    };
     let info_w = if compact { mw - 40 } else { mw - cover_w - 58 };
     chip(p, info_x, info_y, "FICHE PRODUIT", info_w.min(160));
-    p.paragraph(info_x, info_y + 34, info_w, 30, &detail.name, 25.0, W::Disp, TXT, 2);
-    let release = detail.release_date.as_deref().unwrap_or("Date de sortie non renseignée");
+    p.paragraph(
+        info_x,
+        info_y + 34,
+        info_w,
+        30,
+        &detail.name,
+        25.0,
+        W::Disp,
+        TXT,
+        2,
+    );
+    let release = detail
+        .release_date
+        .as_deref()
+        .unwrap_or("Date de sortie non renseignée");
     p.text_fit(info_x, info_y + 96, 22, release, 13.0, W::Med, MUT, info_w);
     if !detail.genres.is_empty() {
-        let genres = detail.genres.iter().take(4).cloned().collect::<Vec<_>>().join(" · ");
-        p.text_fit(info_x, info_y + 126, 22, &genres, 12.5, W::Med, VIO_HI, info_w);
+        let genres = detail
+            .genres
+            .iter()
+            .take(4)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" · ");
+        p.text_fit(
+            info_x,
+            info_y + 126,
+            22,
+            &genres,
+            12.5,
+            W::Med,
+            VIO_HI,
+            info_w,
+        );
     }
-    let first_store_action = detail.stores.iter().position(|store| store.url.is_some()).map(Action::OpenCatalogStore);
-    let store_label = product_store_cta_label(!detail.stores.is_empty(), first_store_action.is_some());
-    let store_button_y = if compact { hero_y + hero_h - 54 } else { hero_y + hero_h - 58 };
+    let first_store_action = detail
+        .stores
+        .iter()
+        .position(|store| store.url.is_some())
+        .map(Action::OpenCatalogStore);
+    let store_label =
+        product_store_cta_label(!detail.stores.is_empty(), first_store_action.is_some());
+    let store_button_y = if compact {
+        hero_y + hero_h - 54
+    } else {
+        hero_y + hero_h - 58
+    };
     if let Some(action) = first_store_action {
-        button(p, info_x, store_button_y, None, store_label, Some(Icon::Folder), Btn::Primary, PANEL, Some(action));
+        button(
+            p,
+            info_x,
+            store_button_y,
+            None,
+            store_label,
+            Some(Icon::Folder),
+            Btn::Primary,
+            PANEL,
+            Some(action),
+        );
     } else {
         button_disabled(p, info_x, store_button_y, store_label, Some(Icon::Folder));
     }
 
     let mut y = hero_y + hero_h + 24;
-    if let Some(summary) = detail.summary.as_deref().filter(|summary| !summary.trim().is_empty()) {
+    if let Some(summary) = detail
+        .summary
+        .as_deref()
+        .filter(|summary| !summary.trim().is_empty())
+    {
         let desc_h = (p.paragraph_height(mw - 48, 22, summary, 13.5, W::Reg, 16) + 74).max(130);
         panel(p, mx, y, mw, desc_h, 18);
         p.text(mx + 24, y + 18, 24, "À propos du jeu", 17.0, W::Semi, TXT);
-        p.paragraph(mx + 24, y + 54, mw - 48, 22, summary, 13.5, W::Reg, SOFT, 16);
+        p.paragraph(
+            mx + 24,
+            y + 54,
+            mw - 48,
+            22,
+            summary,
+            13.5,
+            W::Reg,
+            SOFT,
+            16,
+        );
         y += desc_h + 18;
     }
     if !detail.promotions.is_empty() {
@@ -2142,7 +3457,15 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
         let promotion_rows = detail.promotions.len().min(64);
         let promotion_h = 72 + promotion_rows as i32 * 58;
         panel(p, mx, y, mw, promotion_h, 18);
-        p.text(mx + 24, y + 16, 24, "Promotions vérifiées", 17.0, W::Semi, TXT);
+        p.text(
+            mx + 24,
+            y + 16,
+            24,
+            "Promotions vérifiées",
+            17.0,
+            W::Semi,
+            TXT,
+        );
         for (index, promotion) in detail.promotions.iter().take(promotion_rows).enumerate() {
             let py = y + 54 + index as i32 * 58;
             if index > 0 {
@@ -2152,17 +3475,33 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
                 promotion.current_price_minor,
                 promotion.regular_price_minor,
             );
-            let current = format_promotion_price(promotion.current_price_minor, &promotion.currency);
-            let regular = format_promotion_price(promotion.regular_price_minor, &promotion.currency);
-            p.text(mx + 24, py, 20, &format!("{} · {discount}", promotion.store), 12.5, W::Semi, GREEN);
+            let current =
+                format_promotion_price(promotion.current_price_minor, &promotion.currency);
+            let regular =
+                format_promotion_price(promotion.regular_price_minor, &promotion.currency);
+            p.text(
+                mx + 24,
+                py,
+                20,
+                &format!("{} · {discount}", promotion.store),
+                12.5,
+                W::Semi,
+                GREEN,
+            );
             p.text_fit(
                 mx + 24,
                 py + 23,
                 18,
                 &format!(
                     "{current} au lieu de {regular} · jusqu'au {} · vérifié {}",
-                    promotion.valid_until.get(..10).unwrap_or(&promotion.valid_until),
-                    promotion.checked_at.get(..10).unwrap_or(&promotion.checked_at)
+                    promotion
+                        .valid_until
+                        .get(..10)
+                        .unwrap_or(&promotion.valid_until),
+                    promotion
+                        .checked_at
+                        .get(..10)
+                        .unwrap_or(&promotion.checked_at)
                 ),
                 11.5,
                 W::Med,
@@ -2191,16 +3530,44 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
     panel(p, mx, y, mw, store_panel_h, 18);
     p.text(mx + 24, y + 18, 24, "Disponible sur", 17.0, W::Semi, TXT);
     if detail.stores.is_empty() {
-        p.text(mx + 24, y + 52, 20, "Aucune boutique officielle n’est renseignée pour ce jeu.", 12.5, W::Reg, MUT);
+        p.text(
+            mx + 24,
+            y + 52,
+            20,
+            "Aucune boutique officielle n’est renseignée pour ce jeu.",
+            12.5,
+            W::Reg,
+            MUT,
+        );
     } else {
         for (index, store) in detail.stores.iter().take(store_rows).enumerate() {
             let sy = y + 54 + index as i32 * 58;
-            if index > 0 { p.fill(mx + 24, sy - 8, mw - 48, 1, LINE); }
+            if index > 0 {
+                p.fill(mx + 24, sy - 8, mw - 48, 1, LINE);
+            }
             let label = store.name.as_deref().unwrap_or(&store.store);
             p.text(mx + 24, sy, 20, label, 13.0, W::Semi, TXT);
-            p.text_fit(mx + 24, sy + 23, 18, store.url.as_deref().unwrap_or("Lien officiel indisponible"), 11.5, W::Reg, if store.url.is_some() { VIO_HI } else { MUT }, mw - 48);
+            p.text_fit(
+                mx + 24,
+                sy + 23,
+                18,
+                store.url.as_deref().unwrap_or("Lien officiel indisponible"),
+                11.5,
+                W::Reg,
+                if store.url.is_some() { VIO_HI } else { MUT },
+                mw - 48,
+            );
             if store.url.is_some() {
-                p.hit_with(mx + 12, sy - 4, mw - 24, 48, 8, Action::OpenCatalogStore(index), false, Hover::Soft);
+                p.hit_with(
+                    mx + 12,
+                    sy - 4,
+                    mw - 24,
+                    48,
+                    8,
+                    Action::OpenCatalogStore(index),
+                    false,
+                    Hover::Soft,
+                );
             }
         }
     }
@@ -2208,19 +3575,63 @@ pub fn store_product(p: &mut Painter, lay: &Layout, detail: Option<&IpcCatalogGa
     let source_rows = detail.source_ids.len().min(6);
     let source_panel_h = 82 + source_rows as i32 * 24;
     panel(p, mx, y, mw, source_panel_h, 16);
-    p.text(mx + 22, y + 14, 20, "Identités du catalogue", 13.0, W::Semi, TXT);
-    p.text(mx + 22, y + 40, 18, &format!("Amethys ID · {}", detail.amethys_id), 11.5, W::Semi, VIO_HI);
+    p.text(
+        mx + 22,
+        y + 14,
+        20,
+        "Identités du catalogue",
+        13.0,
+        W::Semi,
+        TXT,
+    );
+    p.text(
+        mx + 22,
+        y + 40,
+        18,
+        &format!("Amethys ID · {}", detail.amethys_id),
+        11.5,
+        W::Semi,
+        VIO_HI,
+    );
     if source_rows == 0 {
-        p.text(mx + 22, y + 60, 18, "Aucun identifiant externe renseigné.", 11.5, W::Reg, MUT);
+        p.text(
+            mx + 22,
+            y + 60,
+            18,
+            "Aucun identifiant externe renseigné.",
+            11.5,
+            W::Reg,
+            MUT,
+        );
     } else {
         for (index, identity) in detail.source_ids.iter().take(source_rows).enumerate() {
             let row_y = y + 62 + index as i32 * 24;
             let source = p.ellipsize(&identity.source, 11.5, W::Semi, (mw / 3).max(80));
             p.text(mx + 22, row_y, 18, &source, 11.5, W::Semi, SOFT);
-            p.text_fit(mx + 22 + (mw / 3).max(80), row_y, 18, &identity.external_id, 11.5, W::Reg, MUT, mw - (mw / 3).max(80) - 44);
+            p.text_fit(
+                mx + 22 + (mw / 3).max(80),
+                row_y,
+                18,
+                &identity.external_id,
+                11.5,
+                W::Reg,
+                MUT,
+                mw - (mw / 3).max(80) - 44,
+            );
         }
         if detail.source_ids.len() > source_rows {
-            p.text(mx + 22, y + source_panel_h - 20, 16, &format!("+ {} autres identités", detail.source_ids.len() - source_rows), 10.5, W::Reg, MUT);
+            p.text(
+                mx + 22,
+                y + source_panel_h - 20,
+                16,
+                &format!(
+                    "+ {} autres identités",
+                    detail.source_ids.len() - source_rows
+                ),
+                10.5,
+                W::Reg,
+                MUT,
+            );
         }
     }
     y + source_panel_h + 20
@@ -2247,12 +3658,24 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
     p.text(mx, 28, 42, "Paramètres", 34.0, W::Disp, TXT);
-    p.text(mx, 72, 22, "Configuration locale d'Amethys", 13.5, W::Reg, MUT);
+    p.text(
+        mx,
+        72,
+        22,
+        "Configuration locale d'Amethys",
+        13.5,
+        W::Reg,
+        MUT,
+    );
 
     // ---- Core status
     let mut y = 118;
     let core_h = if view.core_error.is_some() {
-        if lay.compact() { 260 } else { 216 }
+        if lay.compact() {
+            260
+        } else {
+            216
+        }
     } else if lay.compact() {
         222
     } else {
@@ -2262,7 +3685,16 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     let (ic, fg, bg, state) = if view.core_error.is_some() {
         (Icon::Alert, AMBER, AMBER_DARK, "Déconnecté")
     } else if view.core_loading {
-        (Icon::Refresh, VIO_HI, ACT, if view.core_refreshing { "Actualisation…" } else { "Connexion…" })
+        (
+            Icon::Refresh,
+            VIO_HI,
+            ACT,
+            if view.core_refreshing {
+                "Actualisation…"
+            } else {
+                "Connexion…"
+            },
+        )
     } else {
         (Icon::Check, GREEN, GREEN_DARK, "Connecté")
     };
@@ -2280,32 +3712,107 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
         };
         p.text_fit(mx + 88, y + 76, 20, message, 12.5, W::Reg, MUT, mw - 112);
     } else {
-        p.text(mx + 88, y + 76, 20, "La bibliothèque est chargée depuis le service local, par IPC.", 12.5, W::Reg, MUT);
+        p.text(
+            mx + 88,
+            y + 76,
+            20,
+            "La bibliothèque est chargée depuis le service local, par IPC.",
+            12.5,
+            W::Reg,
+            MUT,
+        );
     }
     let compact = lay.compact();
-    let first_button_y = if compact { y + core_h - 24 - BTN_H * 2 - 8 } else { y + core_h - 24 - BTN_H };
-    let refresh_label = if mw < 340 { "Actualiser" } else { "Actualiser la bibliothèque" };
-    let scan_button_label = if mw < 340 { "Détecter" } else { "Détecter les jeux installés" };
-    let rw = if view.core_loading {
-        button_disabled(p, mx + 24, first_button_y, refresh_label, Some(Icon::Refresh))
+    let first_button_y = if compact {
+        y + core_h - 24 - BTN_H * 2 - 8
     } else {
-        button(p, mx + 24, first_button_y, None, refresh_label, Some(Icon::Refresh), Btn::Secondary, PANEL, Some(Action::RefreshLibrary))
+        y + core_h - 24 - BTN_H
+    };
+    let refresh_label = if mw < 340 {
+        "Actualiser"
+    } else {
+        "Actualiser la bibliothèque"
+    };
+    let scan_button_label = if mw < 340 {
+        "Détecter"
+    } else {
+        "Détecter les jeux installés"
+    };
+    let rw = if view.core_loading {
+        button_disabled(
+            p,
+            mx + 24,
+            first_button_y,
+            refresh_label,
+            Some(Icon::Refresh),
+        )
+    } else {
+        button(
+            p,
+            mx + 24,
+            first_button_y,
+            None,
+            refresh_label,
+            Some(Icon::Refresh),
+            Btn::Secondary,
+            PANEL,
+            Some(Action::RefreshLibrary),
+        )
     };
     let sx = if compact { mx + 24 } else { mx + 24 + rw + 12 };
-    let second_button_y = if compact { first_button_y + BTN_H + 8 } else { first_button_y };
+    let second_button_y = if compact {
+        first_button_y + BTN_H + 8
+    } else {
+        first_button_y
+    };
     if view.scanning {
         let progress = view
             .progress
             .map(|v| format!("{} / {} · {}", v.completed, v.total, v.source))
             .unwrap_or_else(|| "Analyse en préparation…".to_owned());
-        let cw = button(p, sx, second_button_y, None, "Annuler la détection", Some(Icon::Close), Btn::Secondary, PANEL, Some(Action::CancelScan));
+        let cw = button(
+            p,
+            sx,
+            second_button_y,
+            None,
+            "Annuler la détection",
+            Some(Icon::Close),
+            Btn::Secondary,
+            PANEL,
+            Some(Action::CancelScan),
+        );
         if !compact {
-            p.text_fit(sx + cw + 16, second_button_y, BTN_H, &progress, 12.0, W::Med, VIO_HI, (mx + mw - 24) - (sx + cw + 16));
+            p.text_fit(
+                sx + cw + 16,
+                second_button_y,
+                BTN_H,
+                &progress,
+                12.0,
+                W::Med,
+                VIO_HI,
+                (mx + mw - 24) - (sx + cw + 16),
+            );
         }
     } else if view.core_loading {
-        button_disabled(p, sx, second_button_y, scan_button_label, Some(Icon::Search));
+        button_disabled(
+            p,
+            sx,
+            second_button_y,
+            scan_button_label,
+            Some(Icon::Search),
+        );
     } else {
-        button(p, sx, second_button_y, None, scan_button_label, Some(Icon::Search), Btn::Primary, PANEL, Some(Action::ScanGames));
+        button(
+            p,
+            sx,
+            second_button_y,
+            None,
+            scan_button_label,
+            Some(Icon::Search),
+            Btn::Primary,
+            PANEL,
+            Some(Action::ScanGames),
+        );
     }
     y += core_h + GAP;
 
@@ -2313,24 +3820,87 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     let two = !lay.compact();
     let cw = if two { (mw - GAP) / 2 } else { mw };
     let h = 156;
-    let (x1, y1, x2, y2) = if two { (mx, y, mx + cw + GAP, y) } else { (mx, y, mx, y + h + GAP) };
+    let (x1, y1, x2, y2) = if two {
+        (mx, y, mx + cw + GAP, y)
+    } else {
+        (mx, y, mx, y + h + GAP)
+    };
 
     panel(p, x1, y1, cw, h, 18);
-    p.text(x1 + 24, y1 + 18, 24, "Bibliothèque locale", 16.0, W::Semi, TXT);
-    p.text(x1 + 24, y1 + 52, 44, &view.game_count.to_string(), 34.0, W::Disp, VIO_HI);
-    p.text(x1 + 24, y1 + 100, 20, &format!("{} enregistrés sur cet appareil", if view.game_count > 1 { "jeux" } else { "jeu" }), 12.5, W::Reg, MUT);
-    p.text(x1 + 24, y1 + 122, 20, &format!("dont {} prêts à lancer", view.ready_count), 12.5, W::Reg, FAINT);
+    p.text(
+        x1 + 24,
+        y1 + 18,
+        24,
+        "Bibliothèque locale",
+        16.0,
+        W::Semi,
+        TXT,
+    );
+    p.text(
+        x1 + 24,
+        y1 + 52,
+        44,
+        &view.game_count.to_string(),
+        34.0,
+        W::Disp,
+        VIO_HI,
+    );
+    p.text(
+        x1 + 24,
+        y1 + 100,
+        20,
+        &format!(
+            "{} enregistrés sur cet appareil",
+            if view.game_count > 1 { "jeux" } else { "jeu" }
+        ),
+        12.5,
+        W::Reg,
+        MUT,
+    );
+    p.text(
+        x1 + 24,
+        y1 + 122,
+        20,
+        &format!("dont {} prêts à lancer", view.ready_count),
+        12.5,
+        W::Reg,
+        FAINT,
+    );
 
     panel(p, x2, y2, cw, h, 18);
-    p.text(x2 + 24, y2 + 18, 24, "Stockage des médias", 16.0, W::Semi, TXT);
+    p.text(
+        x2 + 24,
+        y2 + 18,
+        24,
+        "Stockage des médias",
+        16.0,
+        W::Semi,
+        TXT,
+    );
     if let Some(root) = view.media_root {
         p.icon(Icon::Folder, x2 + 24, y2 + 56, 18, VIO_HI, PANEL);
         let path = root.to_string_lossy();
         p.paragraph(x2 + 52, y2 + 54, cw - 76, 20, &path, 12.5, W::Reg, SOFT, 3);
-        p.text(x2 + 24, y2 + 124, 20, "Jaquettes personnalisées conservées sur cet appareil", 12.0, W::Reg, FAINT);
+        p.text(
+            x2 + 24,
+            y2 + 124,
+            20,
+            "Jaquettes personnalisées conservées sur cet appareil",
+            12.0,
+            W::Reg,
+            FAINT,
+        );
     } else {
         p.text(x2 + 24, y2 + 56, 22, "Indisponible", 14.0, W::Semi, AMBER);
-        p.text(x2 + 24, y2 + 84, 20, "Le stockage local n'a pas été initialisé.", 12.5, W::Reg, MUT);
+        p.text(
+            x2 + 24,
+            y2 + 84,
+            20,
+            "Le stockage local n'a pas été initialisé.",
+            12.5,
+            W::Reg,
+            MUT,
+        );
     }
     y = if two { y1 + h + GAP } else { y2 + h + GAP };
 
@@ -2338,8 +3908,24 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     let sort_compact = mw < 420;
     let sort_h = if sort_compact { 224 } else { 116 };
     panel(p, mx, y, mw, sort_h, 18);
-    p.text(mx + 24, y + 16, 24, "Préférence de la bibliothèque", 16.0, W::Semi, TXT);
-    p.text(mx + 24, y + 44, 20, "Ordre de tri conservé sur cet appareil", 12.5, W::Reg, MUT);
+    p.text(
+        mx + 24,
+        y + 16,
+        24,
+        "Préférence de la bibliothèque",
+        16.0,
+        W::Semi,
+        TXT,
+    );
+    p.text(
+        mx + 24,
+        y + 44,
+        20,
+        "Ordre de tri conservé sur cet appareil",
+        12.5,
+        W::Reg,
+        MUT,
+    );
     let sort_options = [
         ("Nom", 0usize),
         ("Plateforme", 1usize),
@@ -2348,8 +3934,22 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     let mut sort_x = mx + 24;
     let mut sort_y = y + if sort_compact { 78 } else { 68 };
     for (label, value) in sort_options {
-        let kind = if view.library_sort == value { Btn::Primary } else { Btn::Secondary };
-        let bw = button(p, sort_x, sort_y, None, label, None, kind, PANEL, Some(Action::SetLibrarySort(value)));
+        let kind = if view.library_sort == value {
+            Btn::Primary
+        } else {
+            Btn::Secondary
+        };
+        let bw = button(
+            p,
+            sort_x,
+            sort_y,
+            None,
+            label,
+            None,
+            kind,
+            PANEL,
+            Some(Action::SetLibrarySort(value)),
+        );
         if sort_compact {
             sort_y += BTN_H + 8;
             sort_x = mx + 24;
@@ -2370,7 +3970,15 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     let shortcut_row_h = if mw < 420 { 56 } else { 38 };
     let sh = 70 + shortcuts.len() as i32 * shortcut_row_h;
     panel(p, mx, y, mw, sh, 18);
-    p.text(mx + 24, y + 18, 24, "Raccourcis clavier", 16.0, W::Semi, TXT);
+    p.text(
+        mx + 24,
+        y + 18,
+        24,
+        "Raccourcis clavier",
+        16.0,
+        W::Semi,
+        TXT,
+    );
     for (i, (keys, what)) in shortcuts.iter().enumerate() {
         let ry = y + 56 + i as i32 * shortcut_row_h;
         let kw = p.width(keys, 12.0, W::Semi).round() as i32 + 22;
@@ -2390,7 +3998,16 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     let privacy_text_h = p.paragraph_height(mw - 48, 21, privacy_text, 13.0, W::Reg, 8);
     let ph = settings_privacy_panel_height(privacy_text_h);
     panel(p, mx, y, mw, ph, 18);
-    p.text_fit(mx + 24, y + 18, 24, "Confidentialité et fonctionnement", 16.0, W::Semi, TXT, mw - 48);
+    p.text_fit(
+        mx + 24,
+        y + 18,
+        24,
+        "Confidentialité et fonctionnement",
+        16.0,
+        W::Semi,
+        TXT,
+        mw - 48,
+    );
     p.paragraph(
         mx + 24,
         y + 52,
@@ -2407,17 +4024,47 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     let ah = 92;
     panel(p, mx, y, mw, ah, 18);
     p.icon(Icon::Gem, mx + 24, y + 22, 24, VIO, PANEL);
-    p.text_fit(mx + 60, y + 16, 24, "Amethys Launcher 0.3 · version de développement", 14.0, W::Semi, TXT, mw - 84);
-    p.text_fit(mx + 60, y + 44, 20, "Rendu 2D CPU par GhostEngine V1 · fenêtre native GhostEngine.", 12.5, W::Reg, MUT, mw - 84);
+    p.text_fit(
+        mx + 60,
+        y + 16,
+        24,
+        "Amethys Launcher 0.3 · version de développement",
+        14.0,
+        W::Semi,
+        TXT,
+        mw - 84,
+    );
+    p.text_fit(
+        mx + 60,
+        y + 44,
+        20,
+        "Rendu 2D CPU par GhostEngine V1 · fenêtre native GhostEngine.",
+        12.5,
+        W::Reg,
+        MUT,
+        mw - 84,
+    );
     y + ah + 40
 }
 
 // ------------------------------------------------------------------ dialog
 /// Confirmation dialog for removing a library entry, drawn at the current
 /// scroll offset so it always appears in the visible part of the window.
-pub fn remove_secondary_location_dialog(p: &mut Painter, lay: &Layout, game_name: &str, path: &str, offset: i32) {
+pub fn remove_secondary_location_dialog(
+    p: &mut Painter,
+    lay: &Layout,
+    game_name: &str,
+    path: &str,
+    offset: i32,
+) {
     p.fill(0, 0, lay.side_w, lay.h, Color::rgba(0, 0, 0, 150));
-    p.fill(lay.side_w, offset, lay.w - lay.side_w, lay.h, Color::rgba(0, 0, 0, 150));
+    p.fill(
+        lay.side_w,
+        offset,
+        lay.w - lay.side_w,
+        lay.h,
+        Color::rgba(0, 0, 0, 150),
+    );
     let mw = 500.min(lay.w - lay.side_w - 24);
     let mh = if lay.mw < 400 { 310 } else { 278 };
     let mx = lay.side_w + (lay.w - lay.side_w - mw) / 2;
@@ -2426,7 +4073,16 @@ pub fn remove_secondary_location_dialog(p: &mut Painter, lay: &Layout, game_name
     p.rrect(mx, my, mw, mh, 20, Color::rgb(0x17, 0x14, 0x21));
     p.rrect_line(mx, my, mw, mh, 20, alpha(Color::WHITE, 34));
     icon_badge(p, mx + 24, my + 24, 44, Icon::Trash, RED, RED_DARK);
-    p.text_fit(mx + 84, my + 24, 24, "Retirer cette installation ?", 17.0, W::Semi, TXT, mw - 108);
+    p.text_fit(
+        mx + 84,
+        my + 24,
+        24,
+        "Retirer cette installation ?",
+        17.0,
+        W::Semi,
+        TXT,
+        mw - 108,
+    );
     let name = p.ellipsize(game_name, 13.5, W::Med, mw - 108);
     p.text(mx + 84, my + 50, 20, &name, 13.5, W::Med, VIO_HI);
     p.paragraph(mx + 24, my + 88, mw - 48, 20,
@@ -2439,25 +4095,107 @@ pub fn remove_secondary_location_dialog(p: &mut Painter, lay: &Layout, game_name
         let bw = mw - 48;
         let cancel_y = my + mh - 24 - BTN_H;
         let confirm_y = cancel_y - BTN_H - 8;
-        button(p, mx + 24, confirm_y, Some(bw), "Retirer", Some(Icon::Trash), Btn::Danger, dialog_bg, None);
-        button(p, mx + 24, cancel_y, Some(bw), "Annuler", None, Btn::Ghost, dialog_bg, None);
-        p.hit_with(mx + 24, confirm_y, bw, BTN_H, 12, Action::ConfirmRemoveSecondaryLocation, false, Hover::Danger);
-        p.hit_with(mx + 24, cancel_y, bw, BTN_H, 12, Action::CancelRemoveSecondaryLocation, false, Hover::Soft);
+        button(
+            p,
+            mx + 24,
+            confirm_y,
+            Some(bw),
+            "Retirer",
+            Some(Icon::Trash),
+            Btn::Danger,
+            dialog_bg,
+            None,
+        );
+        button(
+            p,
+            mx + 24,
+            cancel_y,
+            Some(bw),
+            "Annuler",
+            None,
+            Btn::Ghost,
+            dialog_bg,
+            None,
+        );
+        p.hit_with(
+            mx + 24,
+            confirm_y,
+            bw,
+            BTN_H,
+            12,
+            Action::ConfirmRemoveSecondaryLocation,
+            false,
+            Hover::Danger,
+        );
+        p.hit_with(
+            mx + 24,
+            cancel_y,
+            bw,
+            BTN_H,
+            12,
+            Action::CancelRemoveSecondaryLocation,
+            false,
+            Hover::Soft,
+        );
     } else {
         let by = my + mh - 24 - BTN_H;
         let rw = button_width(p, "Retirer", Some(Icon::Trash)) + 8;
         let cancel_w = 120;
-        let confirm = button(p, mx + mw - 24 - rw, by, Some(rw), "Retirer", Some(Icon::Trash), Btn::Danger, dialog_bg, None);
-        let cancel = button(p, mx + mw - 24 - rw - 10 - cancel_w, by, Some(cancel_w), "Annuler", None, Btn::Ghost, dialog_bg, None);
-        p.hit_with(mx + mw - 24 - confirm, by, confirm, BTN_H, 12, Action::ConfirmRemoveSecondaryLocation, false, Hover::Danger);
-        p.hit_with(mx + mw - 24 - rw - 10 - cancel, by, cancel, BTN_H, 12, Action::CancelRemoveSecondaryLocation, false, Hover::Soft);
+        let confirm = button(
+            p,
+            mx + mw - 24 - rw,
+            by,
+            Some(rw),
+            "Retirer",
+            Some(Icon::Trash),
+            Btn::Danger,
+            dialog_bg,
+            None,
+        );
+        let cancel = button(
+            p,
+            mx + mw - 24 - rw - 10 - cancel_w,
+            by,
+            Some(cancel_w),
+            "Annuler",
+            None,
+            Btn::Ghost,
+            dialog_bg,
+            None,
+        );
+        p.hit_with(
+            mx + mw - 24 - confirm,
+            by,
+            confirm,
+            BTN_H,
+            12,
+            Action::ConfirmRemoveSecondaryLocation,
+            false,
+            Hover::Danger,
+        );
+        p.hit_with(
+            mx + mw - 24 - rw - 10 - cancel,
+            by,
+            cancel,
+            BTN_H,
+            12,
+            Action::CancelRemoveSecondaryLocation,
+            false,
+            Hover::Soft,
+        );
     }
 }
 
 pub fn remove_dialog(p: &mut Painter, lay: &Layout, game_name: &str, offset: i32) {
     // The sidebar is painted once at the top of the page; the content scrolls.
     p.fill(0, 0, lay.side_w, lay.h, Color::rgba(0, 0, 0, 150));
-    p.fill(lay.side_w, offset, lay.w - lay.side_w, lay.h, Color::rgba(0, 0, 0, 150));
+    p.fill(
+        lay.side_w,
+        offset,
+        lay.w - lay.side_w,
+        lay.h,
+        Color::rgba(0, 0, 0, 150),
+    );
     let mw = 500.min(lay.w - lay.side_w - 24);
     let mh = if lay.mw < 400 { 288 } else { 252 };
     let mx = lay.side_w + (lay.w - lay.side_w - mw) / 2;
@@ -2466,7 +4204,16 @@ pub fn remove_dialog(p: &mut Painter, lay: &Layout, game_name: &str, offset: i32
     p.rrect(mx, my, mw, mh, 20, Color::rgb(0x17, 0x14, 0x21));
     p.rrect_line(mx, my, mw, mh, 20, alpha(Color::WHITE, 34));
     icon_badge(p, mx + 24, my + 24, 44, Icon::Trash, RED, RED_DARK);
-    p.text_fit(mx + 84, my + 24, 24, "Retirer de la bibliothèque ?", 17.0, W::Semi, TXT, mw - 108);
+    p.text_fit(
+        mx + 84,
+        my + 24,
+        24,
+        "Retirer de la bibliothèque ?",
+        17.0,
+        W::Semi,
+        TXT,
+        mw - 108,
+    );
     let name = p.ellipsize(game_name, 13.5, W::Med, mw - 108);
     p.text(mx + 84, my + 50, 20, &name, 13.5, W::Med, VIO_HI);
     p.paragraph(
@@ -2485,18 +4232,94 @@ pub fn remove_dialog(p: &mut Painter, lay: &Layout, game_name: &str, offset: i32
         let bw = mw - 48;
         let cancel_y = my + mh - 24 - BTN_H;
         let confirm_y = cancel_y - BTN_H - 8;
-        button(p, mx + 24, confirm_y, Some(bw), "Retirer", Some(Icon::Trash), Btn::Danger, dialog_bg, None);
-        button(p, mx + 24, cancel_y, Some(bw), "Annuler", None, Btn::Ghost, dialog_bg, None);
-        p.hit_with(mx + 24, confirm_y, bw, BTN_H, 12, Action::ConfirmRemoveGame, false, Hover::Danger);
-        p.hit_with(mx + 24, cancel_y, bw, BTN_H, 12, Action::CancelRemoveGame, false, Hover::Soft);
+        button(
+            p,
+            mx + 24,
+            confirm_y,
+            Some(bw),
+            "Retirer",
+            Some(Icon::Trash),
+            Btn::Danger,
+            dialog_bg,
+            None,
+        );
+        button(
+            p,
+            mx + 24,
+            cancel_y,
+            Some(bw),
+            "Annuler",
+            None,
+            Btn::Ghost,
+            dialog_bg,
+            None,
+        );
+        p.hit_with(
+            mx + 24,
+            confirm_y,
+            bw,
+            BTN_H,
+            12,
+            Action::ConfirmRemoveGame,
+            false,
+            Hover::Danger,
+        );
+        p.hit_with(
+            mx + 24,
+            cancel_y,
+            bw,
+            BTN_H,
+            12,
+            Action::CancelRemoveGame,
+            false,
+            Hover::Soft,
+        );
     } else {
         let by = my + mh - 24 - BTN_H;
         let rw = button_width(p, "Retirer", Some(Icon::Trash)) + 8;
         let cancel_w = 120;
-        let confirm = button(p, mx + mw - 24 - rw, by, Some(rw), "Retirer", Some(Icon::Trash), Btn::Danger, dialog_bg, None);
-        let cancel = button(p, mx + mw - 24 - rw - 10 - cancel_w, by, Some(cancel_w), "Annuler", None, Btn::Ghost, dialog_bg, None);
-        p.hit_with(mx + mw - 24 - confirm, by, confirm, BTN_H, 12, Action::ConfirmRemoveGame, false, Hover::Danger);
-        p.hit_with(mx + mw - 24 - rw - 10 - cancel, by, cancel, BTN_H, 12, Action::CancelRemoveGame, false, Hover::Soft);
+        let confirm = button(
+            p,
+            mx + mw - 24 - rw,
+            by,
+            Some(rw),
+            "Retirer",
+            Some(Icon::Trash),
+            Btn::Danger,
+            dialog_bg,
+            None,
+        );
+        let cancel = button(
+            p,
+            mx + mw - 24 - rw - 10 - cancel_w,
+            by,
+            Some(cancel_w),
+            "Annuler",
+            None,
+            Btn::Ghost,
+            dialog_bg,
+            None,
+        );
+        p.hit_with(
+            mx + mw - 24 - confirm,
+            by,
+            confirm,
+            BTN_H,
+            12,
+            Action::ConfirmRemoveGame,
+            false,
+            Hover::Danger,
+        );
+        p.hit_with(
+            mx + mw - 24 - rw - 10 - cancel,
+            by,
+            cancel,
+            BTN_H,
+            12,
+            Action::CancelRemoveGame,
+            false,
+            Hover::Soft,
+        );
     }
 }
 
@@ -2531,7 +4354,13 @@ mod tests {
         EMPTY.get_or_init(std::collections::HashMap::new)
     }
 
-    fn view<'a>(games: &'a [IpcGameEntry], statuses: &'a [GameStatus], filter: usize, sort: usize, query: &'a str) -> LibraryView<'a> {
+    fn view<'a>(
+        games: &'a [IpcGameEntry],
+        statuses: &'a [GameStatus],
+        filter: usize,
+        sort: usize,
+        query: &'a str,
+    ) -> LibraryView<'a> {
         LibraryView {
             games,
             statuses,
@@ -2587,8 +4416,22 @@ mod tests {
 
     #[test]
     fn platform_filters_are_unique_trimmed_and_sorted() {
-        let games = [game("Steam"), game(" Epic Games "), game("steam"), game("GOG"), game(""), game("   ")];
-        assert_eq!(library_platforms(&games), vec!["Epic Games".to_owned(), "GOG".to_owned(), "Steam".to_owned()]);
+        let games = [
+            game("Steam"),
+            game(" Epic Games "),
+            game("steam"),
+            game("GOG"),
+            game(""),
+            game("   "),
+        ];
+        assert_eq!(
+            library_platforms(&games),
+            vec![
+                "Epic Games".to_owned(),
+                "GOG".to_owned(),
+                "Steam".to_owned()
+            ]
+        );
     }
 
     #[test]
@@ -2625,8 +4468,14 @@ mod tests {
 
     #[test]
     fn product_store_button_is_disabled_when_no_official_url_exists() {
-        assert_eq!(product_store_cta_label(false, false), "Aucune boutique référencée");
-        assert_eq!(product_store_cta_label(true, false), "Aucun lien officiel disponible");
+        assert_eq!(
+            product_store_cta_label(false, false),
+            "Aucune boutique référencée"
+        );
+        assert_eq!(
+            product_store_cta_label(true, false),
+            "Aucun lien officiel disponible"
+        );
         assert_eq!(product_store_cta_label(true, true), "Retrouver le jeu");
     }
 
@@ -2683,17 +4532,38 @@ mod tests {
 
     #[test]
     fn visible_games_filter_by_platform_then_sort_by_name() {
-        let games = [named("Zelda", "GOG"), named("Alpha", "Steam"), named("Beta", "Steam")];
-        let statuses: Vec<GameStatus> = games.iter().map(|_| crate::status::classify(true, true, None)).collect();
+        let games = [
+            named("Zelda", "GOG"),
+            named("Alpha", "Steam"),
+            named("Beta", "Steam"),
+        ];
+        let statuses: Vec<GameStatus> = games
+            .iter()
+            .map(|_| crate::status::classify(true, true, None))
+            .collect();
         // platforms sorted: GOG (1), Steam (2)
-        assert_eq!(visible_games(&view(&games, &statuses, 2, 0, "")), vec![1, 2]);
-        assert_eq!(visible_games(&view(&games, &statuses, 0, 0, "")), vec![1, 2, 0]);
-        assert_eq!(visible_games(&view(&games, &statuses, 0, 0, "zel")), vec![0]);
+        assert_eq!(
+            visible_games(&view(&games, &statuses, 2, 0, "")),
+            vec![1, 2]
+        );
+        assert_eq!(
+            visible_games(&view(&games, &statuses, 0, 0, "")),
+            vec![1, 2, 0]
+        );
+        assert_eq!(
+            visible_games(&view(&games, &statuses, 0, 0, "zel")),
+            vec![0]
+        );
     }
 
     #[test]
     fn availability_filters_distinguish_ready_setup_invalid_and_missing_games() {
-        let games = [named("Ready", "Steam"), named("Setup", "Steam"), named("Invalid", "GOG"), named("Missing", "GOG")];
+        let games = [
+            named("Ready", "Steam"),
+            named("Setup", "Steam"),
+            named("Invalid", "GOG"),
+            named("Missing", "GOG"),
+        ];
         let statuses = vec![
             crate::status::classify(true, true, None),
             crate::status::classify(true, false, Some("No executable".into())),
@@ -2718,7 +4588,11 @@ mod tests {
 
     #[test]
     fn availability_filter_combines_with_platform_and_text_search() {
-        let games = [named("Ready Steam", "Steam"), named("Ready GOG", "GOG"), named("Setup Steam", "Steam")];
+        let games = [
+            named("Ready Steam", "Steam"),
+            named("Ready GOG", "GOG"),
+            named("Setup Steam", "Steam"),
+        ];
         let statuses = vec![
             crate::status::classify(true, true, None),
             crate::status::classify(true, true, None),
@@ -2732,7 +4606,10 @@ mod tests {
     #[test]
     fn out_of_range_filter_falls_back_to_all_games() {
         let games = [named("A", "Steam"), named("B", "GOG")];
-        let statuses: Vec<GameStatus> = games.iter().map(|_| crate::status::classify(true, true, None)).collect();
+        let statuses: Vec<GameStatus> = games
+            .iter()
+            .map(|_| crate::status::classify(true, true, None))
+            .collect();
         assert_eq!(visible_games(&view(&games, &statuses, 99, 0, "")).len(), 2);
     }
 
@@ -2746,19 +4623,32 @@ mod tests {
 
         // Both entries have the same title and status. Their stable IDs keep
         // the order independent from the order returned by SQLite/IPC.
-        assert_eq!(visible_games(&view(&games, &statuses, 0, 0, "")), vec![1, 0]);
-        assert_eq!(visible_games(&view(&games, &statuses, 0, 2, "")), vec![1, 0]);
+        assert_eq!(
+            visible_games(&view(&games, &statuses, 0, 0, "")),
+            vec![1, 0]
+        );
+        assert_eq!(
+            visible_games(&view(&games, &statuses, 0, 2, "")),
+            vec![1, 0]
+        );
     }
 
     #[test]
     fn status_sort_puts_launchable_games_first() {
-        let games = [named("A", "Steam"), named("B", "Steam"), named("C", "Steam")];
+        let games = [
+            named("A", "Steam"),
+            named("B", "Steam"),
+            named("C", "Steam"),
+        ];
         let statuses = vec![
             crate::status::classify(false, true, Some("x".into())),
             crate::status::classify(true, true, None),
             crate::status::classify(true, false, Some("y".into())),
         ];
-        assert_eq!(visible_games(&view(&games, &statuses, 0, 2, "")), vec![1, 2, 0]);
+        assert_eq!(
+            visible_games(&view(&games, &statuses, 0, 2, "")),
+            vec![1, 2, 0]
+        );
     }
 
     #[test]
@@ -2774,10 +4664,16 @@ mod tests {
         let visible = visible_games(&view(&games, &statuses, 0, 0, ""));
         assert_eq!(visible.len(), 256);
         assert_eq!(games[visible[0]].name, "Game 000");
-        assert_eq!(games[*visible.last().expect("non-empty library")].name, "Game 255");
+        assert_eq!(
+            games[*visible.last().expect("non-empty library")].name,
+            "Game 255"
+        );
         // Search is intentionally substring-based, so it also matches
         // names such as "Game 025" and "Game 125".
-        assert_eq!(visible_games(&view(&games, &statuses, 0, 0, "game 25")).len(), 9);
+        assert_eq!(
+            visible_games(&view(&games, &statuses, 0, 0, "game 25")).len(),
+            9
+        );
     }
 
     #[test]
@@ -2794,7 +4690,10 @@ mod tests {
         let all = visible_games(&view(&games, &statuses, 0, 0, ""));
         assert_eq!(all.len(), 4096);
         assert_eq!(games[all[0]].name, "Game 0000");
-        assert_eq!(games[*all.last().expect("non-empty library")].name, "Game 4095");
+        assert_eq!(
+            games[*all.last().expect("non-empty library")].name,
+            "Game 4095"
+        );
 
         let exact = visible_games(&view(&games, &statuses, 0, 0, "game 4095"));
         assert_eq!(exact.len(), 1);
@@ -2858,7 +4757,9 @@ mod tests {
 
     #[test]
     fn store_genre_filters_are_non_empty_and_case_insensitively_unique() {
-        assert!(STORE_GENRE_FILTERS.iter().all(|genre| !genre.trim().is_empty()));
+        assert!(STORE_GENRE_FILTERS
+            .iter()
+            .all(|genre| !genre.trim().is_empty()));
         let mut normalized = STORE_GENRE_FILTERS
             .iter()
             .map(|genre| genre.to_lowercase())

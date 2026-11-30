@@ -274,7 +274,10 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "amethys-cover-oversized-{}-{}",
             std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         fs::create_dir_all(&root).unwrap();
         let path = root.join("large.png");
@@ -283,20 +286,18 @@ mod tests {
         drop(file);
 
         let store = CoverStore::empty();
-        assert!(store
-            .validate_image(&path)
-            .unwrap_err()
-            .contains("32 Mio"));
+        assert!(store.validate_image(&path).unwrap_err().contains("32 Mio"));
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn reset_library_cover_refuses_a_non_directory_game_path() {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "amethys-cover-file-{}-{nonce}",
-            std::process::id()
-        ));
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("amethys-cover-file-{}-{nonce}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let game_path = root.join("3000");
         fs::write(&game_path, b"not a directory").unwrap();
@@ -312,7 +313,10 @@ mod tests {
     #[test]
     fn reset_library_cover_refuses_a_game_directory_symlink() {
         use std::os::unix::fs::symlink;
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let root = std::env::temp_dir().join(format!(
             "amethys-cover-symlink-{}-{nonce}",
             std::process::id()
@@ -335,8 +339,14 @@ mod tests {
 
     #[test]
     fn reset_library_cover_removes_custom_file_and_cache_entry() {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("amethys-cover-reset-{}-{nonce}", std::process::id()));
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-cover-reset-{}-{nonce}",
+            std::process::id()
+        ));
         let game_dir = root.join("3000");
         fs::create_dir_all(&game_dir).unwrap();
         fs::write(game_dir.join("cover.png"), b"custom cover").unwrap();

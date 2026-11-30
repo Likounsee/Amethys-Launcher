@@ -2,9 +2,8 @@
 //! The UI never opens SQLite directly: the agent remains the owner of the database.
 
 use amethys_ipc::{
-    IpcCatalogGameDetail, IpcCatalogSearchEntry, IpcCommand, IpcGameEntry, IpcRequest,
-    IpcResponsePayload, send_request,
-    transport,
+    send_request, transport, IpcCatalogGameDetail, IpcCatalogSearchEntry, IpcCommand, IpcGameEntry,
+    IpcRequest, IpcResponsePayload,
 };
 
 /// Reads the real local library through the same IPC protocol used by Amethys clients.
@@ -33,7 +32,12 @@ fn list_games_with_timeouts(
             transport::connect(r"\\.\pipe\amethys-core"),
         )
         .await
-        .map_err(|_| format!("Délai dépassé lors de la connexion à Amethys Core ({:.1} s).", connect_timeout.as_secs_f32()))?
+        .map_err(|_| {
+            format!(
+                "Délai dépassé lors de la connexion à Amethys Core ({:.1} s).",
+                connect_timeout.as_secs_f32()
+            )
+        })?
         .map_err(|error| error.to_string())?;
 
         #[cfg(unix)]
@@ -45,7 +49,12 @@ fn list_games_with_timeouts(
                 transport::connect(directory.join("amethys.sock")),
             )
             .await
-            .map_err(|_| format!("Délai dépassé lors de la connexion à Amethys Core ({:.1} s).", connect_timeout.as_secs_f32()))?
+            .map_err(|_| {
+                format!(
+                    "Délai dépassé lors de la connexion à Amethys Core ({:.1} s).",
+                    connect_timeout.as_secs_f32()
+                )
+            })?
             .map_err(|error| error.to_string())?
         };
 
@@ -54,7 +63,12 @@ fn list_games_with_timeouts(
             send_request(&mut stream, IpcRequest::new(IpcCommand::ListGames)),
         )
         .await
-        .map_err(|_| format!("Amethys Core n'a pas répondu dans les {:.1} secondes.", request_timeout.as_secs_f32()))?
+        .map_err(|_| {
+            format!(
+                "Amethys Core n'a pas répondu dans les {:.1} secondes.",
+                request_timeout.as_secs_f32()
+            )
+        })?
         .map_err(|error| error.to_string())?;
 
         match response.result {
@@ -64,7 +78,6 @@ fn list_games_with_timeouts(
         }
     })
 }
-
 
 /// Finds an executable's relative location in any registered game installation.
 /// Lexical matching preserves recovery when the original installation no longer exists.
@@ -101,10 +114,14 @@ fn resolve_install_root(install_path: &str) -> Result<std::path::PathBuf, String
 }
 
 /// Resolves a configured executable and guarantees it remains inside the selected game installation.
-fn resolve_launch_executable(game: &IpcGameEntry) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+fn resolve_launch_executable(
+    game: &IpcGameEntry,
+) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     use std::path::Path;
 
-    let executable = game.executable.as_deref()
+    let executable = game
+        .executable
+        .as_deref()
         .ok_or_else(|| "Aucun exécutable n'est configuré pour ce jeu.".to_owned())?;
     let root = resolve_install_root(&game.install_path)?;
 
@@ -127,18 +144,24 @@ fn resolve_launch_executable(game: &IpcGameEntry) -> Result<(std::path::PathBuf,
         let Some(first) = components.next() else {
             return Err("Chemin d'exécutable relatif non sûr.".to_owned());
         };
-        if trimmed.is_empty() || trimmed.starts_with('/') || trimmed.starts_with('\\')
-            || !components.chain(std::iter::once(first))
+        if trimmed.is_empty()
+            || trimmed.starts_with('/')
+            || trimmed.starts_with('\\')
+            || !components
+                .chain(std::iter::once(first))
                 .all(|component| !component.contains(':') && component != "." && component != "..")
         {
             return Err("Chemin d'exécutable relatif non sûr.".to_owned());
         }
         root.join(trimmed)
     };
-    let resolved = candidate.canonicalize()
+    let resolved = candidate
+        .canonicalize()
         .map_err(|error| format!("Exécutable introuvable ou inaccessible : {error}"))?;
     if !resolved.starts_with(&root) {
-        return Err("L'exécutable se trouve en dehors du dossier du jeu ; démarrage refusé.".to_owned());
+        return Err(
+            "L'exécutable se trouve en dehors du dossier du jeu ; démarrage refusé.".to_owned(),
+        );
     }
     if !is_executable_file(&resolved)? {
         return Err("Le fichier configuré n'a pas les droits d'exécution nécessaires.".to_owned());
@@ -233,9 +256,9 @@ fn launch_via_steam(app_id: u32) -> Result<(), String> {
         }
     };
 
-    spawn_result
-        .map(|_| ())
-        .map_err(|error| format!("Impossible de transmettre la demande de lancement à Steam : {error}"))
+    spawn_result.map(|_| ()).map_err(|error| {
+        format!("Impossible de transmettre la demande de lancement à Steam : {error}")
+    })
 }
 
 /// Starts a game through its official Steam client when eligible, otherwise through its validated executable.
@@ -259,7 +282,6 @@ pub fn launch_game(game: &IpcGameEntry) -> Result<LaunchOutcome, String> {
         .map_err(|error| format!("Le système n'a pas pu démarrer le jeu : {error}"))
 }
 
-
 /// Checks the IPC transport without touching SQLite. This distinguishes a
 /// reachable Core from a Core whose database is busy or stalled.
 fn ping_core_with_timeout(timeout: std::time::Duration) -> Result<(), String> {
@@ -270,25 +292,30 @@ fn ping_core_with_timeout(timeout: std::time::Duration) -> Result<(), String> {
 
     runtime.block_on(async {
         #[cfg(windows)]
-        let mut stream = tokio::time::timeout(
-            timeout,
-            transport::connect(r"\\.\pipe\amethys-core"),
-        )
-        .await
-        .map_err(|_| format!("Délai dépassé lors de la connexion à Amethys Core ({:.1} s).", timeout.as_secs_f32()))?
-        .map_err(|error| error.to_string())?;
+        let mut stream =
+            tokio::time::timeout(timeout, transport::connect(r"\\.\pipe\amethys-core"))
+                .await
+                .map_err(|_| {
+                    format!(
+                        "Délai dépassé lors de la connexion à Amethys Core ({:.1} s).",
+                        timeout.as_secs_f32()
+                    )
+                })?
+                .map_err(|error| error.to_string())?;
 
         #[cfg(unix)]
         let mut stream = {
             let directory = amethys_config::data_directory()
                 .map_err(|error| format!("Dossier de données Amethys indisponible : {error}"))?;
-            tokio::time::timeout(
-                timeout,
-                transport::connect(directory.join("amethys.sock")),
-            )
-            .await
-            .map_err(|_| format!("Délai dépassé lors de la connexion à Amethys Core ({:.1} s).", timeout.as_secs_f32()))?
-            .map_err(|error| error.to_string())?
+            tokio::time::timeout(timeout, transport::connect(directory.join("amethys.sock")))
+                .await
+                .map_err(|_| {
+                    format!(
+                        "Délai dépassé lors de la connexion à Amethys Core ({:.1} s).",
+                        timeout.as_secs_f32()
+                    )
+                })?
+                .map_err(|error| error.to_string())?
         };
 
         let response = tokio::time::timeout(
@@ -296,7 +323,12 @@ fn ping_core_with_timeout(timeout: std::time::Duration) -> Result<(), String> {
             send_request(&mut stream, IpcRequest::new(IpcCommand::Ping)),
         )
         .await
-        .map_err(|_| format!("Amethys Core n'a pas répondu au Ping dans {:.1} secondes.", timeout.as_secs_f32()))?
+        .map_err(|_| {
+            format!(
+                "Amethys Core n'a pas répondu au Ping dans {:.1} secondes.",
+                timeout.as_secs_f32()
+            )
+        })?
         .map_err(|error| error.to_string())?;
 
         match response.result {
@@ -355,7 +387,6 @@ pub fn remove_game(id: &str) -> Result<bool, String> {
         }
     })
 }
-
 
 /// Imports one discovered installation through the Core-owned database.
 pub fn add_detected_game(
@@ -478,7 +509,8 @@ fn find_agent_executable(launcher_executable: &std::path::Path) -> Option<std::p
     // Packaged builds keep the agent beside the launcher. Development builds
     // of this nested preview crate have their own target directory, while the
     // Core agent is built in the repository workspace's target directory.
-    let profile = directory.file_name()
+    let profile = directory
+        .file_name()
         .and_then(std::ffi::OsStr::to_str)
         .filter(|name| *name == "debug" || *name == "release")
         .unwrap_or("debug");
@@ -488,7 +520,8 @@ fn find_agent_executable(launcher_executable: &std::path::Path) -> Option<std::p
         return Some(beside_launcher);
     }
 
-    directory.ancestors()
+    directory
+        .ancestors()
         .map(|ancestor| ancestor.join("target").join(profile).join(agent_name))
         .find(|candidate| candidate.is_file())
 }
@@ -500,7 +533,8 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
         Err(initial_error) => {
             let executable = std::env::current_exe()
                 .map_err(|error| format!("Impossible de localiser le launcher : {error}"))?;
-            let directory = executable.parent()
+            let directory = executable
+                .parent()
                 .ok_or_else(|| "Impossible de localiser le dossier du launcher.".to_owned())?;
             let Some(agent_path) = find_agent_executable(&executable) else {
                 return Err(format!(
@@ -516,8 +550,12 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
                 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
                 command.creation_flags(CREATE_NO_WINDOW);
             }
-            let mut child = command.spawn()
-                .map_err(|error| format!("Impossible de démarrer Amethys Core depuis {} : {error}", agent_path.display()))?;
+            let mut child = command.spawn().map_err(|error| {
+                format!(
+                    "Impossible de démarrer Amethys Core depuis {} : {error}",
+                    agent_path.display()
+                )
+            })?;
 
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
             let mut last_error = initial_error.clone();
@@ -540,7 +578,9 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
                     }
                     Ok(None) => {}
                     Err(error) => {
-                        return Err(format!("Impossible de vérifier le processus Amethys Core : {error}"));
+                        return Err(format!(
+                            "Impossible de vérifier le processus Amethys Core : {error}"
+                        ));
                     }
                 }
 
@@ -562,7 +602,6 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
         }
     }
 }
-
 
 /// Sends a Core command over the same local IPC endpoint used by the library.
 fn send_core_command(
@@ -633,7 +672,10 @@ pub fn set_primary_game_location(id: &str, path: &str) -> Result<IpcGameEntry, S
 /// Removes a registered secondary installation without deleting any game files.
 pub fn remove_secondary_game_location(id: &str, path: &str) -> Result<IpcGameEntry, String> {
     match send_core_command(
-        IpcCommand::RemoveSecondaryGameLocation { id: id.to_owned(), path: path.to_owned() },
+        IpcCommand::RemoveSecondaryGameLocation {
+            id: id.to_owned(),
+            path: path.to_owned(),
+        },
         std::time::Duration::from_secs(30),
     )? {
         IpcResponsePayload::GameAdded { game } => Ok(*game),
@@ -730,9 +772,7 @@ pub fn search_master_catalog_promotions(
 }
 
 /// Loads a single catalogue detail and its store identities through Core.
-pub fn get_master_catalog_game(
-    amethys_id: u64,
-) -> Result<IpcCatalogGameDetail, String> {
+pub fn get_master_catalog_game(amethys_id: u64) -> Result<IpcCatalogGameDetail, String> {
     match send_core_command(
         IpcCommand::GetMasterCatalogGame { amethys_id },
         std::time::Duration::from_secs(60),
@@ -741,7 +781,6 @@ pub fn get_master_catalog_game(
         other => Err(format!("Réponse IPC inattendue : {other:?}")),
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -761,7 +800,10 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("amethys-launch-check-{}-{nonce}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "amethys-launch-check-{}-{nonce}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(root.join("bin")).unwrap();
         std::fs::write(root.join("bin/game.exe"), b"test executable").unwrap();
         #[cfg(unix)]
@@ -832,7 +874,8 @@ mod tests {
         game.install_locations = vec![root.join("secondary").to_string_lossy().into_owned()];
         assert_eq!(steam_launch_app_id(&game), None);
 
-        game.install_locations.push(root.join("tertiary").to_string_lossy().into_owned());
+        game.install_locations
+            .push(root.join("tertiary").to_string_lossy().into_owned());
         assert_eq!(steam_launch_app_id(&game), None);
 
         game.install_locations.clear();
@@ -844,8 +887,14 @@ mod tests {
 
     #[test]
     fn absolute_executable_from_primary_install_resolves_in_selected_secondary_install() {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let base = std::env::temp_dir().join(format!("amethys-multi-install-{}-{nonce}", std::process::id()));
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base = std::env::temp_dir().join(format!(
+            "amethys-multi-install-{}-{nonce}",
+            std::process::id()
+        ));
         let primary = base.join("primary");
         let secondary = base.join("secondary");
         std::fs::create_dir_all(primary.join("bin")).unwrap();
@@ -875,13 +924,19 @@ mod tests {
 
         let (resolved_root, resolved_executable) = resolve_launch_executable(&game).unwrap();
         assert_eq!(resolved_root, secondary.canonicalize().unwrap());
-        assert_eq!(resolved_executable, secondary.join("bin/game.exe").canonicalize().unwrap());
+        assert_eq!(
+            resolved_executable,
+            secondary.join("bin/game.exe").canonicalize().unwrap()
+        );
         std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]
     fn launches_surviving_secondary_when_primary_install_is_missing() {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let base = std::env::temp_dir().join(format!(
             "amethys-recover-secondary-{}-{nonce}",
             std::process::id()
@@ -926,13 +981,22 @@ mod tests {
 
     #[test]
     fn finds_agent_in_parent_workspace_target_directory() {
-        let root = std::env::temp_dir().join(format!("amethys-agent-search-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("amethys-agent-search-{}", std::process::id()));
         let launcher_dir = root.join("prototypes/preview/target/release");
         let agent_dir = root.join("target/release");
         std::fs::create_dir_all(&launcher_dir).unwrap();
         std::fs::create_dir_all(&agent_dir).unwrap();
-        let launcher = launcher_dir.join(if cfg!(windows) { "amethys-launcher.exe" } else { "amethys-launcher" });
-        let agent = agent_dir.join(if cfg!(windows) { "amethys-agent.exe" } else { "amethys-agent" });
+        let launcher = launcher_dir.join(if cfg!(windows) {
+            "amethys-launcher.exe"
+        } else {
+            "amethys-launcher"
+        });
+        let agent = agent_dir.join(if cfg!(windows) {
+            "amethys-agent.exe"
+        } else {
+            "amethys-agent"
+        });
         std::fs::write(&launcher, b"launcher").unwrap();
         std::fs::write(&agent, b"agent").unwrap();
 
@@ -945,8 +1009,16 @@ mod tests {
         let root = std::env::temp_dir().join(format!("amethys-agent-local-{}", std::process::id()));
         let directory = root.join("release");
         std::fs::create_dir_all(&directory).unwrap();
-        let launcher = directory.join(if cfg!(windows) { "amethys-launcher.exe" } else { "amethys-launcher" });
-        let agent = directory.join(if cfg!(windows) { "amethys-agent.exe" } else { "amethys-agent" });
+        let launcher = directory.join(if cfg!(windows) {
+            "amethys-launcher.exe"
+        } else {
+            "amethys-launcher"
+        });
+        let agent = directory.join(if cfg!(windows) {
+            "amethys-agent.exe"
+        } else {
+            "amethys-agent"
+        });
         std::fs::write(&launcher, b"launcher").unwrap();
         std::fs::write(&agent, b"agent").unwrap();
 
@@ -1008,7 +1080,10 @@ mod tests {
     #[test]
     fn rejects_symlink_that_escapes_install_root() {
         let (root, mut game) = fixture();
-        let outside = root.parent().unwrap().join(format!("amethys-outside-{}", std::process::id()));
+        let outside = root
+            .parent()
+            .unwrap()
+            .join(format!("amethys-outside-{}", std::process::id()));
         std::fs::create_dir_all(&outside).unwrap();
         std::fs::write(outside.join("escape.exe"), b"outside").unwrap();
         std::os::unix::fs::symlink(&outside, root.join("bin/linked")).unwrap();
@@ -1042,4 +1117,3 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
-

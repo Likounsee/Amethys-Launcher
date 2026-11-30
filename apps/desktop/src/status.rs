@@ -54,7 +54,11 @@ impl GameStatus {
 }
 
 /// Pure classification, separated from the filesystem so it can be tested.
-pub fn classify(directory_exists: bool, executable_configured: bool, block_reason: Option<String>) -> GameStatus {
+pub fn classify(
+    directory_exists: bool,
+    executable_configured: bool,
+    block_reason: Option<String>,
+) -> GameStatus {
     let kind = if !directory_exists {
         StatusKind::FolderMissing
     } else if !executable_configured {
@@ -64,7 +68,11 @@ pub fn classify(directory_exists: bool, executable_configured: bool, block_reaso
     } else {
         StatusKind::InvalidExecutable
     };
-    GameStatus { kind, directory_exists, block_reason }
+    GameStatus {
+        kind,
+        directory_exists,
+        block_reason,
+    }
 }
 
 /// Reads the real filesystem state of one entry, using the exact launch checks.
@@ -82,8 +90,7 @@ pub fn status_of(game: &IpcGameEntry) -> GameStatus {
 fn normalized_path(path: &str) -> std::path::PathBuf {
     use std::path::Component;
 
-    let path = std::fs::canonicalize(path)
-        .unwrap_or_else(|_| std::path::PathBuf::from(path));
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| std::path::PathBuf::from(path));
     let mut normalized = std::path::PathBuf::new();
 
     for component in path.components() {
@@ -165,18 +172,29 @@ mod tests {
 
     #[test]
     fn unconfigured_and_invalid_executables_are_distinguished() {
-        assert_eq!(classify(true, false, Some("none".into())).kind, StatusKind::NeedsExecutable);
+        assert_eq!(
+            classify(true, false, Some("none".into())).kind,
+            StatusKind::NeedsExecutable
+        );
         assert_eq!(
             classify(true, false, None).kind,
             StatusKind::NeedsExecutable,
             "a missing executable can never be launch-ready even if no block reason was supplied",
         );
-        assert_eq!(classify(true, true, Some("bad".into())).kind, StatusKind::InvalidExecutable);
+        assert_eq!(
+            classify(true, true, Some("bad".into())).kind,
+            StatusKind::InvalidExecutable
+        );
     }
 
     #[test]
     fn launchable_games_sort_before_broken_ones() {
-        let mut kinds = [StatusKind::FolderMissing, StatusKind::NeedsExecutable, StatusKind::Ready, StatusKind::InvalidExecutable];
+        let mut kinds = [
+            StatusKind::FolderMissing,
+            StatusKind::NeedsExecutable,
+            StatusKind::Ready,
+            StatusKind::InvalidExecutable,
+        ];
         kinds.sort_by_key(|kind| kind.rank());
         assert_eq!(kinds[0], StatusKind::Ready);
         assert_eq!(kinds[3], StatusKind::FolderMissing);

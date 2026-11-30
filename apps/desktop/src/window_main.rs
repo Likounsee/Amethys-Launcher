@@ -110,15 +110,12 @@ fn resolve_size(args: &[String]) -> Result<(u32, u32), String> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let snapshot = resolve_snapshot_dir(&args).map_err(|error| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, error)
-    })?;
-    let (width, height) = resolve_size(&args).map_err(|error| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, error)
-    })?;
-    let font_dir = resolve_font_dir(&args).map_err(|error| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, error)
-    })?;
+    let snapshot = resolve_snapshot_dir(&args)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
+    let (width, height) = resolve_size(&args)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
+    let font_dir = resolve_font_dir(&args)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
     // The window closure must be 'static: leak the fonts for the process lifetime.
     let assets_dir = std::env::current_exe()
         .ok()
@@ -128,9 +125,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let fonts_dir = font_dir.unwrap_or_else(|| assets_dir.join("fonts"));
     let fonts_path = fonts_dir.to_string_lossy().into_owned();
     let fonts: &'static Fonts = Box::leak(Box::new(Fonts::load(&fonts_path)?));
-    let media_store: Option<&'static amethys_media::MediaStore> = amethys_config::data_directory()
-        .ok()
-        .map(|root| Box::leak(Box::new(amethys_media::MediaStore::new(root))) as &'static amethys_media::MediaStore);
+    let media_store: Option<&'static amethys_media::MediaStore> =
+        amethys_config::data_directory().ok().map(|root| {
+            Box::leak(Box::new(amethys_media::MediaStore::new(root)))
+                as &'static amethys_media::MediaStore
+        });
     if let Some(store) = media_store {
         if let Err(error) = store.prepare() {
             eprintln!("Could not prepare Amethys media directories: {error}");
@@ -198,19 +197,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn at(p: Point) -> InputState {
-    InputState { mouse_position: Some(p), ..Default::default() }
+    InputState {
+        mouse_position: Some(p),
+        ..Default::default()
+    }
 }
 
 fn press(p: Point) -> InputState {
-    InputState { left_mouse_down: true, left_mouse_pressed: true, ..at(p) }
+    InputState {
+        left_mouse_down: true,
+        left_mouse_pressed: true,
+        ..at(p)
+    }
 }
 
 fn release(p: Point) -> InputState {
-    InputState { left_mouse_released: true, ..at(p) }
+    InputState {
+        left_mouse_released: true,
+        ..at(p)
+    }
 }
 
 /// Scripted session using the same `App::frame` the window calls.
-fn replay(app: &mut App, dir: PathBuf, width: u32, height: u32) -> Result<(), Box<dyn std::error::Error>> {
+fn replay(
+    app: &mut App,
+    dir: PathBuf,
+    width: u32,
+    height: u32,
+) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&dir)?;
     let mut fb = Framebuffer::new(width, height, BG)?;
     // One frame with the real input, then idle frames at the same pointer position until
@@ -218,7 +232,10 @@ fn replay(app: &mut App, dir: PathBuf, width: u32, height: u32) -> Result<(), Bo
     let mut shot = |app: &mut App, name: &str, input: InputState| -> SnapshotResult {
         let pointer = input.mouse_position;
         app.frame(&mut fb, &input);
-        let rest = InputState { mouse_position: pointer, ..Default::default() };
+        let rest = InputState {
+            mouse_position: pointer,
+            ..Default::default()
+        };
         for _ in 0..40 {
             if !app.frame(&mut fb, &rest).redraw_soon {
                 break;
@@ -229,8 +246,14 @@ fn replay(app: &mut App, dir: PathBuf, width: u32, height: u32) -> Result<(), Bo
         save_png(&fb, height, &dir.join(format!("{name}.png")))?;
         Ok(())
     };
-    let click = |app: &mut App, shot: &mut SnapshotShot<'_>, name: &str, target: Option<Point>| -> Result<bool, Box<dyn std::error::Error>> {
-        let Some(point) = target else { return Ok(false) };
+    let click = |app: &mut App,
+                 shot: &mut SnapshotShot<'_>,
+                 name: &str,
+                 target: Option<Point>|
+     -> Result<bool, Box<dyn std::error::Error>> {
+        let Some(point) = target else {
+            return Ok(false);
+        };
         shot(app, &format!("{name}-press"), press(point))?;
         shot(app, name, release(point))?;
         Ok(true)
@@ -241,9 +264,27 @@ fn replay(app: &mut App, dir: PathBuf, width: u32, height: u32) -> Result<(), Bo
     if let Some(p) = card {
         shot(app, "02-survol-carte", at(p))?;
     }
-    shot(app, "03-defilement", InputState { scroll_delta_y: 600, ..at(Point::new(width as i32 / 2, height as i32 / 2)) })?;
-    shot(app, "04-defilement-conserve", at(Point::new(width as i32 / 2, height as i32 / 2)))?;
-    shot(app, "05-haut", InputState { scroll_delta_y: -4000, ..at(Point::new(width as i32 / 2, height as i32 / 2)) })?;
+    shot(
+        app,
+        "03-defilement",
+        InputState {
+            scroll_delta_y: 600,
+            ..at(Point::new(width as i32 / 2, height as i32 / 2))
+        },
+    )?;
+    shot(
+        app,
+        "04-defilement-conserve",
+        at(Point::new(width as i32 / 2, height as i32 / 2)),
+    )?;
+    shot(
+        app,
+        "05-haut",
+        InputState {
+            scroll_delta_y: -4000,
+            ..at(Point::new(width as i32 / 2, height as i32 / 2))
+        },
+    )?;
 
     let filter = app.find_hit(|a| matches!(a, Action::LibFilter(1)));
     click(app, &mut shot, "06-filtre-plateforme", filter)?;
@@ -254,7 +295,10 @@ fn replay(app: &mut App, dir: PathBuf, width: u32, height: u32) -> Result<(), Bo
 
     let search = app.find_hit(|a| matches!(a, Action::FocusLibrarySearch));
     if click(app, &mut shot, "09-recherche-focus", search)? {
-        let typed = InputState { pressed_characters: "zzzz".chars().collect(), ..Default::default() };
+        let typed = InputState {
+            pressed_characters: "zzzz".chars().collect(),
+            ..Default::default()
+        };
         shot(app, "10-recherche-sans-resultat", typed)?;
         let clear = app.find_hit(|a| matches!(a, Action::ClearSearch));
         click(app, &mut shot, "11-recherche-effacee", clear)?;
@@ -295,8 +339,22 @@ fn replay(app: &mut App, dir: PathBuf, width: u32, height: u32) -> Result<(), Bo
     click(app, &mut shot, "20-bibliotheque-retour", library)?;
 
     // Keyboard navigation: two Tab presses, then Enter on the focused element.
-    shot(app, "21-clavier-tab", InputState { tab_pressed: true, ..Default::default() })?;
-    shot(app, "22-clavier-tab-2", InputState { tab_pressed: true, ..Default::default() })?;
+    shot(
+        app,
+        "21-clavier-tab",
+        InputState {
+            tab_pressed: true,
+            ..Default::default()
+        },
+    )?;
+    shot(
+        app,
+        "22-clavier-tab-2",
+        InputState {
+            tab_pressed: true,
+            ..Default::default()
+        },
+    )?;
 
     // Stats overlay (the interactive benchmark is not run during captures).
     let chip = Point::new(width as i32 - 12 - 125, height as i32 - 12 - 17);
@@ -304,12 +362,9 @@ fn replay(app: &mut App, dir: PathBuf, width: u32, height: u32) -> Result<(), Bo
     Ok(())
 }
 
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        parse_size, resolve_font_dir, resolve_size, resolve_snapshot_dir, WIN_H, WIN_W,
-    };
+    use super::{parse_size, resolve_font_dir, resolve_size, resolve_snapshot_dir, WIN_H, WIN_W};
     use std::path::PathBuf;
 
     #[test]
@@ -331,9 +386,7 @@ mod tests {
     #[test]
     fn rejects_unknown_options_and_multiple_font_directories() {
         assert!(resolve_font_dir(&["--unknown".to_owned()]).is_err());
-        assert!(
-            resolve_font_dir(&["fonts-a".to_owned(), "fonts-b".to_owned()]).is_err()
-        );
+        assert!(resolve_font_dir(&["fonts-a".to_owned(), "fonts-b".to_owned()]).is_err());
     }
 
     #[test]
@@ -355,9 +408,7 @@ mod tests {
     #[test]
     fn rejects_missing_or_option_like_snapshot_directory() {
         assert!(resolve_snapshot_dir(&["--snapshot".to_owned()]).is_err());
-        assert!(
-            resolve_snapshot_dir(&["--snapshot".to_owned(), "--size".to_owned()]).is_err()
-        );
+        assert!(resolve_snapshot_dir(&["--snapshot".to_owned(), "--size".to_owned()]).is_err());
         assert!(resolve_snapshot_dir(&["--snapshot".to_owned(), String::new()]).is_err());
     }
 
@@ -369,7 +420,9 @@ mod tests {
             "--snapshot".to_owned(),
             "second".to_owned(),
         ];
-        assert!(resolve_snapshot_dir(&args).unwrap_err().contains("plusieurs fois"));
+        assert!(resolve_snapshot_dir(&args)
+            .unwrap_err()
+            .contains("plusieurs fois"));
     }
 
     #[test]
@@ -414,8 +467,22 @@ mod tests {
 
     #[test]
     fn rejects_invalid_or_zero_snapshot_dimensions() {
-        for value in ["", "1280", "x720", "1280x", "0x720", "1280x0", "0x0", "-1x720", "wide x tall"] {
-            assert_eq!(parse_size(value), None, "invalid dimensions accepted: {value}");
+        for value in [
+            "",
+            "1280",
+            "x720",
+            "1280x",
+            "0x720",
+            "1280x0",
+            "0x0",
+            "-1x720",
+            "wide x tall",
+        ] {
+            assert_eq!(
+                parse_size(value),
+                None,
+                "invalid dimensions accepted: {value}"
+            );
         }
     }
 }

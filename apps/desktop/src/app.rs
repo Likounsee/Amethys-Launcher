@@ -11,13 +11,15 @@
 //! discovery service. Nothing is simulated.
 
 use crate::covers::CoverStore;
-use crate::gfx::{self, alpha, fb_fill, fb_fill_rrect, fb_stroke_rrect, Action, Fonts, Hit, Hover, Icon, Page, Painter, State, W};
+use crate::gfx::{
+    self, alpha, fb_fill, fb_fill_rrect, fb_stroke_rrect, Action, Fonts, Hit, Hover, Icon, Page,
+    Painter, State, W,
+};
 use crate::pages::{self, Active, DetailView, Layout, LibraryView, SettingsView, SidebarInfo};
 use crate::status::{self, GameStatus};
 use amethys_ipc::{IpcCatalogGameDetail, IpcCatalogSearchEntry, IpcGameEntry};
 use ghostengine::{
-    Color, Framebuffer, InputState, LayoutDirection, Point, Rect, ScrollViewport,
-    UiInteraction,
+    Color, Framebuffer, InputState, LayoutDirection, Point, Rect, ScrollViewport, UiInteraction,
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -68,10 +70,21 @@ enum CoreMutationTask {
         context: (String, String, std::path::PathBuf),
     },
     ImportMany(Vec<amethys_discovery::DetectedGame>),
-    Remove { id: String },
-    SetExecutable { id: String, executable: String },
-    SetPrimaryLocation { id: String, path: String },
-    RemoveSecondaryLocation { id: String, path: String },
+    Remove {
+        id: String,
+    },
+    SetExecutable {
+        id: String,
+        executable: String,
+    },
+    SetPrimaryLocation {
+        id: String,
+        path: String,
+    },
+    RemoveSecondaryLocation {
+        id: String,
+        path: String,
+    },
 }
 
 enum StoreTaskResult {
@@ -90,7 +103,12 @@ enum CoreMutationResult {
         context: (String, String, std::path::PathBuf),
         result: Result<IpcGameEntry, String>,
     },
-    ImportedMany(Vec<(amethys_discovery::DetectedGame, Result<IpcGameEntry, String>)>),
+    ImportedMany(
+        Vec<(
+            amethys_discovery::DetectedGame,
+            Result<IpcGameEntry, String>,
+        )>,
+    ),
     Removed(Result<bool, String>),
     ExecutableUpdated {
         id: String,
@@ -277,9 +295,7 @@ fn recommendation_profile_for_games(
             // incorrectly mark a different catalogue game with the same
             // display name as owned.
             owned_ids.push(id);
-        } else if !normalized_name.is_empty()
-            && !canonical_names.contains(&normalized_name)
-        {
+        } else if !normalized_name.is_empty() && !canonical_names.contains(&normalized_name) {
             // A canonical installation with this title is authoritative even
             // if it occurs later in the library. Avoid counting an unlinked
             // duplicate as a second game.
@@ -332,7 +348,6 @@ fn fit_stats_panel_scale(win_w: u32, win_h: u32, layout_scale: f32) -> f32 {
     let height_scale = win_h.saturating_sub(62) as f32 / PANEL_H as f32;
     layout_scale.min(width_scale).min(height_scale).max(0.1)
 }
-
 
 #[derive(Clone, Copy)]
 struct Bench {
@@ -393,13 +408,17 @@ fn next_modal_focus_index(hits: &[Hit], current: Option<usize>, backwards: bool)
         .filter_map(|(index, hit)| {
             matches!(
                 hit.action,
-                Action::CancelRemoveGame | Action::ConfirmRemoveGame
-                    | Action::CancelRemoveSecondaryLocation | Action::ConfirmRemoveSecondaryLocation
+                Action::CancelRemoveGame
+                    | Action::ConfirmRemoveGame
+                    | Action::CancelRemoveSecondaryLocation
+                    | Action::ConfirmRemoveSecondaryLocation
             )
             .then_some(index)
         })
         .collect();
-    let current_modal = modal_indices.iter().position(|index| Some(*index) == current);
+    let current_modal = modal_indices
+        .iter()
+        .position(|index| Some(*index) == current);
     let next = next_focus_index(current_modal, modal_indices.len(), backwards)?;
     modal_indices.get(next).copied()
 }
@@ -438,11 +457,27 @@ struct Fade {
 }
 
 fn fill_rr(fb: &mut Framebuffer, r: Rect, radius: u32, c: Color) {
-    fb_fill_rrect(fb, r.x as i32, r.y as i32, r.width as i32, r.height as i32, radius as i32, c);
+    fb_fill_rrect(
+        fb,
+        r.x as i32,
+        r.y as i32,
+        r.width as i32,
+        r.height as i32,
+        radius as i32,
+        c,
+    );
 }
 
 fn stroke_rr(fb: &mut Framebuffer, r: Rect, radius: u32, c: Color) {
-    fb_stroke_rrect(fb, r.x as i32, r.y as i32, r.width as i32, r.height as i32, radius as i32, c);
+    fb_stroke_rrect(
+        fb,
+        r.x as i32,
+        r.y as i32,
+        r.width as i32,
+        r.height as i32,
+        radius as i32,
+        c,
+    );
 }
 
 fn same_rect(a: Rect, b: Rect) -> bool {
@@ -618,7 +653,11 @@ fn known_install_locations(game: &IpcGameEntry) -> Vec<String> {
 
 /// Returns the per-game preference file using a filesystem-safe hexadecimal ID.
 fn install_choice_file(root: &std::path::Path, game_id: &str) -> std::path::PathBuf {
-    let encoded = game_id.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let encoded = game_id
+        .as_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     root.join(format!("launch-install-{encoded}.choice"))
 }
 
@@ -654,17 +693,18 @@ fn load_install_choice(root: &std::path::Path, game: &IpcGameEntry) -> String {
         .unwrap_or_else(|| game.install_path.clone())
 }
 
-fn save_install_choice(root: &std::path::Path, game_id: &str, install_path: &str) -> std::io::Result<()> {
+fn save_install_choice(
+    root: &std::path::Path,
+    game_id: &str,
+    install_path: &str,
+) -> std::io::Result<()> {
     if install_path.is_empty() || install_path.len() as u64 > MAX_INSTALL_CHOICE_BYTES {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "selected installation path is empty or exceeds the supported size",
         ));
     }
-    write_atomic_text_file(
-        &install_choice_file(root, game_id),
-        install_path,
-    )
+    write_atomic_text_file(&install_choice_file(root, game_id), install_path)
 }
 
 /// Applies the same identity-first duplicate rules as the CLI import path.
@@ -744,11 +784,10 @@ fn normalized_install_path(path: &std::path::Path) -> String {
     }
 }
 
-
 fn validate_external_url(url: &str) -> Result<&str, String> {
     let url = url.trim();
-    let parsed = url::Url::parse(url)
-        .map_err(|_| "URL HTTPS invalide ou non autorisée.".to_owned())?;
+    let parsed =
+        url::Url::parse(url).map_err(|_| "URL HTTPS invalide ou non autorisée.".to_owned())?;
     let Some(host) = parsed.host_str() else {
         return Err("URL HTTPS invalide ou non autorisée.".to_owned());
     };
@@ -763,7 +802,9 @@ fn validate_external_url(url: &str) -> Result<&str, String> {
         || normalized_host.ends_with(".localhost")
         || normalized_host.ends_with(".local")
         || !normalized_host.contains('.')
-        || url.chars().any(|character| character.is_control() || character.is_whitespace() || character == '\\')
+        || url.chars().any(|character| {
+            character.is_control() || character.is_whitespace() || character == '\\'
+        })
     {
         return Err("URL HTTPS invalide ou non autorisée.".to_owned());
     }
@@ -782,9 +823,10 @@ fn open_install_folder(path: &std::path::Path) -> Result<(), String> {
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut command = std::process::Command::new("xdg-open");
     command.arg(path);
-    command.spawn().map(|_| ()).map_err(|error| {
-        format!("Impossible d'ouvrir le gestionnaire de fichiers : {error}")
-    })
+    command
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("Impossible d'ouvrir le gestionnaire de fichiers : {error}"))
 }
 
 /// Opens a catalogue-provided store URL only when it is a plain HTTP(S) URL.
@@ -808,7 +850,10 @@ fn open_external_url(url: &str) -> Result<(), String> {
         command.arg(url);
         command
     };
-    command.spawn().map(|_| ()).map_err(|error| error.to_string())
+    command
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }
 
 pub struct App {
@@ -893,7 +938,10 @@ pub struct App {
 }
 
 fn partition_bulk_import_results(
-    results: Vec<(amethys_discovery::DetectedGame, Result<IpcGameEntry, String>)>,
+    results: Vec<(
+        amethys_discovery::DetectedGame,
+        Result<IpcGameEntry, String>,
+    )>,
 ) -> (
     Vec<amethys_discovery::DetectedGame>,
     Vec<(amethys_discovery::DetectedGame, String)>,
@@ -946,9 +994,7 @@ fn bulk_import_failure_summary(failed: &[(amethys_discovery::DetectedGame, Strin
 fn store_offline_after_result(current: bool, result: &StoreTaskResult) -> bool {
     match result {
         StoreTaskResult::Synchronized(Ok(_)) => false,
-        StoreTaskResult::SynchronizedFallback {
-            result: Ok(_), ..
-        } => true,
+        StoreTaskResult::SynchronizedFallback { result: Ok(_), .. } => true,
         // The network synchronization failed even when the offline cache
         // is also unavailable. Keep the connection state truthful so the UI
         // does not imply that the catalogue is online merely because it has
@@ -1071,7 +1117,12 @@ impl App {
             page_h: win_h,
             hits: Vec::new(),
             scroll: ScrollViewport::new(
-                Rect::new((lay.side_w as f32 * lay.scale).round() as u32, 0, (win_w - (lay.side_w as f32 * lay.scale).round() as i32).max(1) as u32, win_h as u32),
+                Rect::new(
+                    (lay.side_w as f32 * lay.scale).round() as u32,
+                    0,
+                    (win_w - (lay.side_w as f32 * lay.scale).round() as i32).max(1) as u32,
+                    win_h as u32,
+                ),
                 LayoutDirection::Vertical,
                 win_h as u32,
             ),
@@ -1094,7 +1145,11 @@ impl App {
 
     // ------------------------------------------------------------ state helpers
     fn notify(&mut self, kind: ToastKind, text: impl Into<String>) {
-        self.toast = Some(Toast { kind, text: text.into(), born: Instant::now() });
+        self.toast = Some(Toast {
+            kind,
+            text: text.into(),
+            born: Instant::now(),
+        });
     }
 
     /// Starts a Core library request without blocking the window thread.
@@ -1153,19 +1208,23 @@ impl App {
                             crate::core_client::search_master_catalog_promotions(result_limit)
                         } else if personalized {
                             crate::core_client::recommend_master_catalog(
-                                genres, owned_ids, owned_names, result_limit,
+                                genres,
+                                owned_ids,
+                                owned_names,
+                                result_limit,
                             )
                         } else if genre.is_some() || sort_by_name {
                             crate::core_client::search_master_catalog_filtered(
-                                &query, genre.as_deref(), sort_by_name, result_limit,
+                                &query,
+                                genre.as_deref(),
+                                sort_by_name,
+                                result_limit,
                             )
                         } else {
                             crate::core_client::search_master_catalog(&query, result_limit)
                         };
-                        let _ = sender.send(StoreTaskResult::SynchronizedFallback {
-                            sync_error,
-                            result,
-                        });
+                        let _ = sender
+                            .send(StoreTaskResult::SynchronizedFallback { sync_error, result });
                     }
                 }
             } else if promotions {
@@ -1173,12 +1232,18 @@ impl App {
                 let _ = sender.send(StoreTaskResult::Search(result));
             } else if personalized {
                 let result = crate::core_client::recommend_master_catalog(
-                    genres, owned_ids, owned_names, result_limit,
+                    genres,
+                    owned_ids,
+                    owned_names,
+                    result_limit,
                 );
                 let _ = sender.send(StoreTaskResult::Search(result));
             } else if genre.is_some() || sort_by_name {
                 let result = crate::core_client::search_master_catalog_filtered(
-                    &query, genre.as_deref(), sort_by_name, result_limit,
+                    &query,
+                    genre.as_deref(),
+                    sort_by_name,
+                    result_limit,
                 );
                 let _ = sender.send(StoreTaskResult::Search(result));
             } else {
@@ -1193,21 +1258,22 @@ impl App {
     }
 
     fn poll_store_task(&mut self) {
-        let result = match self.store_receiver.as_ref().map(|receiver| receiver.try_recv()) {
+        let result = match self
+            .store_receiver
+            .as_ref()
+            .map(|receiver| receiver.try_recv())
+        {
             Some(Ok(result)) => Some(result),
             Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
                 self.store_receiver = None;
                 self.store_loading = false;
                 // If a newer query/profile arrived while the worker was running,
                 // prefer that latest request over surfacing an obsolete failure.
-                if self.store_refresh_pending
-                    && self.page == Page::Store
-                {
+                if self.store_refresh_pending && self.page == Page::Store {
                     self.start_store_task(false);
                     return;
                 }
-                if self.page == Page::Store || self.page == Page::StoreProduct
-                {
+                if self.page == Page::Store || self.page == Page::StoreProduct {
                     self.store_error =
                         Some("La requête du catalogue s'est interrompue.".to_owned());
                 } else {
@@ -1228,8 +1294,7 @@ impl App {
         if self.store_refresh_pending
             && matches!(
                 &result,
-                StoreTaskResult::Search(_)
-                    | StoreTaskResult::SynchronizedFallback { .. }
+                StoreTaskResult::Search(_) | StoreTaskResult::SynchronizedFallback { .. }
             )
             && self.page == Page::Store
         {
@@ -1242,10 +1307,9 @@ impl App {
                 for game in &self.store_results {
                     if let Some(path) = game.cover_cache_path.as_deref() {
                         let game_id = game.amethys_id.to_string();
-                        let _ = self.covers.load_library_cover(
-                            &game_id,
-                            std::path::Path::new(path),
-                        );
+                        let _ = self
+                            .covers
+                            .load_library_cover(&game_id, std::path::Path::new(path));
                     }
                 }
                 self.store_error = None;
@@ -1264,8 +1328,14 @@ impl App {
             StoreTaskResult::Detail(Ok(detail)) => {
                 if let Some(path) = detail.cover_cache_path.as_deref() {
                     let game_id = detail.amethys_id.to_string();
-                    if let Err(error) = self.covers.load_library_cover(&game_id, std::path::Path::new(path)) {
-                        self.notify(ToastKind::Info, format!("Jaquette du catalogue indisponible : {error}"));
+                    if let Err(error) = self
+                        .covers
+                        .load_library_cover(&game_id, std::path::Path::new(path))
+                    {
+                        self.notify(
+                            ToastKind::Info,
+                            format!("Jaquette du catalogue indisponible : {error}"),
+                        );
                     }
                 }
                 self.store_detail = Some(*detail);
@@ -1287,7 +1357,10 @@ impl App {
                 self.store_catalog_version = Some(version);
                 self.store_game_count = Some(count);
                 self.store_error = None;
-                self.notify(ToastKind::Success, format!("Catalogue synchronisé : {count} jeux."));
+                self.notify(
+                    ToastKind::Success,
+                    format!("Catalogue synchronisé : {count} jeux."),
+                );
                 // Re-run the current query, now using the freshly synchronized index.
                 self.store_refresh_pending = false;
                 self.start_store_task(false);
@@ -1299,39 +1372,36 @@ impl App {
                     self.store_error = None;
                 }
             }
-            StoreTaskResult::SynchronizedFallback { sync_error, result } => {
-                match result {
-                    Ok(games) => {
-                        self.store_results = games;
-                        for game in &self.store_results {
-                            if let Some(path) = game.cover_cache_path.as_deref() {
-                                let game_id = game.amethys_id.to_string();
-                                let _ = self.covers.load_library_cover(
-                                    &game_id,
-                                    std::path::Path::new(path),
-                                );
-                            }
-                        }
-                        self.store_error = None;
-                        if self.page == Page::Store {
-                            self.notify(
-                                ToastKind::Info,
-                                "Connexion indisponible : catalogue local affiché hors ligne.",
-                            );
+            StoreTaskResult::SynchronizedFallback { sync_error, result } => match result {
+                Ok(games) => {
+                    self.store_results = games;
+                    for game in &self.store_results {
+                        if let Some(path) = game.cover_cache_path.as_deref() {
+                            let game_id = game.amethys_id.to_string();
+                            let _ = self
+                                .covers
+                                .load_library_cover(&game_id, std::path::Path::new(path));
                         }
                     }
-                    Err(cache_error) => {
-                        self.store_results.clear();
-                        if self.page == Page::Store {
-                            self.store_error = Some(format!(
-                                "Synchronisation impossible ({sync_error}). Aucun catalogue local utilisable : {cache_error}"
-                            ));
-                        } else {
-                            self.store_error = None;
-                        }
+                    self.store_error = None;
+                    if self.page == Page::Store {
+                        self.notify(
+                            ToastKind::Info,
+                            "Connexion indisponible : catalogue local affiché hors ligne.",
+                        );
                     }
                 }
-            }
+                Err(cache_error) => {
+                    self.store_results.clear();
+                    if self.page == Page::Store {
+                        self.store_error = Some(format!(
+                                "Synchronisation impossible ({sync_error}). Aucun catalogue local utilisable : {cache_error}"
+                            ));
+                    } else {
+                        self.store_error = None;
+                    }
+                }
+            },
         }
         if self.store_refresh_pending && self.page == Page::Store {
             self.start_store_task(false);
@@ -1353,19 +1423,20 @@ impl App {
     /// Runs a Core write operation away from the window thread.
     fn start_core_mutation(&mut self, task: CoreMutationTask) {
         if self.mutation_in_progress {
-            self.notify(ToastKind::Info, "Une opération sur la bibliothèque est déjà en cours.");
+            self.notify(
+                ToastKind::Info,
+                "Une opération sur la bibliothèque est déjà en cours.",
+            );
             self.render(false);
             return;
         }
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let result = match task {
-                CoreMutationTask::Import { detected, context } => {
-                    CoreMutationResult::Imported {
-                        context,
-                        result: crate::core_client::add_detected_game(&detected),
-                    }
-                }
+                CoreMutationTask::Import { detected, context } => CoreMutationResult::Imported {
+                    context,
+                    result: crate::core_client::add_detected_game(&detected),
+                },
                 CoreMutationTask::ImportMany(detected_games) => {
                     let results = detected_games
                         .into_iter()
@@ -1386,10 +1457,17 @@ impl App {
                     }
                 }
                 CoreMutationTask::SetPrimaryLocation { id, path } => {
-                    CoreMutationResult::PrimaryLocationUpdated { id: id.clone(), path: path.clone(), result: crate::core_client::set_primary_game_location(&id, &path) }
+                    CoreMutationResult::PrimaryLocationUpdated {
+                        id: id.clone(),
+                        path: path.clone(),
+                        result: crate::core_client::set_primary_game_location(&id, &path),
+                    }
                 }
                 CoreMutationTask::RemoveSecondaryLocation { id, path } => {
-                    CoreMutationResult::SecondaryLocationRemoved { id: id.clone(), result: crate::core_client::remove_secondary_game_location(&id, &path) }
+                    CoreMutationResult::SecondaryLocationRemoved {
+                        id: id.clone(),
+                        result: crate::core_client::remove_secondary_game_location(&id, &path),
+                    }
                 }
             };
             let _ = sender.send(result);
@@ -1402,12 +1480,19 @@ impl App {
 
     /// Applies completed Core write operations on the UI thread.
     fn poll_core_mutation(&mut self) {
-        let result = match self.mutation_receiver.as_ref().map(|receiver| receiver.try_recv()) {
+        let result = match self
+            .mutation_receiver
+            .as_ref()
+            .map(|receiver| receiver.try_recv())
+        {
             Some(Ok(result)) => Some(result),
             Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
                 self.mutation_receiver = None;
                 self.mutation_in_progress = false;
-                self.notify(ToastKind::Error, "L'opération Amethys Core s'est interrompue de manière inattendue.");
+                self.notify(
+                    ToastKind::Error,
+                    "L'opération Amethys Core s'est interrompue de manière inattendue.",
+                );
                 self.render(false);
                 return;
             }
@@ -1429,14 +1514,22 @@ impl App {
                     if self.detected_games.is_empty() {
                         self.scan_found = Some(0);
                     }
-                    self.notify(ToastKind::Success, format!("{name} ({platform}) a été ajouté à votre bibliothèque."));
+                    self.notify(
+                        ToastKind::Success,
+                        format!("{name} ({platform}) a été ajouté à votre bibliothèque."),
+                    );
                     self.start_library_refresh();
                 }
                 Err(error) => {
-                    self.notify(ToastKind::Error, format!(
-                        "Import de {} ({}) impossible depuis {} : {error}",
-                        context.0, context.1, context.2.display()
-                    ));
+                    self.notify(
+                        ToastKind::Error,
+                        format!(
+                            "Import de {} ({}) impossible depuis {} : {error}",
+                            context.0,
+                            context.1,
+                            context.2.display()
+                        ),
+                    );
                 }
             },
             CoreMutationResult::ImportedMany(results) => {
@@ -1463,7 +1556,11 @@ impl App {
                         )
                     };
                     self.notify(
-                        if failed.is_empty() { ToastKind::Success } else { ToastKind::Info },
+                        if failed.is_empty() {
+                            ToastKind::Success
+                        } else {
+                            ToastKind::Info
+                        },
                         summary,
                     );
                     self.start_library_refresh();
@@ -1473,7 +1570,10 @@ impl App {
                     } else {
                         bulk_import_failure_summary(&failed)
                     };
-                    self.notify(ToastKind::Error, format!("Import groupé impossible : {detail}"));
+                    self.notify(
+                        ToastKind::Error,
+                        format!("Import groupé impossible : {detail}"),
+                    );
                 }
             }
             CoreMutationResult::Removed(result) => match result {
@@ -1483,56 +1583,74 @@ impl App {
                     self.selected_game = None;
                     self.pending_remove = None;
                     self.start_page_fade();
-                    self.notify(ToastKind::Success, "Jeu retiré de la bibliothèque. Ses fichiers n'ont pas été supprimés.");
+                    self.notify(
+                        ToastKind::Success,
+                        "Jeu retiré de la bibliothèque. Ses fichiers n'ont pas été supprimés.",
+                    );
                     self.start_library_refresh();
                 }
                 Ok(false) => {
                     self.pending_remove = None;
-                    self.notify(ToastKind::Info, "Le jeu n'était déjà plus présent dans la bibliothèque.");
+                    self.notify(
+                        ToastKind::Info,
+                        "Le jeu n'était déjà plus présent dans la bibliothèque.",
+                    );
                 }
                 Err(error) => {
                     self.pending_remove = None;
-                    self.notify(ToastKind::Error, format!("Impossible de retirer le jeu : {error}"));
+                    self.notify(
+                        ToastKind::Error,
+                        format!("Impossible de retirer le jeu : {error}"),
+                    );
                 }
             },
             CoreMutationResult::SecondaryLocationRemoved { id, result } => match result {
                 Ok(updated) => {
-                    let selected = selected_install_after_primary_update(&updated, None, self.selected_install_locations.get(&id).map(String::as_str));
+                    let selected = selected_install_after_primary_update(
+                        &updated,
+                        None,
+                        self.selected_install_locations.get(&id).map(String::as_str),
+                    );
                     if let Some(index) = self.games.iter().position(|game| game.id == id) {
                         self.games[index] = updated.clone();
                         self.statuses[index] = status::status_for_installation(&updated, &selected);
                     }
-                    self.selected_install_locations.insert(id.clone(), selected.clone());
+                    self.selected_install_locations
+                        .insert(id.clone(), selected.clone());
                     if let Some(store) = self.media_store {
                         if let Err(error) = save_install_choice(store.root(), &id, &selected) {
                             self.notify(ToastKind::Info, format!("Installation retirée, mais la préférence locale n'a pas pu être sauvegardée : {error}"));
                         }
                     }
-                    self.notify(ToastKind::Success, format!("Installation secondaire retirée pour {}.", updated.name));
+                    self.notify(
+                        ToastKind::Success,
+                        format!("Installation secondaire retirée pour {}.", updated.name),
+                    );
                 }
-                Err(error) => self.notify(ToastKind::Error, format!("Impossible de retirer cette installation : {error}")),
+                Err(error) => self.notify(
+                    ToastKind::Error,
+                    format!("Impossible de retirer cette installation : {error}"),
+                ),
             },
             CoreMutationResult::PrimaryLocationUpdated { id, path, result } => match result {
                 Ok(updated) => {
-                    let previous_path = self.selected_install_locations.get(&id).map(String::as_str);
-                    let selected = selected_install_after_primary_update(
-                        &updated,
-                        Some(&path),
-                        previous_path,
-                    );
+                    let previous_path =
+                        self.selected_install_locations.get(&id).map(String::as_str);
+                    let selected =
+                        selected_install_after_primary_update(&updated, Some(&path), previous_path);
                     if let Some(index) = self.games.iter().position(|game| game.id == id) {
                         self.games[index] = updated.clone();
-                        self.statuses[index] =
-                            status::status_for_installation(&updated, &selected);
+                        self.statuses[index] = status::status_for_installation(&updated, &selected);
                     }
-                    self.selected_install_locations.insert(id.clone(), selected.clone());
+                    self.selected_install_locations
+                        .insert(id.clone(), selected.clone());
                     let preference_error = match self.media_store {
                         Some(store) => save_install_choice(store.root(), &id, &selected)
                             .err()
                             .map(|error| error.to_string()),
-                        None => Some(
-                            "Le stockage local des préférences est indisponible.".to_owned(),
-                        ),
+                        None => {
+                            Some("Le stockage local des préférences est indisponible.".to_owned())
+                        }
                     };
                     if let Some(error) = preference_error {
                         self.notify(
@@ -1551,7 +1669,9 @@ impl App {
                 Err(error) => {
                     self.notify(
                         ToastKind::Error,
-                        format!("Impossible de définir cette installation comme principale : {error}"),
+                        format!(
+                            "Impossible de définir cette installation comme principale : {error}"
+                        ),
                     );
                 }
             },
@@ -1566,17 +1686,24 @@ impl App {
                             .unwrap_or(&self.games[index].install_path);
                         self.statuses[index] =
                             status::status_for_installation(&self.games[index], selected_path);
-                        self.executable_draft = self.games[index].executable.clone().unwrap_or_default();
+                        self.executable_draft =
+                            self.games[index].executable.clone().unwrap_or_default();
                     }
                     self.editing_executable = false;
                     self.executable_focused = false;
                     self.keyboard_focus = None;
-                    self.notify(ToastKind::Success, "Chemin de l'exécutable enregistré dans Amethys Core.");
+                    self.notify(
+                        ToastKind::Success,
+                        "Chemin de l'exécutable enregistré dans Amethys Core.",
+                    );
                 }
                 Err(error) => {
                     self.editing_executable = true;
                     self.executable_focused = true;
-                    self.notify(ToastKind::Error, format!("Impossible d'enregistrer l'exécutable : {error}"));
+                    self.notify(
+                        ToastKind::Error,
+                        format!("Impossible d'enregistrer l'exécutable : {error}"),
+                    );
                 }
             },
         }
@@ -1585,10 +1712,14 @@ impl App {
 
     /// Applies a Core library response on the UI thread.
     fn poll_library_load(&mut self) {
-        let result = match self.library_receiver.as_ref().map(|receiver| receiver.try_recv()) {
+        let result = match self
+            .library_receiver
+            .as_ref()
+            .map(|receiver| receiver.try_recv())
+        {
             Some(Ok(result)) => Some(result),
             Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => Some(Err(
-                "La requête de bibliothèque s'est interrompue.".to_owned()
+                "La requête de bibliothèque s'est interrompue.".to_owned(),
             )),
             Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => None,
         };
@@ -1610,7 +1741,10 @@ impl App {
                 Err(error) => {
                     self.core_error = Some(error.clone());
                     if refreshing && !silent_refresh {
-                        self.notify(ToastKind::Error, format!("Actualisation impossible : {error}"));
+                        self.notify(
+                            ToastKind::Error,
+                            format!("Actualisation impossible : {error}"),
+                        );
                     }
                 }
             }
@@ -1630,27 +1764,16 @@ impl App {
 
     /// Replaces the library and recomputes every launch status once.
     fn set_games(&mut self, games: Vec<IpcGameEntry>) {
-        self.st.lib_filter = library_filter_after_refresh(
-            &self.games,
-            self.st.lib_filter,
-            &games,
-        );
+        self.st.lib_filter = library_filter_after_refresh(&self.games, self.st.lib_filter, &games);
         let previous_profile = recommendation_profile_for_games(&self.games);
         let next_profile = recommendation_profile_for_games(&games);
         let had_selected_game = self.selected_game.is_some();
-        let selected_game = selected_game_index_after_refresh(
-            &self.games,
-            self.selected_game,
-            &games,
-        );
-        self.page = page_after_selected_game_refresh(
-            self.page,
-            had_selected_game,
-            selected_game.is_some(),
-        );
-        let selected_game_was_removed = had_selected_game
-            && selected_game.is_none()
-            && self.page == Page::Library;
+        let selected_game =
+            selected_game_index_after_refresh(&self.games, self.selected_game, &games);
+        self.page =
+            page_after_selected_game_refresh(self.page, had_selected_game, selected_game.is_some());
+        let selected_game_was_removed =
+            had_selected_game && selected_game.is_none() && self.page == Page::Library;
         self.games = games;
         self.selected_game = selected_game;
         if let Some(index) = self.selected_game {
@@ -1667,16 +1790,25 @@ impl App {
                 "Ce jeu n'est plus présent dans la bibliothèque. La fiche a été fermée.",
             );
         }
-        self.selected_install_locations.retain(|id, _| self.games.iter().any(|game| &game.id == id));
+        self.selected_install_locations
+            .retain(|id, _| self.games.iter().any(|game| &game.id == id));
         for game in &self.games {
             let locations = known_install_locations(game);
-            let selected_is_known = self.selected_install_locations.get(&game.id)
-                .is_some_and(|selected| locations.iter().any(|path| status::same_install_path(path, selected)));
+            let selected_is_known =
+                self.selected_install_locations
+                    .get(&game.id)
+                    .is_some_and(|selected| {
+                        locations
+                            .iter()
+                            .any(|path| status::same_install_path(path, selected))
+                    });
             if !selected_is_known {
-                let selected = self.media_store
+                let selected = self
+                    .media_store
                     .map(|store| load_install_choice(store.root(), game))
                     .unwrap_or_else(|| game.install_path.clone());
-                self.selected_install_locations.insert(game.id.clone(), selected);
+                self.selected_install_locations
+                    .insert(game.id.clone(), selected);
             }
         }
         self.statuses = self
@@ -1719,7 +1851,9 @@ impl App {
     fn paint(&self, buf_h: u32) -> (Vec<Hit>, Framebuffer, i32) {
         let lay = self.lay;
         let t_alloc = Instant::now();
-        let mut p = Painter::new(self.win_w as u32, buf_h, self.fonts).with_scale(lay.scale).with_covers(&*self.covers);
+        let mut p = Painter::new(self.win_w as u32, buf_h, self.fonts)
+            .with_scale(lay.scale)
+            .with_covers(&*self.covers);
         let alloc_ms = t_alloc.elapsed().as_secs_f64() * 1000.0;
         let t_side = Instant::now();
         let info = SidebarInfo {
@@ -1738,51 +1872,59 @@ impl App {
         let side_ms = t_side.elapsed().as_secs_f64() * 1000.0;
         let t_page = Instant::now();
         let h = match self.page {
-            Page::StoreProduct => pages::store_product(&mut p, &lay, self.store_detail.as_ref(), self.store_loading, self.store_error.as_deref()),
-            Page::Store => pages::store(&mut p, &lay, &pages::StoreView {
-                query: &self.store_query,
-                focused: self.store_search_focused,
-                results: &self.store_results,
-                result_limit: self.store_result_limit,
-                genre_filter: self.store_genre_filter,
-                sort_by_name: self.store_sort_by_name,
-                recommended: self.store_query.trim().is_empty()
-                    && self.store_genre_filter == 0
-                    && !self.store_sort_by_name
-                    && self.has_recommendation_profile(),
-                promotions: self.store_promotions,
-                loading: self.store_loading,
-                catalog_version: self.store_catalog_version.as_deref(),
-                game_count: self.store_game_count,
-                offline: self.store_offline,
-                error: self.store_error.as_deref(),
-                detail: self.store_detail.as_ref(),
-            }),
-            Page::Library => {
-                pages::library(
-                    &mut p,
-                    &lay,
-                    &LibraryView {
-                        games: &self.games,
-                        statuses: &self.statuses,
-                        selected_install_paths: &self.selected_install_locations,
-                        detected: &self.detected_games,
-                        scanning: self.scan_in_progress,
-                        loading: self.library_loading,
-                        refreshing: self.library_refreshing,
-                        mutating: self.mutation_in_progress,
-                        progress: self.scan_progress.as_ref(),
-                        scan_found: self.scan_found,
-                        filter: self.st.lib_filter,
-                        status_filter: self.library_status_filter,
-                        sort: self.library_sort,
-                        query: &self.search_query,
-                        search_focused: self.search_focused,
-                        core_error: self.core_error.as_deref(),
-                        limit: self.library_limit,
-                    },
-                )
-            },
+            Page::StoreProduct => pages::store_product(
+                &mut p,
+                &lay,
+                self.store_detail.as_ref(),
+                self.store_loading,
+                self.store_error.as_deref(),
+            ),
+            Page::Store => pages::store(
+                &mut p,
+                &lay,
+                &pages::StoreView {
+                    query: &self.store_query,
+                    focused: self.store_search_focused,
+                    results: &self.store_results,
+                    result_limit: self.store_result_limit,
+                    genre_filter: self.store_genre_filter,
+                    sort_by_name: self.store_sort_by_name,
+                    recommended: self.store_query.trim().is_empty()
+                        && self.store_genre_filter == 0
+                        && !self.store_sort_by_name
+                        && self.has_recommendation_profile(),
+                    promotions: self.store_promotions,
+                    loading: self.store_loading,
+                    catalog_version: self.store_catalog_version.as_deref(),
+                    game_count: self.store_game_count,
+                    offline: self.store_offline,
+                    error: self.store_error.as_deref(),
+                    detail: self.store_detail.as_ref(),
+                },
+            ),
+            Page::Library => pages::library(
+                &mut p,
+                &lay,
+                &LibraryView {
+                    games: &self.games,
+                    statuses: &self.statuses,
+                    selected_install_paths: &self.selected_install_locations,
+                    detected: &self.detected_games,
+                    scanning: self.scan_in_progress,
+                    loading: self.library_loading,
+                    refreshing: self.library_refreshing,
+                    mutating: self.mutation_in_progress,
+                    progress: self.scan_progress.as_ref(),
+                    scan_found: self.scan_found,
+                    filter: self.st.lib_filter,
+                    status_filter: self.library_status_filter,
+                    sort: self.library_sort,
+                    query: &self.search_query,
+                    search_focused: self.search_focused,
+                    core_error: self.core_error.as_deref(),
+                    limit: self.library_limit,
+                },
+            ),
             Page::Product => {
                 let index = self.selected_game.unwrap_or(usize::MAX);
                 pages::game_detail(
@@ -1799,7 +1941,9 @@ impl App {
                             status::status_of(&launch_entry)
                         }),
                         selected_install_path: self.games.get(index).and_then(|game| {
-                            self.selected_install_locations.get(&game.id).map(String::as_str)
+                            self.selected_install_locations
+                                .get(&game.id)
+                                .map(String::as_str)
                                 .or(Some(game.install_path.as_str()))
                         }),
                         executable_draft: &self.executable_draft,
@@ -1828,16 +1972,42 @@ impl App {
         };
         if let Some(index) = self.pending_remove {
             p.hits.clear();
-            let name = self.games.get(index).map_or("ce jeu", |game| game.name.as_str());
-            pages::remove_dialog(&mut p, &lay, name, (self.scroll.offset() as f32 / lay.scale).round() as i32);
+            let name = self
+                .games
+                .get(index)
+                .map_or("ce jeu", |game| game.name.as_str());
+            pages::remove_dialog(
+                &mut p,
+                &lay,
+                name,
+                (self.scroll.offset() as f32 / lay.scale).round() as i32,
+            );
         } else if let Some((_, name, path)) = &self.pending_remove_location {
             p.hits.clear();
-            pages::remove_secondary_location_dialog(&mut p, &lay, name, path, (self.scroll.offset() as f32 / lay.scale).round() as i32);
+            pages::remove_secondary_location_dialog(
+                &mut p,
+                &lay,
+                name,
+                path,
+                (self.scroll.offset() as f32 / lay.scale).round() as i32,
+            );
         }
         if std::env::var_os("AMETHYS_TIMING").is_some() {
-            eprintln!("  paint {:?}: buffer {}x{} alloc {:.1} ms, sidebar {:.1} ms, page {:.1} ms", self.page, self.win_w, buf_h, alloc_ms, side_ms, t_page.elapsed().as_secs_f64() * 1000.0);
+            eprintln!(
+                "  paint {:?}: buffer {}x{} alloc {:.1} ms, sidebar {:.1} ms, page {:.1} ms",
+                self.page,
+                self.win_w,
+                buf_h,
+                alloc_ms,
+                side_ms,
+                t_page.elapsed().as_secs_f64() * 1000.0
+            );
         }
-        (p.hits, p.fb, (h.max(lay.h) as f32 * lay.scale).ceil() as i32)
+        (
+            p.hits,
+            p.fb,
+            (h.max(lay.h) as f32 * lay.scale).ceil() as i32,
+        )
     }
 
     /// Updates only the store search field; artwork/cards stay in the cached framebuffer.
@@ -1847,8 +2017,18 @@ impl App {
             Framebuffer::new(1, 1, gfx::BG).expect("temporary framebuffer"),
         );
         let mut painter = Painter::from_framebuffer(old, self.fonts).with_scale(self.lay.scale);
-        pages::redraw_store_search(&mut painter, &self.lay, &self.store_query, self.store_search_focused);
-        self.hits.retain(|hit| !matches!(hit.action, Action::FocusStoreSearch | Action::ClearStoreSearch));
+        pages::redraw_store_search(
+            &mut painter,
+            &self.lay,
+            &self.store_query,
+            self.store_search_focused,
+        );
+        self.hits.retain(|hit| {
+            !matches!(
+                hit.action,
+                Action::FocusStoreSearch | Action::ClearStoreSearch
+            )
+        });
         self.hits.append(&mut painter.hits);
         self.content = painter.fb;
     }
@@ -1858,10 +2038,12 @@ impl App {
         let t0 = Instant::now();
         // Preserve focus by action identity, not by its old vector index: a
         // filter, search result update, or responsive reflow can reorder hits.
-        let focused_action = self.keyboard_focus
+        let focused_action = self
+            .keyboard_focus
             .and_then(|index| self.hits.get(index))
             .map(|hit| hit.action);
-        let mut buf_h = ((self.page_h.max(self.win_h) + 600) as u32).clamp(self.win_h as u32, 30_000);
+        let mut buf_h =
+            ((self.page_h.max(self.win_h) + 600) as u32).clamp(self.win_h as u32, 30_000);
         let (hits, fb, h) = loop {
             let (hits, fb, h) = self.paint(buf_h);
             // Painting beyond the buffer is clipped: grow it and paint again.
@@ -1873,12 +2055,19 @@ impl App {
         };
         self.hits = hits;
         self.content = fb;
-        self.keyboard_focus = focused_action
-            .and_then(|action| focus_index_for_action(&self.hits, action));
+        self.keyboard_focus =
+            focused_action.and_then(|action| focus_index_for_action(&self.hits, action));
         // Keep keyboard focus inside the modal and make the safe action the
         // default. Enter therefore dismisses the dialog instead of deleting.
-        if (self.pending_remove.is_some() || self.pending_remove_location.is_some()) && self.keyboard_focus.is_none() {
-            self.keyboard_focus = self.hits.iter().position(|hit| matches!(hit.action, Action::CancelRemoveGame | Action::CancelRemoveSecondaryLocation));
+        if (self.pending_remove.is_some() || self.pending_remove_location.is_some())
+            && self.keyboard_focus.is_none()
+        {
+            self.keyboard_focus = self.hits.iter().position(|hit| {
+                matches!(
+                    hit.action,
+                    Action::CancelRemoveGame | Action::CancelRemoveSecondaryLocation
+                )
+            });
         }
         self.page_h = h;
         self.scroll.set_content_extent(h as u32);
@@ -1891,7 +2080,10 @@ impl App {
             self.scroll_target = self.scroll_target.clamp(0.0, max);
         }
         self.scroll.set_offset(self.scroll_pos.round() as u32);
-        if self.keyboard_focus.is_some_and(|index| index >= self.hits.len()) {
+        if self
+            .keyboard_focus
+            .is_some_and(|index| index >= self.hits.len())
+        {
             self.keyboard_focus = None;
         }
         self.inter.clear();
@@ -1904,7 +2096,12 @@ impl App {
         self.win_h = height.max(200);
         self.lay = Layout::new(self.win_w, self.win_h);
         self.scroll = ScrollViewport::new(
-            Rect::new(self.side_px() as u32, 0, (self.win_w - self.side_px()).max(1) as u32, self.win_h as u32),
+            Rect::new(
+                self.side_px() as u32,
+                0,
+                (self.win_w - self.side_px()).max(1) as u32,
+                self.win_h as u32,
+            ),
             LayoutDirection::Vertical,
             self.win_h as u32,
         );
@@ -1913,12 +2110,22 @@ impl App {
     }
 
     // ------------------------------------------------------------------ actions
-    fn side_px(&self) -> i32 { (self.lay.side_w as f32 * self.lay.scale).round() as i32 }
+    fn side_px(&self) -> i32 {
+        (self.lay.side_w as f32 * self.lay.scale).round() as i32
+    }
 
     fn selected_artwork(&self) -> Option<(String, String)> {
-        self.selected_game.and_then(|index| self.games.get(index)).map(|game| {
-            (game.catalogue_game_id.as_deref().unwrap_or(&game.id).to_owned(), game.name.clone())
-        })
+        self.selected_game
+            .and_then(|index| self.games.get(index))
+            .map(|game| {
+                (
+                    game.catalogue_game_id
+                        .as_deref()
+                        .unwrap_or(&game.id)
+                        .to_owned(),
+                    game.name.clone(),
+                )
+            })
     }
 
     fn apply(&mut self, action: Action) {
@@ -1928,7 +2135,10 @@ impl App {
         if !matches!(action, Action::FocusStoreSearch) {
             self.store_search_focused = false;
         }
-        if !matches!(action, Action::EditExecutable | Action::SaveExecutable | Action::CancelExecutableEdit) {
+        if !matches!(
+            action,
+            Action::EditExecutable | Action::SaveExecutable | Action::CancelExecutableEdit
+        ) {
             self.editing_executable = false;
             self.executable_focused = false;
         }
@@ -2036,42 +2246,62 @@ impl App {
             }
             Action::SyncMasterCatalog => self.start_store_task(true),
             Action::OpenCatalogStore(index) => {
-                if let Some(url) = self.store_detail.as_ref()
+                if let Some(url) = self
+                    .store_detail
+                    .as_ref()
                     .and_then(|detail| detail.stores.get(index))
                     .and_then(|store| store.url.as_deref())
                 {
                     if let Err(error) = open_external_url(url) {
-                        self.notify(ToastKind::Error, format!("Impossible d'ouvrir la boutique : {error}"));
+                        self.notify(
+                            ToastKind::Error,
+                            format!("Impossible d'ouvrir la boutique : {error}"),
+                        );
                     }
                 }
                 self.render(false);
             }
             Action::OpenCatalogPromotion(game_index, promotion_index) => {
-                let url = self.store_results
+                let url = self
+                    .store_results
                     .get(game_index)
                     .and_then(|game| game.promotions.get(promotion_index))
                     .map(|promotion| promotion.source_url.as_str());
                 match url {
                     Some(url) => {
                         if let Err(error) = open_external_url(url) {
-                            self.notify(ToastKind::Error, format!("Impossible d'ouvrir l'offre officielle : {error}"));
+                            self.notify(
+                                ToastKind::Error,
+                                format!("Impossible d'ouvrir l'offre officielle : {error}"),
+                            );
                         }
                     }
-                    None => self.notify(ToastKind::Info, "Cette offre n'est plus disponible dans les résultats actuels."),
+                    None => self.notify(
+                        ToastKind::Info,
+                        "Cette offre n'est plus disponible dans les résultats actuels.",
+                    ),
                 }
                 self.render(false);
             }
             Action::OpenCatalogDetailPromotion(index) => {
-                let url = self.store_detail.as_ref()
+                let url = self
+                    .store_detail
+                    .as_ref()
                     .and_then(|detail| detail.promotions.get(index))
                     .map(|promotion| promotion.source_url.as_str());
                 match url {
                     Some(url) => {
                         if let Err(error) = open_external_url(url) {
-                            self.notify(ToastKind::Error, format!("Impossible d'ouvrir l'offre officielle : {error}"));
+                            self.notify(
+                                ToastKind::Error,
+                                format!("Impossible d'ouvrir l'offre officielle : {error}"),
+                            );
                         }
                     }
-                    None => self.notify(ToastKind::Info, "Cette offre n'est plus disponible dans la fiche actuelle."),
+                    None => self.notify(
+                        ToastKind::Info,
+                        "Cette offre n'est plus disponible dans la fiche actuelle.",
+                    ),
                 }
                 self.render(false);
             }
@@ -2123,11 +2353,21 @@ impl App {
                 self.library_limit = PAGE_SIZE;
                 if let Some(store) = self.media_store {
                     let path = store.root().join(DESKTOP_PREFERENCES_FILE);
-                    if let Err(error) = save_library_preferences(&path, self.library_sort, self.library_status_filter) {
-                        self.notify(ToastKind::Error, format!("Filtre de disponibilité non enregistré : {error}"));
+                    if let Err(error) = save_library_preferences(
+                        &path,
+                        self.library_sort,
+                        self.library_status_filter,
+                    ) {
+                        self.notify(
+                            ToastKind::Error,
+                            format!("Filtre de disponibilité non enregistré : {error}"),
+                        );
                     }
                 } else {
-                    self.notify(ToastKind::Error, "Stockage des préférences indisponible : le filtre ne sera pas conservé.");
+                    self.notify(
+                        ToastKind::Error,
+                        "Stockage des préférences indisponible : le filtre ne sera pas conservé.",
+                    );
                 }
                 self.render(false);
             }
@@ -2135,13 +2375,26 @@ impl App {
                 self.library_sort = i % 3;
                 if let Some(store) = self.media_store {
                     let path = store.root().join(DESKTOP_PREFERENCES_FILE);
-                    if let Err(error) = save_library_preferences(&path, self.library_sort, self.library_status_filter) {
-                        self.notify(ToastKind::Error, format!("Préférence de tri non enregistrée : {error}"));
+                    if let Err(error) = save_library_preferences(
+                        &path,
+                        self.library_sort,
+                        self.library_status_filter,
+                    ) {
+                        self.notify(
+                            ToastKind::Error,
+                            format!("Préférence de tri non enregistrée : {error}"),
+                        );
                     } else {
-                        self.notify(ToastKind::Success, "Ordre de tri enregistré sur cet appareil.");
+                        self.notify(
+                            ToastKind::Success,
+                            "Ordre de tri enregistré sur cet appareil.",
+                        );
                     }
                 } else {
-                    self.notify(ToastKind::Error, "Stockage des préférences indisponible : le tri ne sera pas conservé.");
+                    self.notify(
+                        ToastKind::Error,
+                        "Stockage des préférences indisponible : le tri ne sera pas conservé.",
+                    );
                 }
                 self.render(false);
             }
@@ -2152,7 +2405,8 @@ impl App {
             Action::FocusLibrarySearch => {
                 self.search_focused = true;
                 // The text field participates in the same Tab order as buttons.
-                self.keyboard_focus = focus_index_for_action(&self.hits, Action::FocusLibrarySearch);
+                self.keyboard_focus =
+                    focus_index_for_action(&self.hits, Action::FocusLibrarySearch);
                 self.render(false);
             }
             Action::ClearSearch => {
@@ -2168,7 +2422,10 @@ impl App {
                 if let Some(store) = self.media_store {
                     let path = store.root().join(DESKTOP_PREFERENCES_FILE);
                     if let Err(error) = save_library_preferences(&path, self.library_sort, 0) {
-                        self.notify(ToastKind::Error, format!("Filtres réinitialisés, mais non enregistrés : {error}"));
+                        self.notify(
+                            ToastKind::Error,
+                            format!("Filtres réinitialisés, mais non enregistrés : {error}"),
+                        );
                     }
                 }
                 self.render(false);
@@ -2188,12 +2445,21 @@ impl App {
                                 Ok(())
                             });
                             match result {
-                                Ok(()) => self.notify(ToastKind::Success, format!("Jaquette personnalisée enregistrée pour {game_name}.")),
-                                Err(error) => self.notify(ToastKind::Error, format!("Impossible d'importer la jaquette : {error}")),
+                                Ok(()) => self.notify(
+                                    ToastKind::Success,
+                                    format!("Jaquette personnalisée enregistrée pour {game_name}."),
+                                ),
+                                Err(error) => self.notify(
+                                    ToastKind::Error,
+                                    format!("Impossible d'importer la jaquette : {error}"),
+                                ),
                             }
                         }
                         Ok(None) => {}
-                        Err(error) => self.notify(ToastKind::Error, format!("Sélecteur d'image indisponible : {error}")),
+                        Err(error) => self.notify(
+                            ToastKind::Error,
+                            format!("Sélecteur d'image indisponible : {error}"),
+                        ),
                     },
                     None => self.notify(ToastKind::Error, "Aucun jeu n'est sélectionné."),
                 }
@@ -2225,14 +2491,22 @@ impl App {
             }
             Action::SaveExecutable => {
                 if self.mutation_in_progress {
-                    self.notify(ToastKind::Info, "Attendez la fin de l'opération Core en cours.");
+                    self.notify(
+                        ToastKind::Info,
+                        "Attendez la fin de l'opération Core en cours.",
+                    );
                     self.render(false);
                 } else if self.executable_draft.trim().is_empty() {
                     self.editing_executable = true;
                     self.executable_focused = true;
-                    self.notify(ToastKind::Error, "Indiquez le chemin de l'exécutable avant de l'enregistrer.");
+                    self.notify(
+                        ToastKind::Error,
+                        "Indiquez le chemin de l'exécutable avant de l'enregistrer.",
+                    );
                     self.render(false);
-                } else if let Some(game) = self.selected_game.and_then(|index| self.games.get(index)) {
+                } else if let Some(game) =
+                    self.selected_game.and_then(|index| self.games.get(index))
+                {
                     let id = game.id.clone();
                     let executable = self.executable_draft.trim().to_owned();
                     self.editing_executable = false;
@@ -2263,9 +2537,12 @@ impl App {
                     let cancel = Arc::new(AtomicBool::new(false));
                     let worker_cancel = Arc::clone(&cancel);
                     std::thread::spawn(move || {
-                        let outcome = amethys_discovery::discover_all_games_with_progress(&worker_cancel, |progress| {
-                            let _ = sender.send(ScanMessage::Progress(progress));
-                        });
+                        let outcome = amethys_discovery::discover_all_games_with_progress(
+                            &worker_cancel,
+                            |progress| {
+                                let _ = sender.send(ScanMessage::Progress(progress));
+                            },
+                        );
                         let _ = sender.send(ScanMessage::Finished(outcome));
                     });
                     self.scan_receiver = Some(receiver);
@@ -2286,7 +2563,10 @@ impl App {
             }
             Action::ImportAllDetectedGames => {
                 if self.mutation_in_progress {
-                    self.notify(ToastKind::Info, "Attendez la fin de l'opération Core en cours.");
+                    self.notify(
+                        ToastKind::Info,
+                        "Attendez la fin de l'opération Core en cours.",
+                    );
                     self.render(false);
                     return;
                 }
@@ -2299,16 +2579,26 @@ impl App {
             }
             Action::ImportDetectedGame(index) => {
                 if self.mutation_in_progress {
-                    self.notify(ToastKind::Info, "Attendez la fin de l'opération Core en cours.");
+                    self.notify(
+                        ToastKind::Info,
+                        "Attendez la fin de l'opération Core en cours.",
+                    );
                     self.render(false);
                     return;
                 }
                 let Some(detected) = self.detected_games.get(index).cloned() else {
-                    self.notify(ToastKind::Error, "Cette installation détectée n'est plus disponible.");
+                    self.notify(
+                        ToastKind::Error,
+                        "Cette installation détectée n'est plus disponible.",
+                    );
                     self.render(false);
                     return;
                 };
-                let context = (detected.name.clone(), detected.platform.to_owned(), detected.install_path.clone());
+                let context = (
+                    detected.name.clone(),
+                    detected.platform.to_owned(),
+                    detected.install_path.clone(),
+                );
                 self.start_core_mutation(CoreMutationTask::Import { detected, context });
             }
             Action::RefreshLibrary => {
@@ -2316,7 +2606,10 @@ impl App {
             }
             Action::SetPrimaryInstallLocation(location_index) => {
                 if self.mutation_in_progress {
-                    self.notify(ToastKind::Info, "Attendez la fin de l'opération Core en cours.");
+                    self.notify(
+                        ToastKind::Info,
+                        "Attendez la fin de l'opération Core en cours.",
+                    );
                     self.render(false);
                     return;
                 }
@@ -2326,18 +2619,27 @@ impl App {
                     return;
                 };
                 let Some(game) = self.games.get(game_index).cloned() else {
-                    self.notify(ToastKind::Error, "Ce jeu n'existe plus dans la bibliothèque chargée.");
+                    self.notify(
+                        ToastKind::Error,
+                        "Ce jeu n'existe plus dans la bibliothèque chargée.",
+                    );
                     self.render(false);
                     return;
                 };
                 let locations = known_install_locations(&game);
                 let Some(path) = locations.get(location_index).cloned() else {
-                    self.notify(ToastKind::Error, "Cette installation n'est plus disponible.");
+                    self.notify(
+                        ToastKind::Error,
+                        "Cette installation n'est plus disponible.",
+                    );
                     self.render(false);
                     return;
                 };
                 if status::same_install_path(&game.install_path, &path) {
-                    self.notify(ToastKind::Info, "Cette installation est déjà l'emplacement principal.");
+                    self.notify(
+                        ToastKind::Info,
+                        "Cette installation est déjà l'emplacement principal.",
+                    );
                     self.render(false);
                     return;
                 }
@@ -2347,19 +2649,68 @@ impl App {
                 });
             }
             Action::RemoveSecondaryInstallLocation(location_index) => {
-                if self.mutation_in_progress { self.notify(ToastKind::Info, "Attendez la fin de l'opération Core en cours."); self.render(false); return; }
-                let Some(game_index) = self.selected_game else { self.notify(ToastKind::Error, "Aucun jeu n'est sélectionné."); self.render(false); return; };
-                let Some(game) = self.games.get(game_index) else { self.notify(ToastKind::Error, "Ce jeu n'existe plus dans la bibliothèque chargée."); self.render(false); return; };
-                let Some(path) = game.install_locations.get(location_index) else { self.notify(ToastKind::Error, "Cette installation n'est plus enregistrée."); self.render(false); return; };
-                if status::same_install_path(path, &game.install_path) { self.notify(ToastKind::Error, "L'installation principale ne peut pas être retirée comme copie secondaire."); self.render(false); return; }
-                self.pending_remove_location = Some((game.id.clone(), game.name.clone(), path.clone()));
-                self.keyboard_focus = None; self.render(false);
-            }
-            Action::CancelRemoveSecondaryLocation => { self.pending_remove_location = None; self.keyboard_focus = None; self.render(false); }
-            Action::ConfirmRemoveSecondaryLocation => {
-                if self.mutation_in_progress { self.notify(ToastKind::Info, "Attendez la fin de l'opération Core en cours."); self.render(false); return; }
+                if self.mutation_in_progress {
+                    self.notify(
+                        ToastKind::Info,
+                        "Attendez la fin de l'opération Core en cours.",
+                    );
+                    self.render(false);
+                    return;
+                }
+                let Some(game_index) = self.selected_game else {
+                    self.notify(ToastKind::Error, "Aucun jeu n'est sélectionné.");
+                    self.render(false);
+                    return;
+                };
+                let Some(game) = self.games.get(game_index) else {
+                    self.notify(
+                        ToastKind::Error,
+                        "Ce jeu n'existe plus dans la bibliothèque chargée.",
+                    );
+                    self.render(false);
+                    return;
+                };
+                let Some(path) = game.install_locations.get(location_index) else {
+                    self.notify(
+                        ToastKind::Error,
+                        "Cette installation n'est plus enregistrée.",
+                    );
+                    self.render(false);
+                    return;
+                };
+                if status::same_install_path(path, &game.install_path) {
+                    self.notify(ToastKind::Error, "L'installation principale ne peut pas être retirée comme copie secondaire.");
+                    self.render(false);
+                    return;
+                }
+                self.pending_remove_location =
+                    Some((game.id.clone(), game.name.clone(), path.clone()));
                 self.keyboard_focus = None;
-                let Some((id, _, path)) = self.pending_remove_location.take() else { self.notify(ToastKind::Error, "Aucune installation secondaire à retirer."); self.render(false); return; };
+                self.render(false);
+            }
+            Action::CancelRemoveSecondaryLocation => {
+                self.pending_remove_location = None;
+                self.keyboard_focus = None;
+                self.render(false);
+            }
+            Action::ConfirmRemoveSecondaryLocation => {
+                if self.mutation_in_progress {
+                    self.notify(
+                        ToastKind::Info,
+                        "Attendez la fin de l'opération Core en cours.",
+                    );
+                    self.render(false);
+                    return;
+                }
+                self.keyboard_focus = None;
+                let Some((id, _, path)) = self.pending_remove_location.take() else {
+                    self.notify(
+                        ToastKind::Error,
+                        "Aucune installation secondaire à retirer.",
+                    );
+                    self.render(false);
+                    return;
+                };
                 self.start_core_mutation(CoreMutationTask::RemoveSecondaryLocation { id, path });
             }
             Action::SelectInstallLocation(location_index) => {
@@ -2369,28 +2720,43 @@ impl App {
                     return;
                 };
                 let Some(game) = self.games.get(game_index).cloned() else {
-                    self.notify(ToastKind::Error, "Ce jeu n'existe plus dans la bibliothèque chargée.");
+                    self.notify(
+                        ToastKind::Error,
+                        "Ce jeu n'existe plus dans la bibliothèque chargée.",
+                    );
                     self.render(false);
                     return;
                 };
                 let locations = known_install_locations(&game);
                 let Some(path) = locations.get(location_index).cloned() else {
-                    self.notify(ToastKind::Error, "Cette installation n'est plus disponible.");
+                    self.notify(
+                        ToastKind::Error,
+                        "Cette installation n'est plus disponible.",
+                    );
                     self.render(false);
                     return;
                 };
-                let saved = self.media_store.map(|store| {
-                    save_install_choice(store.root(), &game.id, &path)
-                });
+                let saved = self
+                    .media_store
+                    .map(|store| save_install_choice(store.root(), &game.id, &path));
                 match saved {
                     Some(Ok(())) => {
-                        self.selected_install_locations.insert(game.id.clone(), path.clone());
-                        self.statuses[game_index] =
-                            status::status_for_installation(&game, &path);
-                        self.notify(ToastKind::Success, format!("Installation sélectionnée pour {}.", game.name));
+                        self.selected_install_locations
+                            .insert(game.id.clone(), path.clone());
+                        self.statuses[game_index] = status::status_for_installation(&game, &path);
+                        self.notify(
+                            ToastKind::Success,
+                            format!("Installation sélectionnée pour {}.", game.name),
+                        );
                     }
-                    Some(Err(error)) => self.notify(ToastKind::Error, format!("Impossible d'enregistrer ce choix : {error}")),
-                    None => self.notify(ToastKind::Error, "Le stockage des préférences est indisponible : sélection non enregistrée."),
+                    Some(Err(error)) => self.notify(
+                        ToastKind::Error,
+                        format!("Impossible d'enregistrer ce choix : {error}"),
+                    ),
+                    None => self.notify(
+                        ToastKind::Error,
+                        "Le stockage des préférences est indisponible : sélection non enregistrée.",
+                    ),
                 }
                 self.render(false);
             }
@@ -2403,18 +2769,26 @@ impl App {
                         }
                         crate::core_client::launch_game(&selected).map(|outcome| match outcome {
                             crate::core_client::LaunchOutcome::Steam => {
-                                format!("Demande de lancement transmise à Steam pour {}.", game.name)
+                                format!(
+                                    "Demande de lancement transmise à Steam pour {}.",
+                                    game.name
+                                )
                             }
                             crate::core_client::LaunchOutcome::Executable { process_id } => {
-                                format!("Démarrage demandé : {} (processus {process_id}).", game.name)
+                                format!(
+                                    "Démarrage demandé : {} (processus {process_id}).",
+                                    game.name
+                                )
                             }
                         })
-                    },
+                    }
                     None => Err("Ce jeu n'existe plus dans la bibliothèque chargée.".to_owned()),
                 };
                 match result {
                     Ok(message) => self.notify(ToastKind::Success, message),
-                    Err(error) => self.notify(ToastKind::Error, format!("Échec du lancement : {error}")),
+                    Err(error) => {
+                        self.notify(ToastKind::Error, format!("Échec du lancement : {error}"))
+                    }
                 }
                 self.render(false);
             }
@@ -2431,7 +2805,10 @@ impl App {
                             self.notify(ToastKind::Error, error);
                         }
                     }
-                    None => self.notify(ToastKind::Info, "Ce jeu n'est plus présent dans la bibliothèque."),
+                    None => self.notify(
+                        ToastKind::Info,
+                        "Ce jeu n'est plus présent dans la bibliothèque.",
+                    ),
                 }
                 self.render(false);
             }
@@ -2442,7 +2819,10 @@ impl App {
                     // behind it. The dialog renderer will place focus on Cancel.
                     self.keyboard_focus = None;
                 } else {
-                    self.notify(ToastKind::Error, "Ce jeu n'existe plus dans la bibliothèque chargée.");
+                    self.notify(
+                        ToastKind::Error,
+                        "Ce jeu n'existe plus dans la bibliothèque chargée.",
+                    );
                 }
                 self.render(false);
             }
@@ -2453,13 +2833,23 @@ impl App {
             }
             Action::ConfirmRemoveGame => {
                 if self.mutation_in_progress {
-                    self.notify(ToastKind::Info, "Attendez la fin de l'opération Core en cours.");
+                    self.notify(
+                        ToastKind::Info,
+                        "Attendez la fin de l'opération Core en cours.",
+                    );
                     self.render(false);
                     return;
                 }
                 self.keyboard_focus = None;
-                let Some(id) = self.pending_remove.take().and_then(|index| self.games.get(index).map(|game| game.id.clone())) else {
-                    self.notify(ToastKind::Error, "Ce jeu n'existe plus dans la bibliothèque chargée.");
+                let Some(id) = self
+                    .pending_remove
+                    .take()
+                    .and_then(|index| self.games.get(index).map(|game| game.id.clone()))
+                else {
+                    self.notify(
+                        ToastKind::Error,
+                        "Ce jeu n'existe plus dans la bibliothèque chargée.",
+                    );
                     self.render(false);
                     return;
                 };
@@ -2475,7 +2865,11 @@ impl App {
         let off = self.scroll.offset() as i32;
         let (x0, y0) = (rect.x as i32, rect.y as i32 - if fixed { 0 } else { off });
         let (x1, y1) = (x0 + rect.width as i32, y0 + rect.height as i32);
-        let (cx0, cx1) = if fixed { (0, self.win_w) } else { (self.side_px(), self.win_w) };
+        let (cx0, cx1) = if fixed {
+            (0, self.win_w)
+        } else {
+            (self.side_px(), self.win_w)
+        };
         let (a, b, c, d) = (x0.max(cx0), y0.max(0), x1.min(cx1), y1.min(self.win_h));
         (c > a && d > b).then(|| Rect::new(a as u32, b as u32, (c - a) as u32, (d - b) as u32))
     }
@@ -2512,7 +2906,9 @@ impl App {
 
     /// Scrolls (smoothly) so a keyboard-focused region is comfortably in view.
     fn ensure_visible(&mut self, index: usize) {
-        let Some(hit) = self.hits.get(index) else { return };
+        let Some(hit) = self.hits.get(index) else {
+            return;
+        };
         if hit.fixed {
             return;
         }
@@ -2540,13 +2936,28 @@ impl App {
             let dst = y * fw;
             target[dst..dst + sidebar_w].copy_from_slice(&source[y * cw..y * cw + sidebar_w]);
             let sy = (y + offset).min(available - 1);
-            target[dst + sidebar_w..dst + fw].copy_from_slice(&source[sy * cw + sidebar_w..(sy + 1) * cw]);
+            target[dst + sidebar_w..dst + fw]
+                .copy_from_slice(&source[sy * cw + sidebar_w..(sy + 1) * cw]);
         }
     }
 
-    fn overlay_scaled(&self, fb: &mut Framebuffer, at: (i32, i32, i32, i32), opacity: f32, scale: f32, draw: impl FnOnce(&mut Painter)) {
+    fn overlay_scaled(
+        &self,
+        fb: &mut Framebuffer,
+        at: (i32, i32, i32, i32),
+        opacity: f32,
+        scale: f32,
+        draw: impl FnOnce(&mut Painter),
+    ) {
         let (x, y, w, h) = at;
-        if opacity <= 0.0 || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > fb.width() as i32 || y + h > fb.height() as i32 {
+        if opacity <= 0.0
+            || w <= 0
+            || h <= 0
+            || x < 0
+            || y < 0
+            || x + w > fb.width() as i32
+            || y + h > fb.height() as i32
+        {
             return;
         }
         let fw = fb.width() as usize;
@@ -2566,7 +2977,9 @@ impl App {
                 dst.copy_from_slice(src);
             } else {
                 for (o, n) in dst.iter_mut().zip(src) {
-                    let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
+                    let mix = |a: u8, b: u8| {
+                        (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8
+                    };
                     *o = Color::rgb(mix(o.r, n.r), mix(o.g, n.g), mix(o.b, n.b));
                 }
             }
@@ -2575,29 +2988,59 @@ impl App {
 
     /// Updates the hover fades from the current interaction state.
     fn update_fades(&mut self, dt: f32) {
-        let current = self.inter.hovered().and_then(|i| self.hits.get(i)).map(|h| (h.action, h.rect));
+        let current = self
+            .inter
+            .hovered()
+            .and_then(|i| self.hits.get(i))
+            .map(|h| (h.action, h.rect));
         for fade in &mut self.fades {
-            let is_current = current.is_some_and(|(action, rect)| action == fade.action && same_rect(rect, fade.rect));
-            let (target, seconds) = if is_current { (1.0, HOVER_IN_S) } else { (0.0, HOVER_OUT_S) };
+            let is_current = current
+                .is_some_and(|(action, rect)| action == fade.action && same_rect(rect, fade.rect));
+            let (target, seconds) = if is_current {
+                (1.0, HOVER_IN_S)
+            } else {
+                (0.0, HOVER_OUT_S)
+            };
             fade.level = step_level(fade.level, target, dt, seconds);
         }
         if let (Some((action, rect)), Some(i)) = (current, self.inter.hovered()) {
-            if !self.fades.iter().any(|f| f.action == action && same_rect(f.rect, rect)) {
+            if !self
+                .fades
+                .iter()
+                .any(|f| f.action == action && same_rect(f.rect, rect))
+            {
                 let hit = &self.hits[i];
-                self.fades.push(Fade { action, rect, radius: hit.radius, fixed: hit.fixed, hover: hit.hover, level: 0.0 });
+                self.fades.push(Fade {
+                    action,
+                    rect,
+                    radius: hit.radius,
+                    fixed: hit.fixed,
+                    hover: hit.hover,
+                    level: 0.0,
+                });
             }
         }
         let keep = current;
         self.fades.retain(|f| {
-            f.level > 0.0 || keep.is_some_and(|(action, rect)| action == f.action && same_rect(rect, f.rect))
+            f.level > 0.0
+                || keep.is_some_and(|(action, rect)| action == f.action && same_rect(rect, f.rect))
         });
     }
 
     fn fades_animating(&self) -> bool {
-        let current = self.inter.hovered().and_then(|i| self.hits.get(i)).map(|h| (h.action, h.rect));
+        let current = self
+            .inter
+            .hovered()
+            .and_then(|i| self.hits.get(i))
+            .map(|h| (h.action, h.rect));
         self.fades.iter().any(|f| {
-            let is_current = current.is_some_and(|(action, rect)| action == f.action && same_rect(rect, f.rect));
-            if is_current { f.level < 1.0 } else { f.level > 0.0 }
+            let is_current =
+                current.is_some_and(|(action, rect)| action == f.action && same_rect(rect, f.rect));
+            if is_current {
+                f.level < 1.0
+            } else {
+                f.level > 0.0
+            }
         })
     }
 
@@ -2607,25 +3050,71 @@ impl App {
             if level <= 0.01 {
                 continue;
             }
-            let Some(r) = self.screen_rect(fade.rect, fade.fixed) else { continue };
+            let Some(r) = self.screen_rect(fade.rect, fade.fixed) else {
+                continue;
+            };
             let scaled = |a: f32| (a * level).round().clamp(0.0, 255.0) as u8;
-            let boost = if pressed && fade.level >= 0.99 { 1.9 } else { 1.0 };
+            let boost = if pressed && fade.level >= 0.99 {
+                1.9
+            } else {
+                1.0
+            };
             match fade.hover {
                 Hover::Glow => {
-                    fill_rr(fb, r, fade.radius, Color::rgba(185, 162, 255, scaled(26.0 * boost)));
-                    stroke_rr(fb, r, fade.radius, Color::rgba(185, 162, 255, scaled(200.0)));
+                    fill_rr(
+                        fb,
+                        r,
+                        fade.radius,
+                        Color::rgba(185, 162, 255, scaled(26.0 * boost)),
+                    );
+                    stroke_rr(
+                        fb,
+                        r,
+                        fade.radius,
+                        Color::rgba(185, 162, 255, scaled(200.0)),
+                    );
                 }
                 Hover::Card => {
-                    fill_rr(fb, r, fade.radius, Color::rgba(255, 255, 255, scaled(10.0 * boost)));
-                    stroke_rr(fb, r, fade.radius, Color::rgba(205, 188, 255, scaled(240.0)));
-                    stroke_rr(fb, inset(r, 1), fade.radius.saturating_sub(1), Color::rgba(185, 162, 255, scaled(110.0)));
+                    fill_rr(
+                        fb,
+                        r,
+                        fade.radius,
+                        Color::rgba(255, 255, 255, scaled(10.0 * boost)),
+                    );
+                    stroke_rr(
+                        fb,
+                        r,
+                        fade.radius,
+                        Color::rgba(205, 188, 255, scaled(240.0)),
+                    );
+                    stroke_rr(
+                        fb,
+                        inset(r, 1),
+                        fade.radius.saturating_sub(1),
+                        Color::rgba(185, 162, 255, scaled(110.0)),
+                    );
                 }
                 Hover::Soft => {
-                    fill_rr(fb, r, fade.radius, Color::rgba(255, 255, 255, scaled(16.0 * boost)));
+                    fill_rr(
+                        fb,
+                        r,
+                        fade.radius,
+                        Color::rgba(255, 255, 255, scaled(16.0 * boost)),
+                    );
                 }
                 Hover::Danger => {
-                    fill_rr(fb, r, fade.radius, Color::rgba(242, 107, 126, scaled(30.0 * boost)));
-                    stroke_rr(fb, r, fade.radius, Color::rgba(242, 107, 126, scaled(210.0)));
+                    fill_rr(
+                        fb,
+                        r,
+                        fade.radius,
+                        Color::rgba(242, 107, 126, scaled(30.0 * boost)),
+                    );
+                    stroke_rr(
+                        fb,
+                        r,
+                        fade.radius,
+                        Color::rgba(242, 107, 126, scaled(210.0)),
+                    );
                 }
             }
         }
@@ -2641,7 +3130,12 @@ impl App {
     fn draw_scene(&mut self, fb: &mut Framebuffer, real: &InputState, mask: bool, dt: f32) {
         let blank = InputState::default();
         let input = if mask { &blank } else { real };
-        let main = Rect::new(self.side_px() as u32, 0, (self.win_w - self.side_px()).max(1) as u32, self.win_h as u32);
+        let main = Rect::new(
+            self.side_px() as u32,
+            0,
+            (self.win_w - self.side_px()).max(1) as u32,
+            self.win_h as u32,
+        );
         let pointer = input.mouse_position;
         let in_main = pointer.is_some_and(|p| main.contains(p));
 
@@ -2660,11 +3154,20 @@ impl App {
 
         // hover / press / click through GhostEngine's interaction model
         let (bounds, enabled) = self.screen_bounds();
-        let events = self.inter.update(pointer, input.left_mouse_pressed, input.left_mouse_released, &enabled, &bounds);
+        let events = self.inter.update(
+            pointer,
+            input.left_mouse_pressed,
+            input.left_mouse_released,
+            &enabled,
+            &bounds,
+        );
         let clicked_index = events.clicked;
         let clicked = clicked_index.map(|index| self.hits[index].action);
         self.update_fades(dt);
-        let pressed = self.inter.hovered().is_some_and(|i| self.inter.is_pressed(i));
+        let pressed = self
+            .inter
+            .hovered()
+            .is_some_and(|i| self.inter.is_pressed(i));
         if let Some(index) = clicked_index {
             // A pointer activation also establishes the keyboard starting point,
             // so the next Tab continues from the control the user just used.
@@ -2676,7 +3179,14 @@ impl App {
 
         self.blit(fb);
         if let Some(alpha_value) = self.page_fade_alpha() {
-            fb_fill(fb, self.side_px(), 0, self.win_w - self.side_px(), self.win_h, Color::rgba(gfx::BG.r, gfx::BG.g, gfx::BG.b, alpha_value));
+            fb_fill(
+                fb,
+                self.side_px(),
+                0,
+                self.win_w - self.side_px(),
+                self.win_h,
+                Color::rgba(gfx::BG.r, gfx::BG.g, gfx::BG.b, alpha_value),
+            );
         }
 
         if clicked.is_none() {
@@ -2687,7 +3197,12 @@ impl App {
                 if let Some(r) = self.screen_rect(hit.rect, hit.fixed) {
                     fill_rr(fb, r, hit.radius, Color::rgba(185, 162, 255, 22));
                     stroke_rr(fb, r, hit.radius, Color::rgba(222, 208, 255, 245));
-                    stroke_rr(fb, inset(r, 1), hit.radius.saturating_sub(1), Color::rgba(185, 162, 255, 140));
+                    stroke_rr(
+                        fb,
+                        inset(r, 1),
+                        hit.radius.saturating_sub(1),
+                        Color::rgba(185, 162, 255, 140),
+                    );
                 }
             }
         }
@@ -2699,7 +3214,12 @@ impl App {
             let thumb = ((vh * vh / (vh + max)) as u32).max(48);
             let travel = (self.win_h as u32).saturating_sub(thumb + 8);
             let y = 4 + (self.scroll.offset() as f32 / max.max(1.0) * travel as f32) as u32;
-            fill_rr(fb, Rect::new(self.win_w as u32 - 10, y, 6, thumb), 3, Color::rgba(185, 162, 255, 120));
+            fill_rr(
+                fb,
+                Rect::new(self.win_w as u32 - 10, y, 6, thumb),
+                3,
+                Color::rgba(185, 162, 255, 120),
+            );
         }
     }
 
@@ -2715,12 +3235,22 @@ impl App {
         let logical_w = (self.win_w as f32 / scale).round() as i32;
         let max_w = (logical_w - self.lay.side_w - 32).clamp(120, 540);
         let text_w = max_w - 72;
-        let lines = probe.wrap(&toast.text, 13.0, W::Med, text_w).len().clamp(1, 3) as i32;
+        let lines = probe
+            .wrap(&toast.text, 13.0, W::Med, text_w)
+            .len()
+            .clamp(1, 3) as i32;
         let wide = lines > 1 || probe.width(&toast.text, 13.0, W::Med) > text_w as f32;
-        let w = if wide { max_w } else { (probe.width(&toast.text, 13.0, W::Med).round() as i32 + 72).max(220) };
+        let w = if wide {
+            max_w
+        } else {
+            (probe.width(&toast.text, 13.0, W::Med).round() as i32 + 72).max(220)
+        };
         let h = (lines * 20 + 28).max(56);
         let slide = ((1.0 - ease_out(age / 0.22)) * 14.0).round() as i32;
-        let (x, y) = (self.lay.side_w + 12, (self.win_h as f32 / scale).round() as i32 - 12 - h + slide);
+        let (x, y) = (
+            self.lay.side_w + 12,
+            (self.win_h as f32 / scale).round() as i32 - 12 - h + slide,
+        );
         let (accent, soft, icon) = match toast.kind {
             ToastKind::Success => (gfx::GREEN, gfx::GREEN_DARK, Icon::Check),
             ToastKind::Error => (gfx::RED, gfx::RED_DARK, Icon::Alert),
@@ -2728,24 +3258,49 @@ impl App {
         };
         let text = toast.text.clone();
         let px = |value: i32| (value as f32 * scale).round() as i32;
-        self.overlay_scaled(fb, (px(x - 20), px(y - 12), px(w + 40), px(h + 40)), opacity, scale, move |p| {
-            p.shadow(20, 12, w, h, 16, 14, 150);
-            p.rrect(20, 12, w, h, 16, gfx::PANEL_HI);
-            p.rrect_line(20, 12, w, h, 16, alpha(accent, 130));
-            p.circle(20 + 34, 12 + h / 2, 15, soft);
-            p.icon(icon, 20 + 34 - 8, 12 + h / 2 - 8, 16, accent, soft);
-            p.paragraph(20 + 62, 12 + (h - lines * 20) / 2, text_w, 20, &text, 13.0, W::Med, gfx::TXT, 3);
-        });
+        self.overlay_scaled(
+            fb,
+            (px(x - 20), px(y - 12), px(w + 40), px(h + 40)),
+            opacity,
+            scale,
+            move |p| {
+                p.shadow(20, 12, w, h, 16, 14, 150);
+                p.rrect(20, 12, w, h, 16, gfx::PANEL_HI);
+                p.rrect_line(20, 12, w, h, 16, alpha(accent, 130));
+                p.circle(20 + 34, 12 + h / 2, 15, soft);
+                p.icon(icon, 20 + 34 - 8, 12 + h / 2 - 8, 16, accent, soft);
+                p.paragraph(
+                    20 + 62,
+                    12 + (h - lines * 20) / 2,
+                    text_w,
+                    20,
+                    &text,
+                    13.0,
+                    W::Med,
+                    gfx::TXT,
+                    3,
+                );
+            },
+        );
     }
 
     // ------------------------------------------------------------ stats overlay
     fn chip_rect(&self) -> Rect {
         let px = |value: i32| (value as f32 * self.lay.scale).round() as u32;
-        Rect::new(self.win_w as u32 - px(12 + 250), self.win_h as u32 - px(12 + 34), px(250), px(34))
+        Rect::new(
+            self.win_w as u32 - px(12 + 250),
+            self.win_h as u32 - px(12 + 34),
+            px(250),
+            px(34),
+        )
     }
 
     fn stats_panel_scale(&self) -> f32 {
-        fit_stats_panel_scale(self.win_w.max(0) as u32, self.win_h.max(0) as u32, self.lay.scale)
+        fit_stats_panel_scale(
+            self.win_w.max(0) as u32,
+            self.win_h.max(0) as u32,
+            self.lay.scale,
+        )
     }
 
     fn panel_rect(&self) -> Rect {
@@ -2761,7 +3316,12 @@ impl App {
     fn bench_button(&self) -> Rect {
         let p = self.panel_rect();
         let px = |value: i32| (value as f32 * self.stats_panel_scale()).round() as u32;
-        Rect::new(p.x + px(20), p.y + px(PANEL_H - 20 - 44 - 44), px(200), px(44))
+        Rect::new(
+            p.x + px(20),
+            p.y + px(PANEL_H - 20 - 44 - 44),
+            px(200),
+            px(44),
+        )
     }
 
     fn avg_frame_ms(&self) -> f64 {
@@ -2800,30 +3360,73 @@ impl App {
 
     fn draw_overlay(&self, fb: &mut Framebuffer) {
         let avg = self.avg_frame_ms();
-        let fps_text = if avg > 0.0 { format!("{:.0} img/s", 1000.0 / avg) } else { "au repos".to_owned() };
+        let fps_text = if avg > 0.0 {
+            format!("{:.0} img/s", 1000.0 / avg)
+        } else {
+            "au repos".to_owned()
+        };
         let chip = self.chip_rect();
         let label = format!("GhostEngine · {:.1} ms · {fps_text}", self.work_ms);
         let scale = self.lay.scale;
         let px = |value: i32| (value as f32 * scale).round() as i32;
-        self.overlay_scaled(fb, (chip.x as i32, chip.y as i32, px(250), px(34)), 1.0, scale, |c| {
-            c.rrect(0, 0, 250, 34, 17, gfx::ACT);
-            c.rrect_line(0, 0, 250, 34, 17, alpha(gfx::VIO, 200));
-            c.circle(18, 17, 5, gfx::GREEN);
-            c.text(32, 0, 34, &label, 13.0, W::Semi, gfx::ACT_TXT);
-        });
+        self.overlay_scaled(
+            fb,
+            (chip.x as i32, chip.y as i32, px(250), px(34)),
+            1.0,
+            scale,
+            |c| {
+                c.rrect(0, 0, 250, 34, 17, gfx::ACT);
+                c.rrect_line(0, 0, 250, 34, 17, alpha(gfx::VIO, 200));
+                c.circle(18, 17, 5, gfx::GREEN);
+                c.text(32, 0, 34, &label, 13.0, W::Semi, gfx::ACT_TXT);
+            },
+        );
         if !self.stats_open {
             return;
         }
         let stats = self.covers.stats();
-        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1);
         let fps = if avg > 0.0 { 1000.0 / avg } else { 0.0 };
         let rows = [
-            ("Cadence en animation (moy. 60 frames)", if avg > 0.0 { format!("{avg:.2} ms · {fps:.0} img/s") } else { "aucune animation en cours".to_owned() }),
-            ("Travail de la dernière frame", format!("{:.2} ms", self.work_ms)),
+            (
+                "Cadence en animation (moy. 60 frames)",
+                if avg > 0.0 {
+                    format!("{avg:.2} ms · {fps:.0} img/s")
+                } else {
+                    "aucune animation en cours".to_owned()
+                },
+            ),
+            (
+                "Travail de la dernière frame",
+                format!("{:.2} ms", self.work_ms),
+            ),
             ("Dernier rendu de page", format!("{:.0} ms", self.page_ms)),
-            ("Framebuffer", format!("{}×{} RGBA · {:.1} Mo", self.win_w, self.win_h, f64::from(self.win_w * self.win_h * 4) / 1_048_576.0)),
-            ("Images décodées", format!("{} fichiers · {:.0} ms", self.covers.files, self.covers.decode_ms)),
-            ("Cache de textures", format!("{} entrées · {:.1} Mo", stats.entries, stats.used_bytes as f64 / 1_048_576.0)),
+            (
+                "Framebuffer",
+                format!(
+                    "{}×{} RGBA · {:.1} Mo",
+                    self.win_w,
+                    self.win_h,
+                    f64::from(self.win_w * self.win_h * 4) / 1_048_576.0
+                ),
+            ),
+            (
+                "Images décodées",
+                format!(
+                    "{} fichiers · {:.0} ms",
+                    self.covers.files, self.covers.decode_ms
+                ),
+            ),
+            (
+                "Cache de textures",
+                format!(
+                    "{} entrées · {:.1} Mo",
+                    stats.entries,
+                    stats.used_bytes as f64 / 1_048_576.0
+                ),
+            ),
             ("Threads CPU disponibles", format!("{threads}")),
         ];
         let bench_label = self.bench;
@@ -2831,45 +3434,91 @@ impl App {
         let panel_scale = self.stats_panel_scale();
         let panel_px = |value: i32| (value as f32 * panel_scale).round() as i32;
         let by = ((self.bench_button().y - panel.y) as f32 / panel_scale).round() as i32;
-        self.overlay_scaled(fb, (panel.x as i32, panel.y as i32, panel_px(PANEL_W), panel_px(PANEL_H)), 1.0, panel_scale, |p| {
-            p.shadow(0, 0, PANEL_W, PANEL_H, 18, 8, 60);
-            p.rrect(0, 0, PANEL_W, PANEL_H, 18, gfx::PANEL);
-            p.rrect_line(0, 0, PANEL_W, PANEL_H, 18, alpha(gfx::VIO, 200));
-            p.text(20, 16, 28, "GhostEngine — mesures en direct", 17.0, W::Disp, gfx::TXT);
-            let mut y = 56;
-            for (k, v) in &rows {
-                p.fill(20, y, PANEL_W - 40, 1, gfx::LINE);
-                p.text(20, y + 1, 26, k, 12.5, W::Reg, gfx::MUT);
-                p.text_right(PANEL_W - 20, y + 1, 26, v, 12.5, W::Med, gfx::TXT);
-                y += 28;
-            }
-            y += 10;
-            p.text(20, y, 18, "FONCTIONS DU MOTEUR UTILISÉES ICI", 11.0, W::Semi, gfx::MUT);
-            y += 22;
-            for line in [
-                "Rectangles arrondis anti-aliasés, cercles, polygones",
-                "Dégradés linéaires/radiaux, flou gaussien, ombres à alpha",
-                "Décodage PNG/JPEG + TextureCache + mipmaps",
-                "Texte OpenType (shaping) en 5 graisses",
-                "ScrollViewport, UiInteraction, DesktopHost / HostRunControl",
-            ] {
-                p.text(20, y, 18, line, 12.0, W::Reg, gfx::SOFT);
-                y += 19;
-            }
-            p.rrect(20, by, 200, 44, 12, gfx::VIO);
-            let label = "Lancer le benchmark";
-            let tw = p.width(label, 14.0, W::Semi).round() as i32;
-            p.text(20 + (200 - tw) / 2, by, 44, label, 14.0, W::Semi, gfx::VIO_DARK);
-            let (l1, l2) = match bench_label {
-                Some(b) => (
-                    format!("Rendu de page : {:.0} ms (min {:.0}, max {:.0}, {} mesures)", b.page_avg, b.page_min, b.page_max, b.page_n),
-                    format!("Frame complète : {:.2} ms soit {:.0} img/s ({} frames)", b.frame_avg, 1000.0 / b.frame_avg, b.frame_n),
-                ),
-                None => ("Mesure le rendu sur cette machine (≈ 1 à 3 s).".to_owned(), String::new()),
-            };
-            p.text(20, by + 52, 18, &l1, 12.0, W::Reg, gfx::SOFT);
-            p.text(20, by + 70, 18, &l2, 12.0, W::Reg, gfx::SOFT);
-        });
+        self.overlay_scaled(
+            fb,
+            (
+                panel.x as i32,
+                panel.y as i32,
+                panel_px(PANEL_W),
+                panel_px(PANEL_H),
+            ),
+            1.0,
+            panel_scale,
+            |p| {
+                p.shadow(0, 0, PANEL_W, PANEL_H, 18, 8, 60);
+                p.rrect(0, 0, PANEL_W, PANEL_H, 18, gfx::PANEL);
+                p.rrect_line(0, 0, PANEL_W, PANEL_H, 18, alpha(gfx::VIO, 200));
+                p.text(
+                    20,
+                    16,
+                    28,
+                    "GhostEngine — mesures en direct",
+                    17.0,
+                    W::Disp,
+                    gfx::TXT,
+                );
+                let mut y = 56;
+                for (k, v) in &rows {
+                    p.fill(20, y, PANEL_W - 40, 1, gfx::LINE);
+                    p.text(20, y + 1, 26, k, 12.5, W::Reg, gfx::MUT);
+                    p.text_right(PANEL_W - 20, y + 1, 26, v, 12.5, W::Med, gfx::TXT);
+                    y += 28;
+                }
+                y += 10;
+                p.text(
+                    20,
+                    y,
+                    18,
+                    "FONCTIONS DU MOTEUR UTILISÉES ICI",
+                    11.0,
+                    W::Semi,
+                    gfx::MUT,
+                );
+                y += 22;
+                for line in [
+                    "Rectangles arrondis anti-aliasés, cercles, polygones",
+                    "Dégradés linéaires/radiaux, flou gaussien, ombres à alpha",
+                    "Décodage PNG/JPEG + TextureCache + mipmaps",
+                    "Texte OpenType (shaping) en 5 graisses",
+                    "ScrollViewport, UiInteraction, DesktopHost / HostRunControl",
+                ] {
+                    p.text(20, y, 18, line, 12.0, W::Reg, gfx::SOFT);
+                    y += 19;
+                }
+                p.rrect(20, by, 200, 44, 12, gfx::VIO);
+                let label = "Lancer le benchmark";
+                let tw = p.width(label, 14.0, W::Semi).round() as i32;
+                p.text(
+                    20 + (200 - tw) / 2,
+                    by,
+                    44,
+                    label,
+                    14.0,
+                    W::Semi,
+                    gfx::VIO_DARK,
+                );
+                let (l1, l2) = match bench_label {
+                    Some(b) => (
+                        format!(
+                            "Rendu de page : {:.0} ms (min {:.0}, max {:.0}, {} mesures)",
+                            b.page_avg, b.page_min, b.page_max, b.page_n
+                        ),
+                        format!(
+                            "Frame complète : {:.2} ms soit {:.0} img/s ({} frames)",
+                            b.frame_avg,
+                            1000.0 / b.frame_avg,
+                            b.frame_n
+                        ),
+                    ),
+                    None => (
+                        "Mesure le rendu sur cette machine (≈ 1 à 3 s).".to_owned(),
+                        String::new(),
+                    ),
+                };
+                p.text(20, by + 52, 18, &l1, 12.0, W::Reg, gfx::SOFT);
+                p.text(20, by + 70, 18, &l2, 12.0, W::Reg, gfx::SOFT);
+            },
+        );
     }
 
     // -------------------------------------------------------------------- input
@@ -2885,7 +3534,13 @@ impl App {
         } else {
             MAX_EXECUTABLE_PATH_CHARS
         };
-        let target = if searching { &mut self.search_query } else if store_searching { &mut self.store_query } else { &mut self.executable_draft };
+        let target = if searching {
+            &mut self.search_query
+        } else if store_searching {
+            &mut self.store_query
+        } else {
+            &mut self.executable_draft
+        };
         if input.backspace_pressed {
             changed |= target.pop().is_some();
         }
@@ -2897,10 +3552,12 @@ impl App {
         if !input.text_events.is_empty() {
             for event in &input.text_events {
                 match event {
-                    ghostengine::TextInputEvent::Insert(text) | ghostengine::TextInputEvent::CompositionCommit(text) => {
+                    ghostengine::TextInputEvent::Insert(text)
+                    | ghostengine::TextInputEvent::CompositionCommit(text) => {
                         changed |= append_text_bounded(target, text, max_chars);
                     }
-                    ghostengine::TextInputEvent::CompositionUpdate(_) | ghostengine::TextInputEvent::CompositionCancel => {}
+                    ghostengine::TextInputEvent::CompositionUpdate(_)
+                    | ghostengine::TextInputEvent::CompositionCancel => {}
                 }
             }
         } else {
@@ -2933,11 +3590,12 @@ impl App {
     }
 
     fn handle_tab(&mut self, input: &InputState) {
-        self.keyboard_focus = if self.pending_remove.is_some() || self.pending_remove_location.is_some() {
-            next_modal_focus_index(&self.hits, self.keyboard_focus, input.shift_down)
-        } else {
-            next_focus_index(self.keyboard_focus, self.hits.len(), input.shift_down)
-        };
+        self.keyboard_focus =
+            if self.pending_remove.is_some() || self.pending_remove_location.is_some() {
+                next_modal_focus_index(&self.hits, self.keyboard_focus, input.shift_down)
+            } else {
+                next_focus_index(self.keyboard_focus, self.hits.len(), input.shift_down)
+            };
         if let Some(next) = self.keyboard_focus {
             self.ensure_visible(next);
         }
@@ -2947,11 +3605,18 @@ impl App {
     fn poll_scan(&mut self) {
         let mut dirty = false;
         loop {
-            let message = match self.scan_receiver.as_ref().map(|receiver| receiver.try_recv()) {
+            let message = match self
+                .scan_receiver
+                .as_ref()
+                .map(|receiver| receiver.try_recv())
+            {
                 Some(Ok(message)) => message,
                 Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
                     self.finish_scan_state();
-                    self.notify(ToastKind::Error, "La détection des jeux s'est interrompue de manière inattendue.");
+                    self.notify(
+                        ToastKind::Error,
+                        "La détection des jeux s'est interrompue de manière inattendue.",
+                    );
                     dirty = true;
                     break;
                 }
@@ -2971,9 +3636,15 @@ impl App {
                     if outcome.cancelled {
                         self.notify(ToastKind::Info, format!("Détection annulée. {count} installation(s) trouvée(s) avant l'annulation."));
                     } else if count == 0 {
-                        self.notify(ToastKind::Info, "Détection terminée : aucune nouvelle installation.");
+                        self.notify(
+                            ToastKind::Info,
+                            "Détection terminée : aucune nouvelle installation.",
+                        );
                     } else {
-                        self.notify(ToastKind::Success, format!("{count} installation(s) détectée(s) à importer."));
+                        self.notify(
+                            ToastKind::Success,
+                            format!("{count} installation(s) détectée(s) à importer."),
+                        );
                     }
                     break;
                 }
@@ -2995,7 +3666,9 @@ impl App {
     /// close and whether another frame is needed right away (animation in progress).
     pub fn frame(&mut self, fb: &mut Framebuffer, input: &InputState) -> FrameOutcome {
         let start = Instant::now();
-        let dt = self.last_frame.map_or(0.016, |last| start.duration_since(last).as_secs_f32().min(0.1));
+        let dt = self.last_frame.map_or(0.016, |last| {
+            start.duration_since(last).as_secs_f32().min(0.1)
+        });
         if let Some(last) = self.last_frame {
             let gap = start.duration_since(last).as_secs_f64() * 1000.0;
             // Gaps caused by waiting for input are not frame times.
@@ -3027,11 +3700,14 @@ impl App {
         if self.page == Page::Library
             && !self.library_loading
             && !self.mutation_in_progress
-            && self.statuses.iter().any(|status| matches!(
-                status.kind,
-                status::StatusKind::NeedsExecutable | status::StatusKind::InvalidExecutable
-            ))
-            && start.duration_since(self.last_auto_library_refresh) >= std::time::Duration::from_secs(8)
+            && self.statuses.iter().any(|status| {
+                matches!(
+                    status.kind,
+                    status::StatusKind::NeedsExecutable | status::StatusKind::InvalidExecutable
+                )
+            })
+            && start.duration_since(self.last_auto_library_refresh)
+                >= std::time::Duration::from_secs(8)
         {
             self.last_auto_library_refresh = start;
             self.start_library_request(true);
@@ -3083,7 +3759,11 @@ impl App {
                 // to Save (Tab) or Cancel (Shift+Tab).
                 self.executable_focused = false;
                 self.render(false);
-                let target = if input.shift_down { Action::CancelExecutableEdit } else { Action::SaveExecutable };
+                let target = if input.shift_down {
+                    Action::CancelExecutableEdit
+                } else {
+                    Action::SaveExecutable
+                };
                 if let Some(index) = self.hits.iter().position(|hit| hit.action == target) {
                     self.keyboard_focus = Some(index);
                     self.ensure_visible(index);
@@ -3095,8 +3775,16 @@ impl App {
         if input.enter_pressed && self.executable_focused {
             // Enter submits the executable field just like the Save button.
             self.apply(Action::SaveExecutable);
-        } else if input.enter_pressed && !had_text_focus && !self.search_focused && !self.executable_focused {
-            if let Some(action) = self.keyboard_focus.and_then(|i| self.hits.get(i)).map(|h| h.action) {
+        } else if input.enter_pressed
+            && !had_text_focus
+            && !self.search_focused
+            && !self.executable_focused
+        {
+            if let Some(action) = self
+                .keyboard_focus
+                .and_then(|i| self.hits.get(i))
+                .map(|h| h.action)
+            {
                 self.apply(action);
             }
         }
@@ -3118,7 +3806,11 @@ impl App {
             self.draw_scene(fb, &InputState::default(), false, 0.016);
         }
         self.draw_toast(fb);
-        if self.toast.as_ref().is_some_and(|t| t.born.elapsed().as_secs_f32() > t.life()) {
+        if self
+            .toast
+            .as_ref()
+            .is_some_and(|t| t.born.elapsed().as_secs_f32() > t.life())
+        {
             self.toast = None;
         }
         self.draw_overlay(fb);
@@ -3162,9 +3854,17 @@ mod tests {
     #[test]
     fn text_input_limits_search_and_executable_fields_independently() {
         let mut query = String::new();
-        assert!(append_text_bounded(&mut query, &"q".repeat(300), MAX_SEARCH_QUERY_CHARS));
+        assert!(append_text_bounded(
+            &mut query,
+            &"q".repeat(300),
+            MAX_SEARCH_QUERY_CHARS
+        ));
         assert_eq!(query.chars().count(), 256);
-        assert!(!append_text_bounded(&mut query, "extra", MAX_SEARCH_QUERY_CHARS));
+        assert!(!append_text_bounded(
+            &mut query,
+            "extra",
+            MAX_SEARCH_QUERY_CHARS
+        ));
 
         let mut executable = String::new();
         assert!(append_text_bounded(
@@ -3356,8 +4056,7 @@ mod tests {
                 .expect("executable metadata")
                 .permissions();
             permissions.set_mode(0o755);
-            std::fs::set_permissions(&executable, permissions)
-                .expect("set executable permissions");
+            std::fs::set_permissions(&executable, permissions).expect("set executable permissions");
         }
         let game = IpcGameEntry {
             id: "selected-game".to_owned(),
@@ -3375,14 +4074,14 @@ mod tests {
         };
 
         assert_eq!(
-            ready_game_count_for_selected_installations(std::slice::from_ref(&game), &HashMap::new()),
+            ready_game_count_for_selected_installations(
+                std::slice::from_ref(&game),
+                &HashMap::new()
+            ),
             0,
             "the primary installation has no configured executable file",
         );
-        let selected = HashMap::from([(
-            game.id.clone(),
-            secondary.to_string_lossy().into_owned(),
-        )]);
+        let selected = HashMap::from([(game.id.clone(), secondary.to_string_lossy().into_owned())]);
         assert_eq!(
             ready_game_count_for_selected_installations(std::slice::from_ref(&game), &selected),
             1,
@@ -3403,10 +4102,10 @@ mod tests {
             "ordinary cached searches must preserve the offline indicator",
         );
         assert!(
-            !store_offline_after_result(true, &StoreTaskResult::Synchronized(Ok((
-                "v3".to_owned(),
-                100,
-            )))),
+            !store_offline_after_result(
+                true,
+                &StoreTaskResult::Synchronized(Ok(("v3".to_owned(), 100,)))
+            ),
             "a successful synchronization returns the Store to online mode",
         );
         let no_cache = StoreTaskResult::SynchronizedFallback {
@@ -3463,8 +4162,16 @@ mod tests {
             install_locations: Vec::new(),
             executable: None,
         };
-        let previous = vec![game("first", "First"), game("selected", "Selected"), game("last", "Last")];
-        let refreshed = vec![game("last", "Last"), game("selected", "Selected"), game("first", "First")];
+        let previous = vec![
+            game("first", "First"),
+            game("selected", "Selected"),
+            game("last", "Last"),
+        ];
+        let refreshed = vec![
+            game("last", "Last"),
+            game("selected", "Selected"),
+            game("first", "First"),
+        ];
 
         assert_eq!(
             selected_game_index_after_refresh(&previous, Some(1), &refreshed),
@@ -3512,20 +4219,12 @@ mod tests {
             "the explicitly promoted path takes priority",
         );
         assert_eq!(
-            selected_install_after_primary_update(
-                &game,
-                None,
-                Some("/games/old-primary"),
-            ),
+            selected_install_after_primary_update(&game, None, Some("/games/old-primary"),),
             "/games/old-primary",
             "an existing selected copy remains selected after a different promotion",
         );
         assert_eq!(
-            selected_install_after_primary_update(
-                &game,
-                None,
-                Some("/games/removed"),
-            ),
+            selected_install_after_primary_update(&game, None, Some("/games/removed"),),
             "/games/new-primary",
             "a stale selection falls back to the new primary path",
         );
@@ -3537,7 +4236,10 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("clock")
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("amethys-install-choice-{}-{nonce}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "amethys-install-choice-{}-{nonce}",
+            std::process::id()
+        ));
         let game = IpcGameEntry {
             id: "game/with:unsafe-id".to_owned(),
             name: "Example".to_owned(),
@@ -3582,10 +4284,7 @@ mod tests {
             catalogue_game_id: None,
             catalogue_metadata: None,
             install_path: "/games/primary".to_owned(),
-            install_locations: vec![
-                "/games/primary".to_owned(),
-                "/games/secondary".to_owned(),
-            ],
+            install_locations: vec!["/games/primary".to_owned(), "/games/secondary".to_owned()],
             executable: None,
         };
         let target = install_choice_file(&root, &game.id);
@@ -3594,7 +4293,10 @@ mod tests {
 
         assert_eq!(load_install_choice(&root, &game), "/games/secondary");
         assert!(target.exists(), "the previous selection is restored");
-        assert!(!target.with_extension("bak").exists(), "the backup is moved back");
+        assert!(
+            !target.with_extension("bak").exists(),
+            "the backup is moved back"
+        );
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 
@@ -3615,12 +4317,19 @@ mod tests {
             std::io::ErrorKind::InvalidInput,
         );
         assert_eq!(
-            save_install_choice(&root, "bounded", &"x".repeat(MAX_INSTALL_CHOICE_BYTES as usize + 1))
-                .expect_err("oversized path is rejected")
-                .kind(),
+            save_install_choice(
+                &root,
+                "bounded",
+                &"x".repeat(MAX_INSTALL_CHOICE_BYTES as usize + 1)
+            )
+            .expect_err("oversized path is rejected")
+            .kind(),
             std::io::ErrorKind::InvalidInput,
         );
-        assert!(!root.exists(), "invalid choices do not create settings files");
+        assert!(
+            !root.exists(),
+            "invalid choices do not create settings files"
+        );
     }
 
     #[test]
@@ -3681,7 +4390,11 @@ mod tests {
         };
 
         let locations = known_install_locations(&game);
-        assert_eq!(locations.len(), 1, "canonical aliases must not create duplicate choices");
+        assert_eq!(
+            locations.len(),
+            1,
+            "canonical aliases must not create duplicate choices"
+        );
         save_install_choice(&root, &game.id, &alias).expect("save alias selection");
         assert_eq!(
             load_install_choice(&root, &game),
@@ -3727,11 +4440,11 @@ mod tests {
         let (genres, ids, names) = recommendation_profile_for_games(&games);
 
         assert_eq!(ids, vec![42, 77, 88]);
-        assert_eq!(
-            names,
-            vec!["Legacy Game"]
+        assert_eq!(names, vec!["Legacy Game"]);
+        assert!(
+            genres.is_empty(),
+            "catalogue client owns genre weighting to avoid duplicate local/catalogue signals"
         );
-        assert!(genres.is_empty(), "catalogue client owns genre weighting to avoid duplicate local/catalogue signals");
     }
 
     #[test]
@@ -3785,8 +4498,14 @@ mod tests {
 
     #[test]
     fn catalogue_store_urls_only_allow_public_https_hosts_without_credentials_or_ports() {
-        assert_eq!(validate_external_url("https://store.example/game").unwrap(), "https://store.example/game");
-        assert_eq!(validate_external_url("https://store.example:443/game").unwrap(), "https://store.example:443/game");
+        assert_eq!(
+            validate_external_url("https://store.example/game").unwrap(),
+            "https://store.example/game"
+        );
+        assert_eq!(
+            validate_external_url("https://store.example:443/game").unwrap(),
+            "https://store.example:443/game"
+        );
         for url in [
             "http://store.example",
             "javascript:alert(1)",
@@ -3805,7 +4524,10 @@ mod tests {
             "https://catalog.local/game",
             "https://store/game",
         ] {
-            assert!(validate_external_url(url).is_err(), "unexpectedly accepted {url}");
+            assert!(
+                validate_external_url(url).is_err(),
+                "unexpectedly accepted {url}"
+            );
         }
     }
 
@@ -3827,11 +4549,16 @@ mod tests {
         let path = root.join("preferences");
         assert_eq!(load_library_preferences(&path).0, 0);
         std::fs::create_dir_all(&root).expect("test directory");
-        std::fs::write(&path, "schema=3\nlibrary_sort=2\nlibrary_status_filter=4\n").expect("future schema");
+        std::fs::write(&path, "schema=3\nlibrary_sort=2\nlibrary_status_filter=4\n")
+            .expect("future schema");
         assert_eq!(load_library_preferences(&path).0, 0);
         std::fs::write(&path, "schema=1\nlibrary_sort=9\n").expect("invalid sort");
         assert_eq!(load_library_preferences(&path).0, 0);
-        std::fs::write(&path, "schema=2\nlibrary_sort=2\nlibrary_status_filter=99\n").expect("invalid availability filter");
+        std::fs::write(
+            &path,
+            "schema=2\nlibrary_sort=2\nlibrary_status_filter=99\n",
+        )
+        .expect("invalid availability filter");
         assert_eq!(load_library_preferences(&path), (2, 0));
         let _ = std::fs::remove_dir_all(root);
     }
@@ -3848,8 +4575,11 @@ mod tests {
         ));
         std::fs::create_dir_all(&root).expect("test directory");
         let path = root.join("desktop-preferences.ini");
-        std::fs::write(&path, vec![b'x'; MAX_DESKTOP_PREFERENCES_BYTES as usize + 1])
-            .expect("oversized preferences");
+        std::fs::write(
+            &path,
+            vec![b'x'; MAX_DESKTOP_PREFERENCES_BYTES as usize + 1],
+        )
+        .expect("oversized preferences");
 
         assert_eq!(load_library_preferences(&path), (0, 0));
         std::fs::remove_dir_all(root).expect("cleanup");
@@ -3857,21 +4587,32 @@ mod tests {
 
     #[test]
     fn desktop_preferences_round_trip_atomically() {
-        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos();
-        let root = std::env::temp_dir().join(format!("amethys-prefs-{}-{nonce}", std::process::id()));
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("amethys-prefs-{}-{nonce}", std::process::id()));
         let path = root.join("launcher-preferences-v1");
         save_library_preferences(&path, 2, 4).expect("preferences save");
         assert_eq!(load_library_preferences(&path), (2, 4));
         save_library_preferences(&path, 1, 2).expect("preferences replacement");
         assert_eq!(load_library_preferences(&path), (1, 2));
-        assert!(!path.with_extension("bak").exists(), "successful replacement cleans up its backup");
+        assert!(
+            !path.with_extension("bak").exists(),
+            "successful replacement cleans up its backup"
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
     fn legacy_desktop_preferences_keep_sort_and_default_new_filters() {
-        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos();
-        let root = std::env::temp_dir().join(format!("amethys-prefs-v1-{}-{nonce}", std::process::id()));
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("amethys-prefs-v1-{}-{nonce}", std::process::id()));
         std::fs::create_dir_all(&root).expect("test directory");
         let path = root.join("launcher-preferences-v1");
         std::fs::write(&path, "schema=1\nlibrary_sort=2\n").expect("legacy preferences");
@@ -3883,13 +4624,26 @@ mod tests {
 
     #[test]
     fn desktop_preferences_restore_backup_after_interrupted_replacement() {
-        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos();
-        let root = std::env::temp_dir().join(format!("amethys-prefs-recovery-{}-{nonce}", std::process::id()));
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-prefs-recovery-{}-{nonce}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&root).expect("test directory");
         let path = root.join("launcher-preferences-v1");
-        std::fs::write(path.with_extension("bak"), "schema=2\nlibrary_sort=2\nlibrary_status_filter=3\n").expect("backup");
+        std::fs::write(
+            path.with_extension("bak"),
+            "schema=2\nlibrary_sort=2\nlibrary_status_filter=3\n",
+        )
+        .expect("backup");
         assert_eq!(load_library_preferences(&path), (2, 3));
-        assert!(path.exists(), "the backup is restored to the primary preference path");
+        assert!(
+            path.exists(),
+            "the backup is restored to the primary preference path"
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -3990,8 +4744,14 @@ mod tests {
                 hover: Hover::Soft,
             },
         ];
-        assert_eq!(focus_index_for_action(&hits, Action::FocusLibrarySearch), Some(1));
-        assert_eq!(focus_index_for_action(&hits, Action::Go(Page::Settings)), Some(0));
+        assert_eq!(
+            focus_index_for_action(&hits, Action::FocusLibrarySearch),
+            Some(1)
+        );
+        assert_eq!(
+            focus_index_for_action(&hits, Action::Go(Page::Settings)),
+            Some(0)
+        );
         assert_eq!(focus_index_for_action(&hits, Action::ShowMoreGames), None);
     }
 
@@ -4060,7 +4820,11 @@ mod tests {
 
     #[test]
     fn errors_stay_visible_longer_than_confirmations() {
-        let make = |kind| Toast { kind, text: String::new(), born: Instant::now() };
+        let make = |kind| Toast {
+            kind,
+            text: String::new(),
+            born: Instant::now(),
+        };
         assert!(make(ToastKind::Error).life() > make(ToastKind::Success).life());
     }
 

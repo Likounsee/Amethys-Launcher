@@ -160,7 +160,11 @@ fn fb_blend_px(fb: &mut Framebuffer, x: i32, y: i32, c: Color, coverage: f32) {
         return;
     }
     if let Some(cur) = fb.get_pixel(x as u32, y as u32) {
-        fb.set_pixel(x as u32, y as u32, Color::rgba(c.r, c.g, c.b, a).blend_over(cur));
+        fb.set_pixel(
+            x as u32,
+            y as u32,
+            Color::rgba(c.r, c.g, c.b, a).blend_over(cur),
+        );
     }
 }
 
@@ -282,7 +286,12 @@ impl Fonts {
 }
 
 pub fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
-    Rect::new(x.max(0) as u32, y.max(0) as u32, w.max(0) as u32, h.max(0) as u32)
+    Rect::new(
+        x.max(0) as u32,
+        y.max(0) as u32,
+        w.max(0) as u32,
+        h.max(0) as u32,
+    )
 }
 
 // ------------------------------------------------------------------- icons
@@ -369,12 +378,20 @@ impl<'a> Painter<'a> {
 
     /// Scales logical UI coordinates and typography into physical pixels.
     pub fn with_scale(mut self, scale: f32) -> Self {
-        self.scale = if scale.is_finite() { scale.clamp(0.75, 2.0) } else { 1.0 };
+        self.scale = if scale.is_finite() {
+            scale.clamp(0.75, 2.0)
+        } else {
+            1.0
+        };
         self
     }
 
-    fn px(&self, value: i32) -> i32 { (value as f32 * self.scale).round() as i32 }
-    fn pf(&self, value: f32) -> f32 { value * self.scale }
+    fn px(&self, value: i32) -> i32 {
+        (value as f32 * self.scale).round() as i32
+    }
+    fn pf(&self, value: f32) -> f32 {
+        value * self.scale
+    }
 
     pub fn with_covers(mut self, covers: &'a CoverStore) -> Self {
         self.covers = Some(covers);
@@ -399,7 +416,9 @@ impl<'a> Painter<'a> {
         w: i32,
         h: i32,
     ) -> bool {
-        let Some(store) = self.covers else { return false };
+        let Some(store) = self.covers else {
+            return false;
+        };
         let Some(mips) = store
             .get_for_game(catalogue_game_id, installation_id, title)
             .or_else(|| store.get(title))
@@ -417,8 +436,20 @@ impl<'a> Painter<'a> {
             } else {
                 (bw, bw * h as i64 / w as i64)
             };
-            let src = Rect::new(((bw - sw) / 2) as u32, ((bh - sh) / 2) as u32, sw as u32, sh as u32);
-            draw_texture_region_clipped(&mut self.fb, base, src, dest, TextureFilter::Bilinear, dest);
+            let src = Rect::new(
+                ((bw - sw) / 2) as u32,
+                ((bh - sh) / 2) as u32,
+                sw as u32,
+                sh as u32,
+            );
+            draw_texture_region_clipped(
+                &mut self.fb,
+                base,
+                src,
+                dest,
+                TextureFilter::Bilinear,
+                dest,
+            );
         }
         true
     }
@@ -427,7 +458,16 @@ impl<'a> Painter<'a> {
     pub fn placeholder_cover(&mut self, title: &str, x: i32, y: i32, w: i32, h: i32) {
         let (top, bottom) = placeholder_colors(title);
         self.gradient(x, y, w, h, 160.0, &[(0.0, top), (1.0, bottom)]);
-        self.glow(x + w / 4, y + h / 5, (w.max(h) as f32 * 0.85) as i32, Color::rgba(255, 255, 255, 46), x, y, w, h);
+        self.glow(
+            x + w / 4,
+            y + h / 5,
+            (w.max(h) as f32 * 0.85) as i32,
+            Color::rgba(255, 255, 255, 46),
+            x,
+            y,
+            w,
+            h,
+        );
         let initial = title
             .chars()
             .find(|c| c.is_alphanumeric())
@@ -436,7 +476,15 @@ impl<'a> Painter<'a> {
         if !initial.is_empty() {
             let size = (h as f32 * 0.42).max(24.0);
             let tw = self.width(&initial, size, W::Disp).round() as i32;
-            self.text(x + (w - tw) / 2, y + (h - (size * 1.2) as i32) / 2 - h / 14, (size * 1.2) as i32, &initial, size, W::Disp, Color::rgba(255, 255, 255, 44));
+            self.text(
+                x + (w - tw) / 2,
+                y + (h - (size * 1.2) as i32) / 2 - h / 14,
+                (size * 1.2) as i32,
+                &initial,
+                size,
+                W::Disp,
+                Color::rgba(255, 255, 255, 44),
+            );
         }
     }
 
@@ -469,7 +517,10 @@ impl<'a> Painter<'a> {
             w,
             band,
             180.0,
-            &[(0.0, Color::rgba(8, 6, 14, 0)), (1.0, Color::rgba(8, 6, 14, strength))],
+            &[
+                (0.0, Color::rgba(8, 6, 14, 0)),
+                (1.0, Color::rgba(8, 6, 14, strength)),
+            ],
         );
     }
 
@@ -485,7 +536,12 @@ impl<'a> Painter<'a> {
         w: i32,
         h: i32,
     ) {
-        let mut tile = Painter::new(self.px(w).max(1) as u32, self.px(h).max(1) as u32, self.fonts).with_scale(self.scale);
+        let mut tile = Painter::new(
+            self.px(w).max(1) as u32,
+            self.px(h).max(1) as u32,
+            self.fonts,
+        )
+        .with_scale(self.scale);
         tile.covers = self.covers;
         if !tile.draw_cover_for_game(catalogue_game_id, installation_id, title, 0, 0, w, h) {
             tile.placeholder_cover(title, 0, 0, w, h);
@@ -517,15 +573,40 @@ impl<'a> Painter<'a> {
     }
 
     #[allow(clippy::too_many_arguments)] // Explicit drawing geometry is intentional in this low-level painter API.
-    pub fn hit(&mut self, x: i32, y: i32, w: i32, h: i32, radius: i32, action: Action, fixed: bool) {
+    pub fn hit(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        radius: i32,
+        action: Action,
+        fixed: bool,
+    ) {
         self.hit_with(x, y, w, h, radius, action, fixed, Hover::Glow);
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn hit_with(&mut self, x: i32, y: i32, w: i32, h: i32, radius: i32, action: Action, fixed: bool, hover: Hover) {
+    pub fn hit_with(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        radius: i32,
+        action: Action,
+        fixed: bool,
+        hover: Hover,
+    ) {
         let scaled_rect = rect(self.px(x), self.px(y), self.px(w), self.px(h));
         let scaled_radius = self.px(radius).max(0) as u32;
-        self.hits.push(Hit { rect: scaled_rect, radius: scaled_radius, action, fixed, hover });
+        self.hits.push(Hit {
+            rect: scaled_rect,
+            radius: scaled_radius,
+            action,
+            fixed,
+            hover,
+        });
     }
 
     // ---- shapes -------------------------------------------------------
@@ -562,11 +643,20 @@ impl<'a> Painter<'a> {
     pub fn shadow(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, spread: i32, strength: u8) {
         for i in 0..spread {
             let t = 1.0 - i as f32 / spread as f32;
-            let a = (f32::from(strength) * t * t / (spread as f32 * 0.55)).round().clamp(0.0, 255.0) as u8;
+            let a = (f32::from(strength) * t * t / (spread as f32 * 0.55))
+                .round()
+                .clamp(0.0, 255.0) as u8;
             if a == 0 {
                 continue;
             }
-            self.rrect(x - i, y - i + spread / 2, w + 2 * i, h + 2 * i, r + i, Color::rgba(0, 0, 0, a));
+            self.rrect(
+                x - i,
+                y - i + spread / 2,
+                w + 2 * i,
+                h + 2 * i,
+                r + i,
+                Color::rgba(0, 0, 0, a),
+            );
         }
     }
 
@@ -580,8 +670,14 @@ impl<'a> Painter<'a> {
         let (dx, dy) = (a.sin(), -a.cos());
         let len = (w as f32 * dx).abs() + (h as f32 * dy).abs();
         let (cx, cy) = (x as f32 + w as f32 / 2.0, y as f32 + h as f32 / 2.0);
-        let start = Vector { x: cx - dx * len / 2.0, y: cy - dy * len / 2.0 };
-        let end = Vector { x: cx + dx * len / 2.0, y: cy + dy * len / 2.0 };
+        let start = Vector {
+            x: cx - dx * len / 2.0,
+            y: cy - dy * len / 2.0,
+        };
+        let end = Vector {
+            x: cx + dx * len / 2.0,
+            y: cy + dy * len / 2.0,
+        };
         let stops = stops
             .iter()
             .map(|&(position, color)| GradientStop { position, color })
@@ -592,20 +688,47 @@ impl<'a> Painter<'a> {
 
     /// Radial light: `color` at the centre fading to transparent, clipped to a rectangle.
     #[allow(clippy::too_many_arguments)]
-    pub fn glow(&mut self, cx: i32, cy: i32, radius: i32, color: Color, x: i32, y: i32, w: i32, h: i32) {
+    pub fn glow(
+        &mut self,
+        cx: i32,
+        cy: i32,
+        radius: i32,
+        color: Color,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+    ) {
         if w <= 0 || h <= 0 || radius <= 0 {
             return;
         }
-        let (cx, cy, radius, x, y, w, h) = (self.px(cx), self.px(cy), self.px(radius), self.px(x), self.px(y), self.px(w), self.px(h));
+        let (cx, cy, radius, x, y, w, h) = (
+            self.px(cx),
+            self.px(cy),
+            self.px(radius),
+            self.px(x),
+            self.px(y),
+            self.px(w),
+            self.px(h),
+        );
         let g = Gradient::new(vec![
-            GradientStop { position: 0.0, color },
-            GradientStop { position: 1.0, color: alpha(color, 0) },
+            GradientStop {
+                position: 0.0,
+                color,
+            },
+            GradientStop {
+                position: 1.0,
+                color: alpha(color, 0),
+            },
         ])
         .expect("gradient");
         fill_rect_radial_gradient_parallel(
             &mut self.fb,
             rect(x, y, w, h),
-            Vector { x: cx as f32, y: cy as f32 },
+            Vector {
+                x: cx as f32,
+                y: cy as f32,
+            },
             radius as f32,
             &g,
         );
@@ -613,7 +736,17 @@ impl<'a> Painter<'a> {
 
     /// Gradient inside a rounded rectangle; `bg` is the colour behind it.
     #[allow(clippy::too_many_arguments)]
-    pub fn gradient_rrect(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, angle: f32, stops: &[(f32, Color)], bg: Color) {
+    pub fn gradient_rrect(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        r: i32,
+        angle: f32,
+        stops: &[(f32, Color)],
+        bg: Color,
+    ) {
         self.gradient(x, y, w, h, angle, stops);
         self.round_corners(x, y, w, h, r, bg);
     }
@@ -624,9 +757,13 @@ impl<'a> Painter<'a> {
     /// banners) instead of painting a hard-coded, often incorrect background.
     pub fn round_corners(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, fallback: Color) {
         let (x, y, w, h, r) = (self.px(x), self.px(y), self.px(w), self.px(h), self.px(r));
-        if w <= 0 || h <= 0 { return; }
+        if w <= 0 || h <= 0 {
+            return;
+        }
         let r = r.min(w / 2).min(h / 2).max(0);
-        if r == 0 { return; }
+        if r == 0 {
+            return;
+        }
         let rf = r as f32;
         for corner in 0..4 {
             let (ox, oy, cx, cy) = match corner {
@@ -642,15 +779,27 @@ impl<'a> Painter<'a> {
                         for sx_sample in 0..4 {
                             let fx = px as f32 + (sx_sample as f32 + 0.5) / 4.0 - cx as f32;
                             let fy = py as f32 + (sy_sample as f32 + 0.5) / 4.0 - cy as f32;
-                            if fx * fx + fy * fy <= rf * rf { inside += 1; }
+                            if fx * fx + fy * fy <= rf * rf {
+                                inside += 1;
+                            }
                         }
                     }
                     let outside = 16 - inside;
-                    if outside == 0 || px < 0 || py < 0 { continue; }
-                    let edge_x = if corner == 0 || corner == 2 { x - 1 } else { x + w };
+                    if outside == 0 || px < 0 || py < 0 {
+                        continue;
+                    }
+                    let edge_x = if corner == 0 || corner == 2 {
+                        x - 1
+                    } else {
+                        x + w
+                    };
                     let edge_y = if corner < 2 { y - 1 } else { y + h };
-                    let horizontal = (edge_x >= 0).then(|| self.fb.get_pixel(edge_x as u32, py as u32)).flatten();
-                    let vertical = (edge_y >= 0).then(|| self.fb.get_pixel(px as u32, edge_y as u32)).flatten();
+                    let horizontal = (edge_x >= 0)
+                        .then(|| self.fb.get_pixel(edge_x as u32, py as u32))
+                        .flatten();
+                    let vertical = (edge_y >= 0)
+                        .then(|| self.fb.get_pixel(px as u32, edge_y as u32))
+                        .flatten();
                     let under = match (horizontal, vertical) {
                         (Some(a), Some(b)) => Color::rgb(
                             ((u16::from(a.r) + u16::from(b.r)) / 2) as u8,
@@ -661,8 +810,10 @@ impl<'a> Painter<'a> {
                         (None, None) => fallback,
                     };
                     if let Some(cur) = self.fb.get_pixel(px as u32, py as u32) {
-                        let over = Color::rgba(under.r, under.g, under.b, (outside * 255 / 16) as u8);
-                        self.fb.set_pixel(px as u32, py as u32, over.blend_over(cur));
+                        let over =
+                            Color::rgba(under.r, under.g, under.b, (outside * 255 / 16) as u8);
+                        self.fb
+                            .set_pixel(px as u32, py as u32, over.blend_over(cur));
                     }
                 }
             }
@@ -687,9 +838,24 @@ impl<'a> Painter<'a> {
                 }
             }
             Icon::Gem => {
-                self.poly(&[pt(5.0, 2.5), pt(15.0, 2.5), pt(17.5, 7.5), pt(10.0, 17.5), pt(2.5, 7.5)], c);
-                self.poly(&[pt(5.0, 2.5), pt(10.0, 7.5), pt(2.5, 7.5)], alpha(Color::WHITE, 70));
-                self.poly(&[pt(15.0, 2.5), pt(10.0, 7.5), pt(17.5, 7.5)], alpha(Color::BLACK, 40));
+                self.poly(
+                    &[
+                        pt(5.0, 2.5),
+                        pt(15.0, 2.5),
+                        pt(17.5, 7.5),
+                        pt(10.0, 17.5),
+                        pt(2.5, 7.5),
+                    ],
+                    c,
+                );
+                self.poly(
+                    &[pt(5.0, 2.5), pt(10.0, 7.5), pt(2.5, 7.5)],
+                    alpha(Color::WHITE, 70),
+                );
+                self.poly(
+                    &[pt(15.0, 2.5), pt(10.0, 7.5), pt(17.5, 7.5)],
+                    alpha(Color::BLACK, 40),
+                );
             }
             Icon::Gear => {
                 self.rrect(ix(8.0), iy(0.5), iw(4.0), iw(3.5), iw(1.0), c);
@@ -702,7 +868,15 @@ impl<'a> Painter<'a> {
             Icon::Search => {
                 self.circle(ix(8.5), iy(8.5), iw(6.5), c);
                 self.circle(ix(8.5), iy(8.5), iw(4.6), bg);
-                self.poly(&[pt(12.6, 14.0), pt(14.0, 12.6), pt(18.6, 17.2), pt(17.2, 18.6)], c);
+                self.poly(
+                    &[
+                        pt(12.6, 14.0),
+                        pt(14.0, 12.6),
+                        pt(18.6, 17.2),
+                        pt(17.2, 18.6),
+                    ],
+                    c,
+                );
             }
             Icon::Refresh => {
                 self.circle(ix(10.0), iy(10.0), iw(7.0), c);
@@ -714,14 +888,34 @@ impl<'a> Painter<'a> {
                 self.poly(&[pt(6.0, 3.0), pt(16.8, 10.0), pt(6.0, 17.0)], c);
             }
             Icon::Back => {
-                self.poly(&[pt(12.5, 3.0), pt(14.2, 4.7), pt(8.9, 10.0), pt(14.2, 15.3), pt(12.5, 17.0), pt(5.5, 10.0)], c);
+                self.poly(
+                    &[
+                        pt(12.5, 3.0),
+                        pt(14.2, 4.7),
+                        pt(8.9, 10.0),
+                        pt(14.2, 15.3),
+                        pt(12.5, 17.0),
+                        pt(5.5, 10.0),
+                    ],
+                    c,
+                );
             }
             Icon::Folder => {
                 self.rrect(ix(2.0), iy(3.5), iw(7.5), iw(5.0), iw(1.5), c);
                 self.rrect(ix(2.0), iy(6.0), iw(16.0), iw(11.0), iw(2.0), c);
             }
             Icon::Check => {
-                self.poly(&[pt(3.0, 10.5), pt(5.0, 8.5), pt(8.2, 11.7), pt(15.0, 4.8), pt(17.0, 6.8), pt(8.2, 15.7)], c);
+                self.poly(
+                    &[
+                        pt(3.0, 10.5),
+                        pt(5.0, 8.5),
+                        pt(8.2, 11.7),
+                        pt(15.0, 4.8),
+                        pt(17.0, 6.8),
+                        pt(8.2, 15.7),
+                    ],
+                    c,
+                );
             }
             Icon::Alert => {
                 self.poly(&[pt(10.0, 2.0), pt(18.8, 17.2), pt(1.2, 17.2)], c);
@@ -729,8 +923,14 @@ impl<'a> Painter<'a> {
                 self.circle(ix(10.0), iy(14.5), iw(1.2), bg);
             }
             Icon::Close => {
-                self.poly(&[pt(4.0, 5.4), pt(5.4, 4.0), pt(16.0, 14.6), pt(14.6, 16.0)], c);
-                self.poly(&[pt(14.6, 4.0), pt(16.0, 5.4), pt(5.4, 16.0), pt(4.0, 14.6)], c);
+                self.poly(
+                    &[pt(4.0, 5.4), pt(5.4, 4.0), pt(16.0, 14.6), pt(14.6, 16.0)],
+                    c,
+                );
+                self.poly(
+                    &[pt(14.6, 4.0), pt(16.0, 5.4), pt(5.4, 16.0), pt(4.0, 14.6)],
+                    c,
+                );
             }
             Icon::Trash => {
                 self.rrect(ix(7.5), iy(2.0), iw(5.0), iw(2.5), iw(1.0), c);
@@ -743,10 +943,28 @@ impl<'a> Painter<'a> {
                 self.rrect(ix(1.5), iy(3.0), iw(17.0), iw(14.0), iw(2.5), c);
                 self.rrect(ix(3.2), iy(4.7), iw(13.6), iw(10.6), iw(1.2), bg);
                 self.circle(ix(7.0), iy(8.4), iw(1.7), c);
-                self.poly(&[pt(3.6, 15.0), pt(8.6, 10.4), pt(11.6, 13.2), pt(13.6, 11.4), pt(16.4, 15.0)], c);
+                self.poly(
+                    &[
+                        pt(3.6, 15.0),
+                        pt(8.6, 10.4),
+                        pt(11.6, 13.2),
+                        pt(13.6, 11.4),
+                        pt(16.4, 15.0),
+                    ],
+                    c,
+                );
             }
             Icon::Edit => {
-                self.poly(&[pt(2.5, 17.5), pt(3.4, 13.2), pt(13.6, 3.0), pt(17.0, 6.4), pt(6.8, 16.6)], c);
+                self.poly(
+                    &[
+                        pt(2.5, 17.5),
+                        pt(3.4, 13.2),
+                        pt(13.6, 3.0),
+                        pt(17.0, 6.4),
+                        pt(6.8, 16.6),
+                    ],
+                    c,
+                );
             }
             Icon::Info => {
                 self.circle(ix(10.0), iy(10.0), iw(8.0), c);
@@ -759,7 +977,15 @@ impl<'a> Painter<'a> {
     // ---- text ---------------------------------------------------------
     pub fn width(&mut self, s: &str, size: f32, w: W) -> f32 {
         let font = self.fonts.get(w);
-        draw_text(&mut self.scratch, font, s, Point::new(0, 0), size, Color::WHITE).width
+        draw_text(
+            &mut self.scratch,
+            font,
+            s,
+            Point::new(0, 0),
+            size,
+            Color::WHITE,
+        )
+        .width
     }
 
     /// Draws one line inside a line box of height `lh` starting at `y`.
@@ -779,7 +1005,17 @@ impl<'a> Painter<'a> {
 
     /// Centres one line horizontally inside [x, x + w).
     #[allow(clippy::too_many_arguments)] // Explicit drawing geometry is intentional in this low-level painter API.
-    pub fn text_center(&mut self, x: i32, w: i32, y: i32, lh: i32, s: &str, size: f32, wt: W, c: Color) {
+    pub fn text_center(
+        &mut self,
+        x: i32,
+        w: i32,
+        y: i32,
+        lh: i32,
+        s: &str,
+        size: f32,
+        wt: W,
+        c: Color,
+    ) {
         let tw = self.width(s, size, wt).round() as i32;
         self.text(x + (w - tw) / 2, y, lh, s, size, wt, c);
     }
@@ -814,7 +1050,9 @@ impl<'a> Painter<'a> {
         while keep < n {
             let tail = keep * 2 / 3;
             let head = keep - tail;
-            let candidate = chars[..head].iter().collect::<String>() + "…" + &chars[n - tail..].iter().collect::<String>();
+            let candidate = chars[..head].iter().collect::<String>()
+                + "…"
+                + &chars[n - tail..].iter().collect::<String>();
             if self.width(&candidate, size, w) > max_w as f32 {
                 break;
             }
@@ -826,7 +1064,17 @@ impl<'a> Painter<'a> {
 
     /// One line, ellipsized to `max_w`. Returns the drawn width.
     #[allow(clippy::too_many_arguments)]
-    pub fn text_fit(&mut self, x: i32, y: i32, lh: i32, s: &str, size: f32, w: W, c: Color, max_w: i32) -> f32 {
+    pub fn text_fit(
+        &mut self,
+        x: i32,
+        y: i32,
+        lh: i32,
+        s: &str,
+        size: f32,
+        w: W,
+        c: Color,
+        max_w: i32,
+    ) -> f32 {
         let fitted = self.ellipsize(s, size, w, max_w);
         self.text(x, y, lh, &fitted, size, w, c)
     }
@@ -835,7 +1083,11 @@ impl<'a> Painter<'a> {
         let mut lines = Vec::new();
         let mut cur = String::new();
         for word in s.split_whitespace() {
-            let trial = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+            let trial = if cur.is_empty() {
+                word.to_string()
+            } else {
+                format!("{cur} {word}")
+            };
             if !cur.is_empty() && self.width(&trial, size, w) > max_w as f32 {
                 lines.push(std::mem::take(&mut cur));
                 cur = word.to_string();
@@ -852,7 +1104,18 @@ impl<'a> Painter<'a> {
     /// Draws wrapped text and returns its height. The last visible line is
     /// ellipsized when the text does not fit in `max_lines`.
     #[allow(clippy::too_many_arguments)]
-    pub fn paragraph(&mut self, x: i32, y: i32, max_w: i32, lh: i32, s: &str, size: f32, w: W, c: Color, max_lines: usize) -> i32 {
+    pub fn paragraph(
+        &mut self,
+        x: i32,
+        y: i32,
+        max_w: i32,
+        lh: i32,
+        s: &str,
+        size: f32,
+        w: W,
+        c: Color,
+        max_lines: usize,
+    ) -> i32 {
         let lines = self.wrap(s, size, w, max_w);
         let n = lines.len().min(max_lines);
         for (i, line) in lines.iter().take(n).enumerate() {
@@ -869,13 +1132,25 @@ impl<'a> Painter<'a> {
     }
 
     /// Height `paragraph` would use, without drawing.
-    pub fn paragraph_height(&mut self, max_w: i32, lh: i32, s: &str, size: f32, w: W, max_lines: usize) -> i32 {
+    pub fn paragraph_height(
+        &mut self,
+        max_w: i32,
+        lh: i32,
+        s: &str,
+        size: f32,
+        w: W,
+        max_lines: usize,
+    ) -> i32 {
         self.wrap(s, size, w, max_w).len().min(max_lines) as i32 * lh
     }
 }
 
 /// Writes the top `height` rows of a framebuffer as an RGB PNG.
-pub fn save_png(fb: &Framebuffer, height: u32, path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+pub fn save_png(
+    fb: &Framebuffer,
+    height: u32,
+    path: &std::path::Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let (w, h) = (fb.width(), height.min(fb.height()));
     let mut rgb = Vec::with_capacity((w * h * 3) as usize);
     for px in fb.pixels().iter().take((w * h) as usize) {
