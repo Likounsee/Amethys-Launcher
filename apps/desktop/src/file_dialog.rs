@@ -117,23 +117,26 @@ pub fn pick_image() -> Result<Option<PathBuf>, String> {
             "--file-filter=Images | *.png *.jpg *.jpeg *.bmp",
         ])
         .output();
-    match zenity {
-        Ok(output) => match parse_picker_output(
+    if let Ok(output) = zenity {
+        if let Ok(selection) = parse_picker_output(
             output.status.success(),
             output.status.code(),
             &output.stdout,
         ) {
-            Ok(selection) => return Ok(selection),
-            Err(_) => {} // A broken/unavailable Zenity must not prevent kdialog fallback.
-        },
-        Err(_) => {}
+            return Ok(selection);
+        }
+        // A broken/unavailable Zenity must not prevent kdialog fallback.
     }
 
     let output = Command::new("kdialog")
         .args(["--getopenfilename", ".", "*.png *.jpg *.jpeg *.bmp|Images"])
         .output()
         .map_err(|error| format!("ni zenity ni kdialog ne sont disponibles : {error}"))?;
-    parse_picker_output(output.status.success(), output.status.code(), &output.stdout)
+    parse_picker_output(
+        output.status.success(),
+        output.status.code(),
+        &output.stdout,
+    )
 }
 
 #[cfg(all(test, target_os = "linux"))]
