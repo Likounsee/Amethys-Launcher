@@ -235,6 +235,7 @@ impl NativeWindowSurface {
             surface_size: None,
             drawable_size: (width, height),
             windowed_size: PhysicalSize::new(width, height),
+            pending_windowed_restore: None,
             fullscreen: false,
             window: None,
             pending_events: Vec::new(),
@@ -266,6 +267,8 @@ struct NativeApp<F> {
     drawable_size: (u32, u32),
     /// Windowed client size restored after leaving borderless fullscreen.
     windowed_size: PhysicalSize<u32>,
+    /// A restore request can produce an intermediate resize event at the monitor size.
+    pending_windowed_restore: Option<PhysicalSize<u32>>,
     fullscreen: bool,
     window: Option<Arc<Window>>,
     pending_events: Vec<HostEvent>,
@@ -445,9 +448,11 @@ where
             if let Some(window) = &self.window {
                 if self.fullscreen {
                     window.set_fullscreen(None);
+                    self.pending_windowed_restore = Some(self.windowed_size);
                     let _ = window.request_inner_size(self.windowed_size);
                     self.fullscreen = false;
                 } else {
+                    self.pending_windowed_restore = None;
                     self.windowed_size = window.inner_size();
                     window.set_fullscreen(Some(Fullscreen::Borderless(None)));
                     self.fullscreen = true;
@@ -464,7 +469,15 @@ where
             }
             WindowEvent::Resized(size) => {
                 if !self.fullscreen && size.width != 0 && size.height != 0 {
-                    self.windowed_size = size;
+                    if let Some(restore_size) = reconcile_windowed_size(
+                        &mut self.windowed_size,
+                        &mut self.pending_windowed_restore,
+                        size,
+                    ) {
+                        if let Some(window) = &self.window {
+                            let _ = window.request_inner_size(restore_size);
+                        }
+                    }
                 }
                 if let Err(error) = self.sync_drawable_size(size) {
                     self.failure = Some(NativeWindowError::Framebuffer(error));
@@ -565,6 +578,25 @@ where
     }
 }
 
+/// Keeps an intermediate fullscreen-exit resize from overwriting the saved window size.
+fn reconcile_windowed_size(
+    windowed_size: &mut PhysicalSize<u32>,
+    pending_restore: &mut Option<PhysicalSize<u32>>,
+    observed_size: PhysicalSize<u32>,
+) -> Option<PhysicalSize<u32>> {
+    if let Some(restore_size) = pending_restore.take() {
+        if observed_size == restore_size {
+            *windowed_size = observed_size;
+            None
+        } else {
+            Some(restore_size)
+        }
+    } else {
+        *windowed_size = observed_size;
+        None
+    }
+}
+
 /// Detects a non-repeating physical F11 press for the native fullscreen shortcut.
 fn is_f11_press(
     state: winit::event::ElementState,
@@ -623,7 +655,7 @@ fn pack_softbuffer_pixel(color: Color) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_f11_press, pack_softbuffer_pixel};
+    use super::{is_f11_press, pack_softbuffer_pixel, reconcile_windowed_size};
     use crate::{Color, Framebuffer};
     use winit::{event::ElementState, keyboard::{KeyCode, PhysicalKey}};
 
@@ -692,6 +724,41 @@ mod tests {
             actual: 3,
         };
         assert!(presentation.source().is_none());
+    }
+
+    #[test]
+    fn fullscreen_exit_does_not_replace_saved_window_size_with_intermediate_monitor_size() {
+        let saved = PhysicalSize::new(1600, 900);
+        let mut windowed_size = saved;
+        let mut pending_restore = Some(saved);
+
+        let intermediate = PhysicalSize::new(2560, 1440);
+        assert_eq!(
+            reconcile_windowed_size(&mut windowed_size, &mut pending_restore, intermediate),
+            Some(saved)
+        );
+        assert_eq!(windowed_size, saved);
+        assert_eq!(pending_restore, None);
+
+        let restored = PhysicalSize::new(1600, 900);
+        assert_eq!(
+            reconcile_windowed_size(&mut windowed_size, &mut pending_restore, restored),
+            None
+        );
+        assert_eq!(windowed_size, restored);
+    }
+
+    #[test]
+    fn ordinary_window_resize_updates_the_saved_window_size() {
+        let mut windowed_size = PhysicalSize::new(1280, 720);
+        let mut pending_restore = None;
+        let resized = PhysicalSize::new(1920, 1080);
+
+        assert_eq!(
+            reconcile_windowed_size(&mut windowed_size, &mut pending_restore, resized),
+            None
+        );
+        assert_eq!(windowed_size, resized);
     }
 
     #[test]
