@@ -251,6 +251,19 @@ mod tests {
     }
 
     #[test]
+    fn window_config_accepts_and_validates_minimum_inner_size() {
+        let config = HostWindowConfig::new("Amethys", 1440, 900).with_min_inner_size(360, 200);
+        assert_eq!(config.validate(), Ok(()));
+        assert_eq!(config.min_inner_size, Some((360, 200)));
+
+        let invalid_width = HostWindowConfig::new("invalid", 800, 600).with_min_inner_size(0, 200);
+        let invalid_height =
+            HostWindowConfig::new("invalid", 800, 600).with_min_inner_size(360, 0);
+        assert_eq!(invalid_width.validate(), Err(HostError::InvalidDimensions));
+        assert_eq!(invalid_height.validate(), Err(HostError::InvalidDimensions));
+    }
+
+    #[test]
     fn window_config_rejects_pixel_count_that_overflows_addressable_bytes() {
         let config = HostWindowConfig::new("oversized", u32::MAX, u32::MAX);
         assert_eq!(config.validate(), Err(HostError::SizeOverflow));
