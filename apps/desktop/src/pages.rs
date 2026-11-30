@@ -1160,6 +1160,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         if compact {
             y += 8;
         }
+    }
 
     // ---- grid or empty states
     // Visibility and status ordering use the same selected-install snapshot.
