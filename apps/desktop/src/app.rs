@@ -311,6 +311,8 @@ pub const WIN_W: u32 = 1440;
 pub const WIN_H: u32 = 900;
 /// Smallest window the layout is designed for.
 pub const MIN_W: u32 = 360;
+/// Smallest supported physical client-area height.
+pub const MIN_H: u32 = 200;
 
 const PANEL_W: i32 = 520;
 const PANEL_H: i32 = 500;
@@ -1028,7 +1030,7 @@ impl App {
         width: u32,
         height: u32,
     ) -> Self {
-        let (win_w, win_h) = (width.max(MIN_W) as i32, height.max(200) as i32);
+        let (win_w, win_h) = (width.max(MIN_W) as i32, height.max(MIN_H) as i32);
         let lay = Layout::new(win_w, win_h);
         let (games, core_error) = match library {
             Ok(games) => (games, None),
@@ -2105,7 +2107,7 @@ impl App {
     /// Adapts the layout to a new window size.
     fn resize(&mut self, width: i32, height: i32) {
         self.win_w = width.max(MIN_W as i32);
-        self.win_h = height.max(200);
+        self.win_h = height.max(MIN_H as i32);
         self.lay = Layout::new(self.win_w, self.win_h);
         self.scroll = ScrollViewport::new(
             Rect::new(
@@ -3694,7 +3696,7 @@ impl App {
         self.last_frame = Some(start);
 
         let (w, h) = (fb.width() as i32, fb.height() as i32);
-        if w < MIN_W as i32 || h < 160 {
+        if w < MIN_W as i32 || h < MIN_H as i32 {
             return FrameOutcome::idle();
         }
         if (w, h) != (self.win_w, self.win_h) || self.content.width() != fb.width() {
