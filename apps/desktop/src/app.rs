@@ -403,6 +403,7 @@ fn save_desktop_settings(
     );
     write_atomic_text_file(path, &contents)
 }
+
 /// Target frame time while something is animating (about 60 images/s).
 pub const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 const PAGE_FADE_S: f32 = 0.22;
@@ -1224,6 +1225,9 @@ impl App {
             bench: None,
         };
         app.render(true);
+        if app.page == Page::Store {
+            app.start_store_task(false);
+        }
         app
     }
 
@@ -2485,7 +2489,8 @@ impl App {
                 self.render(false);
             }
             Action::ToggleCloseAfterLaunch => {
-                self.desktop_settings.close_after_launch = !self.desktop_settings.close_after_launch;
+                self.desktop_settings.close_after_launch =
+                    !self.desktop_settings.close_after_launch;
                 self.persist_desktop_settings();
                 self.render(false);
             }
