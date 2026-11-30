@@ -1621,9 +1621,9 @@ impl App {
                         Some(store) => save_install_choice(store.root(), &id, &selected)
                             .err()
                             .map(|error| error.to_string()),
-                        None => Some(
-                            "Le stockage local des préférences est indisponible.".to_owned(),
-                        ),
+                        None => {
+                            Some("Le stockage local des préférences est indisponible.".to_owned())
+                        }
                     };
                     if let Some(error) = preference_error {
                         self.notify(
