@@ -1555,18 +1555,14 @@ pub fn scan_heroic_legendary_installed(installed_json: &Path) -> Vec<DetectedGam
     let Some(contents) = read_bounded_text(installed_json) else {
         return Vec::new();
     };
-    parse_heroic_legendary_installed(&contents)
+    parse_heroic_legendary_installed(&contents).unwrap_or_default()
 }
 
 /// Reads Heroic/Legendary installed metadata once and parses its game records.
-fn parse_heroic_legendary_installed(contents: &str) -> Vec<DetectedGame> {
+fn parse_heroic_legendary_installed(contents: &str) -> Result<Vec<DetectedGame>, ()> {
     let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
-    let Ok(entries) = serde_json::from_str::<serde_json::Value>(contents) else {
-        return Vec::new();
-    };
-    let Some(entries) = entries.as_object() else {
-        return Vec::new();
-    };
+    let entries = serde_json::from_str::<serde_json::Value>(contents).map_err(|_| ())?;
+    let entries = entries.as_object().ok_or(())?;
 
     let mut games = Vec::new();
     let mut seen_paths = BTreeSet::new();
@@ -1626,7 +1622,7 @@ fn parse_heroic_legendary_installed(contents: &str) -> Vec<DetectedGame> {
             game.platform_id.clone(),
         )
     });
-    games
+    Ok(games)
 }
 
 /// Resolves Linux XDG configuration storage without interpreting relative
@@ -3016,18 +3012,14 @@ fn scan_heroic_with_report(path: &Path) -> DiscoverySourceScan {
         }
     };
     let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
-    let valid_document = serde_json::from_str::<serde_json::Value>(contents)
-        .ok()
-        .is_some_and(|value| value.is_object());
-    if !valid_document {
-        return DiscoverySourceScan {
+    match parse_heroic_legendary_installed(contents) {
+        Ok(games) => DiscoverySourceScan::completed(games),
+        Err(()) => DiscoverySourceScan {
             games: Vec::new(),
             status: "invalid_data",
             issues: 1,
-        };
+        },
     }
-
-    DiscoverySourceScan::completed(parse_heroic_legendary_installed(contents))
 }
 
 /// Backwards-compatible complete scan for callers that do not need progress.
