@@ -536,6 +536,89 @@ fn find_agent_executable(launcher_executable: &std::path::Path) -> Option<std::p
         .find(|candidate| candidate.is_file())
 }
 
+/// Returns the repository root only when this launcher is running from Cargo's
+/// development target directory. Packaged installations must never invoke Cargo.
+fn development_workspace_root(
+    launcher_executable: &std::path::Path,
+    manifest_directory: &std::path::Path,
+) -> Option<std::path::PathBuf> {
+    let manifest_directory = manifest_directory.canonicalize().ok()?;
+    let launcher_executable = launcher_executable.canonicalize().ok()?;
+    if !launcher_executable.starts_with(manifest_directory.join("target")) {
+        return None;
+    }
+
+    let workspace_root = manifest_directory.parent()?;
+    if !workspace_root.join("Cargo.toml").is_file()
+        || !workspace_root.join("apps/agent/Cargo.toml").is_file()
+    {
+        return None;
+    }
+    Some(workspace_root.to_path_buf())
+}
+
+/// Builds the missing Core executable for a Cargo-launched development checkout.
+fn build_development_agent(
+    launcher_executable: &std::path::Path,
+    profile: &str,
+) -> Result<std::path::PathBuf, String> {
+    let manifest_directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let workspace_root = development_workspace_root(launcher_executable, manifest_directory)
+        .ok_or_else(|| {
+            "amethys-agent est introuvable. Cette installation ne semble pas être une exécution de développement Cargo ; réinstallez le package complet.".to_owned()
+        })?;
+
+    let mut command = std::process::Command::new("cargo");
+    command
+        .current_dir(&workspace_root)
+        .arg("build")
+        .arg("--package")
+        .arg("amethys-agent");
+    if profile == "release" {
+        command.arg("--release");
+    }
+
+    let output = command.output().map_err(|error| {
+        format!(
+            "Impossible de compiler automatiquement Amethys Core : Cargo est introuvable ou ne peut pas être lancé ({error})."
+        )
+    })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let details = if stderr.trim().is_empty() {
+            stdout.trim()
+        } else {
+            stderr.trim()
+        };
+        return Err(format!(
+            "La compilation automatique d'Amethys Core a échoué ({}). {}",
+            output.status,
+            if details.is_empty() {
+                "Aucun détail fourni par Cargo."
+            } else {
+                details
+            }
+        ));
+    }
+
+    let agent_path = workspace_root
+        .join("target")
+        .join(profile)
+        .join(if cfg!(windows) {
+            "amethys-agent.exe"
+        } else {
+            "amethys-agent"
+        });
+    if !agent_path.is_file() {
+        return Err(format!(
+            "Cargo a terminé sans erreur, mais l'exécutable Core attendu est absent : {}",
+            agent_path.display()
+        ));
+    }
+    Ok(agent_path)
+}
+
 /// Connects to the running agent or starts the bundled/development agent automatically.
 pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
     match ping_core_with_timeout(std::time::Duration::from_secs(5)) {
@@ -546,11 +629,18 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
             let directory = executable
                 .parent()
                 .ok_or_else(|| "Impossible de localiser le dossier du launcher.".to_owned())?;
-            let Some(agent_path) = find_agent_executable(&executable) else {
-                return Err(format!(
-                    "Amethys Core est inaccessible ({initial_error}) et amethys-agent est introuvable. Compilez-le depuis la racine du dépôt avec « cargo build --release -p amethys-agent », puis relancez le launcher. Dossier du launcher : {}",
-                    directory.display()
-                ));
+            let profile = directory
+                .file_name()
+                .and_then(std::ffi::OsStr::to_str)
+                .filter(|name| *name == "debug" || *name == "release")
+                .unwrap_or("debug");
+            let agent_path = match find_agent_executable(&executable) {
+                Some(path) => path,
+                None => build_development_agent(&executable, profile).map_err(|error| {
+                    format!(
+                        "Amethys Core est inaccessible ({initial_error}) et son exécutable est introuvable. {error}"
+                    )
+                })?,
             };
 
             let mut command = std::process::Command::new(&agent_path);
@@ -987,6 +1077,33 @@ mod tests {
             secondary.join("bin/game.exe").canonicalize().unwrap()
         );
         std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn development_workspace_is_detected_only_for_cargo_target_binaries() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-dev-workspace-{}",
+            std::process::id()
+        ));
+        let manifest = root.join("apps/desktop");
+        let target_launcher = manifest.join("target/release/amethys-launcher");
+        std::fs::create_dir_all(target_launcher.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(root.join("apps/agent")).unwrap();
+        std::fs::write(root.join("Cargo.toml"), "[workspace]").unwrap();
+        std::fs::write(root.join("apps/agent/Cargo.toml"), "[package]").unwrap();
+        std::fs::write(&target_launcher, b"launcher").unwrap();
+
+        assert_eq!(
+            development_workspace_root(&target_launcher, &manifest),
+            Some(root.canonicalize().unwrap())
+        );
+
+        let installed_launcher = root.join("installed/amethys-launcher.exe");
+        std::fs::create_dir_all(installed_launcher.parent().unwrap()).unwrap();
+        std::fs::write(&installed_launcher, b"launcher").unwrap();
+        assert_eq!(development_workspace_root(&installed_launcher, &manifest), None);
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
