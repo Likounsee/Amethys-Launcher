@@ -1529,10 +1529,21 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
         return y + 124;
     }
     if let Some(error) = view.error {
-        panel(p, mx, y, mw, 112, 16);
-        p.text(mx + 20, y + 16, 22, "Promotions indisponibles", 16.0, W::Semi, AMBER);
-        p.paragraph(mx + 20, y + 46, mw - 40, 19, error, 12.0, W::Reg, MUT, 3);
-        return y + 132;
+        panel(p, mx, y, mw, 150, 16);
+        p.text(mx + 20, y + 14, 22, "Promotions indisponibles", 16.0, W::Semi, AMBER);
+        p.paragraph(mx + 20, y + 44, mw - 40, 19, error, 12.0, W::Reg, MUT, 3);
+        button(
+            p,
+            mx + mw - 144,
+            y + 108,
+            Some(124),
+            "Réessayer",
+            Some(Icon::Refresh),
+            Btn::Secondary,
+            PANEL,
+            Some(Action::SyncMasterCatalog),
+        );
+        return y + 170;
     }
     if view.results.is_empty() {
         panel(p, mx, y, mw, 132, 18);
