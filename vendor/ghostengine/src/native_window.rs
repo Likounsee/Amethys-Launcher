@@ -719,7 +719,7 @@ mod tests {
         assert!(!is_f11_press(
             ElementState::Pressed,
             false,
-            PhysicalKey::Unidentified(winit::keyboard::NativeKeyCode::Unidentified)
+            PhysicalKey::Code(KeyCode::Escape)
         ));
     }
 
