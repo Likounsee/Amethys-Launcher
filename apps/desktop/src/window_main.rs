@@ -25,7 +25,10 @@ type SnapshotResult = Result<(), Box<dyn std::error::Error>>;
 type SnapshotShot<'a> = dyn FnMut(&mut App, &str, InputState) -> SnapshotResult + 'a;
 
 fn resolve_snapshot_dir(args: &[String]) -> Result<Option<PathBuf>, String> {
-    let mut snapshot_flags = args.iter().enumerate().filter(|(_, argument)| argument.as_str() == "--snapshot");
+    let mut snapshot_flags = args
+        .iter()
+        .enumerate()
+        .filter(|(_, argument)| argument.as_str() == "--snapshot");
     let Some((index, _)) = snapshot_flags.next() else {
         return Ok(None);
     };
@@ -58,7 +61,10 @@ fn parse_size(text: &str) -> Option<(u32, u32)> {
 }
 
 fn resolve_size(args: &[String]) -> Result<(u32, u32), String> {
-    let mut size_flags = args.iter().enumerate().filter(|(_, argument)| argument.as_str() == "--size");
+    let mut size_flags = args
+        .iter()
+        .enumerate()
+        .filter(|(_, argument)| argument.as_str() == "--size");
     let Some((index, _)) = size_flags.next() else {
         return Ok((WIN_W, WIN_H));
     };
