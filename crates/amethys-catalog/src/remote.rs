@@ -3721,7 +3721,9 @@ mod tests {
                 promotions: vec![stale],
             },
         ];
-        let results = client.search_promotions_cached_at(&entries, 20, now_seconds).unwrap();
+        let results = client
+            .search_promotions_cached_at(&entries, 20, now_seconds)
+            .unwrap();
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].amethys_id, 1);
         assert!(results[0].promotions[0].checked_at >= fresh_after);
@@ -3865,25 +3867,33 @@ mod tests {
         let mut expires_now = make("expires-now");
         expires_now.valid_until = now.clone();
 
-        let entries = [exact_boundary, stale_by_one_second, future_checked, not_started, expires_now]
-            .into_iter()
-            .enumerate()
-            .map(|(index, promotion)| CatalogSearchEntry {
-                amethys_id: index as u64 + 1,
-                name: promotion.promotion_id.clone(),
-                slug: None,
-                genres: Vec::new(),
-                cover_url: None,
-                promotions: vec![promotion],
-            })
-            .collect::<Vec<_>>();
+        let entries = [
+            exact_boundary,
+            stale_by_one_second,
+            future_checked,
+            not_started,
+            expires_now,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, promotion)| CatalogSearchEntry {
+            amethys_id: index as u64 + 1,
+            name: promotion.promotion_id.clone(),
+            slug: None,
+            genres: Vec::new(),
+            cover_url: None,
+            promotions: vec![promotion],
+        })
+        .collect::<Vec<_>>();
 
         let results = client.search_promotions_cached(&entries, 20).unwrap();
         assert_eq!(
-            results.iter().map(|entry| entry.amethys_id).collect::<Vec<_>>(),
+            results
+                .iter()
+                .map(|entry| entry.amethys_id)
+                .collect::<Vec<_>>(),
             vec![1],
             "the exact 48-hour freshness boundary is inclusive; stale, future-checked, not-yet-started and just-expired offers are excluded",
         );
     }
-
 }
