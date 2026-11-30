@@ -89,18 +89,24 @@ fn executable_relative_to_known_install(
     None
 }
 
+/// Resolves the selected installation directory without requiring a configured executable.
+fn resolve_install_root(install_path: &str) -> Result<std::path::PathBuf, String> {
+    let root = std::path::Path::new(install_path)
+        .canonicalize()
+        .map_err(|error| format!("Dossier du jeu indisponible : {error}"))?;
+    if !root.is_dir() {
+        return Err("Le chemin d'installation n'est pas un dossier.".to_owned());
+    }
+    Ok(root)
+}
+
 /// Resolves a configured executable and guarantees it remains inside the selected game installation.
 fn resolve_launch_executable(game: &IpcGameEntry) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     use std::path::Path;
 
     let executable = game.executable.as_deref()
         .ok_or_else(|| "Aucun exécutable n'est configuré pour ce jeu.".to_owned())?;
-    let root = Path::new(&game.install_path)
-        .canonicalize()
-        .map_err(|error| format!("Dossier du jeu indisponible : {error}"))?;
-    if !root.is_dir() {
-        return Err("Le chemin d'installation n'est pas un dossier.".to_owned());
-    }
+    let root = resolve_install_root(&game.install_path)?;
 
     let configured = Path::new(executable);
     let candidate = if configured.is_absolute() {
@@ -160,6 +166,10 @@ fn is_executable_file(path: &std::path::Path) -> Result<bool, String> {
 /// Returns the reason a game cannot currently be launched, using the exact
 /// same validation path as launch_game. None means the executable is ready.
 pub fn launch_block_reason(game: &IpcGameEntry) -> Option<String> {
+    #[cfg(any(windows, target_os = "linux"))]
+    if steam_launch_app_id(game).is_some() {
+        return resolve_install_root(&game.install_path).err();
+    }
     resolve_launch_executable(game).err()
 }
 
@@ -230,14 +240,16 @@ fn launch_via_steam(app_id: u32) -> Result<(), String> {
 
 /// Starts a configured game after validating its executable against the registered installation.
 pub fn launch_game(game: &IpcGameEntry) -> Result<LaunchOutcome, String> {
-    let (root, executable) = resolve_launch_executable(game)?;
-
     #[cfg(any(windows, target_os = "linux"))]
     if let Some(app_id) = steam_launch_app_id(game) {
+        // Steam resolves the executable itself. Only require the selected install
+        // directory to exist; older metadata may not contain a usable executable path.
+        resolve_install_root(&game.install_path)?;
         launch_via_steam(app_id)?;
         return Ok(LaunchOutcome::Steam);
     }
 
+    let (root, executable) = resolve_launch_executable(game)?;
     std::process::Command::new(&executable)
         .current_dir(&root)
         .spawn()
@@ -755,6 +767,37 @@ mod tests {
             executable: Some("bin/game.exe".to_owned()),
         };
         (root, game)
+    }
+
+    #[test]
+    fn steam_launch_does_not_require_local_executable_metadata() {
+        let (root, mut game) = fixture();
+        game.platform = "Steam".to_owned();
+        game.platform_id = Some("570".to_owned());
+        game.executable = None;
+
+        assert_eq!(launch_block_reason(&game), None);
+        assert!(resolve_launch_executable(&game).is_err());
+
+        game.install_path = root.join("missing-install").to_string_lossy().into_owned();
+        assert!(launch_block_reason(&game).is_some());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn steam_multi_install_fallback_still_requires_a_valid_executable() {
+        let (root, mut game) = fixture();
+        game.platform = "Steam".to_owned();
+        game.platform_id = Some("570".to_owned());
+        game.install_locations = vec![
+            root.to_string_lossy().into_owned(),
+            root.join("secondary").to_string_lossy().into_owned(),
+        ];
+        game.executable = None;
+
+        assert_eq!(steam_launch_app_id(&game), None);
+        assert!(launch_block_reason(&game).is_some());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
