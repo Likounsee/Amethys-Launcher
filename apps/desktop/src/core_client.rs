@@ -180,7 +180,17 @@ fn is_executable_file(path: &std::path::Path) -> Result<bool, String> {
         use std::os::unix::fs::PermissionsExt;
         Ok(metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        let windows_executable = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                extension.eq_ignore_ascii_case("exe") || extension.eq_ignore_ascii_case("com")
+            });
+        Ok(metadata.is_file() && windows_executable)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         Ok(metadata.is_file())
     }
@@ -1091,6 +1101,23 @@ mod tests {
         assert!(resolve_launch_executable(&game).is_err());
         std::fs::remove_dir_all(root).unwrap();
         std::fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rejects_non_executable_windows_file_extensions() {
+        let (root, mut game) = fixture();
+        let text_file = root.join("bin/readme.txt");
+        std::fs::write(&text_file, b"not an executable").unwrap();
+        game.executable = Some("bin/readme.txt".to_owned());
+
+        let error = launch_block_reason(&game).expect("text file must not be launchable");
+        assert!(error.contains("droits d'exécution"));
+
+        game.executable = Some("bin/game.exe".to_owned());
+        assert_eq!(launch_block_reason(&game), None);
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(unix)]
