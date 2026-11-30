@@ -60,7 +60,7 @@ cargo test --manifest-path apps/desktop/Cargo.toml --all-targets
 cargo build --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
 ```
 
-The desktop CI compiles and tests the vendored GhostEngine crate and Amethys pages together. The Windows desktop workflow also runs the same headless `App::frame` interaction replay at 360×420, 720×520, 1440×900 and 1920×1080, with a seeded local game so both the library card and local game-detail page are exercised. These captures verify page rendering and navigation paths without claiming to replace interactive testing on a physical desktop.
+The desktop CI compiles and tests the vendored GhostEngine crate and Amethys pages together. The Windows desktop workflow also runs the same headless `App::frame` interaction replay at 1280×720 (720p), 1440×900 and 1920×1080, with a seeded local game so both the library card and local game-detail page are exercised. These captures verify page rendering and navigation paths without claiming to replace interactive testing on a physical desktop.
 
 ## Known boundary
 

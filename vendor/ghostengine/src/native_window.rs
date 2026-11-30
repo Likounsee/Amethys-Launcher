@@ -13,9 +13,10 @@ use std::{error::Error, fmt, num::NonZeroU32, sync::Arc, time::Instant};
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
-    event::WindowEvent,
+    event::{ElementState, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle},
-    window::{Window, WindowAttributes, WindowId},
+    keyboard::{KeyCode, PhysicalKey},
+    window::{Fullscreen, Window, WindowAttributes, WindowId},
 };
 
 /// Errors raised while creating or running a native Winit window.
@@ -437,6 +438,25 @@ where
             WindowEvent::CloseRequested => {
                 self.pending_events.push(HostEvent::CloseRequested);
                 if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
+            // F11 is a host-level shortcut: toggle borderless fullscreen once
+            // per physical key press, leaving the application renderer unaware
+            // of Winit and letting the normal resize path update the framebuffer.
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed
+                    && !event.repeat
+                    && event.physical_key == PhysicalKey::Code(KeyCode::F11) =>
+            {
+                if let Some(window) = &self.window {
+                    let is_fullscreen = window.fullscreen().is_some();
+                    let fullscreen = if is_fullscreen {
+                        None
+                    } else {
+                        Some(Fullscreen::Borderless(window.current_monitor()))
+                    };
+                    window.set_fullscreen(fullscreen);
                     window.request_redraw();
                 }
             }
