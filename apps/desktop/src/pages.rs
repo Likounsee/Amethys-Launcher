@@ -3530,20 +3530,10 @@ pub fn store_product(
 }
 
 // ---------------------------------------------------------------- settings
-pub struct SettingsView<'a> {
-    pub core_error: Option<&'a str>,
-    pub core_loading: bool,
-    pub core_refreshing: bool,
-    pub game_count: usize,
-    pub ready_count: usize,
-    pub media_root: Option<&'a std::path::Path>,
-    pub library_sort: usize,
-    pub scanning: bool,
-    pub progress: Option<&'a amethys_discovery::DiscoveryProgress>,
-}
-
-fn settings_privacy_panel_height(paragraph_height: i32) -> i32 {
-    (52 + paragraph_height + 18).max(132)
+pub struct SettingsView {
+    pub startup_page: usize,
+    pub close_after_launch: bool,
+    pub confirm_before_remove: bool,
 }
 
 pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
@@ -3554,368 +3544,104 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
         mx,
         72,
         22,
-        "Configuration locale d'Amethys",
+        "Personnalise le comportement d'Amethys",
         13.5,
         W::Reg,
         MUT,
     );
 
-    // ---- Core status
     let mut y = 118;
-    let core_h = if view.core_error.is_some() {
-        if lay.compact() {
-            260
-        } else {
-            216
-        }
-    } else if lay.compact() {
-        222
-    } else {
-        178
-    };
-    panel(p, mx, y, mw, core_h, 20);
-    let (ic, fg, bg, state) = if view.core_error.is_some() {
-        (Icon::Alert, AMBER, AMBER_DARK, "Déconnecté")
-    } else if view.core_loading {
-        (
-            Icon::Refresh,
-            VIO_HI,
-            ACT,
-            if view.core_refreshing {
-                "Actualisation…"
-            } else {
-                "Connexion…"
-            },
-        )
-    } else {
-        (Icon::Check, GREEN, GREEN_DARK, "Connecté")
-    };
-    icon_badge(p, mx + 24, y + 24, 48, ic, fg, bg);
-    p.text(mx + 88, y + 20, 26, "Amethys Core", 18.0, W::Semi, TXT);
-    p.circle(mx + 90, y + 58, 4, fg);
-    p.text(mx + 102, y + 48, 22, state, 13.0, W::Semi, fg);
-    if let Some(error) = view.core_error {
-        p.paragraph(mx + 88, y + 76, mw - 112, 19, error, 12.5, W::Reg, MUT, 3);
-    } else if view.core_loading {
-        let message = if view.core_refreshing {
-            "Actualisation de la bibliothèque depuis Amethys Core…"
-        } else {
-            "Connexion au service local et chargement de la bibliothèque…"
-        };
-        p.text_fit(mx + 88, y + 76, 20, message, 12.5, W::Reg, MUT, mw - 112);
-    } else {
-        p.text(
-            mx + 88,
-            y + 76,
-            20,
-            "La bibliothèque est chargée depuis le service local, par IPC.",
-            12.5,
-            W::Reg,
-            MUT,
-        );
-    }
-    let compact = lay.compact();
-    let first_button_y = if compact {
-        y + core_h - 24 - BTN_H * 2 - 8
-    } else {
-        y + core_h - 24 - BTN_H
-    };
-    let refresh_label = if mw < 340 {
-        "Actualiser"
-    } else {
-        "Actualiser la bibliothèque"
-    };
-    let scan_button_label = if mw < 340 {
-        "Détecter"
-    } else {
-        "Détecter les jeux installés"
-    };
-    let rw = if view.core_loading {
-        button_disabled(
-            p,
-            mx + 24,
-            first_button_y,
-            refresh_label,
-            Some(Icon::Refresh),
-        )
-    } else {
-        button(
-            p,
-            mx + 24,
-            first_button_y,
-            None,
-            refresh_label,
-            Some(Icon::Refresh),
-            Btn::Secondary,
-            PANEL,
-            Some(Action::RefreshLibrary),
-        )
-    };
-    let sx = if compact { mx + 24 } else { mx + 24 + rw + 12 };
-    let second_button_y = if compact {
-        first_button_y + BTN_H + 8
-    } else {
-        first_button_y
-    };
-    if view.scanning {
-        let progress = view
-            .progress
-            .map(|v| format!("{} / {} · {}", v.completed, v.total, v.source))
-            .unwrap_or_else(|| "Analyse en préparation…".to_owned());
-        let cw = button(
-            p,
-            sx,
-            second_button_y,
-            None,
-            "Annuler la détection",
-            Some(Icon::Close),
-            Btn::Secondary,
-            PANEL,
-            Some(Action::CancelScan),
-        );
-        if !compact {
-            p.text_fit(
-                sx + cw + 16,
-                second_button_y,
-                BTN_H,
-                &progress,
-                12.0,
-                W::Med,
-                VIO_HI,
-                (mx + mw - 24) - (sx + cw + 16),
-            );
-        }
-    } else if view.core_loading {
-        button_disabled(
-            p,
-            sx,
-            second_button_y,
-            scan_button_label,
-            Some(Icon::Search),
-        );
-    } else {
-        button(
-            p,
-            sx,
-            second_button_y,
-            None,
-            scan_button_label,
-            Some(Icon::Search),
-            Btn::Primary,
-            PANEL,
-            Some(Action::ScanGames),
-        );
-    }
-    y += core_h + GAP;
-
-    // ---- two-column cards
-    let two = !lay.compact();
-    let cw = if two { (mw - GAP) / 2 } else { mw };
-    let h = 156;
-    let (x1, y1, x2, y2) = if two {
-        (mx, y, mx + cw + GAP, y)
-    } else {
-        (mx, y, mx, y + h + GAP)
-    };
-
-    panel(p, x1, y1, cw, h, 18);
-    p.text(
-        x1 + 24,
-        y1 + 18,
-        24,
-        "Bibliothèque locale",
-        16.0,
-        W::Semi,
-        TXT,
-    );
-    p.text(
-        x1 + 24,
-        y1 + 52,
-        44,
-        &view.game_count.to_string(),
-        34.0,
-        W::Disp,
-        VIO_HI,
-    );
-    p.text(
-        x1 + 24,
-        y1 + 100,
-        20,
-        &format!(
-            "{} enregistrés sur cet appareil",
-            if view.game_count > 1 { "jeux" } else { "jeu" }
-        ),
-        12.5,
-        W::Reg,
-        MUT,
-    );
-    p.text(
-        x1 + 24,
-        y1 + 122,
-        20,
-        &format!("dont {} prêts à lancer", view.ready_count),
-        12.5,
-        W::Reg,
-        FAINT,
-    );
-
-    panel(p, x2, y2, cw, h, 18);
-    p.text(
-        x2 + 24,
-        y2 + 18,
-        24,
-        "Stockage des médias",
-        16.0,
-        W::Semi,
-        TXT,
-    );
-    if let Some(root) = view.media_root {
-        p.icon(Icon::Folder, x2 + 24, y2 + 56, 18, VIO_HI, PANEL);
-        let path = root.to_string_lossy();
-        p.paragraph(x2 + 52, y2 + 54, cw - 76, 20, &path, 12.5, W::Reg, SOFT, 3);
-        p.text(
-            x2 + 24,
-            y2 + 124,
-            20,
-            "Jaquettes personnalisées conservées sur cet appareil",
-            12.0,
-            W::Reg,
-            FAINT,
-        );
-    } else {
-        p.text(x2 + 24, y2 + 56, 22, "Indisponible", 14.0, W::Semi, AMBER);
-        p.text(
-            x2 + 24,
-            y2 + 84,
-            20,
-            "Le stockage local n'a pas été initialisé.",
-            12.5,
-            W::Reg,
-            MUT,
-        );
-    }
-    y = if two { y1 + h + GAP } else { y2 + h + GAP };
-
-    // ---- persisted library preference
-    let sort_compact = mw < 420;
-    let sort_h = if sort_compact { 224 } else { 116 };
-    panel(p, mx, y, mw, sort_h, 18);
-    p.text(
-        mx + 24,
-        y + 16,
-        24,
-        "Préférence de la bibliothèque",
-        16.0,
-        W::Semi,
-        TXT,
-    );
-    p.text(
+    let panel_h = if mw < 420 { 164 } else { 142 };
+    panel(p, mx, y, mw, panel_h, 18);
+    p.text(mx + 24, y + 16, 24, "Démarrage", 16.0, W::Semi, TXT);
+    p.text_fit(
         mx + 24,
         y + 44,
-        20,
-        "Ordre de tri conservé sur cet appareil",
+        22,
+        "Page affichée à l'ouverture du launcher",
         12.5,
         W::Reg,
         MUT,
+        mw - 48,
     );
-    let sort_options = [
-        ("Nom", 0usize),
-        ("Plateforme", 1usize),
-        ("État de lancement", 2usize),
-    ];
-    let mut sort_x = mx + 24;
-    let mut sort_y = y + if sort_compact { 78 } else { 68 };
-    for (label, value) in sort_options {
-        let kind = if view.library_sort == value {
-            Btn::Primary
-        } else {
-            Btn::Secondary
-        };
-        let bw = button(
+    let buttons_y = y + if mw < 420 { 94 } else { 82 };
+    let mut bx = mx + 24;
+    for (label, page) in [("Bibliothèque", 0usize), ("Boutique", 1usize)] {
+        let selected = view.startup_page == page;
+        let width = button(
             p,
-            sort_x,
-            sort_y,
+            bx,
+            buttons_y,
             None,
             label,
             None,
-            kind,
+            if selected { Btn::Primary } else { Btn::Secondary },
             PANEL,
-            Some(Action::SetLibrarySort(value)),
+            Some(Action::SetStartupPage(page)),
         );
-        if sort_compact {
-            sort_y += BTN_H + 8;
-            sort_x = mx + 24;
-        } else {
-            sort_x += bw + 10;
-        }
+        bx += width + 10;
     }
-    y += sort_h + GAP;
+    y += panel_h + GAP;
 
-    // ---- keyboard shortcuts
-    let shortcuts = [
-        ("Tab · Maj+Tab", "Parcourir les éléments"),
-        ("Entrée", "Activer l'élément sélectionné"),
-        ("Échap", "Annuler, fermer, puis quitter"),
-        ("F11", "Activer ou quitter le plein écran"),
-        ("Ctrl+V", "Coller dans un champ de texte"),
-    ];
-    let shortcut_row_h = if mw < 420 { 56 } else { 38 };
-    let sh = 70 + shortcuts.len() as i32 * shortcut_row_h;
-    panel(p, mx, y, mw, sh, 18);
-    p.text(
-        mx + 24,
-        y + 18,
-        24,
-        "Raccourcis clavier",
-        16.0,
-        W::Semi,
-        TXT,
-    );
-    for (i, (keys, what)) in shortcuts.iter().enumerate() {
-        let ry = y + 56 + i as i32 * shortcut_row_h;
-        let kw = p.width(keys, 12.0, W::Semi).round() as i32 + 22;
-        p.rrect(mx + 24, ry + 2, kw, 26, 8, PANEL_HI);
-        p.rrect_line(mx + 24, ry + 2, kw, 26, 8, alpha(Color::WHITE, 28));
-        p.text(mx + 35, ry + 2, 26, keys, 12.0, W::Semi, SOFT);
-        if mw < 420 {
-            p.text_fit(mx + 24, ry + 29, 24, what, 12.0, W::Reg, MUT, mw - 48);
-        } else {
-            p.text(mx + 24 + 150, ry, 36, what, 13.0, W::Reg, MUT);
-        }
-    }
-    y += sh + GAP;
-
-    // ---- privacy and about
-    let privacy_text = "La bibliothèque et les images personnalisées sont stockées localement. Aucun serveur Amethys payant n'est nécessaire pour utiliser ces fonctions. Les comptes et boutiques connectées arriveront avec leurs services dédiés.";
-    let privacy_text_h = p.paragraph_height(mw - 48, 21, privacy_text, 13.0, W::Reg, 8);
-    let ph = settings_privacy_panel_height(privacy_text_h);
-    panel(p, mx, y, mw, ph, 18);
+    let toggle_h = if mw < 420 { 146 } else { 116 };
+    panel(p, mx, y, mw, toggle_h, 18);
+    p.text(mx + 24, y + 16, 24, "Lancement des jeux", 16.0, W::Semi, TXT);
     p.text_fit(
         mx + 24,
-        y + 18,
-        24,
-        "Confidentialité et fonctionnement",
-        16.0,
-        W::Semi,
-        TXT,
-        mw - 48,
-    );
-    p.paragraph(
-        mx + 24,
-        y + 52,
-        mw - 48,
-        21,
-        privacy_text,
-        13.0,
+        y + 46,
+        40,
+        "Fermer Amethys après avoir lancé un jeu",
+        12.5,
         W::Reg,
         MUT,
-        8,
+        if mw < 420 { mw - 48 } else { mw - 180 },
     );
-    y += ph + GAP;
+    let close_label = if view.close_after_launch { "Activé" } else { "Désactivé" };
+    let close_x = if mw < 420 { mx + 24 } else { mx + mw - 24 - button_width(p, close_label, None) };
+    let close_y = if mw < 420 { y + 94 } else { y + 38 };
+    button(
+        p,
+        close_x,
+        close_y,
+        None,
+        close_label,
+        None,
+        if view.close_after_launch { Btn::Primary } else { Btn::Secondary },
+        PANEL,
+        Some(Action::ToggleCloseAfterLaunch),
+    );
+    y += toggle_h + GAP;
 
-    let ah = 92;
-    panel(p, mx, y, mw, ah, 18);
-    p.icon(Icon::Gem, mx + 24, y + 22, 24, VIO, PANEL);
+    panel(p, mx, y, mw, toggle_h, 18);
+    p.text(mx + 24, y + 16, 24, "Protection de la bibliothèque", 16.0, W::Semi, TXT);
+    p.text_fit(
+        mx + 24,
+        y + 46,
+        40,
+        "Demander confirmation avant de retirer un jeu",
+        12.5,
+        W::Reg,
+        MUT,
+        if mw < 420 { mw - 48 } else { mw - 180 },
+    );
+    let confirm_label = if view.confirm_before_remove { "Activé" } else { "Désactivé" };
+    let confirm_x = if mw < 420 { mx + 24 } else { mx + mw - 24 - button_width(p, confirm_label, None) };
+    let confirm_y = if mw < 420 { y + 94 } else { y + 38 };
+    button(
+        p,
+        confirm_x,
+        confirm_y,
+        None,
+        confirm_label,
+        None,
+        if view.confirm_before_remove { Btn::Primary } else { Btn::Secondary },
+        PANEL,
+        Some(Action::ToggleConfirmBeforeRemove),
+    );
+    y += toggle_h + GAP;
+
+    panel(p, mx, y, mw, 82, 18);
+    p.icon(Icon::Gem, mx + 24, y + 24, 24, VIO, PANEL);
     p.text_fit(
         mx + 60,
         y + 16,
@@ -3926,17 +3652,16 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
         TXT,
         mw - 84,
     );
-    p.text_fit(
+    p.text(
         mx + 60,
         y + 44,
         20,
-        "Rendu 2D CPU par GhostEngine V1 · fenêtre native GhostEngine.",
+        "Les réglages sont conservés sur cet appareil.",
         12.5,
         W::Reg,
         MUT,
-        mw - 84,
     );
-    y + ah + 40
+    y + 122
 }
 
 // ------------------------------------------------------------------ dialog
