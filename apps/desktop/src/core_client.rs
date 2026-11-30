@@ -548,13 +548,14 @@ fn development_workspace_root(
         return None;
     }
 
-    let workspace_root = manifest_directory.parent()?;
-    if !workspace_root.join("Cargo.toml").is_file()
-        || !workspace_root.join("apps/agent/Cargo.toml").is_file()
-    {
-        return None;
-    }
-    Some(workspace_root.to_path_buf())
+    // The desktop preview is a nested Cargo project (apps/desktop), while
+    // the agent belongs to the repository workspace. Walk upward instead of
+    // assuming the desktop manifest's direct parent is the workspace root.
+    manifest_directory.ancestors().find_map(|candidate| {
+        (candidate.join("Cargo.toml").is_file()
+            && candidate.join("apps/agent/Cargo.toml").is_file())
+        .then(|| candidate.to_path_buf())
+    })
 }
 
 /// Builds the missing Core executable for a Cargo-launched development checkout.
