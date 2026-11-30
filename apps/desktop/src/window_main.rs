@@ -308,7 +308,9 @@ fn replay(app: &mut App, dir: PathBuf, width: u32, height: u32) -> Result<(), Bo
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_size, resolve_font_dir, resolve_size, resolve_snapshot_dir, WIN_H, WIN_W};
+    use super::{
+        parse_size, resolve_font_dir, resolve_size, resolve_snapshot_dir, WIN_H, WIN_W,
+    };
     use std::path::PathBuf;
 
     #[test]
