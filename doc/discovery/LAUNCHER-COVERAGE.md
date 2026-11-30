@@ -68,7 +68,7 @@ Discovery and launch are separate capabilities. An adapter finding an installati
 
 | Source | Detect metadata | Import into Amethys | Launch method currently implemented | Amethys-managed install / update / repair |
 |---|---:|---:|---|---:|
-| Steam | Yes | Yes | Configured game executable directly | No |
+| Steam | Yes | Yes | Official `steam://run/{AppID}` handler when one installation is registered; direct executable for multi-install or missing/invalid AppID | No |
 | Epic Games Launcher | Yes | Yes | Configured game executable directly | No |
 | Heroic / Legendary | Yes | Yes | Configured game executable directly | No |
 | GOG Galaxy | Yes | Yes | Configured game executable directly | No |
@@ -79,8 +79,8 @@ Discovery and launch are separate capabilities. An adapter finding an installati
 | Riot Games | Yes | Yes | Configured game executable directly | No |
 | Xbox app (GDK) | Initial adapter | Yes | Configured game executable directly | No |
 
-The current desktop launch path validates the selected installation root, resolves the configured executable inside that root (including a selected secondary installation), checks file type and Unix execute permissions, then starts the executable with the game directory as its working directory. It does **not** yet invoke provider-specific launch URIs, start a storefront client on demand, or verify an active platform session. A game that requires its official client may therefore require that client to be running already or may perform its own handoff.
+The current desktop launch path validates the selected installation root, resolves the configured executable inside that root (including a selected secondary installation), checks file type and Unix execute permissions, then dispatches the launch. For a Steam game with a valid numeric AppID and exactly one registered installation, Amethys opens the official `steam://run/{AppID}` URI so the registered Steam client can start the game. If the game has multiple known installations, the selected executable is started directly because the Steam URI cannot target an arbitrary Amethys-selected copy. Other providers still use direct executable launch. Amethys does not verify an active platform session.
 
-No provider-specific install, download, update, repair, licence, authentication, or DRM capability is currently exposed by Amethys. Those operations remain with the official provider. Future provider adapters must declare each capability independently and only enable it when backed by a documented, authorized integration; detection or an external store link must never be treated as proof of install/update/repair support.
+No provider-specific install, download, update, repair, licence, authentication, or DRM capability is currently exposed by Amethys. Steam launch dispatch is a public URI handoff, not a partner API or a DRM/licence bypass. Those operations remain with the official provider. Future provider adapters must declare each capability independently and only enable it when backed by a documented, authorized integration; detection or an external store link must never be treated as proof of install/update/repair support.
 
 This matrix describes the implementation on the current development branch, not a promise that every detected game is launchable. Per-source real-install validation remains tracked separately above.
