@@ -5780,7 +5780,7 @@ HKEY_CURRENT_USER\Software\Valve\Steam
                 "install_path": install.to_string_lossy()
             }
         });
-        let contents = format!("\\u{feff}{}", document);
+        let contents = format!("\u{feff}{}", document);
         std::fs::write(&metadata, contents).expect("write BOM-prefixed Heroic metadata");
 
         let report = super::scan_heroic_with_report(&metadata);
