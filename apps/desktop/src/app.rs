@@ -173,6 +173,7 @@ fn page_after_selected_game_refresh(
     }
 }
 
+#[cfg(test)]
 fn ready_game_count_for_selected_installations(
     games: &[IpcGameEntry],
     selected_paths: &HashMap<String, String>,
@@ -930,6 +931,7 @@ pub struct App {
     library_status_filter: usize,
     library_limit: usize,
     desktop_settings: DesktopSettings,
+    settings_category: usize,
     quit_requested: bool,
     keyboard_focus: Option<usize>,
     pub games: Vec<IpcGameEntry>,
@@ -1148,6 +1150,7 @@ impl App {
             library_status_filter,
             library_limit: PAGE_SIZE,
             desktop_settings,
+            settings_category: 0,
             quit_requested: false,
             keyboard_focus: None,
             games,
@@ -2070,6 +2073,7 @@ impl App {
                 &mut p,
                 &lay,
                 &SettingsView {
+                    selected_category: self.settings_category,
                     startup_page: self.desktop_settings.startup_page,
                     close_after_launch: self.desktop_settings.close_after_launch,
                     confirm_before_remove: self.desktop_settings.confirm_before_remove,
@@ -2483,6 +2487,11 @@ impl App {
             Action::SetStartupPage(page) => {
                 self.desktop_settings.startup_page = page.min(1);
                 self.persist_desktop_settings();
+                self.render(false);
+            }
+            Action::SelectSettingsCategory(category) => {
+                self.settings_category = category.min(7);
+                self.scroll.reset();
                 self.render(false);
             }
             Action::ToggleCloseAfterLaunch => {
