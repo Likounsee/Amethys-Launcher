@@ -616,9 +616,9 @@ fn load_library_preferences(path: &std::path::Path) -> (usize, usize) {
         }
     }
     match schema {
-        Some(1) => (sort.filter(|value| *value < 3).unwrap_or(0), 0),
+        Some(1) => (sort.filter(|value| *value < 2).unwrap_or(0), 0),
         Some(2) => (
-            sort.filter(|value| *value < 3).unwrap_or(0),
+            sort.filter(|value| *value < 2).unwrap_or(0),
             status_filter.filter(|value| *value <= 4).unwrap_or(0),
         ),
         _ => (0, 0),
@@ -633,7 +633,7 @@ fn save_library_preferences(
 ) -> std::io::Result<()> {
     let contents = format!(
         "schema=2\nlibrary_sort={}\nlibrary_status_filter={}\n",
-        sort.min(2),
+        sort.min(1),
         status_filter.min(4),
     );
     write_atomic_text_file(path, &contents)
@@ -2386,7 +2386,7 @@ impl App {
                 self.render(false);
             }
             Action::SetLibrarySort(i) => {
-                self.library_sort = i % 3;
+                self.library_sort = i % 2;
                 if let Some(store) = self.media_store {
                     let path = store.root().join(DESKTOP_PREFERENCES_FILE);
                     if let Err(error) = save_library_preferences(
@@ -4573,7 +4573,7 @@ mod tests {
             "schema=2\nlibrary_sort=2\nlibrary_status_filter=99\n",
         )
         .expect("invalid availability filter");
-        assert_eq!(load_library_preferences(&path), (2, 0));
+        assert_eq!(load_library_preferences(&path), (0, 0));
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -4608,8 +4608,8 @@ mod tests {
         let root =
             std::env::temp_dir().join(format!("amethys-prefs-{}-{nonce}", std::process::id()));
         let path = root.join("launcher-preferences-v1");
-        save_library_preferences(&path, 2, 4).expect("preferences save");
-        assert_eq!(load_library_preferences(&path), (2, 4));
+        save_library_preferences(&path, 1, 4).expect("preferences save");
+        assert_eq!(load_library_preferences(&path), (1, 4));
         save_library_preferences(&path, 1, 2).expect("preferences replacement");
         assert_eq!(load_library_preferences(&path), (1, 2));
         assert!(
@@ -4632,7 +4632,7 @@ mod tests {
         std::fs::write(&path, "schema=1\nlibrary_sort=2\n").expect("legacy preferences");
         assert_eq!(load_library_preferences(&path), (2, 0));
         save_library_preferences(&path, 2, 4).expect("upgrade preferences");
-        assert_eq!(load_library_preferences(&path), (2, 4));
+        assert_eq!(load_library_preferences(&path), (1, 4));
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -4653,7 +4653,7 @@ mod tests {
             "schema=2\nlibrary_sort=2\nlibrary_status_filter=3\n",
         )
         .expect("backup");
-        assert_eq!(load_library_preferences(&path), (2, 3));
+        assert_eq!(load_library_preferences(&path), (0, 3));
         assert!(
             path.exists(),
             "the backup is restored to the primary preference path"
