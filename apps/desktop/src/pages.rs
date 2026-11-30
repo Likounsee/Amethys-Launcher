@@ -1140,7 +1140,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             .zip(&secondary_statuses)
             .map(|(path, install_status)| {
                 measure_rows(p, inner, &[(path.as_str(), false)])
-                    + measure_rows(p, inner, &[(install_status.kind.label(), true)])
+                    + measure_rows(p, inner, &[(install_status.kind.label(), true)]) + BTN_H + 8
             })
             .sum::<i32>();
         let h = 58 + rows_h + 8;
@@ -1177,6 +1177,11 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 color,
                 Some(icon),
             );
+            if let Some(location_index) = game.install_locations.iter().position(|known| crate::status::same_install_path(known, path)) {
+                button(p, lx + 24, row_y + 8, Some(116), "Retirer", Some(Icon::Trash),
+                    Btn::Danger, PANEL, Some(Action::RemoveSecondaryInstallLocation(location_index)));
+                row_y += BTN_H + 8;
+            }
         }
         ly += h + GAP;
     }
@@ -2410,6 +2415,45 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
 // ------------------------------------------------------------------ dialog
 /// Confirmation dialog for removing a library entry, drawn at the current
 /// scroll offset so it always appears in the visible part of the window.
+pub fn remove_secondary_location_dialog(p: &mut Painter, lay: &Layout, game_name: &str, path: &str, offset: i32) {
+    p.fill(0, 0, lay.side_w, lay.h, Color::rgba(0, 0, 0, 150));
+    p.fill(lay.side_w, offset, lay.w - lay.side_w, lay.h, Color::rgba(0, 0, 0, 150));
+    let mw = 500.min(lay.w - lay.side_w - 24);
+    let mh = if lay.mw < 400 { 310 } else { 278 };
+    let mx = lay.side_w + (lay.w - lay.side_w - mw) / 2;
+    let my = offset + (lay.h - mh) / 2;
+    p.shadow(mx, my, mw, mh, 20, 28, 160);
+    p.rrect(mx, my, mw, mh, 20, Color::rgb(0x17, 0x14, 0x21));
+    p.rrect_line(mx, my, mw, mh, 20, alpha(Color::WHITE, 34));
+    icon_badge(p, mx + 24, my + 24, 44, Icon::Trash, RED, RED_DARK);
+    p.text_fit(mx + 84, my + 24, 24, "Retirer cette installation ?", 17.0, W::Semi, TXT, mw - 108);
+    let name = p.ellipsize(game_name, 13.5, W::Med, mw - 108);
+    p.text(mx + 84, my + 50, 20, &name, 13.5, W::Med, VIO_HI);
+    p.paragraph(mx + 24, my + 88, mw - 48, 20,
+        "Seul cet emplacement secondaire sera retiré de la bibliothèque. Les fichiers du jeu resteront sur le disque.",
+        13.0, W::Reg, MUT, 4);
+    let shown_path = p.ellipsize_path(path, 11.5, W::Reg, mw - 48);
+    p.text(mx + 24, my + 180, 18, &shown_path, 11.5, W::Reg, SOFT);
+    let dialog_bg = Color::rgb(0x17, 0x14, 0x21);
+    if mw < 400 {
+        let bw = mw - 48;
+        let cancel_y = my + mh - 24 - BTN_H;
+        let confirm_y = cancel_y - BTN_H - 8;
+        button(p, mx + 24, confirm_y, Some(bw), "Retirer", Some(Icon::Trash), Btn::Danger, dialog_bg, None);
+        button(p, mx + 24, cancel_y, Some(bw), "Annuler", None, Btn::Ghost, dialog_bg, None);
+        p.hit_with(mx + 24, confirm_y, bw, BTN_H, 12, Action::ConfirmRemoveSecondaryLocation, false, Hover::Danger);
+        p.hit_with(mx + 24, cancel_y, bw, BTN_H, 12, Action::CancelRemoveSecondaryLocation, false, Hover::Soft);
+    } else {
+        let by = my + mh - 24 - BTN_H;
+        let rw = button_width(p, "Retirer", Some(Icon::Trash)) + 8;
+        let cancel_w = 120;
+        let confirm = button(p, mx + mw - 24 - rw, by, Some(rw), "Retirer", Some(Icon::Trash), Btn::Danger, dialog_bg, None);
+        let cancel = button(p, mx + mw - 24 - rw - 10 - cancel_w, by, Some(cancel_w), "Annuler", None, Btn::Ghost, dialog_bg, None);
+        p.hit_with(mx + mw - 24 - confirm, by, confirm, BTN_H, 12, Action::ConfirmRemoveSecondaryLocation, false, Hover::Danger);
+        p.hit_with(mx + mw - 24 - rw - 10 - cancel, by, cancel, BTN_H, 12, Action::CancelRemoveSecondaryLocation, false, Hover::Soft);
+    }
+}
+
 pub fn remove_dialog(p: &mut Painter, lay: &Layout, game_name: &str, offset: i32) {
     // The sidebar is painted once at the top of the page; the content scrolls.
     p.fill(0, 0, lay.side_w, lay.h, Color::rgba(0, 0, 0, 150));
