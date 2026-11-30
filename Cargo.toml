@@ -15,6 +15,9 @@ members = [
     "crates/amethys-runtime",
     "crates/amethys-storage",
 ]
+# GhostEngine is a vendored path dependency owned by the independent desktop
+# workspace (apps/desktop/Cargo.toml), not a member of the Core workspace.
+exclude = ["vendor/ghostengine"]
 
 [workspace.package]
 version = "0.3.0"
