@@ -213,6 +213,7 @@ impl NativeWindowSurface {
         let title = config.title;
         let width = config.width;
         let height = config.height;
+        let min_inner_size = config.min_inner_size;
         let event_loop =
             EventLoop::new().map_err(|error| NativeWindowError::EventLoop(error.to_string()))?;
         let context = Context::new(event_loop.owned_display_handle())
@@ -228,6 +229,7 @@ impl NativeWindowSurface {
             title: title.to_owned(),
             initial_size: PhysicalSize::new(width, height),
             resizable: config.resizable,
+            min_inner_size,
             framebuffer,
             input: NativeInputAdapter::new(),
             clipboard,
@@ -258,6 +260,7 @@ struct NativeApp<F> {
     title: String,
     initial_size: PhysicalSize<u32>,
     resizable: bool,
+    min_inner_size: Option<(u32, u32)>,
     framebuffer: Framebuffer,
     input: NativeInputAdapter,
     clipboard: NativeClipboard,
@@ -361,10 +364,13 @@ where
         if self.window.is_some() {
             return;
         }
-        let attributes = WindowAttributes::default()
+        let mut attributes = WindowAttributes::default()
             .with_title(self.title.clone())
             .with_inner_size(self.initial_size)
             .with_resizable(self.resizable);
+        if let Some((width, height)) = self.min_inner_size {
+            attributes = attributes.with_min_inner_size(PhysicalSize::new(width, height));
+        }
         let window = match event_loop.create_window(attributes) {
             Ok(window) => window,
             Err(error) => {
