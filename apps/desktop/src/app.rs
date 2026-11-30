@@ -339,6 +339,70 @@ fn append_text_bounded(target: &mut String, text: &str, max_chars: usize) -> boo
     changed
 }
 const DESKTOP_PREFERENCES_FILE: &str = "launcher-preferences-v1";
+const DESKTOP_SETTINGS_FILE: &str = "launcher-settings-v1";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DesktopSettings {
+    startup_page: usize,
+    close_after_launch: bool,
+    confirm_before_remove: bool,
+}
+
+impl Default for DesktopSettings {
+    fn default() -> Self {
+        Self {
+            startup_page: 0,
+            close_after_launch: false,
+            confirm_before_remove: true,
+        }
+    }
+}
+
+fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
+    restore_backup_if_missing(path);
+    let Some(contents) = read_bounded_text_file(path, MAX_DESKTOP_PREFERENCES_BYTES) else {
+        return DesktopSettings::default();
+    };
+    let mut schema = None;
+    let mut settings = DesktopSettings::default();
+    for line in contents.lines() {
+        if let Some(value) = line.strip_prefix("schema=") {
+            schema = value.parse::<u32>().ok();
+        } else if let Some(value) = line.strip_prefix("startup_page=") {
+            settings.startup_page = value.parse::<usize>().unwrap_or(usize::MAX);
+        } else if let Some(value) = line.strip_prefix("close_after_launch=") {
+            settings.close_after_launch = match value {
+                "true" => true,
+                "false" => false,
+                _ => return DesktopSettings::default(),
+            };
+        } else if let Some(value) = line.strip_prefix("confirm_before_remove=") {
+            settings.confirm_before_remove = match value {
+                "true" => true,
+                "false" => false,
+                _ => return DesktopSettings::default(),
+            };
+        }
+    }
+    if schema != Some(1) || settings.startup_page > 1 {
+        DesktopSettings::default()
+    } else {
+        settings
+    }
+}
+
+fn save_desktop_settings(
+    path: &std::path::Path,
+    settings: DesktopSettings,
+) -> std::io::Result<()> {
+    let contents = format!(
+        "schema=1\\nstartup_page={}\\nclose_after_launch={}\\nconfirm_before_remove={}\\n",
+        settings.startup_page.min(1),
+        settings.close_after_launch,
+        settings.confirm_before_remove,
+    );
+    write_atomic_text_file(path, &contents)
+}
 /// Target frame time while something is animating (about 60 images/s).
 pub const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 const PAGE_FADE_S: f32 = 0.22;
@@ -867,6 +931,8 @@ pub struct App {
     library_sort: usize,
     library_status_filter: usize,
     library_limit: usize,
+    desktop_settings: DesktopSettings,
+    quit_requested: bool,
     keyboard_focus: Option<usize>,
     pub games: Vec<IpcGameEntry>,
     /// Launch readiness per game, computed once per library load.
@@ -1046,6 +1112,9 @@ impl App {
         let (library_sort, library_status_filter) = media_store
             .map(|store| load_library_preferences(&store.root().join(DESKTOP_PREFERENCES_FILE)))
             .unwrap_or((0, 0));
+        let desktop_settings = media_store
+            .map(|store| load_desktop_settings(&store.root().join(DESKTOP_SETTINGS_FILE)))
+            .unwrap_or_default();
         let selected_install_locations = games
             .iter()
             .map(|game| {
@@ -1071,11 +1140,17 @@ impl App {
             fonts,
             covers,
             media_store,
-            page: Page::Library,
+            page: if desktop_settings.startup_page == 1 {
+                Page::Store
+            } else {
+                Page::Library
+            },
             st: State::default(),
             library_sort,
             library_status_filter,
             library_limit: PAGE_SIZE,
+            desktop_settings,
+            quit_requested: false,
             keyboard_focus: None,
             games,
             statuses,
@@ -1159,6 +1234,24 @@ impl App {
             text: text.into(),
             born: Instant::now(),
         });
+    }
+
+    fn persist_desktop_settings(&mut self) {
+        let Some(store) = self.media_store else {
+            self.notify(
+                ToastKind::Error,
+                "Le stockage local est indisponible : ce réglage ne peut pas être enregistré.",
+            );
+            return;
+        };
+        let path = store.root().join(DESKTOP_SETTINGS_FILE);
+        match save_desktop_settings(&path, self.desktop_settings) {
+            Ok(()) => self.notify(ToastKind::Success, "Paramètre enregistré sur cet appareil."),
+            Err(error) => self.notify(
+                ToastKind::Error,
+                format!("Impossible d'enregistrer le paramètre : {error}"),
+            ),
+        }
     }
 
     /// Starts a Core library request without blocking the window thread.
@@ -1976,18 +2069,9 @@ impl App {
                 &mut p,
                 &lay,
                 &SettingsView {
-                    core_error: self.core_error.as_deref(),
-                    core_loading: self.library_loading,
-                    core_refreshing: self.library_refreshing,
-                    game_count: self.games.len(),
-                    ready_count: ready_game_count_for_selected_installations(
-                        &self.games,
-                        &self.selected_install_locations,
-                    ),
-                    media_root: self.media_store.map(|store| store.root()),
-                    library_sort: self.library_sort,
-                    scanning: self.scan_in_progress,
-                    progress: self.scan_progress.as_ref(),
+                    startup_page: self.desktop_settings.startup_page,
+                    close_after_launch: self.desktop_settings.close_after_launch,
+                    confirm_before_remove: self.desktop_settings.confirm_before_remove,
                 },
             ),
         };
@@ -2393,6 +2477,22 @@ impl App {
                         "Stockage des préférences indisponible : le filtre ne sera pas conservé.",
                     );
                 }
+                self.render(false);
+            }
+            Action::SetStartupPage(page) => {
+                self.desktop_settings.startup_page = page.min(1);
+                self.persist_desktop_settings();
+                self.render(false);
+            }
+            Action::ToggleCloseAfterLaunch => {
+                self.desktop_settings.close_after_launch = !self.desktop_settings.close_after_launch;
+                self.persist_desktop_settings();
+                self.render(false);
+            }
+            Action::ToggleConfirmBeforeRemove => {
+                self.desktop_settings.confirm_before_remove =
+                    !self.desktop_settings.confirm_before_remove;
+                self.persist_desktop_settings();
                 self.render(false);
             }
             Action::SetLibrarySort(i) => {
@@ -2809,7 +2909,12 @@ impl App {
                     None => Err("Ce jeu n'existe plus dans la bibliothèque chargée.".to_owned()),
                 };
                 match result {
-                    Ok(message) => self.notify(ToastKind::Success, message),
+                    Ok(message) => {
+                        self.notify(ToastKind::Success, message);
+                        if self.desktop_settings.close_after_launch {
+                            self.quit_requested = true;
+                        }
+                    }
                     Err(error) => {
                         self.notify(ToastKind::Error, format!("Échec du lancement : {error}"))
                     }
@@ -2837,16 +2942,23 @@ impl App {
                 self.render(false);
             }
             Action::RemoveGame(index) => {
-                if self.games.get(index).is_some() {
-                    self.pending_remove = Some(index);
-                    // A destructive dialog must never inherit focus from the page
-                    // behind it. The dialog renderer will place focus on Cancel.
-                    self.keyboard_focus = None;
-                } else {
+                if self.games.get(index).is_none() {
                     self.notify(
                         ToastKind::Error,
                         "Ce jeu n'existe plus dans la bibliothèque chargée.",
                     );
+                } else if self.desktop_settings.confirm_before_remove {
+                    self.pending_remove = Some(index);
+                    // A destructive dialog must never inherit focus from the page
+                    // behind it. The dialog renderer will place focus on Cancel.
+                    self.keyboard_focus = None;
+                } else if self.mutation_in_progress {
+                    self.notify(
+                        ToastKind::Info,
+                        "Attendez la fin de l'opération Core en cours.",
+                    );
+                } else if let Some(id) = self.games.get(index).map(|game| game.id.clone()) {
+                    self.start_core_mutation(CoreMutationTask::Remove { id });
                 }
                 self.render(false);
             }
@@ -3840,6 +3952,10 @@ impl App {
         self.draw_overlay(fb);
         if !bench_now {
             self.work_ms = start.elapsed().as_secs_f64() * 1000.0;
+        }
+
+        if self.quit_requested {
+            return FrameOutcome::quit();
         }
 
         let animating = self.fades_animating()
