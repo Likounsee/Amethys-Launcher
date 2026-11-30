@@ -759,10 +759,15 @@ fn game_card(
     p.fill(x, y, cw, total_h, PANEL);
     let artwork_id = game.catalogue_game_id.as_deref().unwrap_or(&game.id);
     let has_cover = p.cover_or_placeholder(artwork_id, &game.id, &game.name, x, y, cw, ch);
-    // Keep the fade continuous all the way to the artwork's lower edge.
-    // Start it well above the title so no bright strip can remain visible
-    // between the title area and the footer/status section.
-    p.scrim(x, y, cw, ch, 0.55, 255);
+    let lh = 20;
+    let lines = p.paragraph_height(cw - 28, lh, &game.name, 16.0, W::Disp, 2);
+    let title_y = y + ch - 14 - lines;
+    // Anchor the fade to the actual title block instead of a fixed percentage
+    // of the cover. This guarantees the artwork is already dark exactly where
+    // the title begins, and remains dark through the final pixel above footer.
+    let fade_fraction = ((ch - (title_y - y)) as f32 / ch.max(1) as f32)
+        .clamp(0.01, 1.0);
+    p.scrim(x, y, cw, ch, fade_fraction, 255);
     if !has_cover {
         // Make it clear that this is an original temporary placeholder, not
         // a provider-supplied game image.
@@ -789,11 +794,9 @@ fn game_card(
             Color::rgba(8, 6, 14, 255),
         );
     }
-    let lh = 20;
-    let lines = p.paragraph_height(cw - 28, lh, &game.name, 16.0, W::Disp, 2);
     p.paragraph(
         x + 14,
-        y + ch - 14 - lines,
+        title_y,
         cw - 28,
         lh,
         &game.name,
