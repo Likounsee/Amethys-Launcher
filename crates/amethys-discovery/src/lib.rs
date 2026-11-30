@@ -804,10 +804,19 @@ fn scan_epic_manifests_with_report(manifests_dir: &Path) -> DiscoverySourceScan 
             .map(str::trim)
             .filter(|value| !value.is_empty())
         else {
+            // A valid JSON document without an installation path is still
+            // malformed Epic metadata; expose it in the source health report.
+            issues += 1;
             continue;
         };
         let install_path = PathBuf::from(install_location);
-        if !is_existing_absolute_directory(&install_path) {
+        if !install_path.is_absolute() {
+            issues += 1;
+            continue;
+        }
+        // A well-formed manifest may point to a game that has since been
+        // uninstalled. Treat that as stale metadata, not a read/parse failure.
+        if !install_path.is_dir() {
             continue;
         }
         let Some(name) = manifest
@@ -4304,6 +4313,35 @@ HKEY_CURRENT_USER\Software\Valve\Steam
         assert_eq!(missing.status, "unavailable");
         assert_eq!(missing.issues, 0);
         assert!(missing.games.is_empty());
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn epic_source_report_marks_missing_or_relative_install_paths_as_issues() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-epic-incomplete-report-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).expect("create manifests");
+        std::fs::write(
+            root.join("missing.item"),
+            r#"{"AppName":"MissingPath","DisplayName":"Missing Path"}"#,
+        )
+        .expect("write manifest without install path");
+        std::fs::write(
+            root.join("relative.item"),
+            r#"{"AppName":"RelativePath","DisplayName":"Relative Path","InstallLocation":"Games/Relative"}"#,
+        )
+        .expect("write manifest with relative install path");
+
+        let report = super::scan_epic_manifests_with_report(&root);
+        assert_eq!(report.status, "degraded");
+        assert_eq!(report.issues, 2);
+        assert!(report.games.is_empty());
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 
