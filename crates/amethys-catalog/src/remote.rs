@@ -3930,7 +3930,9 @@ mod tests {
         })
         .collect::<Vec<_>>();
 
-        let results = client.search_promotions_cached(&entries, 20).unwrap();
+        let results = client
+            .search_promotions_cached_at(&entries, 20, now_seconds)
+            .unwrap();
         assert_eq!(
             results
                 .iter()
