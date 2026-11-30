@@ -162,11 +162,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
     }
 
-    let window_config = HostWindowConfig::new("Amethys Launcher", width, height)
-        .with_min_inner_size(MIN_W, MIN_H);
-    DesktopHost::run_with_config_control(
-        window_config,
-        move |fb, events, _clipboard| {
+    let window_config =
+        HostWindowConfig::new("Amethys Launcher", width, height).with_min_inner_size(MIN_W, MIN_H);
+    DesktopHost::run_with_config_control(window_config, move |fb, events, _clipboard| {
             if events
                 .iter()
                 .any(|event| matches!(event, HostEvent::CloseRequested))
