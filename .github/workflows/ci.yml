@@ -567,7 +567,7 @@ jobs:
           }
 
           # Exercise the responsive layout at both ends of the supported range.
-          foreach ($size in @("360x420", "1920x1080", "3840x2160")) {
+          foreach ($size in @("360x420", "1280x720", "1920x1080", "2560x1440", "3840x2160")) {
             $sizeTag = $size.Replace("x", "-")
             $sizeSnapshot = Join-Path $env:RUNNER_TEMP "amethys-desktop-smoke-$sizeTag"
             New-Item -ItemType Directory -Force $sizeSnapshot | Out-Null
