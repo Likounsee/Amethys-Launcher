@@ -4235,6 +4235,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn responsive_layout_remains_inside_supported_window_sizes_and_aspect_ratios() {
+        // Physical drawable sizes, including 1440p/4K, ultrawide, compact and
+        // non-16:9 windows encountered while the user drags a resize handle.
+        let sizes = [
+            (360, 200),
+            (800, 600),
+            (1024, 600),
+            (1280, 720),
+            (1280, 1024),
+            (1600, 900),
+            (1920, 1080),
+            (2560, 1080),
+            (2560, 1440),
+            (3440, 1440),
+            (3840, 2160),
+        ];
+
+        for (width, height) in sizes {
+            let layout = Layout::new(width, height);
+            assert!(layout.scale.is_finite() && layout.scale > 0.0);
+            assert!(layout.w > 0 && layout.h > 0, "invalid logical size at {width}x{height}");
+            assert!(layout.side_w > 0 && layout.mx >= layout.side_w);
+            assert!(layout.mw >= 160, "content collapsed at {width}x{height}");
+            assert!(
+                layout.mx + layout.mw <= layout.w,
+                "content exceeds logical width at {width}x{height}: {:?}",
+                layout
+            );
+            assert!((1..=8).contains(&layout.columns()));
+            assert!(layout.card_width() > 0);
+        }
+    }
+
     fn named(name: &str, platform: &str) -> IpcGameEntry {
         let mut g = game(platform);
         g.name = name.to_owned();
