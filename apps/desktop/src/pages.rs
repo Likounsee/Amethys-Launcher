@@ -698,7 +698,6 @@ fn visible_games_with_statuses(view: &LibraryView, statuses: &[GameStatus]) -> V
         .checked_sub(1)
         .and_then(|i| platforms.get(i))
         .map(String::as_str);
-    let rank = |i: usize| statuses.get(i).map_or(9, |status| status.kind.rank());
     let mut visible: Vec<usize> = (0..view.games.len())
         .filter(|&i| {
             selected.is_none_or(|pl| view.games[i].platform.trim().eq_ignore_ascii_case(pl))
@@ -716,8 +715,7 @@ fn visible_games_with_statuses(view: &LibraryView, statuses: &[GameStatus]) -> V
         let stable_id = game.id.clone();
         match view.sort % 2 {
             0 => (name, String::new(), String::new(), stable_id),
-            1 => (platform, name, String::new(), stable_id),
-            _ => (format!("{:02}", rank(index)), name, platform, stable_id),
+            _ => (platform, name, String::new(), stable_id),
         }
     });
     visible
@@ -4567,9 +4565,9 @@ mod tests {
     #[test]
     fn library_sort_exposes_only_name_and_platform_orders() {
         let games = [
-            named("Zulu", "Steam"),
-            named("Alpha", "GOG"),
-            named("Beta", "Steam"),
+            named("Zulu", "GOG"),
+            named("Alpha", "Steam"),
+            named("Beta", "GOG"),
         ];
         let statuses = vec![
             crate::status::classify(false, true, Some("x".into())),
@@ -4578,7 +4576,7 @@ mod tests {
         ];
 
         assert_eq!(visible_games(&view(&games, &statuses, 0, 0, "")), vec![1, 2, 0]);
-        assert_eq!(visible_games(&view(&games, &statuses, 0, 1, "")), vec![1, 2, 0]);
+        assert_eq!(visible_games(&view(&games, &statuses, 0, 1, "")), vec![2, 0, 1]);
         // The removed third option safely falls back to the default name order.
         assert_eq!(visible_games(&view(&games, &statuses, 0, 2, "")), vec![1, 2, 0]);
     }
