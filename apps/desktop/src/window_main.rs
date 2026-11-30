@@ -42,14 +42,18 @@ fn resolve_size(args: &[String]) -> Result<(u32, u32), String> {
         return Err("Valeur manquante après --size. Format attendu : largeur x hauteur.".to_owned());
     };
     parse_size(value).ok_or_else(|| {
-        format!("Dimension invalide pour --size : {value:?}. Format attendu : largeur x hauteur, deux valeurs strictement positives.")
+        format!(
+            "Dimension invalide pour --size : {value:?}. Format attendu : largeur x hauteur, deux valeurs strictement positives."
+        )
     })
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let snapshot = arg_value(&args, "--snapshot");
-    let (width, height) = resolve_size(&args).map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
+    let (width, height) = resolve_size(&args).map_err(|error| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, error)
+    })?;
     let font_dir = args
         .iter()
         .enumerate()
