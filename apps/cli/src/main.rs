@@ -3501,7 +3501,8 @@ mod tests {
         assert_eq!(report["available"], 1);
         assert_eq!(report["missing"], 0);
         assert_eq!(report["healthy"], 1);
-        assert_eq!(report["launch_ready"], 0);
+        // A Steam AppID is sufficient for the official client handoff.
+        assert_eq!(report["launch_ready"], 1);
         assert_eq!(report["issues"], 0);
         assert_eq!(report["games"][0]["directory_available"], true);
         assert_eq!(report["games"][0]["directory_status"], "available");
