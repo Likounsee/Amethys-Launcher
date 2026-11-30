@@ -3039,8 +3039,8 @@ fn scan_heroic_with_report(path: &Path) -> DiscoverySourceScan {
             };
         }
     };
-    let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
-    match parse_heroic_legendary_installed(contents) {
+    // The shared parser owns BOM handling so both scan paths normalize identically.
+    match parse_heroic_legendary_installed(&contents) {
         Ok((games, 0)) => DiscoverySourceScan::completed(games),
         Ok((games, issues)) => DiscoverySourceScan {
             games,
