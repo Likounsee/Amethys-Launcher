@@ -2231,7 +2231,7 @@ mod tests {
         format_catalog_price, inspect_path, parse_arguments, parse_catalog_promotions_arguments,
         parse_catalog_search_arguments, parse_catalog_show_arguments, parse_command,
         parse_game_locations_arguments, parse_import_all_arguments, resolve_launch_executable,
-        same_install_location, status_label,
+        same_install_location, status_label, steam_launch_app_id,
     };
     use amethys_ipc::{IpcCommand, IpcCoreStatus};
 
