@@ -180,7 +180,7 @@ pub struct IpcGameEntry {
     #[serde(default)]
     pub catalogue_metadata: Option<IpcGameMetadata>,
     pub install_path: String,
-    /// All known install directories; the primary path remains in install_path.
+    /// Secondary install directories; the primary path is stored in install_path.
     #[serde(default)]
     pub install_locations: Vec<String>,
     pub executable: Option<String>,
