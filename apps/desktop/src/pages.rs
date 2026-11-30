@@ -3563,6 +3563,7 @@ pub struct SettingsView {
     pub startup_page: usize,
     pub close_after_launch: bool,
     pub confirm_before_remove: bool,
+    pub notifications_enabled: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3754,6 +3755,17 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
                 view.confirm_before_remove,
                 Action::ToggleConfirmBeforeRemove,
             ) + GAP;
+        } else if selected == 5 {
+            cy += settings_toggle(
+                p,
+                content_x,
+                cy,
+                content_w,
+                "Notifications dans le launcher",
+                "Afficher les confirmations et informations. Les erreurs restent toujours visibles.",
+                view.notifications_enabled,
+                Action::ToggleNotifications,
+            ) + GAP;
         } else {
             cy += settings_empty_state(p, content_x, cy, content_w, category_long) + GAP;
         }
@@ -3882,6 +3894,17 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
             "Demander une confirmation avant de retirer un jeu de la bibliothèque.",
             view.confirm_before_remove,
             Action::ToggleConfirmBeforeRemove,
+        ) + GAP;
+    } else if selected == 5 {
+        y += settings_toggle(
+            p,
+            mx,
+            y,
+            mw,
+            "Notifications dans le launcher",
+            "Afficher les confirmations et informations. Les erreurs restent toujours visibles.",
+            view.notifications_enabled,
+            Action::ToggleNotifications,
         ) + GAP;
     } else {
         y += settings_empty_state(p, mx, y, mw, category_long) + GAP;
