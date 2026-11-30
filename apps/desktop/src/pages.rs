@@ -3575,7 +3575,11 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
             None,
             label,
             None,
-            if selected { Btn::Primary } else { Btn::Secondary },
+            if selected {
+                Btn::Primary
+            } else {
+                Btn::Secondary
+            },
             PANEL,
             Some(Action::SetStartupPage(page)),
         );
@@ -3585,7 +3589,15 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
 
     let toggle_h = if mw < 420 { 146 } else { 116 };
     panel(p, mx, y, mw, toggle_h, 18);
-    p.text(mx + 24, y + 16, 24, "Lancement des jeux", 16.0, W::Semi, TXT);
+    p.text(
+        mx + 24,
+        y + 16,
+        24,
+        "Lancement des jeux",
+        16.0,
+        W::Semi,
+        TXT,
+    );
     p.text_fit(
         mx + 24,
         y + 46,
