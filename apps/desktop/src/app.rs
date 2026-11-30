@@ -2491,8 +2491,8 @@ impl App {
             }
             Action::SelectSettingsCategory(category) => {
                 self.settings_category = category.min(7);
-                self.scroll.reset();
-                self.render(false);
+                self.keyboard_focus = None;
+                self.render(true);
             }
             Action::ToggleCloseAfterLaunch => {
                 self.desktop_settings.close_after_launch =
