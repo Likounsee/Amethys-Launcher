@@ -793,7 +793,7 @@ fn scan_epic_manifests_with_report(manifests_dir: &Path) -> DiscoverySourceScan 
             continue;
         };
         // Epic manifests may be written with a UTF-8 BOM.
-        let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
+        let contents = contents.strip_prefix('\u{feff}').unwrap_or(contents);
         let Ok(manifest) = serde_json::from_str::<serde_json::Value>(contents) else {
             issues += 1;
             continue;
