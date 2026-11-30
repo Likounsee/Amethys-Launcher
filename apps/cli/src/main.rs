@@ -27,7 +27,7 @@ COMMANDES:
     games import-all --dry-run        Prévisualise les ajouts sans modifier la bibliothèque
     games import-all --dry-run --json Exporte le plan d'import au format JSON versionné
     games verify [--json]             Vérifie les chemins sans modifier les installations
-    games launch <id>                 Démarre un exécutable configuré et vérifié
+    games launch <id>                 Lance via le client officiel si possible, sinon l'exécutable vérifié
     games set-executable <id> <chemin> Configure l'exécutable d'un jeu importé
     games set-primary-location <id> <chemin> Change la copie principale
     games remove-location <id> <chemin> Supprime une copie secondaire enregistrée
@@ -1712,7 +1712,6 @@ fn json_verify_summary(summary: VerifySummary) -> serde_json::Value {
     })
 }
 
-#[cfg(any(windows, target_os = "linux", test))]
 fn steam_launch_app_id(platform: &str, platform_id: Option<&str>, installation_count: usize) -> Option<u32> {
     if !platform.trim().eq_ignore_ascii_case("steam") || installation_count > 1 {
         return None;
