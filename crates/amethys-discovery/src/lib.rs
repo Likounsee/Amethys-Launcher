@@ -741,7 +741,7 @@ fn is_existing_absolute_directory(path: &Path) -> bool {
 /// Reads Epic Games Launcher manifests. Invalid or incomplete manifests are ignored.
 /// Reads Epic manifests once and returns both accepted games and source health.
 fn scan_epic_manifests_with_report(manifests_dir: &Path) -> DiscoverySourceScan {
-    let entries = match fs::read_dir(manifests_dir) {
+    let directory_entries = match fs::read_dir(manifests_dir) {
         Ok(entries) => entries,
         Err(error) => {
             return DiscoverySourceScan {
@@ -760,7 +760,7 @@ fn scan_epic_manifests_with_report(manifests_dir: &Path) -> DiscoverySourceScan 
     // duplicate metadata always produces the same result across scans.
     let mut entries = Vec::new();
     let mut issues = 0;
-    for entry in entries {
+    for entry in directory_entries {
         match entry {
             Ok(entry) => entries.push(entry),
             Err(_) => issues += 1,
