@@ -64,6 +64,7 @@ pub enum Action {
     SelectSettingsCategory(usize),
     ToggleCloseAfterLaunch,
     ToggleConfirmBeforeRemove,
+    ToggleNotifications,
     RefreshLibrary,
     ScanGames,
     CancelScan,
