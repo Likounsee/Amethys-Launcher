@@ -393,6 +393,14 @@ impl<'a> Painter<'a> {
         value * self.scale
     }
 
+    /// Converts a logical rectangle using its absolute edges. This keeps
+    /// adjacent drawing and hit-test rectangles identical at fractional scales.
+    fn px_rect(&self, x: i32, y: i32, w: i32, h: i32) -> (i32, i32, i32, i32) {
+        let (x0, y0) = (self.px(x), self.px(y));
+        let (x1, y1) = (self.px(x + w), self.px(y + h));
+        (x0, y0, x1 - x0, y1 - y0)
+    }
+
     /// Fills the final physical rows up to an absolute logical bottom edge.
     /// Using the absolute edge avoids one-pixel seams caused by independently
     /// rounding a position and a height at non-integer UI scales.
@@ -450,12 +458,7 @@ impl<'a> Painter<'a> {
         // overlays. Rounding x/y and w/h independently can leave a one-pixel
         // seam at non-integer UI scales (most visible on bright cover art).
         let (px_x, px_y) = (self.px(x), self.px(y));
-        let dest = rect(
-            px_x,
-            px_y,
-            self.px(x + w) - px_x,
-            self.px(y + h) - px_y,
-        );
+        let dest = rect(px_x, px_y, self.px(x + w) - px_x, self.px(y + h) - px_y);
         if ((w as i64 * bh) - (h as i64 * bw)).abs() * 20 <= w as i64 * bh {
             draw_mipmapped_texture_clipped(&mut self.fb, mips, dest, dest);
         } else {
@@ -626,7 +629,8 @@ impl<'a> Painter<'a> {
         fixed: bool,
         hover: Hover,
     ) {
-        let scaled_rect = rect(self.px(x), self.px(y), self.px(w), self.px(h));
+        let (x, y, w, h) = self.px_rect(x, y, w, h);
+        let scaled_rect = rect(x, y, w, h);
         let scaled_radius = self.px(radius).max(0) as u32;
         self.hits.push(Hit {
             rect: scaled_rect,
@@ -639,17 +643,19 @@ impl<'a> Painter<'a> {
 
     // ---- shapes -------------------------------------------------------
     pub fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, c: Color) {
-        let (x, y, w, h) = (self.px(x), self.px(y), self.px(w), self.px(h));
+        let (x, y, w, h) = self.px_rect(x, y, w, h);
         fb_fill(&mut self.fb, x, y, w, h, c);
     }
 
     pub fn rrect(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, c: Color) {
-        let (x, y, w, h, r) = (self.px(x), self.px(y), self.px(w), self.px(h), self.px(r));
+        let (x, y, w, h) = self.px_rect(x, y, w, h);
+        let r = self.px(r);
         fb_fill_rrect(&mut self.fb, x, y, w, h, r, c);
     }
 
     pub fn rrect_line(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, c: Color) {
-        let (x, y, w, h, r) = (self.px(x), self.px(y), self.px(w), self.px(h), self.px(r));
+        let (x, y, w, h) = self.px_rect(x, y, w, h);
+        let r = self.px(r);
         fb_stroke_rrect(&mut self.fb, x, y, w, h, r, c);
     }
 
@@ -788,7 +794,8 @@ impl<'a> Painter<'a> {
     /// so artwork reveals the actual surface beneath it (including blurred
     /// banners) instead of painting a hard-coded, often incorrect background.
     pub fn round_corners(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, fallback: Color) {
-        let (x, y, w, h, r) = (self.px(x), self.px(y), self.px(w), self.px(h), self.px(r));
+        let (x, y, w, h) = self.px_rect(x, y, w, h);
+        let r = self.px(r);
         if w <= 0 || h <= 0 {
             return;
         }
@@ -1198,6 +1205,17 @@ pub fn save_png(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rectangle_edges_stay_aligned_at_fractional_scale() {
+        let fonts = Fonts::default();
+        let painter = Painter::new(400, 300, &fonts).with_scale(1.58);
+        let (x, y, w, h) = painter.px_rect(10, 10, 100, 44);
+        assert_eq!((x, y), (16, 16));
+        assert_eq!((w, h), (158, 69));
+        assert_eq!(x + w, painter.px(110));
+        assert_eq!(y + h, painter.px(54));
+    }
 
     #[test]
     fn placeholder_colours_are_stable_and_name_dependent() {
