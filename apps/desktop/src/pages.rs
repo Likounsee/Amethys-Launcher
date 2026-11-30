@@ -3596,8 +3596,16 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
         MUT,
         if mw < 420 { mw - 48 } else { mw - 180 },
     );
-    let close_label = if view.close_after_launch { "Activé" } else { "Désactivé" };
-    let close_x = if mw < 420 { mx + 24 } else { mx + mw - 24 - button_width(p, close_label, None) };
+    let close_label = if view.close_after_launch {
+        "Activé"
+    } else {
+        "Désactivé"
+    };
+    let close_x = if mw < 420 {
+        mx + 24
+    } else {
+        mx + mw - 24 - button_width(p, close_label, None)
+    };
     let close_y = if mw < 420 { y + 94 } else { y + 38 };
     button(
         p,
@@ -3606,14 +3614,26 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
         None,
         close_label,
         None,
-        if view.close_after_launch { Btn::Primary } else { Btn::Secondary },
+        if view.close_after_launch {
+            Btn::Primary
+        } else {
+            Btn::Secondary
+        },
         PANEL,
         Some(Action::ToggleCloseAfterLaunch),
     );
     y += toggle_h + GAP;
 
     panel(p, mx, y, mw, toggle_h, 18);
-    p.text(mx + 24, y + 16, 24, "Protection de la bibliothèque", 16.0, W::Semi, TXT);
+    p.text(
+        mx + 24,
+        y + 16,
+        24,
+        "Protection de la bibliothèque",
+        16.0,
+        W::Semi,
+        TXT,
+    );
     p.text_fit(
         mx + 24,
         y + 46,
@@ -3624,8 +3644,16 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
         MUT,
         if mw < 420 { mw - 48 } else { mw - 180 },
     );
-    let confirm_label = if view.confirm_before_remove { "Activé" } else { "Désactivé" };
-    let confirm_x = if mw < 420 { mx + 24 } else { mx + mw - 24 - button_width(p, confirm_label, None) };
+    let confirm_label = if view.confirm_before_remove {
+        "Activé"
+    } else {
+        "Désactivé"
+    };
+    let confirm_x = if mw < 420 {
+        mx + 24
+    } else {
+        mx + mw - 24 - button_width(p, confirm_label, None)
+    };
     let confirm_y = if mw < 420 { y + 94 } else { y + 38 };
     button(
         p,
@@ -3634,7 +3662,11 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
         None,
         confirm_label,
         None,
-        if view.confirm_before_remove { Btn::Primary } else { Btn::Secondary },
+        if view.confirm_before_remove {
+            Btn::Primary
+        } else {
+            Btn::Secondary
+        },
         PANEL,
         Some(Action::ToggleConfirmBeforeRemove),
     );
