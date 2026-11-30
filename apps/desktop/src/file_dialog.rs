@@ -88,6 +88,26 @@ pub fn pick_image() -> Result<Option<PathBuf>, String> {
 }
 
 #[cfg(target_os = "linux")]
+fn parse_picker_output(
+    success: bool,
+    exit_code: Option<i32>,
+    stdout: &[u8],
+) -> Result<Option<PathBuf>, String> {
+    if success {
+        let selected = String::from_utf8_lossy(stdout).trim().to_owned();
+        if selected.is_empty() {
+            return Err("le sélecteur a renvoyé un chemin vide".to_owned());
+        }
+        return Ok(Some(PathBuf::from(selected)));
+    }
+    match exit_code {
+        Some(1) => Ok(None), // Zenity and kdialog use 1 for user cancellation.
+        Some(code) => Err(format!("le sélecteur a échoué (code {code})")),
+        None => Err("le sélecteur s'est terminé sans code de sortie".to_owned()),
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub fn pick_image() -> Result<Option<PathBuf>, String> {
     use std::process::Command;
     let zenity = Command::new("zenity")
@@ -97,24 +117,48 @@ pub fn pick_image() -> Result<Option<PathBuf>, String> {
             "--file-filter=Images | *.png *.jpg *.jpeg *.bmp",
         ])
         .output();
-    if let Ok(output) = zenity {
-        if output.status.success() {
-            return Ok(Some(PathBuf::from(
-                String::from_utf8_lossy(&output.stdout).trim(),
-            )));
-        }
-        return Ok(None);
+    match zenity {
+        Ok(output) => match parse_picker_output(
+            output.status.success(),
+            output.status.code(),
+            &output.stdout,
+        ) {
+            Ok(selection) => return Ok(selection),
+            Err(_) => {} // A broken/unavailable Zenity must not prevent kdialog fallback.
+        },
+        Err(_) => {}
     }
+
     let output = Command::new("kdialog")
         .args(["--getopenfilename", ".", "*.png *.jpg *.jpeg *.bmp|Images"])
         .output()
         .map_err(|error| format!("ni zenity ni kdialog ne sont disponibles : {error}"))?;
-    if output.status.success() {
-        Ok(Some(PathBuf::from(
-            String::from_utf8_lossy(&output.stdout).trim(),
-        )))
-    } else {
-        Ok(None)
+    parse_picker_output(output.status.success(), output.status.code(), &output.stdout)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::parse_picker_output;
+    use std::path::PathBuf;
+
+    #[test]
+    fn picker_output_returns_selected_path() {
+        assert_eq!(
+            parse_picker_output(true, Some(0), b"/tmp/cover.png\\n").unwrap(),
+            Some(PathBuf::from("/tmp/cover.png"))
+        );
+    }
+
+    #[test]
+    fn picker_output_distinguishes_cancellation_from_errors() {
+        assert_eq!(parse_picker_output(false, Some(1), b"").unwrap(), None);
+        assert!(parse_picker_output(false, Some(2), b"").is_err());
+        assert!(parse_picker_output(false, None, b"").is_err());
+    }
+
+    #[test]
+    fn picker_output_rejects_empty_successful_selection() {
+        assert!(parse_picker_output(true, Some(0), b"  \\n").is_err());
     }
 }
 
