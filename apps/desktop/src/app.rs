@@ -2359,8 +2359,14 @@ impl App {
                         if let Some(path) = self.selected_install_locations.get(&game.id) {
                             selected.install_path = path.clone();
                         }
-                        crate::core_client::launch_game(&selected)
-                            .map(|pid| format!("Démarrage demandé : {} (processus {pid}).", game.name))
+                        crate::core_client::launch_game(&selected).map(|outcome| match outcome {
+                            crate::core_client::LaunchOutcome::Steam => {
+                                format!("Demande de lancement transmise à Steam pour {}.", game.name)
+                            }
+                            crate::core_client::LaunchOutcome::Executable { process_id } => {
+                                format!("Démarrage demandé : {} (processus {process_id}).", game.name)
+                            }
+                        })
                     },
                     None => Err("Ce jeu n'existe plus dans la bibliothèque chargée.".to_owned()),
                 };
