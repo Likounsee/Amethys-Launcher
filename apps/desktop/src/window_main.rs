@@ -250,7 +250,7 @@ fn replay(app: &mut App, dir: PathBuf, width: u32, height: u32) -> Result<(), Bo
 
 #[cfg(test)]
 mod tests {
-    use super::parse_size;
+    use super::{parse_size, resolve_size, WIN_H, WIN_W};
 
     #[test]
     fn parses_snapshot_dimensions_with_both_separator_cases() {
