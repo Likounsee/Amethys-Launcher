@@ -391,10 +391,7 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
     }
 }
 
-fn save_desktop_settings(
-    path: &std::path::Path,
-    settings: DesktopSettings,
-) -> std::io::Result<()> {
+fn save_desktop_settings(path: &std::path::Path, settings: DesktopSettings) -> std::io::Result<()> {
     let contents = format!(
         "schema=1\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\n",
         settings.startup_page.min(1),
@@ -4180,10 +4177,8 @@ mod tests {
 
     #[test]
     fn desktop_settings_round_trip_and_reject_invalid_values() {
-        let root = std::env::temp_dir().join(format!(
-            "amethys-desktop-settings-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("amethys-desktop-settings-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("settings directory");
         let path = root.join(DESKTOP_SETTINGS_FILE);
