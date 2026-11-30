@@ -584,11 +584,16 @@ fn reconcile_windowed_size(
     pending_restore: &mut Option<PhysicalSize<u32>>,
     observed_size: PhysicalSize<u32>,
 ) -> Option<PhysicalSize<u32>> {
-    if let Some(restore_size) = pending_restore.take() {
+    if let Some(restore_size) = *pending_restore {
         if observed_size == restore_size {
             *windowed_size = observed_size;
+            *pending_restore = None;
             None
         } else {
+            // Keep the restore target until the window system confirms it.
+            // Some window managers emit several intermediate sizes while
+            // leaving fullscreen; consuming the target on the first event
+            // lets a later intermediate event overwrite the saved size.
             Some(restore_size)
         }
     } else {
@@ -732,13 +737,23 @@ mod tests {
         let mut windowed_size = saved;
         let mut pending_restore = Some(saved);
 
-        let intermediate = PhysicalSize::new(2560, 1440);
-        assert_eq!(
-            reconcile_windowed_size(&mut windowed_size, &mut pending_restore, intermediate),
-            Some(saved)
-        );
-        assert_eq!(windowed_size, saved);
-        assert_eq!(pending_restore, None);
+        let intermediate_sizes = [
+            PhysicalSize::new(2560, 1440),
+            PhysicalSize::new(1920, 1080),
+            PhysicalSize::new(1280, 720),
+        ];
+        for intermediate in intermediate_sizes {
+            assert_eq!(
+                reconcile_windowed_size(&mut windowed_size, &mut pending_restore, intermediate),
+                Some(saved)
+            );
+            assert_eq!(windowed_size, saved);
+            assert_eq!(
+                pending_restore,
+                Some(saved),
+                "the restore target must survive every intermediate resize event"
+            );
+        }
 
         let restored = PhysicalSize::new(1600, 900);
         assert_eq!(
