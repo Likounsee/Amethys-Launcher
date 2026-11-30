@@ -121,10 +121,13 @@ jobs:
 
             foreach ($size in @("360x420", "720x520", "1440x900", "1920x1080")) {
               $snapshotDir = Join-Path $snapshotRoot $size
-              & "$target/amethys-launcher.exe" --snapshot $snapshotDir --size $size
-              if ($LASTEXITCODE -ne 0) { throw "GhostEngine page snapshot failed at $size." }
+              New-Item -ItemType Directory -Force $snapshotDir | Out-Null
+              Write-Host "Capturing GhostEngine pages at $size into $snapshotDir"
+              $snapshotProcess = Start-Process -FilePath (Resolve-Path "$target/amethys-launcher.exe").Path -ArgumentList @("--snapshot", $snapshotDir, "--size", $size) -Wait -PassThru -NoNewWindow
+              if ($snapshotProcess.ExitCode -ne 0) { throw "GhostEngine page snapshot failed at $size (exit code $($snapshotProcess.ExitCode))." }
               if (Test-Path (Join-Path $snapshotDir "snapshot-error.txt")) {
-                throw "GhostEngine page snapshot reported an error at $size."
+                $snapshotError = Get-Content (Join-Path $snapshotDir "snapshot-error.txt") -Raw
+                throw "GhostEngine page snapshot reported an error at $size - $snapshotError"
               }
               $captures = @(Get-ChildItem -LiteralPath $snapshotDir -Filter "*.png" -File)
               if ($captures.Count -lt 6) {
