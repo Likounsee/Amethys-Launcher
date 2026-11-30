@@ -9,6 +9,7 @@ use amethys_runtime::{CoreRuntime, RuntimeState};
 use amethys_storage::Database;
 use std::{
     error::Error,
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicU8, Ordering},
@@ -73,6 +74,31 @@ async fn cache_visible_covers(
     paths
 }
 
+/// Loads the validated local catalogue, bootstrapping it from the official
+/// static provider on first use. A missing cache is an initialization state,
+/// not a filesystem failure exposed to Store users.
+async fn load_or_sync_catalog_index(
+    client: &amethys_catalog::remote::RemoteCatalogClient<
+        amethys_catalog::remote::StaticCatalogProvider,
+    >,
+    cache_dir: &Path,
+) -> Result<Vec<amethys_catalog::remote::CatalogSearchEntry>, String> {
+    if cache_dir.join("manifest.json").is_file() {
+        return client
+            .load_cached_index()
+            .map_err(|error| error.to_string());
+    }
+
+    let manifest = client
+        .fetch_manifest()
+        .await
+        .map_err(|error| error.to_string())?;
+    client
+        .synchronize_index(&manifest)
+        .await
+        .map_err(|error| error.to_string())
+}
+
 async fn sync_master_catalog() -> Result<IpcResponsePayload, String> {
     let data_dir = amethys_config::prepare_data_directory().map_err(|error| error.to_string())?;
     let base_url = std::env::var("AMETHYS_CATALOG_URL")
@@ -102,12 +128,10 @@ async fn search_promotions_catalog(limit: usize) -> Result<IpcResponsePayload, S
         .unwrap_or_else(|_| DEFAULT_MASTER_CATALOG_URL.to_owned());
     let provider = amethys_catalog::remote::StaticCatalogProvider::new(&base_url)
         .map_err(|error| error.to_string())?;
-    let client =
-        amethys_catalog::remote::RemoteCatalogClient::new(provider, data_dir.join("catalog-cache"))
-            .map_err(|error| error.to_string())?;
-    let entries = client
-        .load_cached_index()
+    let cache_dir = data_dir.join("catalog-cache");
+    let client = amethys_catalog::remote::RemoteCatalogClient::new(provider, cache_dir.clone())
         .map_err(|error| error.to_string())?;
+    let entries = load_or_sync_catalog_index(&client, &cache_dir).await?;
     let results = client
         .search_promotions_cached(&entries, limit)
         .map_err(|error| error.to_string())?;
@@ -158,12 +182,10 @@ async fn search_master_catalog(
         .unwrap_or_else(|_| DEFAULT_MASTER_CATALOG_URL.to_owned());
     let provider = amethys_catalog::remote::StaticCatalogProvider::new(&base_url)
         .map_err(|error| error.to_string())?;
-    let client =
-        amethys_catalog::remote::RemoteCatalogClient::new(provider, data_dir.join("catalog-cache"))
-            .map_err(|error| error.to_string())?;
-    let entries = client
-        .load_cached_index()
+    let cache_dir = data_dir.join("catalog-cache");
+    let client = amethys_catalog::remote::RemoteCatalogClient::new(provider, cache_dir.clone())
         .map_err(|error| error.to_string())?;
+    let entries = load_or_sync_catalog_index(&client, &cache_dir).await?;
     let results = client
         .search_cached_filtered(&entries, query, genre, sort_by_name, limit)
         .map_err(|error| error.to_string())?;
@@ -216,12 +238,10 @@ async fn recommend_master_catalog(
         .unwrap_or_else(|_| DEFAULT_MASTER_CATALOG_URL.to_owned());
     let provider = amethys_catalog::remote::StaticCatalogProvider::new(&base_url)
         .map_err(|error| error.to_string())?;
-    let client =
-        amethys_catalog::remote::RemoteCatalogClient::new(provider, data_dir.join("catalog-cache"))
-            .map_err(|error| error.to_string())?;
-    let entries = client
-        .load_cached_index()
+    let cache_dir = data_dir.join("catalog-cache");
+    let client = amethys_catalog::remote::RemoteCatalogClient::new(provider, cache_dir.clone())
         .map_err(|error| error.to_string())?;
+    let entries = load_or_sync_catalog_index(&client, &cache_dir).await?;
     let recommendations = client
         .recommend_cached_with_reasons(&entries, genres, owned_ids, owned_names, limit)
         .map_err(|error| error.to_string())?;
