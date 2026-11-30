@@ -359,6 +359,30 @@ fn replay(
     // Stats overlay (the interactive benchmark is not run during captures).
     let chip = Point::new(width as i32 - 12 - 125, height as i32 - 12 - 17);
     click(app, &mut shot, "23-stats", Some(chip))?;
+
+    // Reuse the same App while changing only the physical framebuffer size.
+    // This exercises the resize path itself (not just fresh startup at each
+    // resolution), matching a user dragging a window through different ratios.
+    for (resize_width, resize_height) in [
+        (800, 600),
+        (1280, 720),
+        (1920, 1080),
+        (2560, 1440),
+        (3440, 1440),
+        (1024, 600),
+        (1600, 900),
+        (3840, 2160),
+    ] {
+        let mut resized = Framebuffer::new(resize_width, resize_height, BG)?;
+        for _ in 0..3 {
+            app.frame(&mut resized, &InputState::default());
+        }
+        save_png(
+            &resized,
+            resize_height,
+            &dir.join(format!("24-resize-{resize_width}x{resize_height}.png")),
+        )?;
+    }
     Ok(())
 }
 
