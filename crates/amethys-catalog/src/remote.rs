@@ -2050,6 +2050,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn utc_manifest_timestamps_accept_rfc3339_zero_offset() {
+        assert!(is_utc_timestamp("2026-11-30T21:15:00Z"));
+        assert!(is_utc_timestamp("2026-11-30T21:15:00+00:00"));
+        assert!(!is_utc_timestamp("2026-11-30T21:15:00+01:00"));
+        assert!(!is_utc_timestamp("2026-02-30T21:15:00Z"));
+    }
+
+    #[test]
+    fn missing_catalogue_cache_is_reported_as_uninitialized_not_io_failure() {
+        let directory = tempfile::tempdir().unwrap();
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            directory.path().join("catalog-cache"),
+        )
+        .unwrap();
+
+        let error = client.load_cached_index().unwrap_err();
+        assert!(matches!(error, RemoteCatalogError::InvalidData(message)
+            if message.contains("not initialized")));
+    }
+
+    #[test]
     fn promotion_freshness_uses_one_consistent_utc_window() {
         let promotion = CatalogPromotion {
             promotion_id: "sale-1".into(),
