@@ -24,6 +24,12 @@ pub fn placeholder_cover_colors(title: &str) -> (&'static str, &'static str) {
     }
 }
 
+fn is_regular_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .map(|metadata| metadata.file_type().is_file())
+        .unwrap_or(false)
+}
+
 fn read_cover_bytes(path: &Path) -> Result<Vec<u8>, String> {
     let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     let size = file.metadata().map_err(|error| error.to_string())?.len();
@@ -103,7 +109,7 @@ impl CoverStore {
                 let Some(asset) = ["png", "jpg", "jpeg", "bmp"]
                     .iter()
                     .map(|extension| path.join(format!("cover.{extension}")))
-                    .find(|candidate| candidate.is_file())
+                    .find(|candidate| is_regular_file(candidate))
                 else {
                     continue;
                 };
@@ -267,6 +273,42 @@ mod tests {
     fn title_slug_is_stable() {
         assert_eq!(slug("Baldur's Gate 3"), "baldurs-gate-3");
         assert_eq!(slug("Pokémon Violet"), "pok-mon-violet");
+    }
+
+    #[test]
+    fn library_cover_lookup_rejects_symlinked_files() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-cover-file-type-{}-{nonce}",
+            std::process::id()
+        ));
+        let library = root.join("library");
+        let game = library.join("game-1");
+        let outside = root.join("outside.png");
+        fs::create_dir_all(&game).expect("game media directory is created");
+        fs::write(&outside, b"outside file").expect("outside file is created");
+        let regular = game.join("cover.jpg");
+        fs::write(&regular, b"regular file").expect("regular cover is created");
+
+        assert!(super::is_regular_file(&regular));
+        assert!(!super::is_regular_file(&game));
+        assert!(!super::is_regular_file(&game.join("missing.png")));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let linked = game.join("cover.png");
+            symlink(&outside, &linked).expect("cover symlink is created");
+            assert!(
+                !super::is_regular_file(&linked),
+                "a symlink must not be followed as a local cover"
+            );
+        }
+
+        fs::remove_dir_all(root).expect("temporary cover files are cleaned up");
     }
 
     #[test]
