@@ -2086,6 +2086,7 @@ impl App {
                 &lay,
                 &SettingsView {
                     selected_category: self.settings_category,
+                    library_sort: self.library_sort,
                     startup_page: self.desktop_settings.startup_page,
                     close_after_launch: self.desktop_settings.close_after_launch,
                     confirm_before_remove: self.desktop_settings.confirm_before_remove,
