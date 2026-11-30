@@ -260,8 +260,7 @@ mod tests {
         assert_eq!(config.min_inner_size, Some((360, 200)));
 
         let invalid_width = HostWindowConfig::new("invalid", 800, 600).with_min_inner_size(0, 200);
-        let invalid_height =
-            HostWindowConfig::new("invalid", 800, 600).with_min_inner_size(360, 0);
+        let invalid_height = HostWindowConfig::new("invalid", 800, 600).with_min_inner_size(360, 0);
         assert_eq!(invalid_width.validate(), Err(HostError::InvalidDimensions));
         assert_eq!(invalid_height.validate(), Err(HostError::InvalidDimensions));
     }
