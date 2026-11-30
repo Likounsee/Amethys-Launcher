@@ -50,6 +50,31 @@ fn resolve_snapshot_dir(args: &[String]) -> Result<Option<PathBuf>, String> {
     Ok(Some(PathBuf::from(value)))
 }
 
+fn resolve_font_dir(args: &[String]) -> Result<Option<PathBuf>, String> {
+    let mut font_dir = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--snapshot" | "--size" => {
+                index += 2;
+            }
+            argument if argument.starts_with("--") => {
+                return Err(format!("Option inconnue : {argument}."));
+            }
+            value => {
+                if value.is_empty() {
+                    return Err("Le chemin des polices ne peut pas être vide.".to_owned());
+                }
+                if font_dir.replace(PathBuf::from(value)).is_some() {
+                    return Err("Un seul chemin de polices peut être fourni.".to_owned());
+                }
+                index += 1;
+            }
+        }
+    }
+    Ok(font_dir)
+}
+
 /// Headless captures are bounded to 8K UHD to avoid accidental huge framebuffer allocations.
 const MAX_SNAPSHOT_PIXELS: u64 = 7_680 * 4_320;
 
@@ -91,27 +116,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (width, height) = resolve_size(&args).map_err(|error| {
         std::io::Error::new(std::io::ErrorKind::InvalidInput, error)
     })?;
-    let font_dir = args
-        .iter()
-        .enumerate()
-        .filter(|(i, a)| {
-            !a.starts_with("--")
-                && args.get(i.wrapping_sub(1)).is_none_or(|p| p != "--snapshot" && p != "--size")
-        })
-        .map(|(_, a)| a.clone())
-        .next()
-        .unwrap_or_else(|| format!("{ASSETS}/fonts"));
+    let font_dir = resolve_font_dir(&args).map_err(|error| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, error)
+    })?;
     // The window closure must be 'static: leak the fonts for the process lifetime.
     let assets_dir = std::env::current_exe()
         .ok()
         .and_then(|path| path.parent().map(|parent| parent.join("assets")))
         .filter(|path| path.is_dir())
         .unwrap_or_else(|| PathBuf::from(ASSETS));
-    let fonts_dir = if font_dir != format!("{ASSETS}/fonts") {
-        PathBuf::from(font_dir)
-    } else {
-        assets_dir.join("fonts")
-    };
+    let fonts_dir = font_dir.unwrap_or_else(|| assets_dir.join("fonts"));
     let fonts_path = fonts_dir.to_string_lossy().into_owned();
     let fonts: &'static Fonts = Box::leak(Box::new(Fonts::load(&fonts_path)?));
     let media_store: Option<&'static amethys_media::MediaStore> = amethys_config::data_directory()
@@ -294,8 +308,32 @@ fn replay(app: &mut App, dir: PathBuf, width: u32, height: u32) -> Result<(), Bo
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_size, resolve_size, resolve_snapshot_dir, WIN_H, WIN_W};
+    use super::{parse_size, resolve_font_dir, resolve_size, resolve_snapshot_dir, WIN_H, WIN_W};
     use std::path::PathBuf;
+
+    #[test]
+    fn resolves_optional_font_directory_alongside_capture_options() {
+        let args = [
+            "--snapshot".to_owned(),
+            "captures".to_owned(),
+            "--size".to_owned(),
+            "1280x720".to_owned(),
+            "custom-fonts".to_owned(),
+        ];
+        assert_eq!(
+            resolve_font_dir(&args).unwrap(),
+            Some(PathBuf::from("custom-fonts")),
+        );
+        assert_eq!(resolve_font_dir(&[]).unwrap(), None);
+    }
+
+    #[test]
+    fn rejects_unknown_options_and_multiple_font_directories() {
+        assert!(resolve_font_dir(&["--unknown".to_owned()]).is_err());
+        assert!(
+            resolve_font_dir(&["fonts-a".to_owned(), "fonts-b".to_owned()]).is_err()
+        );
+    }
 
     #[test]
     fn parses_snapshot_dimensions_with_both_separator_cases() {
