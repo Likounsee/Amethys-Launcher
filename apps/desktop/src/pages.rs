@@ -759,9 +759,10 @@ fn game_card(
     p.fill(x, y, cw, total_h, PANEL);
     let artwork_id = game.catalogue_game_id.as_deref().unwrap_or(&game.id);
     let has_cover = p.cover_or_placeholder(artwork_id, &game.id, &game.name, x, y, cw, ch);
-    // Extend the lower fade far enough to keep bright cover artwork from
-    // bleeding through behind the title at the bottom of the card.
-    p.scrim(x, y, cw, ch, 0.78, 248);
+    // Keep the fade continuous all the way to the artwork's lower edge.
+    // Start it well above the title so no bright strip can remain visible
+    // between the title area and the footer/status section.
+    p.scrim(x, y, cw, ch, 0.55, 255);
     if !has_cover {
         // Make it clear that this is an original temporary placeholder, not
         // a provider-supplied game image.
