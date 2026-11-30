@@ -25,9 +25,13 @@ type SnapshotResult = Result<(), Box<dyn std::error::Error>>;
 type SnapshotShot<'a> = dyn FnMut(&mut App, &str, InputState) -> SnapshotResult + 'a;
 
 fn resolve_snapshot_dir(args: &[String]) -> Result<Option<PathBuf>, String> {
-    let Some(index) = args.iter().position(|argument| argument == "--snapshot") else {
+    let mut snapshot_flags = args.iter().enumerate().filter(|(_, argument)| argument.as_str() == "--snapshot");
+    let Some((index, _)) = snapshot_flags.next() else {
         return Ok(None);
     };
+    if snapshot_flags.next().is_some() {
+        return Err("Option --snapshot fournie plusieurs fois.".to_owned());
+    }
     let Some(value) = args.get(index + 1) else {
         return Err(
             "Valeur manquante après --snapshot. Indiquez le dossier de sortie des captures."
@@ -54,9 +58,13 @@ fn parse_size(text: &str) -> Option<(u32, u32)> {
 }
 
 fn resolve_size(args: &[String]) -> Result<(u32, u32), String> {
-    let Some(index) = args.iter().position(|argument| argument == "--size") else {
+    let mut size_flags = args.iter().enumerate().filter(|(_, argument)| argument.as_str() == "--size");
+    let Some((index, _)) = size_flags.next() else {
         return Ok((WIN_W, WIN_H));
     };
+    if size_flags.next().is_some() {
+        return Err("Option --size fournie plusieurs fois.".to_owned());
+    }
     let Some(value) = args.get(index + 1) else {
         return Err(
             "Valeur manquante après --size. Format attendu : largeur x hauteur.".to_owned(),
@@ -306,6 +314,28 @@ mod tests {
             resolve_snapshot_dir(&["--snapshot".to_owned(), "--size".to_owned()]).is_err()
         );
         assert!(resolve_snapshot_dir(&["--snapshot".to_owned(), String::new()]).is_err());
+    }
+
+    #[test]
+    fn rejects_duplicate_snapshot_directory_options() {
+        let args = [
+            "--snapshot".to_owned(),
+            "first".to_owned(),
+            "--snapshot".to_owned(),
+            "second".to_owned(),
+        ];
+        assert!(resolve_snapshot_dir(&args).unwrap_err().contains("plusieurs fois"));
+    }
+
+    #[test]
+    fn rejects_duplicate_snapshot_size_options() {
+        let args = [
+            "--size".to_owned(),
+            "1280x720".to_owned(),
+            "--size".to_owned(),
+            "1920x1080".to_owned(),
+        ];
+        assert!(resolve_size(&args).unwrap_err().contains("plusieurs fois"));
     }
 
     #[test]
