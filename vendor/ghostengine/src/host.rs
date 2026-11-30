@@ -53,7 +53,10 @@ impl HostWindowConfig {
         if self.width == 0 || self.height == 0 {
             return Err(HostError::InvalidDimensions);
         }
-        if self.min_inner_size.is_some_and(|(width, height)| width == 0 || height == 0) {
+        if self
+            .min_inner_size
+            .is_some_and(|(width, height)| width == 0 || height == 0)
+        {
             return Err(HostError::InvalidDimensions);
         }
         let pixel_count = (self.width as usize)
