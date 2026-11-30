@@ -693,10 +693,10 @@ impl<'a> Painter<'a> {
         if w <= 0 || h <= 0 {
             return;
         }
-        // Keep the far edge identical to px(x + w) / px(y + h). Converting
-        // position and extent independently can produce a one-pixel gap.
-        let (x, y) = (self.px(x), self.px(y));
+        // Convert both absolute edges from logical coordinates. Keep the
+        // logical origin intact until the far edge has been converted.
         let (right, bottom) = (self.px(x + w), self.px(y + h));
+        let (x, y) = (self.px(x), self.px(y));
         let (w, h) = (right - x, bottom - y);
         let a = angle.to_radians();
         let (dx, dy) = (a.sin(), -a.cos());
