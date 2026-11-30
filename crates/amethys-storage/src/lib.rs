@@ -1981,13 +1981,7 @@ mod tests {
 
         let database = Database::open(":memory:").expect("database opens");
         let game = database
-            .add_game_with_platform_id(
-                "Example",
-                "Manual",
-                None,
-                &primary.to_string_lossy(),
-                None,
-            )
+            .add_game_with_platform_id("Example", "Manual", None, &primary.to_string_lossy(), None)
             .expect("game is added");
         let secondary_path = secondary.to_string_lossy().into_owned();
         database
@@ -2005,13 +1999,18 @@ mod tests {
                 .expect("primary association is protected")
         );
         assert!(primary.is_dir(), "primary game directory remains on disk");
-        assert!(secondary.is_dir(), "secondary game directory remains on disk");
+        assert!(
+            secondary.is_dir(),
+            "secondary game directory remains on disk"
+        );
         assert_eq!(
             std::fs::read(&sentinel).expect("secondary game file remains readable"),
             b"game data"
         );
         assert_eq!(
-            database.list_game_locations(&game.id).expect("locations are listed"),
+            database
+                .list_game_locations(&game.id)
+                .expect("locations are listed"),
             vec![primary.to_string_lossy().into_owned()]
         );
 
