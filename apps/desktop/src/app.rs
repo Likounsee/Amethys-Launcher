@@ -4020,12 +4020,16 @@ mod tests {
             hit(Action::Go(Page::Library), Hover::Soft),
             hit(Action::CancelRemoveGame, Hover::Soft),
             hit(Action::ConfirmRemoveGame, Hover::Danger),
+            hit(Action::CancelRemoveSecondaryLocation, Hover::Soft),
+            hit(Action::ConfirmRemoveSecondaryLocation, Hover::Danger),
         ];
         assert_eq!(next_modal_focus_index(&hits, Some(1), false), Some(2));
-        assert_eq!(next_modal_focus_index(&hits, Some(2), false), Some(1));
-        assert_eq!(next_modal_focus_index(&hits, Some(1), true), Some(2));
+        assert_eq!(next_modal_focus_index(&hits, Some(2), false), Some(3));
+        assert_eq!(next_modal_focus_index(&hits, Some(3), false), Some(4));
+        assert_eq!(next_modal_focus_index(&hits, Some(4), false), Some(1));
+        assert_eq!(next_modal_focus_index(&hits, Some(1), true), Some(4));
         assert_eq!(next_modal_focus_index(&hits, Some(0), false), Some(1));
-        assert_eq!(next_modal_focus_index(&hits, None, true), Some(2));
+        assert_eq!(next_modal_focus_index(&hits, None, true), Some(4));
     }
 
     #[test]
