@@ -48,6 +48,10 @@ The public master game catalogue is maintained separately in [Amethys-Catalog](h
 
 The Core can synchronize the verified search index and search it offline through IPC. Use `amethysctl catalog sync` to download the current index, then `amethysctl catalog search <term>` to search it. Use `amethysctl catalog show <amethys-id>` to retrieve a game's full metadata and store identities. The default provider is GitHub Pages; `AMETHYS_CATALOG_URL` can point to another compatible HTTPS static host. See [master catalogue integration](doc/technical/MASTER-CATALOG-INTEGRATION.md).
 
+### Build portable development packages
+
+The current branch provides a verified Windows package script at `scripts/package-desktop-windows.ps1` and a Linux equivalent at `scripts/package-desktop-linux.sh`. The dedicated [Windows desktop workflow](.github/workflows/desktop-windows.yml) and [Linux desktop workflow](.github/workflows/desktop-linux.yml) build, package and smoke-test their extracted archives. These are development artifacts, not published 0.3 release packages.
+
 ## Development roadmap — 0.3
 
 Amethys Launcher 0.3 focuses on the real master catalogue, the Store and game discovery, a unified local Windows/Linux library, and recommendations based on all games in that library. The Promotions area must never display invented prices or discounts. The Download Manager, Install Manager, Update Manager and Repair Manager are **not functional 0.3 deliverables**: only small, documented provider-capability boundaries may be prepared so authorized integrations can be added later. Amethys-managed game downloads and installs will wait until authorized distribution sources are available. Amethys accounts, two-factor authentication and cloud synchronization are planned for a later release. See the [0.3 roadmap](ROADMAP-0.3.md) for the complete scope and acceptance criteria.
