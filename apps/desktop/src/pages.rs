@@ -4575,10 +4575,19 @@ mod tests {
             crate::status::classify(true, false, Some("y".into())),
         ];
 
-        assert_eq!(visible_games(&view(&games, &statuses, 0, 0, "")), vec![1, 2, 0]);
-        assert_eq!(visible_games(&view(&games, &statuses, 0, 1, "")), vec![2, 0, 1]);
+        assert_eq!(
+            visible_games(&view(&games, &statuses, 0, 0, "")),
+            vec![1, 2, 0]
+        );
+        assert_eq!(
+            visible_games(&view(&games, &statuses, 0, 1, "")),
+            vec![2, 0, 1]
+        );
         // The removed third option safely falls back to the default name order.
-        assert_eq!(visible_games(&view(&games, &statuses, 0, 2, "")), vec![1, 2, 0]);
+        assert_eq!(
+            visible_games(&view(&games, &statuses, 0, 2, "")),
+            vec![1, 2, 0]
+        );
     }
 
     #[test]
