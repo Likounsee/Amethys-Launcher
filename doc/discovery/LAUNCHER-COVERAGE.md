@@ -62,3 +62,25 @@ When a maintainer does not own a game on a platform (for example, Battle.net), d
 5. Any relevant Amethys error output. Never request account credentials, tokens, launcher databases, or other private metadata files.
 
 A platform should be labelled **real-install validated** only after a reproducible report from a real installation. Otherwise label it **fixture/CI tested; real-install validation pending**. Missing local games are a testing limitation, not a reason to remove an otherwise useful adapter.
+## Runtime capability boundaries (0.3)
+
+Discovery and launch are separate capabilities. An adapter finding an installation does not imply that Amethys can install, update, repair, authenticate with, or launch it through its official storefront.
+
+| Source | Detect metadata | Import into Amethys | Launch method currently implemented | Amethys-managed install / update / repair |
+|---|---:|---:|---|---:|
+| Steam | Yes | Yes | Configured game executable directly | No |
+| Epic Games Launcher | Yes | Yes | Configured game executable directly | No |
+| Heroic / Legendary | Yes | Yes | Configured game executable directly | No |
+| GOG Galaxy | Yes | Yes | Configured game executable directly | No |
+| Amazon Games | Yes | Yes | Configured game executable directly | No |
+| EA app | Yes | Yes | Configured game executable directly | No |
+| Ubisoft Connect | Yes | Yes | Configured game executable directly | No |
+| Battle.net | Yes | Yes | Configured game executable directly | No |
+| Riot Games | Yes | Yes | Configured game executable directly | No |
+| Xbox app (GDK) | Initial adapter | Yes | Configured game executable directly | No |
+
+The current desktop launch path validates the selected installation root, resolves the configured executable inside that root (including a selected secondary installation), checks file type and Unix execute permissions, then starts the executable with the game directory as its working directory. It does **not** yet invoke provider-specific launch URIs, start a storefront client on demand, or verify an active platform session. A game that requires its official client may therefore require that client to be running already or may perform its own handoff.
+
+No provider-specific install, download, update, repair, licence, authentication, or DRM capability is currently exposed by Amethys. Those operations remain with the official provider. Future provider adapters must declare each capability independently and only enable it when backed by a documented, authorized integration; detection or an external store link must never be treated as proof of install/update/repair support.
+
+This matrix describes the implementation on the current development branch, not a promise that every detected game is launchable. Per-source real-install validation remains tracked separately above.
