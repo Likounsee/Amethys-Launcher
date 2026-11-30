@@ -153,7 +153,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     if let Some(dir) = snapshot {
-        let dir = PathBuf::from(dir);
         return match replay(&mut app, dir.clone(), width, height) {
             Ok(()) => Ok(()),
             Err(error) => {
