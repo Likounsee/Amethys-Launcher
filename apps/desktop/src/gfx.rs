@@ -395,10 +395,15 @@ impl<'a> Painter<'a> {
 
     /// Converts a logical rectangle using its absolute edges. This keeps
     /// adjacent drawing and hit-test rectangles identical at fractional scales.
-    fn px_rect(&self, x: i32, y: i32, w: i32, h: i32) -> (i32, i32, i32, i32) {
-        let (x0, y0) = (self.px(x), self.px(y));
-        let (x1, y1) = (self.px(x + w), self.px(y + h));
+    fn scaled_rect(scale: f32, x: i32, y: i32, w: i32, h: i32) -> (i32, i32, i32, i32) {
+        let px = |value: i32| (value as f32 * scale).round() as i32;
+        let (x0, y0) = (px(x), px(y));
+        let (x1, y1) = (px(x + w), px(y + h));
         (x0, y0, x1 - x0, y1 - y0)
+    }
+
+    fn px_rect(&self, x: i32, y: i32, w: i32, h: i32) -> (i32, i32, i32, i32) {
+        Self::scaled_rect(self.scale, x, y, w, h)
     }
 
     /// Fills the final physical rows up to an absolute logical bottom edge.
@@ -1208,13 +1213,12 @@ mod tests {
 
     #[test]
     fn rectangle_edges_stay_aligned_at_fractional_scale() {
-        let fonts = Fonts::default();
-        let painter = Painter::new(400, 300, &fonts).with_scale(1.58);
-        let (x, y, w, h) = painter.px_rect(10, 10, 100, 44);
+        let (x, y, w, h) = Painter::scaled_rect(1.58, 10, 10, 100, 44);
+        let px = |value: i32| (value as f32 * 1.58).round() as i32;
         assert_eq!((x, y), (16, 16));
         assert_eq!((w, h), (158, 69));
-        assert_eq!(x + w, painter.px(110));
-        assert_eq!(y + h, painter.px(54));
+        assert_eq!(x + w, px(110));
+        assert_eq!(y + h, px(54));
     }
 
     #[test]
