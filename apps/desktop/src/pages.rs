@@ -3664,7 +3664,7 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
         let content_x = mx + nav_w + gap;
         let content_w = mw - nav_w - gap;
 
-        panel(p, mx, y, nav_w, 8 * 46 + 18, 16);
+        panel(p, mx, y, nav_w, 8 * 46 + 36, 16);
         p.text(mx + 16, y + 14, 20, "CATÉGORIES", 10.5, W::Semi, MUT);
         for index in 0..SETTINGS_CATEGORIES.len() {
             let by = y + 40 + index as i32 * 46;
@@ -3787,7 +3787,7 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     let gap = 8;
     let item_w = (mw - 20 - gap * (cols - 1)) / cols;
     let rows = SETTINGS_CATEGORIES.len().div_ceil(cols);
-    panel(p, mx, y, mw, 18 + rows as i32 * 44, 16);
+    panel(p, mx, y, mw, 32 + rows as i32 * 44, 16);
     p.text(mx + 14, y + 10, 18, "CATÉGORIES", 10.0, W::Semi, MUT);
     for (index, (label, _, _)) in SETTINGS_CATEGORIES.iter().enumerate() {
         let col = index % cols;
@@ -3807,7 +3807,7 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
             Some(Action::SelectSettingsCategory(index)),
         );
     }
-    y += 18 + rows as i32 * 44 + GAP;
+    y += 32 + rows as i32 * 44 + GAP;
 
     p.text_fit(mx, y, 28, category_title, 20.0, W::Semi, TXT, mw);
     p.text_fit(
