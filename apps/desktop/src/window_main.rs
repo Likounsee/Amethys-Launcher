@@ -35,10 +35,13 @@ fn parse_size(text: &str) -> Option<(u32, u32)> {
 }
 
 fn resolve_size(args: &[String]) -> Result<(u32, u32), String> {
-    let Some(value) = arg_value(args, "--size") else {
+    let Some(index) = args.iter().position(|argument| argument == "--size") else {
         return Ok((WIN_W, WIN_H));
     };
-    parse_size(&value).ok_or_else(|| {
+    let Some(value) = args.get(index + 1) else {
+        return Err("Valeur manquante après --size. Format attendu : largeur x hauteur.".to_owned());
+    };
+    parse_size(value).ok_or_else(|| {
         format!("Dimension invalide pour --size : {value:?}. Format attendu : largeur x hauteur, deux valeurs strictement positives.")
     })
 }
@@ -266,6 +269,11 @@ mod tests {
             resolve_size(&["--size".to_owned(), "2560x1440".to_owned()]).unwrap(),
             (2560, 1440),
         );
+    }
+
+    #[test]
+    fn rejects_missing_explicit_snapshot_dimensions() {
+        assert!(resolve_size(&["--size".to_owned()]).is_err());
     }
 
     #[test]
