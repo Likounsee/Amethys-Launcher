@@ -1586,8 +1586,15 @@ fn build_verify_report(games: &[amethys_ipc::IpcGameEntry]) -> serde_json::Value
                         .unwrap_or("not_configured");
                     let healthy = directory_status.is_available()
                         && executable_status.is_none_or(PathCheck::is_available);
+                    let steam_handoff_ready = steam_launch_app_id(
+                        &game.platform,
+                        game.platform_id.as_deref(),
+                        unique_locations.len(),
+                    )
+                    .is_some();
                     let launch_ready = directory_status.is_available()
-                        && executable_status.is_some_and(PathCheck::is_available);
+                        && (steam_handoff_ready
+                            || executable_status.is_some_and(PathCheck::is_available));
                     serde_json::json!({
                         "kind": if index == 0 { "primary" } else { "secondary" },
                         "install_path": install_path,
@@ -1705,6 +1712,48 @@ fn json_verify_summary(summary: VerifySummary) -> serde_json::Value {
     })
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
+fn steam_launch_app_id(platform: &str, platform_id: Option<&str>, installation_count: usize) -> Option<u32> {
+    if !platform.trim().eq_ignore_ascii_case("steam") || installation_count > 1 {
+        return None;
+    }
+    platform_id?
+        .parse::<u32>()
+        .ok()
+        .filter(|app_id| *app_id != 0)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn launch_via_steam(app_id: u32) -> Result<(), String> {
+    let uri = format!("steam://run/{app_id}");
+
+    #[cfg(windows)]
+    let result = std::process::Command::new("explorer.exe").arg(&uri).spawn();
+
+    #[cfg(target_os = "linux")]
+    let result = match std::process::Command::new("xdg-open").arg(&uri).spawn() {
+        Ok(child) => Ok(child),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            std::process::Command::new("gio").args(["open", &uri]).spawn()
+        }
+        Err(error) => Err(error),
+    };
+
+    result
+        .map(|_| ())
+        .map_err(|error| format!("Impossible de transmettre la demande de lancement à Steam : {error}"))
+}
+
+fn resolve_install_root(install_path: &str) -> Result<std::path::PathBuf, String> {
+    let root = std::path::Path::new(install_path)
+        .canonicalize()
+        .map_err(|error| format!("Dossier du jeu indisponible : {error}"))?;
+    if !root.is_dir() {
+        return Err("Le chemin d'installation n'est pas un dossier.".to_owned());
+    }
+    Ok(root)
+}
+
 async fn launch_saved_game(id: &str) -> Result<(), Box<dyn Error>> {
     if id.trim().is_empty() {
         return Err("Indique l'identifiant du jeu : amethysctl games launch <id>.".into());
@@ -1714,12 +1763,24 @@ async fn launch_saved_game(id: &str) -> Result<(), Box<dyn Error>> {
         .iter()
         .find(|game| game.id == id)
         .ok_or_else(|| "Aucun jeu ne correspond à cet identifiant.".to_owned())?;
+    #[cfg(any(windows, target_os = "linux"))]
+    if let Some(app_id) = steam_launch_app_id(
+        &game.platform,
+        game.platform_id.as_deref(),
+        game.install_locations.len().max(1),
+    ) {
+        resolve_install_root(&game.install_path)
+            .map_err(|error| format!("Impossible de démarrer « {} » : {error}", game.name))?;
+        launch_via_steam(app_id)
+            .map_err(|error| format!("Impossible de démarrer « {} » : {error}", game.name))?;
+        println!("Demande de lancement transmise à Steam pour {}.", game.name);
+        return Ok(());
+    }
+
     let executable = resolve_launch_executable(game)
         .map_err(|error| format!("Impossible de démarrer « {} » : {error}", game.name))?;
-
-    let install_root = std::path::Path::new(&game.install_path)
-        .canonicalize()
-        .map_err(|error| format!("Dossier du jeu indisponible : {error}"))?;
+    let install_root = resolve_install_root(&game.install_path)
+        .map_err(|error| format!("Impossible de démarrer « {} » : {error}", game.name))?;
     let child = std::process::Command::new(&executable)
         .current_dir(&install_root)
         .spawn()
@@ -2174,6 +2235,45 @@ mod tests {
         same_install_location, status_label,
     };
     use amethys_ipc::{IpcCommand, IpcCoreStatus};
+
+    #[test]
+    fn steam_launch_app_id_requires_one_installation_and_numeric_identity() {
+        assert_eq!(steam_launch_app_id("Steam", Some("570"), 1), Some(570));
+        assert_eq!(steam_launch_app_id("Steam", Some("0"), 1), None);
+        assert_eq!(steam_launch_app_id("Steam", Some("steam://run/570"), 1), None);
+        assert_eq!(steam_launch_app_id("Steam", Some("570"), 2), None);
+        assert_eq!(steam_launch_app_id("Epic Games", Some("570"), 1), None);
+    }
+
+    #[test]
+    fn verify_report_marks_single_install_steam_game_ready_without_executable() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-verify-steam-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let game = amethys_ipc::IpcGameEntry {
+            id: "steam-no-exe".to_owned(),
+            name: "Steam game".to_owned(),
+            platform: "Steam".to_owned(),
+            platform_id: Some("570".to_owned()),
+            catalogue_game_id: None,
+            catalogue_metadata: None,
+            install_path: root.to_string_lossy().into_owned(),
+            install_locations: vec![root.to_string_lossy().into_owned()],
+            executable: None,
+        };
+
+        let report = super::build_verify_report(&[game]);
+        assert_eq!(report["launch_ready"], 1);
+        assert_eq!(report["games"][0]["launch_ready"], true);
+        assert_eq!(report["games"][0]["installations"][0]["executable_status"], "not_configured");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn catalog_price_format_uses_the_currency_minor_unit_precision() {
