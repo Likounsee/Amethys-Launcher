@@ -1963,6 +1963,62 @@ mod tests {
     }
 
     #[test]
+    fn removing_secondary_location_never_deletes_game_files() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-secondary-location-{}-{nonce}",
+            std::process::id()
+        ));
+        let primary = root.join("primary");
+        let secondary = root.join("secondary");
+        std::fs::create_dir_all(&primary).expect("primary directory is created");
+        std::fs::create_dir_all(&secondary).expect("secondary directory is created");
+        let sentinel = secondary.join("game.bin");
+        std::fs::write(&sentinel, b"game data").expect("secondary game file is created");
+
+        let database = Database::open(":memory:").expect("database opens");
+        let game = database
+            .add_game_with_platform_id(
+                "Example",
+                "Manual",
+                None,
+                &primary.to_string_lossy(),
+                None,
+            )
+            .expect("game is added");
+        let secondary_path = secondary.to_string_lossy().into_owned();
+        database
+            .add_game_location(&game.id, &secondary_path)
+            .expect("secondary location is registered");
+
+        assert!(
+            database
+                .remove_secondary_game_location(&game.id, &secondary_path)
+                .expect("secondary association is removed")
+        );
+        assert!(
+            !database
+                .remove_secondary_game_location(&game.id, &primary.to_string_lossy())
+                .expect("primary association is protected")
+        );
+        assert!(primary.is_dir(), "primary game directory remains on disk");
+        assert!(secondary.is_dir(), "secondary game directory remains on disk");
+        assert_eq!(
+            std::fs::read(&sentinel).expect("secondary game file remains readable"),
+            b"game data"
+        );
+        assert_eq!(
+            database.list_game_locations(&game.id).expect("locations are listed"),
+            vec![primary.to_string_lossy().into_owned()]
+        );
+
+        std::fs::remove_dir_all(&root).expect("temporary game directories are cleaned up");
+    }
+
+    #[test]
     fn refreshing_detected_installation_updates_moved_path_without_changing_library_id() {
         let database = Database::open(":memory:").expect("database opens");
         let original = database
