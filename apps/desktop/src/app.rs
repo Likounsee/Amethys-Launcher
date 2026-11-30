@@ -920,7 +920,7 @@ pub struct App {
     win_w: i32,
     win_h: i32,
     lay: Layout,
-    /// Whole page pre-rendered once (sidebar occupies the first `win_h` rows).
+    /// Whole page pre-rendered in physical pixels (sidebar occupies the first `win_h` rows).
     content: Framebuffer,
     page_h: i32,
     hits: Vec<Hit>,
@@ -960,6 +960,13 @@ fn partition_bulk_import_results(
 }
 
 /// Keeps one piece of bulk-import feedback compact and safe for a desktop toast.
+fn logical_height_to_physical(logical_height: i32, scale: f32) -> u32 {
+    if !scale.is_finite() || scale <= 0.0 {
+        return logical_height.max(1) as u32;
+    }
+    ((logical_height.max(1) as f32 * scale).ceil() as u32).max(1)
+}
+
 fn bounded_toast_detail(value: &str, max_chars: usize) -> String {
     let compact = value.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut characters = compact.chars();
@@ -2058,14 +2065,17 @@ impl App {
             .map(|hit| hit.action);
         let mut buf_h =
             ((self.page_h.max(self.win_h) + 600) as u32).clamp(self.win_h as u32, 30_000);
-        let (hits, fb, h) = loop {
-            let (hits, fb, h) = self.paint(buf_h);
-            // Painting beyond the buffer is clipped: grow it and paint again.
-            if h as u32 + 8 > buf_h && buf_h < 30_000 {
-                buf_h = (h as u32 + 600).min(30_000);
+        let (hits, fb, physical_h) = loop {
+            let (hits, fb, logical_h) = self.paint(buf_h);
+            // Page functions return logical coordinates, while the framebuffer
+            // and scroll viewport use physical pixels. Convert before checking
+            // clipping or setting the scroll extent, especially on 1440p/4K.
+            let physical_h = logical_height_to_physical(logical_h, self.lay.scale);
+            if physical_h.saturating_add(8) > buf_h && buf_h < 30_000 {
+                buf_h = physical_h.saturating_add(600).min(30_000);
                 continue;
             }
-            break (hits, fb, h);
+            break (hits, fb, physical_h as i32);
         };
         self.hits = hits;
         self.content = fb;
@@ -2083,8 +2093,8 @@ impl App {
                 )
             });
         }
-        self.page_h = h;
-        self.scroll.set_content_extent(h as u32);
+        self.page_h = physical_h;
+        self.scroll.set_content_extent(physical_h as u32);
         let max = self.scroll.max_offset() as f32;
         if reset_scroll {
             self.scroll_pos = 0.0;
@@ -4546,6 +4556,15 @@ mod tests {
     }
 
     #[test]
+    fn logical_page_height_is_converted_to_physical_pixels_for_scrolling() {
+        let layout = Layout::new(2560, 1440);
+        assert_eq!(logical_height_to_physical(layout.h, layout.scale), 1440);
+        assert_eq!(logical_height_to_physical(1200, layout.scale), 1896);
+        assert_eq!(logical_height_to_physical(600, 0.96), 576);
+        assert_eq!(logical_height_to_physical(600, f32::NAN), 600);
+    }
+
+    #[test]
     fn stats_panel_scale_fits_compact_and_large_windows() {
         let compact = fit_stats_panel_scale(360, 360, 0.96);
         assert!(compact * PANEL_W as f32 <= 340.0);
@@ -4630,8 +4649,9 @@ mod tests {
         std::fs::create_dir_all(&root).expect("test directory");
         let path = root.join("launcher-preferences-v1");
         std::fs::write(&path, "schema=1\nlibrary_sort=2\n").expect("legacy preferences");
-        assert_eq!(load_library_preferences(&path), (2, 0));
-        save_library_preferences(&path, 2, 4).expect("upgrade preferences");
+        // The removed status sort is migrated to the default name order.
+        assert_eq!(load_library_preferences(&path), (0, 0));
+        save_library_preferences(&path, 1, 4).expect("upgrade preferences");
         assert_eq!(load_library_preferences(&path), (1, 4));
         let _ = std::fs::remove_dir_all(root);
     }
