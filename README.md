@@ -4,7 +4,7 @@
   <a href="https://github.com/Likounsee/Amethys-Launcher/actions/workflows/ci.yml"><img src="https://github.com/Likounsee/Amethys-Launcher/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <img src="https://img.shields.io/badge/Rust-2024-orange?logo=rust" alt="Rust 2024">
   <img src="https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-blue" alt="Windows and Linux">
-  <img src="https://img.shields.io/badge/Version-0.2.0-blueviolet" alt="Version 0.2.0">
+  <img src="https://img.shields.io/badge/Version-0.3.0--dev-blueviolet" alt="Version 0.2.0">
 </p>
 
 A free, community-driven, cross-platform game library and launcher client.
@@ -51,6 +51,10 @@ The Core can synchronize the verified search index and search it offline through
 ### Build portable development packages
 
 The current branch provides a verified Windows package script at `scripts/package-desktop-windows.ps1` and a Linux equivalent at `scripts/package-desktop-linux.sh`. The dedicated [Windows desktop workflow](.github/workflows/desktop-windows.yml) and [Linux desktop workflow](.github/workflows/desktop-linux.yml) build, package and smoke-test their extracted archives. These are development artifacts, not published 0.3 release packages.
+
+## Current development version — 0.3.0 (not released)
+
+The `main` branch currently develops Amethys Launcher **0.3.0**. This development version is not yet published; the latest downloadable release remains **0.2.0** as described above. The version badge reflects the current development branch, not the latest published archive.
 
 ## Development roadmap — 0.3
 
