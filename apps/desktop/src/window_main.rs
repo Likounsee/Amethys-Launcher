@@ -39,7 +39,9 @@ fn resolve_size(args: &[String]) -> Result<(u32, u32), String> {
         return Ok((WIN_W, WIN_H));
     };
     let Some(value) = args.get(index + 1) else {
-        return Err("Valeur manquante après --size. Format attendu : largeur x hauteur.".to_owned());
+        return Err(
+            "Valeur manquante après --size. Format attendu : largeur x hauteur.".to_owned(),
+        );
     };
     parse_size(value).ok_or_else(|| {
         format!(
