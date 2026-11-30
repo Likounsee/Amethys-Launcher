@@ -194,9 +194,9 @@ pub enum LaunchOutcome {
 /// using their selected executable so the user's selected path is respected.
 #[cfg(any(windows, target_os = "linux", test))]
 fn steam_launch_app_id(game: &IpcGameEntry) -> Option<u32> {
-    // The IPC list includes the primary path as well as secondary paths.
-    // Zero entries is possible for legacy records; one entry is one install.
-    if !game.platform.trim().eq_ignore_ascii_case("steam") || game.install_locations.len() > 1 {
+    // `install_path` is the primary location; `install_locations` contains
+    // secondary locations only. Any secondary entry makes this multi-install.
+    if !game.platform.trim().eq_ignore_ascii_case("steam") || !game.install_locations.is_empty() {
         return None;
     }
     game.platform_id
@@ -813,15 +813,16 @@ mod tests {
         game.platform_id = Some("0".to_owned());
         assert_eq!(steam_launch_app_id(&game), None);
 
-        // Storage lists the primary path too: a single item is not a
-        // multi-install game and may safely use Steam's registered URI.
-        game.install_locations = vec![root.to_string_lossy().into_owned()];
-        assert_eq!(steam_launch_app_id(&game), Some(570));
+        // The primary path lives in install_path. A single secondary
+        // location therefore means two physical installations.
+        game.install_locations = vec![root.join("secondary").to_string_lossy().into_owned()];
+        assert_eq!(steam_launch_app_id(&game), None);
 
-        game.install_locations.push(root.join("secondary").to_string_lossy().into_owned());
+        game.install_locations.push(root.join("tertiary").to_string_lossy().into_owned());
         assert_eq!(steam_launch_app_id(&game), None);
 
         game.install_locations.clear();
+        assert_eq!(steam_launch_app_id(&game), Some(570));
         game.platform = "Epic Games".to_owned();
         assert_eq!(steam_launch_app_id(&game), None);
         std::fs::remove_dir_all(root).unwrap();
