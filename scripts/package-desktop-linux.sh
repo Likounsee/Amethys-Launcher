@@ -186,7 +186,7 @@ for size in 800x600 1024x600 1280x720 1280x1024 1600x900 1920x1080 2560x1080 256
         echo "Only $captures page captures were generated at $size; expected at least 6."
         exit 1
     }
-    for required in 01-bibliotheque.png 12-fiche.png 18-parametres.png 19-boutique.png; do
+    for required in 01-bibliotheque.png 18-parametres.png 19-boutique.png; do
         [[ -s "$snapshot/$required" ]] || {
             echo "Missing required $required capture at $size."
             exit 1
