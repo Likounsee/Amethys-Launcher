@@ -155,81 +155,16 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Assemble portable desktop package
+      - name: Assemble and verify portable Windows package
         shell: pwsh
-        run: |
-          $stage = "dist/Amethys"
-          New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item target/x86_64-pc-windows-msvc/release/amethys-agent.exe,target/x86_64-pc-windows-msvc/release/amethysctl.exe,target/x86_64-pc-windows-msvc/release/amethys-launcher.exe -Destination $stage
-          New-Item -ItemType Directory -Force "$stage/assets" | Out-Null
-          Copy-Item apps/desktop/assets/fonts "$stage/assets/" -Recurse
-          Copy-Item apps/desktop/assets/covers "$stage/assets/" -Recurse
-          Copy-Item README.md,LICENSE,doc/technical/RELEASES.md -Destination $stage
-          @'
-          Amethys Launcher — Windows x64 desktop development build
-
-          Run amethys-launcher.exe to open the graphical launcher.
-          The local Amethys agent starts automatically when required.
-          Use amethysctl.exe --help for command-line tools.
-          Keep the assets directory beside the executables.
-          This is a portable development build, not an installer or stable release.
-          '@ | Set-Content -Encoding UTF8 "$stage/LIRE-MOI.txt"
-
-          $required = @("amethys-agent.exe", "amethysctl.exe", "amethys-launcher.exe", "README.md", "LICENSE", "RELEASES.md", "LIRE-MOI.txt", "assets/fonts", "assets/covers")
-          foreach ($entry in $required) {
-            if (-not (Test-Path (Join-Path $stage $entry))) { throw "Desktop package is missing $entry." }
-          }
-          foreach ($binary in @("amethys-agent.exe", "amethysctl.exe", "amethys-launcher.exe")) {
-            if ((Get-Item (Join-Path $stage $binary)).Length -le 0) { throw "Empty executable: $binary" }
-          }
-          $version = & "$stage/amethysctl.exe" --version
-          if ($LASTEXITCODE -ne 0) { throw "Packaged CLI version check failed." }
-          Compress-Archive -Path "$stage/*" -DestinationPath "Amethys-Windows-x64-desktop.zip" -CompressionLevel Optimal
-
-          $check = "archive-check"
-          Expand-Archive "Amethys-Windows-x64-desktop.zip" $check
-          foreach ($entry in $required) {
-            if (-not (Test-Path (Join-Path $check $entry))) { throw "Archive is missing $entry." }
-          }
-
-          # Smoke-test the packaged agent and CLI from the extracted archive.
-          $cli = Join-Path (Resolve-Path $check).Path "amethysctl.exe"
-          $version = & $cli --version
-          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^Amethys Launcher ') {
-            throw "Packaged CLI version smoke test failed: $version"
-          }
-          $help = & $cli --help
-          if ($LASTEXITCODE -ne 0 -or ($help -join "`n") -notmatch "games scan") {
-            throw "Packaged CLI help smoke test failed."
-          }
-
-          $dataDir = Join-Path $env:RUNNER_TEMP ("amethys-desktop-smoke-" + [guid]::NewGuid())
-          New-Item -ItemType Directory -Force $dataDir | Out-Null
-          $env:AMETHYS_DATA_DIR = $dataDir
-          $agentPath = Join-Path (Resolve-Path $check).Path "amethys-agent.exe"
-          $agent = Start-Process -FilePath $agentPath -PassThru -NoNewWindow
-          try {
-            $ready = $false
-            for ($attempt = 0; $attempt -lt 30; $attempt++) {
-              if ($agent.HasExited) { throw "Packaged agent exited during startup (code $($agent.ExitCode))." }
-              & $cli ping *> $null
-              if ($LASTEXITCODE -eq 0) { $ready = $true; break }
-              Start-Sleep -Seconds 1
-            }
-            if (-not $ready) { throw "Packaged agent did not become ready within 30 seconds." }
-            & $cli status
-            if ($LASTEXITCODE -ne 0) { throw "Packaged agent status request failed." }
-          }
-          finally {
-            if (-not $agent.HasExited) { Stop-Process -Id $agent.Id -Force }
-            Wait-Process -Id $agent.Id -ErrorAction SilentlyContinue
-            Remove-Item -LiteralPath $dataDir -Recurse -Force -ErrorAction SilentlyContinue
-          }
+        run: pwsh -NoProfile -File scripts/package-desktop-windows.ps1 -SkipValidation
 
       - name: Upload testable Windows package
         uses: actions/upload-artifact@v4
         with:
           name: Amethys-Windows-x64-desktop
-          path: Amethys-Windows-x64-desktop.zip
+          path: |
+            dist/Amethys-Windows-x64.zip
+            dist/Amethys-Windows-x64.zip.sha256
           if-no-files-found: error
           retention-days: 14
