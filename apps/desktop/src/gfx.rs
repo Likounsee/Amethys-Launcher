@@ -61,6 +61,7 @@ pub enum Action {
     LibStatusFilter(usize),
     SetLibrarySort(usize),
     SetStartupPage(usize),
+    SelectSettingsCategory(usize),
     ToggleCloseAfterLaunch,
     ToggleConfirmBeforeRemove,
     RefreshLibrary,
