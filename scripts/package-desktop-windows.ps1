@@ -162,6 +162,32 @@ This is a portable development package, not an MSI installer or a production rel
                 throw "Portable archive is missing required binary $Binary."
             }
         }
+
+        foreach ($Binary in @("amethys-agent.exe", "amethysctl.exe", "amethys-launcher.exe")) {
+            $BinaryPath = Join-Path $VerifyDir $Binary
+            if ((Get-Item -LiteralPath $BinaryPath).Length -le 0) {
+                throw "Portable archive contains an empty binary: $Binary."
+            }
+        }
+
+        $ExpectedVersion = [regex]::Match(
+            (Get-Content -LiteralPath (Join-Path $RepoRoot "Cargo.toml") -Raw),
+            '(?s)\[workspace\.package\].*?^version\s*=\s*"([^"]+)"',
+            [System.Text.RegularExpressions.RegexOptions]::Multiline
+        ).Groups[1].Value
+        if ([string]::IsNullOrWhiteSpace($ExpectedVersion)) {
+            throw "Could not read the Core workspace version from Cargo.toml."
+        }
+        $CliVersion = (& (Join-Path $VerifyDir "amethysctl.exe") --version | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $CliVersion -ne "Amethys Launcher $ExpectedVersion") {
+            throw "Packaged CLI version mismatch: '$CliVersion' (expected Amethys Launcher $ExpectedVersion)."
+        }
+        $CliHelp = (& (Join-Path $VerifyDir "amethysctl.exe") --help | Out-String)
+        if ($LASTEXITCODE -ne 0 -or
+            -not $CliHelp.Contains("games scan") -or
+            -not $CliHelp.Contains("games locations <id>")) {
+            throw "Packaged CLI help is incomplete or failed to execute."
+        }
     }
     finally {
         if (Test-Path -LiteralPath $VerifyDir) {
