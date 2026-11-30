@@ -446,7 +446,16 @@ impl<'a> Painter<'a> {
         };
         let base = &mips.levels()[0];
         let (bw, bh) = (base.width() as i64, base.height() as i64);
-        let dest = rect(self.px(x), self.px(y), self.px(w), self.px(h));
+        // Derive the extent from the same absolute edges used by adjacent
+        // overlays. Rounding x/y and w/h independently can leave a one-pixel
+        // seam at non-integer UI scales (most visible on bright cover art).
+        let (px_x, px_y) = (self.px(x), self.px(y));
+        let dest = rect(
+            px_x,
+            px_y,
+            self.px(x + w) - px_x,
+            self.px(y + h) - px_y,
+        );
         if ((w as i64 * bh) - (h as i64 * bw)).abs() * 20 <= w as i64 * bh {
             draw_mipmapped_texture_clipped(&mut self.fb, mips, dest, dest);
         } else {
@@ -684,7 +693,11 @@ impl<'a> Painter<'a> {
         if w <= 0 || h <= 0 {
             return;
         }
-        let (x, y, w, h) = (self.px(x), self.px(y), self.px(w), self.px(h));
+        // Keep the far edge identical to px(x + w) / px(y + h). Converting
+        // position and extent independently can produce a one-pixel gap.
+        let (x, y) = (self.px(x), self.px(y));
+        let (right, bottom) = (self.px(x + w), self.px(y + h));
+        let (w, h) = (right - x, bottom - y);
         let a = angle.to_radians();
         let (dx, dy) = (a.sin(), -a.cos());
         let len = (w as f32 * dx).abs() + (h as f32 * dy).abs();
