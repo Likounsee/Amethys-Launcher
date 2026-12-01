@@ -1,6 +1,6 @@
 # Audit des paramètres — 0.3.5
 
-Date : 1 décembre 2026  
+Date : 2 décembre 2026  
 Source : `apps/desktop/src/pages.rs` et `apps/desktop/src/app.rs` sur `main`.
 
 ## État actuel
@@ -54,7 +54,7 @@ Les catégories Boutique, Comptes, Sécurité et Stockage ont été retirées de
 - Retirer les cartes « à venir » qui donnent l'impression que des réglages non disponibles sont déjà proposés.
 - Garder les réglages dépendant de comptes, d'intégrations système, de services réseau ou de données commerciales pour une version ultérieure.
 
-Aucun réglage supplémentaire n'est déclaré implémenté par cet audit. Ce document est la base de travail et doit être mis à jour avec les changements et les résultats de tests réels.
+Aucun réglage supplémentaire n'a été ajouté artificiellement : les options déjà disponibles couvrent les effets immédiatement pris en charge. Le filtre de disponibilité de la bibliothèque existe déjà dans la bibliothèque et est persisté dans `launcher-preferences-v1` ; il n'est pas dupliqué dans Paramètres. Les réglages nécessitant une intégration système, un service ou des données absentes restent reportés.
 
 ## Mise à jour après nettoyage de l'interface
 
@@ -62,4 +62,11 @@ Aucun réglage supplémentaire n'est déclaré implémenté par cet audit. Ce do
 - Les catégories vides et leurs cartes « Bientôt disponible » ont été supprimées de l'interface.
 - Le tri de bibliothèque n'est modifié en mémoire qu'après la réussite de sa sauvegarde.
 - En cas d'échec d'écriture de `launcher-settings-v1`, l'état en mémoire est restauré depuis la dernière configuration durable (ou les valeurs par défaut si aucun fichier valide n'existe).
-- La validation automatisée de ces changements reste à effectuer après le commit.
+- Validation CI du commit `f1ecb50103a0876e91c77a321f455a2b5c10c92d` réussie : 66 tests desktop, intégration desktop, packaging Linux avec smoke test, qualité Windows et Ubuntu.
+- Workflow Pages `46764413357` : build et déploiement réussis.
+- Run CI : [46764414512](https://github.com/Likounsee/Amethys-Launcher/actions/runs/46764414512).
+
+
+## Conclusion du lot (2 décembre 2026)
+
+Les quatre catégories visibles correspondent uniquement à des réglages actifs. La palette de couleurs est un sous-contrôle de l'accentuation ; les filtres de bibliothèque restent dans la bibliothèque et leurs préférences sont persistées. Aucun autre réglage n'a été ajouté, car les candidats identifiés dépendent d'API ou de comportements qui ne sont pas encore implémentés. Les changements de persistance et de navigation sont couverts par la CI Windows/Linux. Une validation interactive de la 0.3.5 sur machines physiques reste à effectuer avant une éventuelle publication.
