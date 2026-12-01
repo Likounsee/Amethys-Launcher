@@ -280,12 +280,11 @@ fn expand_search_query_tokens(tokens: Vec<String>) -> Vec<String> {
         && tokens[0] == "gta"
         && matches!(tokens[1].as_str(), "v" | "5")
     {
-        let installment = if tokens[1] == "5" { "v" } else { "v" };
         let mut expanded = vec![
             "grand".to_owned(),
             "theft".to_owned(),
             "auto".to_owned(),
-            installment.to_owned(),
+            "v".to_owned(),
         ];
         expanded.extend(tokens.into_iter().skip(2));
         expanded
