@@ -22,8 +22,8 @@ Ces dossiers ne doivent pas être déplacés uniquement pour changer leur appare
 
 | Élément | Constat | Décision |
 |---|---|---|
-| `index.html` à la racine | Même blob Git que `website/index.html` ; le workflow Pages copie uniquement `website/.` | Supprimer la copie racine non utilisée |
-| `amethys-site.zip` à la racine | Archive ajoutée manuellement, non référencée par les workflows ni par la documentation ; les sources du site sont présentes dans `website/` | Supprimer l'archive du dépôt source |
+| `index.html` à la racine | Même blob Git que `website/index.html` ; le workflow Pages copie uniquement `website/.` | Supprimé sur `main` (`cc5f071`) |
+| `amethys-site.zip` à la racine | Archive ajoutée manuellement, non référencée par les workflows ni par la documentation ; les sources du site sont présentes dans `website/` | Supprimée sur `main` (`cc36287`) |
 | `website/index.html` | Source effectivement utilisée par `.github/workflows/deploy-pages.yml` | Conserver |
 | `.nojekyll` | Le workflow Pages publie un artefact assemblé depuis `website/` et ne copie pas le fichier racine | Vérifier si nécessaire au déploiement ; ne pas supprimer sans preuve |
 
@@ -40,6 +40,11 @@ Ces dossiers ne doivent pas être déplacés uniquement pour changer leur appare
 - Les archives de release doivent rester dans GitHub Releases et les artefacts temporaires dans GitHub Actions.
 - Les versions de README et de la documentation de release doivent être synchronisées avec les tags réellement publiés.
 - Les documents explicitement historiques doivent rester identifiés comme tels.
+
+## Nettoyage déjà appliqué
+
+- Suppression de la copie racine `index.html`, identique à `website/index.html` et ignorée par le workflow Pages.
+- Suppression de `amethys-site.zip`, archive non référencée ; le site est conservé sous forme de source dans `website/` et assemblé par GitHub Actions.
 
 ## Limites de cet audit
 
