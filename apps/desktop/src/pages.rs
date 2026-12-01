@@ -3617,6 +3617,21 @@ fn settings_empty_state(p: &mut Painter, x: i32, y: i32, w: i32, category: &str)
     // These are intentionally visual previews: no controls or hit targets are
     // created, so a planned preference can never appear to be active.
     let previews: [(&str, &str); 3] = match category {
+        "général" => [
+            ("Langue de l'interface", "Choisir la langue d'affichage du launcher."),
+            ("Démarrage avec Windows", "Lancer Amethys automatiquement à l'ouverture de session."),
+            ("Comportement à la fermeture", "Réduire dans la zone de notification ou quitter."),
+        ],
+        "jeux et bibliothèque" => [
+            ("Détection automatique", "Planifier la recherche de nouveaux jeux installés."),
+            ("Dossiers de jeux", "Gérer les emplacements analysés par Amethys."),
+            ("Options de lancement", "Définir des arguments et préférences par jeu."),
+        ],
+        "notifications et mises à jour" => [
+            ("Alertes de bibliothèque", "Être averti lorsqu'un jeu est détecté."),
+            ("Mises à jour automatiques", "Définir quand Amethys recherche ses mises à jour."),
+            ("Canal de mise à jour", "Stable, bêta ou versions de développement."),
+        ],
         "apparence" => [
             ("Thème de l'interface", "Clair, sombre ou synchronisé avec le système."),
             ("Couleur d'accentuation", "Personnaliser les couleurs principales d'Amethys."),
@@ -3765,6 +3780,7 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
                 view.close_after_launch,
                 Action::ToggleCloseAfterLaunch,
             ) + GAP;
+            cy += settings_empty_state(p, content_x, cy, content_w, "général") + GAP;
         } else if selected == 2 {
             let sort_h = 112;
             panel(p, content_x, cy, content_w, sort_h, 16);
@@ -3796,6 +3812,7 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
                 view.confirm_before_remove,
                 Action::ToggleConfirmBeforeRemove,
             ) + GAP;
+            cy += settings_empty_state(p, content_x, cy, content_w, "jeux et bibliothèque") + GAP;
         } else if selected == 5 {
             cy += settings_toggle(
                 p,
@@ -3807,6 +3824,7 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
                 view.notifications_enabled,
                 Action::ToggleNotifications,
             ) + GAP;
+            cy += settings_empty_state(p, content_x, cy, content_w, "notifications et mises à jour") + GAP;
         } else {
             cy += settings_empty_state(p, content_x, cy, content_w, category_long) + GAP;
         }
@@ -3925,6 +3943,7 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
             view.close_after_launch,
             Action::ToggleCloseAfterLaunch,
         ) + GAP;
+        y += settings_empty_state(p, mx, y, mw, "général") + GAP;
     } else if selected == 2 {
         let sort_h = 164;
         panel(p, mx, y, mw, sort_h, 16);
@@ -3964,6 +3983,7 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
             view.confirm_before_remove,
             Action::ToggleConfirmBeforeRemove,
         ) + GAP;
+        y += settings_empty_state(p, mx, y, mw, "jeux et bibliothèque") + GAP;
     } else if selected == 5 {
         y += settings_toggle(
             p,
@@ -3975,6 +3995,7 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
             view.notifications_enabled,
             Action::ToggleNotifications,
         ) + GAP;
+        y += settings_empty_state(p, mx, y, mw, "notifications et mises à jour") + GAP;
     } else {
         y += settings_empty_state(p, mx, y, mw, category_long) + GAP;
     }
