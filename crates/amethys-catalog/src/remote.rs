@@ -316,6 +316,20 @@ fn is_owned_title_variant(catalogue_title: &str, owned_title: &str) -> bool {
         return true;
     }
 
+    // GTA V is commonly reported by launchers as either "GTA V"/"GTA 5"
+    // or the full "Grand Theft Auto V" title. Keep this explicit and exact:
+    // broad aliases such as "GTA" must never mark every franchise entry owned.
+    let gta_identity = |title: &str| match title {
+        "gtav" | "gta5" | "grandtheftautov" | "grandtheftauto5" => Some("gta5"),
+        _ => None,
+    };
+    if let (Some(catalogue), Some(owned)) = (
+        gta_identity(&catalogue_normalized),
+        gta_identity(&owned_normalized),
+    ) {
+        return catalogue == owned;
+    }
+
     let tokens = |value: &str| {
         value
             .split(|character: char| !character.is_alphanumeric())
@@ -3424,6 +3438,16 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![11],
         );
+    }
+
+    #[test]
+    fn recommendation_matches_gta_v_abbreviations_without_matching_the_whole_franchise() {
+        assert!(is_owned_title_variant("Grand Theft Auto V", "GTA V"));
+        assert!(is_owned_title_variant("Grand Theft Auto V", "GTA 5"));
+        assert!(is_owned_title_variant("GTA V", "Grand Theft Auto 5"));
+        assert!(!is_owned_title_variant("GTA Online", "GTA V"));
+        assert!(!is_owned_title_variant("GTA IV", "GTA V"));
+        assert!(!is_owned_title_variant("Grand Theft Auto V", "GTA"));
     }
 
     #[test]
