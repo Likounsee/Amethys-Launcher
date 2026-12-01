@@ -1357,6 +1357,7 @@ impl App {
 
     /// Runs a master-catalogue request away from the window thread.
     fn start_store_task(&mut self, synchronize: bool) {
+        crate::core_client::store_debug_log(&format!("start_store_task: query={:?}, promotions={}, genre_filter={}, sort_by_name={}, synchronize={}, loading={}", self.store_query, self.store_promotions, self.store_genre_filter, self.store_sort_by_name, synchronize, self.store_loading));
         if self.store_loading {
             self.store_refresh_pending = true;
             self.store_sync_pending |= synchronize;
