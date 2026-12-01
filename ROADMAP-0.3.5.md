@@ -91,12 +91,12 @@ Ces éléments ne doivent pas apparaître comme des contrôles actifs tant qu'il
 
 | Lot | Travail | Résultat |
 |---:|---|---|
-| 1 | Audit complet des réglages et de leurs consommateurs | Matrice réglage → état → effet → persistance → tests |
-| 2 | Paramètres immédiatement réalisables | Contrôles fonctionnels, persistants et rétrocompatibles | **Implémenté**
-| 3 | Suppression des placeholders | Interface claire, sans réglages factices | **Implémenté**
-| 4 | Nettoyage des sources | Suppression des doublons/artefacts confirmés et hygiène Git |
-| 5 | Documentation | Roadmap, README, documentation technique et version |
-| 6 | Validation | Tests, Clippy, formatage, CI Windows/Linux et Pages |
+| 1 | Audit des réglages et de leurs consommateurs | Réglages actifs, effets, persistance et limites documentés | **Terminé**
+| 2 | Paramètres immédiatement réalisables | Contrôles existants vérifiés ; persistance et restauration après échec renforcées | **Terminé**
+| 3 | Suppression des placeholders | Quatre catégories actives, aucune carte de réglage fictive | **Terminé**
+| 4 | Nettoyage des sources | Doublons, archives inutiles et roadmaps périmées retirés ; historique utile conservé | **Terminé**
+| 5 | Documentation | README, index, audit des paramètres, archive 0.3.0 et roadmap 0.3.5 synchronisés | **Terminé**
+| 6 | Validation | 66 tests desktop, qualité Windows/Linux, packaging Linux, intégration desktop et Pages validés sur le commit `f1ecb50` | **CI réussie**
 
 ## 8. Règles de réalisation
 
@@ -105,3 +105,12 @@ Ces éléments ne doivent pas apparaître comme des contrôles actifs tant qu'il
 - Regrouper les changements cohérents, éviter les micro-commits.
 - Ne jamais annoncer une validation qui n'a pas été exécutée.
 - Mettre à jour cette roadmap à partir des résultats réels.
+
+
+## 9. État de validation du lot settings/nettoyage (2 décembre 2026)
+
+- Commit de code validé : `f1ecb50103a0876e91c77a321f455a2b5c10c92d`.
+- CI GitHub Actions : [run 46764414512](https://github.com/Likounsee/Amethys-Launcher/actions/runs/46764414512), tous les cinq jobs terminés avec succès : tests desktop (66), intégration desktop, packaging Linux et smoke test, qualité Windows, qualité Ubuntu.
+- GitHub Pages : [run 46764413357](https://github.com/Likounsee/Amethys-Launcher/actions/runs/46764413357), build et déploiement réussis.
+- Les paramètres actifs sont conservés sans ajouter de contrôles redondants : le tri et le filtre de disponibilité sont déjà des préférences de bibliothèque persistées, pas des réglages globaux à dupliquer.
+- Cette validation CI ne remplace pas une nouvelle vérification interactive sur machines physiques de la version 0.3.5. La release 0.3.5 n'est donc pas déclarée publiée ni prête à être taguée par cette seule validation.
