@@ -89,12 +89,15 @@ enum CoreMutationTask {
 
 enum StoreTaskResult {
     Search(Result<Vec<IpcCatalogSearchEntry>, String>),
+    /// Personalized results were empty, so the complete catalogue is shown instead.
+    RecommendationsFallback(Result<Vec<IpcCatalogSearchEntry>, String>),
     Detail(Result<Box<IpcCatalogGameDetail>, String>),
     Synchronized(Result<(String, u64), String>),
     /// A refresh failed, but the Core may still have a previously verified offline index.
     SynchronizedFallback {
         sync_error: String,
         result: Result<Vec<IpcCatalogSearchEntry>, String>,
+        discovery_fallback: bool,
     },
 }
 
@@ -1031,6 +1034,8 @@ pub struct App {
     /// 0 means all genres; the remaining values index STORE_GENRE_FILTERS.
     store_genre_filter: usize,
     store_sort_by_name: bool,
+    /// True when an empty personalized feed has fallen back to general discovery.
+    store_recommendations_fallback: bool,
     store_results: Vec<IpcCatalogSearchEntry>,
     /// Number of catalogue entries requested for the current Store view.
     store_result_limit: usize,
@@ -1250,6 +1255,7 @@ impl App {
             store_promotions: false,
             store_genre_filter: 0,
             store_sort_by_name: false,
+            store_recommendations_fallback: false,
             store_results: Vec::new(),
             store_result_limit: PAGE_SIZE,
             store_detail: None,
@@ -1358,6 +1364,7 @@ impl App {
         }
         let synchronize = take_pending_store_sync(synchronize, &mut self.store_sync_pending);
         self.store_refresh_pending = false;
+        self.store_recommendations_fallback = false;
         let (sender, receiver) = std::sync::mpsc::channel();
         let query = self.store_query.trim().to_owned();
         let (genres, owned_ids, owned_names) = self.recommendation_profile();
@@ -1382,15 +1389,22 @@ impl App {
                         // synchronized catalogue disappear from the Store.
                         // Search/recommendation commands read only the verified
                         // local index and therefore remain usable offline.
+                        let mut discovery_fallback = false;
                         let result = if promotions {
                             crate::core_client::search_master_catalog_promotions(result_limit)
                         } else if personalized {
-                            crate::core_client::recommend_master_catalog(
+                            let recommendations = crate::core_client::recommend_master_catalog(
                                 genres,
                                 owned_ids,
                                 owned_names,
                                 result_limit,
-                            )
+                            );
+                            if matches!(&recommendations, Ok(games) if games.is_empty()) {
+                                discovery_fallback = true;
+                                crate::core_client::search_master_catalog("", result_limit)
+                            } else {
+                                recommendations
+                            }
                         } else if genre.is_some() || sort_by_name {
                             crate::core_client::search_master_catalog_filtered(
                                 &query,
@@ -1401,21 +1415,32 @@ impl App {
                         } else {
                             crate::core_client::search_master_catalog(&query, result_limit)
                         };
-                        let _ = sender
-                            .send(StoreTaskResult::SynchronizedFallback { sync_error, result });
+                        let _ = sender.send(StoreTaskResult::SynchronizedFallback {
+                            sync_error,
+                            result,
+                            discovery_fallback,
+                        });
                     }
                 }
             } else if promotions {
                 let result = crate::core_client::search_master_catalog_promotions(result_limit);
                 let _ = sender.send(StoreTaskResult::Search(result));
             } else if personalized {
-                let result = crate::core_client::recommend_master_catalog(
+                let recommendations = crate::core_client::recommend_master_catalog(
                     genres,
                     owned_ids,
                     owned_names,
                     result_limit,
                 );
-                let _ = sender.send(StoreTaskResult::Search(result));
+                if matches!(&recommendations, Ok(games) if games.is_empty()) {
+                    // A missing taste match must never make the storefront look
+                    // empty: fall back to the full catalogue, clearly labelled
+                    // as discovery rather than as a personalized recommendation.
+                    let discovery = crate::core_client::search_master_catalog("", result_limit);
+                    let _ = sender.send(StoreTaskResult::RecommendationsFallback(discovery));
+                } else {
+                    let _ = sender.send(StoreTaskResult::Search(recommendations));
+                }
             } else if genre.is_some() || sort_by_name {
                 let result = crate::core_client::search_master_catalog_filtered(
                     &query,
@@ -1472,7 +1497,9 @@ impl App {
         if self.store_refresh_pending
             && matches!(
                 &result,
-                StoreTaskResult::Search(_) | StoreTaskResult::SynchronizedFallback { .. }
+                StoreTaskResult::Search(_)
+                    | StoreTaskResult::RecommendationsFallback(_)
+                    | StoreTaskResult::SynchronizedFallback { .. }
             )
             && self.page == Page::Store
         {
@@ -1491,6 +1518,27 @@ impl App {
                     }
                 }
                 self.store_error = None;
+            }
+            StoreTaskResult::RecommendationsFallback(Ok(games)) => {
+                self.store_recommendations_fallback = true;
+                self.store_results = games;
+                for game in &self.store_results {
+                    if let Some(path) = game.cover_cache_path.as_deref() {
+                        let game_id = game.amethys_id.to_string();
+                        let _ = self
+                            .covers
+                            .load_library_cover(&game_id, std::path::Path::new(path));
+                    }
+                }
+                self.store_error = None;
+            }
+            StoreTaskResult::RecommendationsFallback(Err(error)) => {
+                self.store_results.clear();
+                if self.page == Page::Store {
+                    self.store_error = Some(error);
+                } else {
+                    self.store_error = None;
+                }
             }
             StoreTaskResult::Search(Err(error)) => {
                 // Never leave results from an older query on screen as if they
@@ -1550,8 +1598,13 @@ impl App {
                     self.store_error = None;
                 }
             }
-            StoreTaskResult::SynchronizedFallback { sync_error, result } => match result {
+            StoreTaskResult::SynchronizedFallback {
+                sync_error,
+                result,
+                discovery_fallback,
+            } => match result {
                 Ok(games) => {
+                    self.store_recommendations_fallback = discovery_fallback;
                     self.store_results = games;
                     for game in &self.store_results {
                         if let Some(path) = game.cover_cache_path.as_deref() {
@@ -2083,6 +2136,7 @@ impl App {
                     recommended: self.store_query.trim().is_empty()
                         && self.store_genre_filter == 0
                         && !self.store_sort_by_name
+                        && !self.store_recommendations_fallback
                         && self.has_recommendation_profile(),
                     promotions: self.store_promotions,
                     loading: self.store_loading,
