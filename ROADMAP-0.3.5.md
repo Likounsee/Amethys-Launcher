@@ -114,3 +114,7 @@ Ces éléments ne doivent pas apparaître comme des contrôles actifs tant qu'il
 - GitHub Pages : [run 46764413357](https://github.com/Likounsee/Amethys-Launcher/actions/runs/46764413357), build et déploiement réussis.
 - Les paramètres actifs sont conservés sans ajouter de contrôles redondants : le tri et le filtre de disponibilité sont déjà des préférences de bibliothèque persistées, pas des réglages globaux à dupliquer.
 - Cette validation CI ne remplace pas une nouvelle vérification interactive sur machines physiques de la version 0.3.5. La release 0.3.5 n'est donc pas déclarée publiée ni prête à être taguée par cette seule validation.
+
+## 10. Validation manuelle avant release
+
+La checklist détaillée à exécuter sur Windows et Linux est disponible dans [doc/releases/0.3.5-validation-checklist.md](doc/releases/0.3.5-validation-checklist.md). Les résultats, le commit testé et les anomalies doivent y être consignés avant toute création du tag `v0.3.5`.
