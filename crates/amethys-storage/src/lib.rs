@@ -863,6 +863,61 @@ impl Database {
             .map_err(|error| storage_error(format!("Could not save master catalogue identity: {error}")))
     }
 
+    /// Replaces metadata supplied by the authoritative public catalogue.
+    /// This is deliberately separate from per-installation metadata.
+    pub fn set_catalogue_game_metadata(
+        &self,
+        catalogue_game_id: &str,
+        metadata: &GameMetadata,
+    ) -> Result<bool, AmethysError> {
+        let catalogue_game_id = validate_game_id(catalogue_game_id)?;
+        if metadata.genres.len() > 64 {
+            return Err(storage_error("A catalogue game cannot have more than 64 genres."));
+        }
+        let genres = metadata.genres.iter().map(|value| value.trim()).collect::<Vec<_>>();
+        if genres.iter().any(|value| value.is_empty() || value.len() > 128 || value.contains('\\0')) {
+            return Err(storage_error("Catalogue genre names must be non-empty, NUL-free and at most 128 bytes."));
+        }
+        let genres_json = serde_json::to_string(&genres)
+            .map_err(|error| storage_error(format!("Could not encode catalogue genres: {error}")))?;
+        for (value, max_bytes, label) in [
+            (&metadata.developer, 512, "developer"),
+            (&metadata.publisher, 512, "publisher"),
+            (&metadata.release_date, 32, "release date"),
+            (&metadata.description, 32 * 1024, "description"),
+            (&metadata.icon_ref, 2048, "icon reference"),
+            (&metadata.logo_ref, 2048, "logo reference"),
+            (&metadata.cover_ref, 2048, "cover reference"),
+            (&metadata.banner_ref, 2048, "banner reference"),
+        ] {
+            if value.as_ref().is_some_and(|value| value.contains('\\0') || value.len() > max_bytes) {
+                return Err(storage_error(format!("Catalogue {label} is invalid or exceeds {max_bytes} bytes.")));
+            }
+        }
+        let changed = self.connection.execute(
+            "INSERT INTO catalogue_game_metadata (
+                catalogue_game_id, genres_json, developer, publisher, release_date,
+                description, icon_ref, logo_ref, cover_ref, banner_ref
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(catalogue_game_id) DO UPDATE SET
+                genres_json = excluded.genres_json,
+                developer = COALESCE(excluded.developer, catalogue_game_metadata.developer),
+                publisher = COALESCE(excluded.publisher, catalogue_game_metadata.publisher),
+                release_date = COALESCE(excluded.release_date, catalogue_game_metadata.release_date),
+                description = COALESCE(excluded.description, catalogue_game_metadata.description),
+                icon_ref = COALESCE(excluded.icon_ref, catalogue_game_metadata.icon_ref),
+                logo_ref = COALESCE(excluded.logo_ref, catalogue_game_metadata.logo_ref),
+                cover_ref = COALESCE(excluded.cover_ref, catalogue_game_metadata.cover_ref),
+                banner_ref = COALESCE(excluded.banner_ref, catalogue_game_metadata.banner_ref)",
+            params![
+                catalogue_game_id, genres_json, metadata.developer, metadata.publisher,
+                metadata.release_date, metadata.description, metadata.icon_ref,
+                metadata.logo_ref, metadata.cover_ref, metadata.banner_ref
+            ],
+        ).map_err(|error| storage_error(format!("Could not save catalogue game metadata: {error}")))?;
+        Ok(changed != 0)
+    }
+
     /// Reads metadata directly from the canonical Amethys Game ID.
     /// This remains available even when the user has no local installation.
     pub fn get_catalogue_game_metadata(
