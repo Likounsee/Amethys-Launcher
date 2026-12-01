@@ -803,15 +803,33 @@ pub fn search_master_catalog(
     query: &str,
     limit: usize,
 ) -> Result<Vec<IpcCatalogSearchEntry>, String> {
-    match send_core_command(
+    eprintln!(
+        "[Amethys Store] Envoi recherche catalogue : query={query:?}, limit={}",
+        limit.clamp(1, 500)
+    );
+    let response = send_core_command(
         IpcCommand::SearchMasterCatalog {
             query: query.to_owned(),
             limit: limit.clamp(1, 500),
         },
         std::time::Duration::from_secs(30),
-    )? {
-        IpcResponsePayload::CatalogSearchResults { games } => Ok(games),
-        other => Err(format!("Réponse IPC inattendue : {other:?}")),
+    );
+    match response {
+        Ok(IpcResponsePayload::CatalogSearchResults { games }) => {
+            eprintln!(
+                "[Amethys Store] Réponse catalogue : query={query:?}, résultats={}",
+                games.len()
+            );
+            Ok(games)
+        }
+        Ok(other) => {
+            eprintln!("[Amethys Store] Réponse IPC inattendue : {other:?}");
+            Err(format!("Réponse IPC inattendue : {other:?}"))
+        }
+        Err(error) => {
+            eprintln!("[Amethys Store] Échec recherche query={query:?} : {error}");
+            Err(error)
+        }
     }
 }
 
