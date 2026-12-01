@@ -138,7 +138,11 @@ La version est considérée prête lorsque :
 - les parcours principaux sont vérifiés sur Windows et Linux et les limites des sources sont documentées ;
 - les tests ciblés passent et aucune régression connue n'est masquée.
 
-## 7. Règles de développement
+## 7. Suivi de validation et décision de release
+
+Le registre de preuves, les commandes de validation, les essais Windows/Linux et les critères de publication sont centralisés dans [doc/technical/0.3-RELEASE-READINESS.md](doc/technical/0.3-RELEASE-READINESS.md). Une réussite CI ne remplace pas un essai sur une machine réelle. La 0.3 ne doit pas être taguée tant que les critères obligatoires de ce registre ne sont pas validés ou explicitement requalifiés.
+
+## 8. Règles de développement
 
 - Développer directement sur `main`, sans Pull Request.
 - Lire les fichiers concernés et leurs appels avant de modifier le code.
