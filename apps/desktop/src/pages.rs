@@ -146,11 +146,12 @@ fn backdrop(p: &mut Painter, lay: &Layout) {
         w,
         640,
     );
+    let accent_secondary_glow = p.accent_tint(18);
     p.glow(
         x + w - 120,
         60,
         420,
-        p.accent_tint(18),
+        accent_secondary_glow,
         x,
         0,
         w,
@@ -3937,11 +3938,11 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
     let heights: Vec<i32> = rows
         .iter()
         .map(|row| match (stacked, &row.control) {
+            (false, SettingControl::HexColor(..)) => 76,
+            (true, SettingControl::HexColor(..)) => 124,
             (false, _) => 76,
             (true, SettingControl::Switch(..)) => 124,
             (true, SettingControl::Choice(..)) => 140,
-            (false, SettingControl::HexColor(..)) => 76,
-            (true, SettingControl::HexColor(..)) => 124,
         })
         .collect();
     let total: i32 = heights.iter().sum();
@@ -4008,10 +4009,12 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     if focused { VIO } else { alpha(Color::WHITE, 28) },
                 );
                 let swatch = p.accent_color();
+                let displayed = format!("#{}", value);
+                let text_width = p.width(&displayed, 12.5, W::Semi).round() as i32;
                 p.rrect(cx + 8, cy + 8, 24, 24, 6, swatch);
-                p.text(cx + 40, cy, 40, &format!("#{}", value), 12.5, W::Semi, TXT);
+                p.text(cx + 40, cy, 40, &displayed, 12.5, W::Semi, TXT);
                 if focused {
-                    p.rrect(cx + 40 + p.width(&format!("#{}", value), 12.5, W::Semi) as i32 + 2, cy + 12, 2, 16, 1, VIO_HI);
+                    p.rrect(cx + 42 + text_width, cy + 12, 2, 16, 1, VIO_HI);
                 }
                 p.hit_with(cx, cy, control_w, 40, 10, Action::FocusAccentHex, false, Hover::Soft);
             }
