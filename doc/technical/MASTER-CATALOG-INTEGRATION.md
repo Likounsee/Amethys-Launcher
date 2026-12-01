@@ -15,6 +15,8 @@ Le client `RemoteCatalogClient` :
 
 Le client ne télécharge jamais la base SQLite temporaire du pipeline. Le cache catalogue est distinct des tables de bibliothèque locale et ne crée aucune preuve de possession ou de licence. Les détails n'exigent pas d'identifiant IGDB : celui-ci est une provenance optionnelle, jamais une clé canonique. Les fiches exposent aussi `source_ids`, une liste générique de couples espace de noms / identifiant externe (IGDB, boutiques ou futurs fournisseurs autorisés). Le manifeste compte ces identités séparément des identités de boutique. Les jeux sans offre de boutique restent valides dans le catalogue maître.
 
+Les fiches détaillées peuvent fournir le titre, le résumé, les genres, le développeur, l'éditeur, la date de sortie, les références de médias et les identités externes. Développeur et éditeur sont facultatifs : leur absence dans la source reste une absence, jamais une valeur inventée.
+
 ## IPC et CLI
 
 Le Core expose :
@@ -43,8 +45,19 @@ L'URL par défaut est :
 
 Pour tester un autre hébergement statique compatible, définir `AMETHYS_CATALOG_URL` dans l'environnement du processus Core. L'URL doit être HTTPS et le serveur doit publier le même contrat de manifeste et de fichiers. Aucun identifiant GitHub ou secret IGDB n'est nécessaire côté client.
 
+## Enrichissement de la bibliothèque locale
+
+La synchronisation des métadonnées locales s'exécute en arrière-plan au démarrage, puis périodiquement et après les imports/détections concernés.
+
+- Si un identifiant externe de plateforme est présent, le Core ne lie le jeu qu'après vérification exacte de cet identifiant dans la fiche détaillée. Il enregistre alors l'identité catalogue et les métadonnées disponibles (genres, développeur, éditeur, date de sortie et résumé).
+- Sans identifiant externe, le Core peut enrichir les genres uniquement si le titre normalisé correspond exactement à une seule entrée du catalogue et si la fiche confirme encore ce titre. Cette voie ne crée ni lien canonique ni identité de boutique.
+- Les genres déjà renseignés localement sont préservés ; une correspondance ambiguë, approximative ou indisponible est ignorée.
+- Les jaquettes ne sont pas utilisées comme signal de recommandation et ne font pas partie de cette attribution de genres.
+
+Les genres des jeux locaux sont transmis au profil « Pour vous ». Le moteur fusionne les signaux locaux et catalogue sans compter deux fois un même jeu, puis exclut les jeux déjà possédés des résultats.
+
 ## Limites actuelles
 
-- La recherche et les fiches détaillées sont exposées via Core IPC et CLI, et consommées par l'écran Store du prototype desktop. La validation du parcours graphique complet sur Windows et Linux reste à effectuer.
-- Les métadonnées du catalogue distant ne sont pas fusionnées avec les installations locales.
+- Les parcours automatisés de validation et de packaging Windows/Linux sont exécutés par GitHub Actions ; une validation manuelle sur des machines physiques et avec plusieurs bibliothèques de launchers reste nécessaire avant publication.
+- La correspondance par titre enrichit uniquement les genres : elle ne prouve ni l'identité d'une boutique ni la possession d'une licence.
 - Une entrée du catalogue n'implique ni achat, ni propriété, ni installation, ni autorisation de téléchargement. L'absence d'offre connue ne supprime pas la fiche du catalogue.
