@@ -1156,6 +1156,13 @@ fn take_pending_store_sync(requested: bool, pending: &mut bool) -> bool {
     synchronize
 }
 
+/// Resolves the Store genre selector: zero means "all genres".
+fn store_genre_filter_value(filter: usize) -> Option<&'static str> {
+    filter
+        .checked_sub(1)
+        .and_then(|index| pages::STORE_GENRE_FILTERS.get(index).copied())
+}
+
 impl App {
     pub fn new(
         fonts: &'static Fonts,
@@ -1369,9 +1376,7 @@ impl App {
         let (sender, receiver) = std::sync::mpsc::channel();
         let query = self.store_query.trim().to_owned();
         let (genres, owned_ids, owned_names) = self.recommendation_profile();
-        let genre = pages::STORE_GENRE_FILTERS
-            .get(self.store_genre_filter.saturating_sub(1))
-            .map(|value| (*value).to_owned());
+        let genre = store_genre_filter_value(self.store_genre_filter).map(str::to_owned);
         let sort_by_name = self.store_sort_by_name;
         let has_explicit_filters = genre.is_some() || sort_by_name;
         let personalized = query.is_empty()
@@ -4329,6 +4334,14 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn store_genre_filter_zero_means_all_genres() {
+        assert_eq!(store_genre_filter_value(0), None);
+        assert_eq!(store_genre_filter_value(1), Some("Action"));
+        assert_eq!(store_genre_filter_value(3), Some("Indie"));
+        assert_eq!(store_genre_filter_value(pages::STORE_GENRE_FILTERS.len() + 1), None);
+    }
 
     #[test]
     fn text_input_rejects_control_characters_and_respects_unicode_character_limits() {
