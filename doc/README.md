@@ -16,9 +16,6 @@ This directory contains the project's documentation. Start with the root [README
 
 - [Current desktop application and GhostEngine 2D V1 integration](technical/DESKTOP-APPLICATION.md) — real page rendering, host integration, pinned engine revision and validation.
 
-## Completed milestone — 0.3.0
-
-- [0.3.0 scope archive](releases/0.3.0-scope-archive.md) — historical scope and acceptance criteria, retained for traceability.
 ## Active roadmap — 0.3.5
 
 - [0.3.5 development roadmap](../ROADMAP-0.3.5.md) — functional settings and repository cleanup before 0.4.
