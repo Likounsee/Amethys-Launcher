@@ -88,7 +88,7 @@ The official release workflow [46761395645](https://github.com/Likounsee/Amethys
 - Linux x86_64: [amethys-v0.3.0-x86_64-unknown-linux-gnu.tar.gz](https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.0/amethys-v0.3.0-x86_64-unknown-linux-gnu.tar.gz)
 - Checksums: [SHA256SUMS](https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.0/SHA256SUMS)
 
-The 0.3.0 milestone delivered a desktop application connected to the public Amethys master catalogue through Core/IPC, including catalogue synchronization, offline search, detailed product pages, recommendations derived from the local library and a Promotions view that filters out stale or unverified offers. Library work continues to improve discovery/import deduplication, selected installation handling and launch readiness.
+The 0.3.0 milestone delivered a desktop application connected to the public Amethys master catalogue through Core/IPC, including catalogue synchronization, offline search, detailed product pages, recommendations derived from the local library and a Promotions view that filters out stale or unverified offers. The release also includes the completed library discovery/import and launch-readiness improvements validated for this milestone.
 
 The 0.3 scope deliberately excludes Amethys accounts, partner APIs, payments, direct sales, Amethys-managed game downloads/installation/updates/repairs, cloud saves and macOS. Promotions may legitimately be empty until fresh, officially sourced offer records are published. Recommendation responses already include the genres that contributed to each result's score; the desktop presents these as explicit `Correspondances`.
 
