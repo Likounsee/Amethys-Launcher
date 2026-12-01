@@ -4654,11 +4654,15 @@ mod tests {
     }
 
     #[test]
-    fn settings_exposes_eight_compact_categories() {
-        assert_eq!(SETTINGS_CATEGORIES.len(), 8);
+    fn settings_exposes_only_active_compact_categories() {
+        assert_eq!(SETTINGS_CATEGORIES.len(), 4);
+        assert_eq!(SETTINGS_CATEGORIES[0].title, "Général");
+        assert_eq!(SETTINGS_CATEGORIES[1].title, "Apparence");
+        assert_eq!(SETTINGS_CATEGORIES[2].title, "Jeux & bibliothèque");
+        assert_eq!(SETTINGS_CATEGORIES[3].title, "Notifications");
         assert_eq!(settings_category_index(0), 0);
-        assert_eq!(settings_category_index(7), 7);
-        assert_eq!(settings_category_index(99), 7);
+        assert_eq!(settings_category_index(3), 3);
+        assert_eq!(settings_category_index(99), 3);
     }
 
     #[test]
