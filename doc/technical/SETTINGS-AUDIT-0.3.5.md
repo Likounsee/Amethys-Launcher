@@ -7,7 +7,7 @@ Source : `apps/desktop/src/pages.rs` et `apps/desktop/src/app.rs` sur `main`.
 
 La page Paramètres contient huit catégories : Général, Apparence, Jeux & bibliothèque, Boutique, Comptes, Notifications, Sécurité & réseau, Stockage & aide.
 
-Sept réglages sont actuellement présentés comme fonctionnels :
+Huit réglages/comportements sont actuellement présentés comme fonctionnels :
 
 | Catégorie | Réglage | État observé |
 |---|---|---|
@@ -20,7 +20,7 @@ Sept réglages sont actuellement présentés comme fonctionnels :
 | Jeux & bibliothèque | Confirmation avant retrait | Fonctionnelle, persistée |
 | Notifications | Notifications non critiques du launcher | Fonctionnelles, persistées ; les erreurs restent visibles |
 
-La palette est un sous-contrôle du sélecteur d'accentuation : le tableau décrit huit comportements/réglages persistés ou exposés, regroupés dans sept lignes de paramètres.
+La palette est un sous-contrôle du sélecteur d'accentuation et ne constitue pas un réglage indépendant. Le tri de bibliothèque est stocké séparément des sept champs de `DesktopSettings`.
 
 Les préférences desktop utilisent des fichiers dédiés (`launcher-settings-v1` et `launcher-preferences-v1`). Le format de `launcher-settings-v1` est versionné (schéma 5 au moment de l'audit), borné et écrit de façon atomique. Toute extension doit préserver les anciennes configurations.
 
