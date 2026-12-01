@@ -899,17 +899,21 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         // A locally installed game may not have been linked to an Amethys ID yet.
         // Conservative title-variant matching lets the catalogue supply its
         // genres without excluding unrelated games from the same franchise.
+        // Local metadata can describe the same installation, so merge the two
+        // sources by maximum per-genre count instead of counting it twice.
+        let mut catalogue_genre_weights = std::collections::HashMap::<String, usize>::new();
         for entry in entries.iter().filter(|entry| is_owned(entry)) {
-            // Metadata providers can repeat a genre with different casing or
-            // whitespace. Count each genre once per owned game, not once per
-            // raw metadata value, so duplicate tags cannot distort ranking.
             let mut seen_genres = std::collections::HashSet::new();
             for genre in &entry.genres {
                 let key = normalize_game_title(genre);
                 if !key.is_empty() && seen_genres.insert(key.clone()) {
-                    *genre_weights.entry(key).or_default() += 1;
+                    *catalogue_genre_weights.entry(key).or_default() += 1;
                 }
             }
+        }
+        for (genre, catalogue_count) in catalogue_genre_weights {
+            let weight = genre_weights.entry(genre).or_default();
+            *weight = (*weight).max(catalogue_count);
         }
 
         let mut ranked = entries
@@ -3258,6 +3262,36 @@ mod tests {
                 .map(|game| game.amethys_id)
                 .collect::<Vec<_>>(),
             vec![3]
+        );
+    }
+
+    #[test]
+    fn recommendation_merges_local_and_catalogue_genres_without_double_counting() {
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            std::env::temp_dir().join("amethys-local-catalogue-genre-merge-test"),
+        )
+        .unwrap();
+        let entry = |id, name: &str, genres: &[&str]| CatalogSearchEntry {
+            amethys_id: id,
+            name: name.to_owned(),
+            slug: None,
+            genres: genres.iter().map(|genre| (*genre).to_owned()).collect(),
+            cover_url: None,
+            promotions: Vec::new(),
+        };
+        let entries = vec![
+            entry(1, "Owned", &["Action"]),
+            entry(2, "Aardvark Adventure", &["Adventure"]),
+            entry(3, "Zulu Action", &["Action"]),
+        ];
+        let results = client
+            .recommend_cached(&entries, &["Action".into(), "Adventure".into()], &[1], &[], 10)
+            .unwrap();
+        assert_eq!(
+            results.iter().map(|game| game.amethys_id).collect::<Vec<_>>(),
+            vec![2, 3],
+            "catalogue metadata for an owned game must not double its locally assigned genre weight",
         );
     }
 
