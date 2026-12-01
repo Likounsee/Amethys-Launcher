@@ -2761,11 +2761,7 @@ impl App {
                 let next_sort = i % 2;
                 if let Some(store) = self.media_store {
                     let path = store.root().join(DESKTOP_PREFERENCES_FILE);
-                    match save_library_preferences(
-                        &path,
-                        next_sort,
-                        self.library_status_filter,
-                    ) {
+                    match save_library_preferences(&path, next_sort, self.library_status_filter) {
                         Ok(()) => {
                             self.library_sort = next_sort;
                             self.notify(
