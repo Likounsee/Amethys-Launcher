@@ -5,7 +5,7 @@
 Le crate `amethys-catalog` expose maintenant `remote::CatalogProvider`, un contrat de fournisseur basé sur une URL HTTPS. `StaticCatalogProvider` est l'adaptateur de fichiers statiques ; son alias initial `GitHubPagesCatalogProvider` conserve le point d'entrée GitHub Pages sans l'imposer aux consommateurs.
 
 Le client `RemoteCatalogClient` :
-- télécharge et valide le manifeste v2 ;
+- télécharge et valide le manifeste courant (manifest schema 3, catalogue schema jusqu'à 4) ;
 - télécharge uniquement l'index compact Zstandard ;
 - vérifie taille et SHA-256 avant décompression ;
 - borne les tailles compressées et décompressées ;
@@ -16,6 +16,8 @@ Le client `RemoteCatalogClient` :
 Le client ne télécharge jamais la base SQLite temporaire du pipeline. Le cache catalogue est distinct des tables de bibliothèque locale et ne crée aucune preuve de possession ou de licence. Les détails n'exigent pas d'identifiant IGDB : celui-ci est une provenance optionnelle, jamais une clé canonique. Les fiches exposent aussi `source_ids`, une liste générique de couples espace de noms / identifiant externe (IGDB, boutiques ou futurs fournisseurs autorisés). Le manifeste compte ces identités séparément des identités de boutique. Les jeux sans offre de boutique restent valides dans le catalogue maître.
 
 Les fiches détaillées peuvent fournir le titre, le résumé, les genres, le développeur, l'éditeur, la date de sortie, les références de médias et les identités externes. Développeur et éditeur sont facultatifs : leur absence dans la source reste une absence, jamais une valeur inventée.
+
+Le schéma catalogue 4 ajoute les crédits développeur/éditeur de façon additive. Le client accepte les versions catalogue 1 à 4 ; les champs développeur/éditeur sont facultatifs et les anciennes fiches restent désérialisables. Les versions futures non prises en charge sont refusées explicitement afin d'éviter une interprétation silencieusement incorrecte du contrat.
 
 ## IPC et CLI
 
