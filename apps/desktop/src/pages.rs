@@ -2312,13 +2312,15 @@ fn store_status_label(
     }
 }
 
+/// Search stays in the same position for the initial paint and incremental key redraws.
+const STORE_SEARCH_Y: i32 = 112;
+
 /// Redraws only the store search control over the already-rendered page.
 pub fn redraw_store_search(p: &mut Painter, lay: &Layout, query: &str, focused: bool) {
     let (mx, mw) = (lay.mx, lay.mw);
-    let sync_w = button_width(p, "Actualiser", Some(Icon::Refresh));
-    let search_w = (mw - sync_w - 12).max(120);
+    let search_w = mw.max(120);
     let x = mx;
-    let y = 112;
+    let y = STORE_SEARCH_Y;
     p.rrect(x, y, search_w, BTN_H, 12, PANEL_HI);
     if focused {
         p.rrect_line(x, y, search_w, BTN_H, 12, VIO);
@@ -2726,6 +2728,12 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     if view.promotions {
         return render_promotions(p, lay, view, y);
     }
+
+    // The control must be painted on the first frame, not only after typing.
+    // Keep its hit regions in the normal page hit list; incremental redraws
+    // replace only these two regions while preserving the cached game cards.
+    redraw_store_search(p, lay, view.query, view.focused);
+    y = (STORE_SEARCH_Y + BTN_H + 14).max(y);
 
     if view.query.trim().is_empty() {
         if let Some(featured) = view.results.first() {
