@@ -4037,7 +4037,10 @@ impl App {
             }
         }
 
-        let had_text_focus = self.search_focused\n            || self.store_search_focused\n            || self.executable_focused\n            || self.accent_hex_focused;
+        let had_text_focus = self.search_focused
+            || self.store_search_focused
+            || self.executable_focused
+            || self.accent_hex_focused;
         self.handle_text_input(input);
         if input.tab_pressed {
             if self.search_focused {
