@@ -2922,8 +2922,8 @@ mod tests {
             amethys_id: 123,
             igdb_id: Some(456),
             name: "Example Game".into(),
-            developer: None,
-            publisher: None,
+            developer: Some("Example Studio".into()),
+            publisher: Some("Example Publisher".into()),
             slug: Some("example-game".into()),
             summary: Some("A catalogue summary".into()),
             release_date: None,
@@ -2942,6 +2942,8 @@ mod tests {
         assert_eq!(report["read_only"], true);
         assert_eq!(report["game"]["amethys_id"], 123);
         assert_eq!(report["game"]["igdb_id"], 456);
+        assert_eq!(report["game"]["developer"], "Example Studio");
+        assert_eq!(report["game"]["publisher"], "Example Publisher");
         assert_eq!(report["game"]["summary"], "A catalogue summary");
         assert_eq!(report["game"]["release_date"], serde_json::Value::Null);
         assert_eq!(report["game"]["genres"][0], "RPG");
