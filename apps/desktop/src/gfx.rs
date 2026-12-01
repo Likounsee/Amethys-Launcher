@@ -400,13 +400,22 @@ impl<'a> Painter<'a> {
     }
 
     fn themed_color(&self, color: Color) -> Color {
-        if self.accent == 0 { return color; }
-        if color == VIO { Color::rgb(0x75, 0xC8, 0xFF) }
-        else if color == VIO_HI { Color::rgb(0xA8, 0xDE, 0xFF) }
-        else if color == VIO_LO { Color::rgb(0x3D, 0x9D, 0xE0) }
-        else if color == ACT { Color::rgb(0x16, 0x2D, 0x43) }
-        else if color == ACT_TXT { Color::rgb(0xC8, 0xEA, 0xFF) }
-        else { color }
+        if self.accent == 0 {
+            return color;
+        }
+        if color == VIO {
+            Color::rgb(0x75, 0xC8, 0xFF)
+        } else if color == VIO_HI {
+            Color::rgb(0xA8, 0xDE, 0xFF)
+        } else if color == VIO_LO {
+            Color::rgb(0x3D, 0x9D, 0xE0)
+        } else if color == ACT {
+            Color::rgb(0x16, 0x2D, 0x43)
+        } else if color == ACT_TXT {
+            Color::rgb(0xC8, 0xEA, 0xFF)
+        } else {
+            color
+        }
     }
 
     pub fn with_scale(mut self, scale: f32) -> Self {
