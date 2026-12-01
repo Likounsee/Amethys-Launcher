@@ -1310,14 +1310,12 @@ fn validate_detail_shard(
                 .slug
                 .as_ref()
                 .is_some_and(|value| value.len() > 512 || value.contains('\0'))
-            || record
-                .developer
-                .as_ref()
-                .is_some_and(|value| value.trim().is_empty() || value.len() > 512 || value.contains('\0'))
-            || record
-                .publisher
-                .as_ref()
-                .is_some_and(|value| value.trim().is_empty() || value.len() > 512 || value.contains('\0'))
+            || record.developer.as_ref().is_some_and(|value| {
+                value.trim().is_empty() || value.len() > 512 || value.contains('\0')
+            })
+            || record.publisher.as_ref().is_some_and(|value| {
+                value.trim().is_empty() || value.len() > 512 || value.contains('\0')
+            })
             || record
                 .summary
                 .as_ref()
@@ -2552,6 +2550,14 @@ mod tests {
             }],
         };
         assert!(validate_detail_shard(std::slice::from_ref(&valid), 1, 1000, 1).is_ok());
+
+        let mut oversized_developer = valid.clone();
+        oversized_developer.developer = Some("x".repeat(513));
+        assert!(validate_detail_shard(&[oversized_developer], 1, 1000, 1).is_err());
+
+        let mut oversized_publisher = valid.clone();
+        oversized_publisher.publisher = Some("x".repeat(513));
+        assert!(validate_detail_shard(&[oversized_publisher], 1, 1000, 1).is_err());
 
         // Search-index entries intentionally omit store identities, but detail
         // records must prove every promotion belongs to a known official store.
