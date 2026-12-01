@@ -2,7 +2,7 @@
 
 This directory contains the project's documentation. Start with the root [README](../README.md) for the project overview and [LICENSE](../LICENSE) for usage and ownership terms.
 
-## Latest downloadable release — 0.2.0
+## Previous downloadable release — 0.2.0
 
 - [Amethys Launcher 0.2.0 release notes](releases/0.2.0-release-notes.md) — published downloads, installation, SHA-256 hashes, features, validation evidence and limitations.
 - [Builds and releases](technical/RELEASES.md) — release history, package contents, first-run guidance and release pipeline.
@@ -10,18 +10,22 @@ This directory contains the project's documentation. Start with the root [README
 
 - [Current desktop application and GhostEngine 2D V1 integration](technical/DESKTOP-APPLICATION.md) — real page rendering, host integration, pinned engine revision and validation.
 
-## Development roadmap — 0.3 / 0.3.5
+## Completed milestone — 0.3.0
 
-- [0.3 development roadmap](../ROADMAP-0.3.md) — scope and acceptance criteria for the 0.3.0 milestone.
+- [0.3.0 scope archive](releases/0.3.0-scope-archive.md) — historical scope and acceptance criteria, retained for traceability.
+- [0.3 release readiness](technical/0.3-RELEASE-READINESS.md) — final Windows/Linux validation record and release evidence.
+
+## Active roadmap — 0.3.5
+
+- [0.3.5 development roadmap](../ROADMAP-0.3.5.md) — functional settings and repository cleanup before 0.4.
 - [0.3.5 development roadmap](../ROADMAP-0.3.5.md) — functional settings and repository cleanup before 0.4.
 - [Repository cleanup audit](technical/REPOSITORY-CLEANUP.md) — repository structure, confirmed redundant files removed and hygiene rules.
 - [Settings audit for 0.3.5](technical/SETTINGS-AUDIT-0.3.5.md) — existing preferences, inactive categories and implementation constraints.
-- [0.3.0 pre-release checklist](releases/0.3.0-pre-release-checklist.md) — original checklist; final validation evidence and the release decision are recorded in [0.3 release readiness](technical/0.3-RELEASE-READINESS.md).
 - [Catalogue integration](technical/MASTER-CATALOG-INTEGRATION.md) — implementation réelle du catalogue maître, synchronisation, cache hors ligne, IPC et CLI.
 - [Référence CLI](technical/CLI-REFERENCE.md) — commandes de bibliothèque, recherche catalogue, rapports JSON versionnés et limites de sécurité.
 - [Catalogue technique — Lot 2](technical/LOT-2-CATALOG.md) — modèle, validation, sources et cache catalogue.
-- [Audit historique Lot 0](technical/LOT-0-AUDIT-0.3.md) — document ancien, conservé pour référence ; ne définit plus le périmètre actuel.
-- [Architecture historique 0.3](technical/ARCHITECTURE-0.3.md) — proposition antérieure, explicitement remplacée par la roadmap actuelle.
+- [Audit historique Lot 0](technical/LOT-0-AUDIT-0.3.md) — audit initial conservé comme trace historique, non normatif.
+- [Architecture historique 0.3](technical/ARCHITECTURE-0.3.md) — proposition antérieure conservée comme trace historique, non normative.
 
 ## Previous release — 0.1.0
 
@@ -29,7 +33,7 @@ This directory contains the project's documentation. Start with the root [README
 
 ## Product and technical documentation
 
-- [Product roadmap](../ROADMAP-0.2.md) — delivered 0.2 scope, remaining work and future directions.
+
 - [Master game catalogue integration](technical/MASTER-CATALOG-INTEGRATION.md) — remote index, verified cache, detail shards, Core IPC and CLI.
 - [IPC protocol and transport](technical/IPC.md) — message format, commands, endpoints and security considerations.
 - [Game discovery](technical/game-discovery.md) — supported launchers, detection methods, identifier rules and current limitations.
