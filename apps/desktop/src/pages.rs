@@ -3575,7 +3575,7 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 8] = [
         upcoming: [
             (
                 "Thème de l'interface",
-                "Clair, sombre ou synchronisé avec le système.",
+                "Le thème clair et la synchronisation système ne sont pas encore pris en charge.",
             ),
             (
                 "Couleur d'accentuation",
@@ -3723,6 +3723,8 @@ pub struct SettingsView {
     pub close_after_launch: bool,
     pub confirm_before_remove: bool,
     pub notifications_enabled: bool,
+    pub accent_color: usize,
+    pub reduced_motion: bool,
 }
 
 /// The control shown by one working preference.
@@ -3758,6 +3760,27 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
                 control: SettingControl::Switch(
                     view.close_after_launch,
                     Action::ToggleCloseAfterLaunch,
+                ),
+            },
+        ],
+        1 => vec![
+            SettingRow {
+                title: "Couleur d'accentuation",
+                description: "Appliquer une palette violette ou bleue à toute l'interface.",
+                control: SettingControl::Choice(
+                    [
+                        ("Améthyste", Action::SetAccentColor(0)),
+                        ("Bleu", Action::SetAccentColor(1)),
+                    ],
+                    view.accent_color,
+                ),
+            },
+            SettingRow {
+                title: "Animations",
+                description: "Désactiver les transitions et effets animés de survol.",
+                control: SettingControl::Switch(
+                    view.reduced_motion,
+                    Action::ToggleReducedMotion,
                 ),
             },
         ],
