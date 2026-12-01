@@ -4236,11 +4236,10 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     FAINT,
                 );
                 let custom_columns = if wide { 3 } else { ((w - 36 + 8) / 36).clamp(1, 8) };
-                for index in 0..8 {
+                for (index, color) in custom_colors.iter().copied().enumerate() {
                     let sx = custom_x + (index as i32 % custom_columns) * 30;
                     let sy = custom_y + 20 + (index as i32 / custom_columns) * 30;
                     if index < custom_count.min(8) {
-                        let color = custom_colors[index];
                         let swatch =
                             Color::rgb((color >> 16) as u8, (color >> 8) as u8, color as u8);
                         p.rrect(sx, sy, 24, 24, 6, swatch);
