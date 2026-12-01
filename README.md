@@ -52,26 +52,22 @@ The Core can synchronize the verified search index and search it offline through
 
 ### Build portable development packages
 
-The current branch provides a verified Windows package script at `scripts/package-desktop-windows.ps1` and a Linux equivalent at `scripts/package-desktop-linux.sh`. The dedicated [Windows desktop workflow](.github/workflows/desktop-windows.yml) and [Linux desktop workflow](.github/workflows/desktop-linux.yml) build, package and smoke-test their extracted archives. These are development artifacts, not published 0.3 release packages.
+The current branch provides a verified Windows package script at `scripts/package-desktop-windows.ps1` and a Linux equivalent at `scripts/package-desktop-linux.sh`. The dedicated [Windows desktop workflow](.github/workflows/desktop-windows.yml) and [Linux desktop workflow](.github/workflows/desktop-linux.yml) build, package and smoke-test their extracted archives. These are development artifacts used by CI; the official versioned release packages are published on the GitHub Releases page.
 
 ## Active development roadmap — 0.3.5
 
-The 0.3.0 milestone is published and validated on Windows and Linux. The `main` branch now prepares the intermediate **0.3.5** milestone before 0.4.
-
-## Development roadmap — 0.3.5
-
-The 0.3.0 milestone has been validated by the project owner on Windows and Linux. The next intermediate version, 0.3.5, completes the settings that can be supported by the current architecture and cleans the repository before the 0.4 quality campaign. See [ROADMAP-0.3.5.md](ROADMAP-0.3.5.md) and [the repository cleanup audit](doc/technical/REPOSITORY-CLEANUP.md).
+The 0.3.0 milestone is published and validated on Windows and Linux. The `main` branch now prepares the intermediate **0.3.5** milestone: completing the settings supported by the current architecture and cleaning the repository before the 0.4 quality campaign. See [ROADMAP-0.3.5.md](ROADMAP-0.3.5.md) and [the repository cleanup audit](doc/technical/REPOSITORY-CLEANUP.md).
 
 The 0.3.0 milestone focused on the real master catalogue, the Store and game discovery, a unified local Windows/Linux library, and recommendations based on all games in that library. The Promotions area must never display invented prices or discounts. The Download Manager, Install Manager, Update Manager and Repair Manager are **not functional 0.3 deliverables**: only small, documented provider-capability boundaries may be prepared so authorized integrations can be added later. Amethys-managed game downloads and installs will wait until authorized distribution sources are available. Amethys accounts, two-factor authentication and cloud synchronization are planned for a later release. See the [archived 0.3.0 scope](doc/releases/0.3.0-scope-archive.md) for the delivered scope and acceptance criteria.
 
 
 ## Project status and scope
 
-The latest **published release** remains 0.2.0. Its contents and limitations are documented above and in [the 0.2.0 release notes](doc/releases/0.2.0-release-notes.md). The current `main` branch is development work for 0.3 and must not be confused with that published archive.
+The latest published release is **0.3.0** for Windows and Linux. The release includes the desktop launcher, local library, supported game discovery/import, master catalogue synchronization, offline search, detailed product pages, library-based recommendations and verified Promotions. Download archives and SHA-256 checksums are linked above.
 
-Version 0.3.0 includes the public master-catalogue connection, offline catalogue search, detailed product pages, a library-based recommendation feed, verified Promotions, local game discovery/import and Windows/Linux desktop packages. The 0.3.0 scope is archived in [the release scope record](doc/releases/0.3.0-scope-archive.md); validation evidence is in [the release readiness record](doc/technical/0.3-RELEASE-READINESS.md). The active development branch targets 0.3.5.
+The active development branch targets **0.3.5**, an intermediate maintenance milestone focused on completing functional settings, removing inactive or misleading settings placeholders, cleaning obsolete repository content and updating documentation. The completed 0.3.0 scope is preserved in [the archived release scope](doc/releases/0.3.0-scope-archive.md), with evidence in [the release readiness record](doc/technical/0.3-RELEASE-READINESS.md).
 
-Neither 0.2.0 nor the current 0.3 scope includes Amethys accounts, platform account linking, purchases, Amethys-managed game downloads or installation. Cloud saves, cross-device synchronization and automatic updates are also outside 0.3. Official launchers remain responsible for protected downloads, updates, authentication, licences, DRM and anti-cheat.
+Amethys 0.3.0 does not include Amethys accounts, platform account linking, purchases, Amethys-managed game downloads or installation, cloud saves, cross-device synchronization, automatic updates or macOS support. Official launchers remain responsible for protected downloads, updates, authentication, licences, DRM and anti-cheat.
 
 Detection coverage varies by launcher, and a detected installation is not proof that a game can launch. See [launcher discovery coverage](doc/discovery/LAUNCHER-COVERAGE.md) for adapter evidence and the [0.2 compatibility report](doc/technical/COMPATIBILITY-REPORT-0.2.md) for unresolved executable, launcher and anti-cheat cases.
 
