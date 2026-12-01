@@ -2513,3 +2513,4 @@ mod tests {
         assert!(!super::catalogue_identity_matches("epic", "12345", &detail));
     }
 }
+
