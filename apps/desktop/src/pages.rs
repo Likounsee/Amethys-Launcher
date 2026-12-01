@@ -3296,16 +3296,7 @@ pub fn store_product(
         .release_date
         .as_deref()
         .unwrap_or("Date de sortie non renseignée");
-    p.text_fit(
-        info_x,
-        metadata_y,
-        22,
-        release,
-        13.0,
-        W::Med,
-        MUT,
-        info_w,
-    );
+    p.text_fit(info_x, metadata_y, 22, release, 13.0, W::Med, MUT, info_w);
     metadata_y += 26;
     if !detail.genres.is_empty() {
         let genres = detail
@@ -4250,11 +4241,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                 // Keep saved swatches beside the picker on wide cards. On narrow
                 // windows they move below the controls to avoid clipping.
                 let custom_x = if wide { vx } else { px };
-                let custom_y = if wide {
-                    vy + 6 * 27 + 12
-                } else {
-                    lower + 72
-                };
+                let custom_y = if wide { vy + 6 * 27 + 12 } else { lower + 72 };
                 p.text(
                     custom_x,
                     custom_y,
@@ -4264,7 +4251,11 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     W::Semi,
                     FAINT,
                 );
-                let custom_columns = if wide { 3 } else { ((w - 36 + 8) / 36).clamp(1, 8) };
+                let custom_columns = if wide {
+                    3
+                } else {
+                    ((w - 36 + 8) / 36).clamp(1, 8)
+                };
                 for (index, color) in custom_colors.iter().copied().enumerate() {
                     let sx = custom_x + (index as i32 % custom_columns) * 30;
                     let sy = custom_y + 20 + (index as i32 / custom_columns) * 30;
