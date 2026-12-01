@@ -27,6 +27,13 @@ Ces dossiers ne doivent pas être déplacés uniquement pour changer leur appare
 | `website/index.html` | Source effectivement utilisée par `.github/workflows/deploy-pages.yml` | Conserver |
 | `.nojekyll` | Le workflow Pages publie un artefact assemblé depuis `website/` et ne copie pas le fichier racine | Vérifier si nécessaire au déploiement ; ne pas supprimer sans preuve |
 
+## Roadmaps et documents de version
+
+- `ROADMAP-0.2.md` : roadmap historique devenue obsolète après la release 0.2.0 ; supprimée.
+- `ROADMAP-0.3.md` : roadmap terminée ; retirée de la racine et conservée sous `doc/releases/0.3.0-scope-archive.md` comme archive de périmètre.
+- `doc/releases/0.3.0-pre-release-checklist.md` : checklist pré-release obsolète dont les cases restaient décochées malgré la validation finale ; supprimée. Le registre `doc/technical/0.3-RELEASE-READINESS.md` conserve les preuves réelles.
+- `ROADMAP-0.3.5.md` : seule roadmap active avant la 0.4.
+
 ## Fichiers à conserver
 
 - `apps/desktop/assets/` : polices et jaquettes utilisées par l'application.
