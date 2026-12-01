@@ -2,7 +2,7 @@
 
 This directory contains the project's documentation. Start with the root [README](../README.md) for the project overview and [LICENSE](../LICENSE) for usage and ownership terms.
 
-## Current release — 0.2.0
+## Latest downloadable release — 0.2.0
 
 - [Amethys Launcher 0.2.0 release notes](releases/0.2.0-release-notes.md) — published downloads, installation, SHA-256 hashes, features, validation evidence and limitations.
 - [Builds and releases](technical/RELEASES.md) — release history, package contents, first-run guidance and release pipeline.
@@ -15,7 +15,7 @@ This directory contains the project's documentation. Start with the root [README
 - [0.3 development roadmap](../ROADMAP-0.3.md) — scope and acceptance criteria for the 0.3.0 milestone.
 - [0.3.5 development roadmap](../ROADMAP-0.3.5.md) — functional settings and repository cleanup before 0.4.
 - [Repository cleanup audit](technical/REPOSITORY-CLEANUP.md) — repository structure, confirmed redundant files removed and hygiene rules.
-- [0.3.0 pre-release checklist](releases/0.3.0-pre-release-checklist.md) — release gates for library, catalogue, Store, Windows/Linux packages and publication; all items remain unchecked until verified.
+- [0.3.0 pre-release checklist](releases/0.3.0-pre-release-checklist.md) — original checklist; final validation evidence and the release decision are recorded in [0.3 release readiness](technical/0.3-RELEASE-READINESS.md).
 - [Catalogue integration](technical/MASTER-CATALOG-INTEGRATION.md) — implementation réelle du catalogue maître, synchronisation, cache hors ligne, IPC et CLI.
 - [Référence CLI](technical/CLI-REFERENCE.md) — commandes de bibliothèque, recherche catalogue, rapports JSON versionnés et limites de sécurité.
 - [Catalogue technique — Lot 2](technical/LOT-2-CATALOG.md) — modèle, validation, sources et cache catalogue.
