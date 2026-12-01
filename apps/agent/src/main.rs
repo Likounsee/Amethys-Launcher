@@ -408,17 +408,19 @@ fn catalogue_identity_matches(
     };
     let provider = normalize(provider);
     let external_id = external_id.trim();
+    let matches_provider = |identity: &str| {
+        let identity = normalize(identity);
+        identity == provider
+            || (provider == "epic" && identity == "epicgames")
+            || (provider == "amazongames" && identity == "amazon")
+    };
     detail.source_ids.iter().any(|identity| {
-        normalize(&identity.source) == provider
+        matches_provider(&identity.source)
             && identity.external_id.trim().eq_ignore_ascii_case(external_id)
     }) || detail.stores.iter().any(|identity| {
-        let store = normalize(&identity.store);
-        let same_provider = store == provider
-            || (provider == "epic" && store == "epicgames")
-            || (provider == "amazongames" && store == "amazon")
-            || (provider == "battlenet" && store == "battle.net");
-        same_provider && identity.external_id.as_deref()
-            .is_some_and(|id| id.trim().eq_ignore_ascii_case(external_id))
+        matches_provider(&identity.store)
+            && identity.external_id.as_deref()
+                .is_some_and(|id| id.trim().eq_ignore_ascii_case(external_id))
     })
 }
 
@@ -457,10 +459,10 @@ async fn sync_local_catalogue_metadata_once(
 
         // Search results are only candidate discovery. The exact provider ID
         // in the detail record is the authority for the eventual association.
-        let candidates = client.search_cached(&entries, &local.name, 8)
+        let candidates = client.search_cached(&entries, &local.name, 5)
             .map_err(|error| error.to_string())?;
         let mut matched = None;
-        for candidate in candidates.into_iter().take(8) {
+        for candidate in candidates.into_iter().take(5) {
             let detail = match client.fetch_game(&manifest, candidate.amethys_id).await {
                 Ok(detail) => detail,
                 Err(error) => {
@@ -2309,4 +2311,29 @@ mod tests {
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].id, first_game.id);
     }
+    #[test]
+    fn catalogue_identity_linking_requires_an_exact_storefront_id() {
+        let detail = amethys_catalog::remote::CatalogGameDetail {
+            amethys_id: 42,
+            igdb_id: None,
+            name: "Example Game".to_owned(),
+            slug: Some("example-game".to_owned()),
+            summary: None,
+            release_date: None,
+            cover_url: None,
+            genres: Vec::new(),
+            source_ids: Vec::new(),
+            stores: vec![amethys_catalog::remote::CatalogStoreIdentity {
+                store: "steam".to_owned(),
+                external_id: Some("12345".to_owned()),
+                name: None,
+                url: None,
+            }],
+            promotions: Vec::new(),
+        };
+        assert!(super::catalogue_identity_matches("steam", "12345", &detail));
+        assert!(!super::catalogue_identity_matches("steam", "99999", &detail));
+        assert!(!super::catalogue_identity_matches("epic", "12345", &detail));
+    }
+
 }
