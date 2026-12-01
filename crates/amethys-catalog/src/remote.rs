@@ -281,10 +281,7 @@ fn within_one_edit(left: &str, right: &str) -> bool {
 
 /// Expands well-known, unambiguous franchise abbreviations into canonical title terms.
 fn expand_search_query_tokens(tokens: Vec<String>) -> Vec<String> {
-    if tokens.len() >= 2
-        && tokens[0] == "gta"
-        && matches!(tokens[1].as_str(), "v" | "5")
-    {
+    if tokens.len() >= 2 && tokens[0] == "gta" && matches!(tokens[1].as_str(), "v" | "5") {
         let mut expanded = vec![
             "grand".to_owned(),
             "theft".to_owned(),
@@ -2291,14 +2288,25 @@ mod tests {
         };
         let entries = vec![
             entry(1, "Grand Theft Auto V", "grand-theft-auto-v"),
-            entry(2, "Grand Theft Auto V Enhanced", "grand-theft-auto-v-enhanced"),
+            entry(
+                2,
+                "Grand Theft Auto V Enhanced",
+                "grand-theft-auto-v-enhanced",
+            ),
             entry(3, "Grand Theft Auto IV", "grand-theft-auto-iv"),
-            entry(4, "Grand Theft Auto: San Andreas", "grand-theft-auto-san-andreas"),
+            entry(
+                4,
+                "Grand Theft Auto: San Andreas",
+                "grand-theft-auto-san-andreas",
+            ),
         ];
 
         for query in ["GTA V", "gta v", "GTA 5", "gta 5"] {
             let results = client.search_cached(&entries, query, 10).unwrap();
-            let ids = results.iter().map(|game| game.amethys_id).collect::<Vec<_>>();
+            let ids = results
+                .iter()
+                .map(|game| game.amethys_id)
+                .collect::<Vec<_>>();
             assert!(ids.contains(&1), "{query:?} must find Grand Theft Auto V");
             assert!(ids.contains(&2), "{query:?} must find the Enhanced edition");
             assert!(!ids.contains(&3), "{query:?} must not match GTA IV");
