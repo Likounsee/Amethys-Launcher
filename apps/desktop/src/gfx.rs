@@ -65,6 +65,8 @@ pub enum Action {
     ToggleCloseAfterLaunch,
     ToggleConfirmBeforeRemove,
     ToggleNotifications,
+    SetAccentColor(usize),
+    ToggleReducedMotion,
     RefreshLibrary,
     ScanGames,
     CancelScan,
@@ -362,6 +364,7 @@ pub struct Painter<'a> {
     covers: Option<&'a CoverStore>,
     scratch: Framebuffer,
     scale: f32,
+    accent: usize,
 }
 
 impl<'a> Painter<'a> {
@@ -374,6 +377,7 @@ impl<'a> Painter<'a> {
             covers: None,
             scratch: Framebuffer::new(1, 1, BG).expect("scratch"),
             scale: 1.0,
+            accent: 0,
         }
     }
 
@@ -385,10 +389,26 @@ impl<'a> Painter<'a> {
             covers: None,
             scratch: Framebuffer::new(1, 1, BG).expect("scratch"),
             scale: 1.0,
+            accent: 0,
         }
     }
 
     /// Scales logical UI coordinates and typography into physical pixels.
+    pub fn with_accent(mut self, accent: usize) -> Self {
+        self.accent = accent.min(1);
+        self
+    }
+
+    fn themed_color(&self, color: Color) -> Color {
+        if self.accent == 0 { return color; }
+        if color == VIO { Color::rgb(0x75, 0xC8, 0xFF) }
+        else if color == VIO_HI { Color::rgb(0xA8, 0xDE, 0xFF) }
+        else if color == VIO_LO { Color::rgb(0x3D, 0x9D, 0xE0) }
+        else if color == ACT { Color::rgb(0x16, 0x2D, 0x43) }
+        else if color == ACT_TXT { Color::rgb(0xC8, 0xEA, 0xFF) }
+        else { color }
+    }
+
     pub fn with_scale(mut self, scale: f32) -> Self {
         self.scale = if scale.is_finite() {
             scale.clamp(0.75, 2.0)
@@ -434,6 +454,7 @@ impl<'a> Painter<'a> {
         let x1 = self.px(x + w);
         let y1 = self.px(bottom_y);
         let y0 = (y1 - self.px(rows.max(1))).max(self.px(y));
+        let color = self.themed_color(color);
         fb_fill(&mut self.fb, x0, y0, x1 - x0, y1 - y0, color);
     }
 
@@ -661,23 +682,27 @@ impl<'a> Painter<'a> {
     // ---- shapes -------------------------------------------------------
     pub fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, c: Color) {
         let (x, y, w, h) = self.px_rect(x, y, w, h);
+        let c = self.themed_color(c);
         fb_fill(&mut self.fb, x, y, w, h, c);
     }
 
     pub fn rrect(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, c: Color) {
         let (x, y, w, h) = self.px_rect(x, y, w, h);
         let r = self.px(r);
+        let c = self.themed_color(c);
         fb_fill_rrect(&mut self.fb, x, y, w, h, r, c);
     }
 
     pub fn rrect_line(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, c: Color) {
         let (x, y, w, h) = self.px_rect(x, y, w, h);
         let r = self.px(r);
+        let c = self.themed_color(c);
         fb_stroke_rrect(&mut self.fb, x, y, w, h, r, c);
     }
 
     pub fn circle(&mut self, cx: i32, cy: i32, r: i32, c: Color) {
         let (cx, cy, r) = (self.px(cx), self.px(cy), self.px(r).max(0) as u32);
+        let c = self.themed_color(c);
         fill_circle_aa(&mut self.fb, Point::new(cx, cy), r, c);
     }
 
@@ -686,6 +711,7 @@ impl<'a> Painter<'a> {
             .iter()
             .map(|&(x, y)| Point::new(self.pf(x).round() as i32, self.pf(y).round() as i32))
             .collect();
+        let c = self.themed_color(c);
         fill_polygon_aa(&mut self.fb, &v, c);
     }
 
@@ -735,7 +761,10 @@ impl<'a> Painter<'a> {
         };
         let stops = stops
             .iter()
-            .map(|&(position, color)| GradientStop { position, color })
+            .map(|&(position, color)| GradientStop {
+                position,
+                color: self.themed_color(color),
+            })
             .collect();
         let g = Gradient::new(stops).expect("gradient");
         fill_rect_linear_gradient_parallel(&mut self.fb, rect(x, y, w, h), start, end, &g);
@@ -766,6 +795,7 @@ impl<'a> Painter<'a> {
             self.px(w),
             self.px(h),
         );
+        let color = self.themed_color(color);
         let g = Gradient::new(vec![
             GradientStop {
                 position: 0.0,
@@ -820,6 +850,7 @@ impl<'a> Painter<'a> {
         if r == 0 {
             return;
         }
+        let fallback = self.themed_color(fallback);
         let rf = r as f32;
         for corner in 0..4 {
             let (ox, oy, cx, cy) = match corner {
@@ -1103,6 +1134,7 @@ impl<'a> Painter<'a> {
         let baseline = y as f32 + (lh as f32 - 1.21 * size) / 2.0 + 0.969 * size;
         let (x, baseline, size) = (self.px(x), self.px(baseline.round() as i32), self.pf(size));
         let font = self.fonts.get(w);
+        let c = self.themed_color(c);
         draw_text(&mut self.fb, font, s, Point::new(x, baseline), size, c).width / self.scale
     }
 
