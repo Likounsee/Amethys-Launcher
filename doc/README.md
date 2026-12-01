@@ -10,9 +10,11 @@ This directory contains the project's documentation. Start with the root [README
 
 - [Current desktop application and GhostEngine 2D V1 integration](technical/DESKTOP-APPLICATION.md) — real page rendering, host integration, pinned engine revision and validation.
 
-## Development roadmap — 0.3
+## Development roadmap — 0.3 / 0.3.5
 
-- [0.3 development roadmap](../ROADMAP-0.3.md) — fixed order, dependencies, scope, acceptance criteria and deferred 0.4 quality campaign.
+- [0.3 development roadmap](../ROADMAP-0.3.md) — scope and acceptance criteria for the 0.3.0 milestone.
+- [0.3.5 development roadmap](../ROADMAP-0.3.5.md) — functional settings and repository cleanup before 0.4.
+- [Repository cleanup audit](technical/REPOSITORY-CLEANUP.md) — repository structure, confirmed redundant files removed and hygiene rules.
 - [0.3.0 pre-release checklist](releases/0.3.0-pre-release-checklist.md) — release gates for library, catalogue, Store, Windows/Linux packages and publication; all items remain unchecked until verified.
 - [Catalogue integration](technical/MASTER-CATALOG-INTEGRATION.md) — implementation réelle du catalogue maître, synchronisation, cache hors ligne, IPC et CLI.
 - [Référence CLI](technical/CLI-REFERENCE.md) — commandes de bibliothèque, recherche catalogue, rapports JSON versionnés et limites de sécurité.
