@@ -421,18 +421,14 @@ impl<'a> Painter<'a> {
         let accent = self.accent_color();
         let mix = |target: Color, amount: f32| {
             Color::rgb(
-                (accent.r as f32 + (target.r as f32 - accent.r as f32) * amount)
-                    .round() as u8,
-                (accent.g as f32 + (target.g as f32 - accent.g as f32) * amount)
-                    .round() as u8,
-                (accent.b as f32 + (target.b as f32 - accent.b as f32) * amount)
-                    .round() as u8,
+                (accent.r as f32 + (target.r as f32 - accent.r as f32) * amount).round() as u8,
+                (accent.g as f32 + (target.g as f32 - accent.g as f32) * amount).round() as u8,
+                (accent.b as f32 + (target.b as f32 - accent.b as f32) * amount).round() as u8,
             )
         };
-        let luminance = (0.2126 * accent.r as f32
-            + 0.7152 * accent.g as f32
-            + 0.0722 * accent.b as f32)
-            / 255.0;
+        let luminance =
+            (0.2126 * accent.r as f32 + 0.7152 * accent.g as f32 + 0.0722 * accent.b as f32)
+                / 255.0;
         let contrast = if luminance > 0.58 {
             Color::rgb(0x18, 0x12, 0x24)
         } else {
@@ -453,7 +449,9 @@ impl<'a> Painter<'a> {
         } else {
             None
         };
-        target.map_or(color, |mapped| Color::rgba(mapped.r, mapped.g, mapped.b, color.a))
+        target.map_or(color, |mapped| {
+            Color::rgba(mapped.r, mapped.g, mapped.b, color.a)
+        })
     }
 
     pub fn with_scale(mut self, scale: f32) -> Self {
