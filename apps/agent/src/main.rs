@@ -1821,7 +1821,7 @@ mod tests {
         let server_state = Arc::clone(state);
         let notify = Notify::new();
         let server_task = tokio::spawn(async move {
-            serve_database_connection(&mut server, &server_state, &server_database, &notify)
+            serve_database_connection(&mut server, &server_state, &server_database, &notify, &notify)
                 .await
                 .expect("serve IPC request");
         });
