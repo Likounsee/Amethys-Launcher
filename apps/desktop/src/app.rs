@@ -4431,12 +4431,14 @@ mod tests {
         let cached_fallback = StoreTaskResult::SynchronizedFallback {
             sync_error: "network unavailable".to_owned(),
             result: Ok(Vec::new()),
+            discovery_fallback: false,
         };
         assert!(store_offline_after_result(false, &cached_fallback));
 
         let unavailable_cache = StoreTaskResult::SynchronizedFallback {
             sync_error: "network unavailable".to_owned(),
             result: Err("cache unavailable".to_owned()),
+            discovery_fallback: false,
         };
         assert!(
             store_offline_after_result(false, &unavailable_cache),
@@ -4640,6 +4642,7 @@ mod tests {
         let fallback = StoreTaskResult::SynchronizedFallback {
             sync_error: "network unavailable".to_owned(),
             result: Ok(Vec::new()),
+            discovery_fallback: false,
         };
         assert!(store_offline_after_result(false, &fallback));
         assert!(
@@ -4656,6 +4659,7 @@ mod tests {
         let no_cache = StoreTaskResult::SynchronizedFallback {
             sync_error: "network unavailable".to_owned(),
             result: Err("no verified local cache".to_owned()),
+            discovery_fallback: false,
         };
         assert!(
             store_offline_after_result(true, &no_cache),
