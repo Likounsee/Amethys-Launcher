@@ -76,13 +76,19 @@ The published 0.2.0 archive does not provide a connected Store, recommendations,
 
 The main branch now has a standalone Linux packaging script, `scripts/package-desktop-linux.sh`, matching the Windows portable package script. It builds the agent, CLI and GhostEngine desktop executable; stages required fonts, covers and documentation; creates a SHA-256 manifest; extracts the archive into a temporary directory; verifies every staged file; and smoke-tests the packaged CLI and agent IPC startup. The dedicated [Linux desktop workflow](../../.github/workflows/desktop-linux.yml) runs this path on Linux CI. The script accepts `--skip-validation` only for local packaging when the caller has already run the validation suite.
 
-## Current development — 0.3 (not released)
+## Amethys Launcher 0.3.0 — release publication in progress
 
-The current `main` branch is developing the 0.3 scope; these changes are not part of the published 0.2.0 packages. The desktop application now connects to the public Amethys master catalogue through Core/IPC and includes catalogue synchronization, offline search, detailed product pages, recommendations derived from the local library and a Promotions view that filters out stale or unverified offers. Library work continues to improve discovery/import deduplication, selected installation handling and launch readiness.
+**Tag:** `v0.3.0`  
+**Release page:** https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.3.0  
+**Release workflow:** https://github.com/Likounsee/Amethys-Launcher/actions/runs/46761395645
+
+The 0.3.0 tag and release page exist. The official Windows and Linux release workflow is building and validating the final archives. Until both archives and their SHA-256 manifest are attached, 0.2.0 remains the latest downloadable package.
+
+The 0.3.0 scope delivered The desktop application now connects to the public Amethys master catalogue through Core/IPC and includes catalogue synchronization, offline search, detailed product pages, recommendations derived from the local library and a Promotions view that filters out stale or unverified offers. Library work continues to improve discovery/import deduplication, selected installation handling and launch readiness.
 
 The 0.3 scope deliberately excludes Amethys accounts, partner APIs, payments, direct sales, Amethys-managed game downloads/installation/updates/repairs, cloud saves and macOS. Promotions may legitimately be empty until fresh, officially sourced offer records are published. Recommendation responses already include the genres that contributed to each result's score; the desktop presents these as explicit `Correspondances`.
 
-See the [0.3 roadmap](../../ROADMAP-0.3.md) for acceptance criteria and the [0.3 release-readiness register](0.3-RELEASE-READINESS.md) for exact evidence, machine-test checklists and the release gate. The latest cross-platform CI and package-artifact run passed all five jobs (run [46756990135](https://github.com/Likounsee/Amethys-Launcher/actions/runs/46756990135), commit `367ec436ead18402433f5c739b496e5772347182`), publishing Windows and Linux test archives. The project owner confirmed completion of the full 0.3 test checklist on both operating systems on 1 December 2026. The candidate is ready for `v0.3.0`; final tag, release-build verification and publication are tracked in [the 0.3 readiness register](0.3-RELEASE-READINESS.md).
+See the [0.3 roadmap](../../ROADMAP-0.3.md) for acceptance criteria and the [0.3 release-readiness register](0.3-RELEASE-READINESS.md) for exact evidence. The latest cross-platform CI and package-artifact run passed all five jobs (run [46756990135](https://github.com/Likounsee/Amethys-Launcher/actions/runs/46756990135), commit `367ec436ead18402433f5c739b496e5772347182`), and the project owner confirmed the complete 0.3 test checklist on both operating systems on 1 December 2026. The 0.3.5 settings and repository-cleanup work is tracked in [ROADMAP-0.3.5.md](../../ROADMAP-0.3.5.md).
 ## Amethys Launcher 0.1.0 — first public test milestone
 
 The first public version, `v0.1.0`, was an experimental agent/CLI prototype for Windows and Linux. It provided a Rust background agent, CLI, local IPC, SQLite-backed storage, initial read-only launcher discovery, explicit import and basic local library operations. It did not include a graphical interface.
