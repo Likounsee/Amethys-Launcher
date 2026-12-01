@@ -3941,7 +3941,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
         .map(|row| match (stacked, &row.control) {
             (_, SettingControl::HexColor(..)) => {
                 let columns = ((w - 36 + 8) / 36).clamp(3, 6);
-                let palette_rows = 18_i32.div_ceil(columns);
+                let palette_rows = (18 + columns - 1) / columns;
                 134 + palette_rows * 36
             }
             (false, _) => 76,
@@ -4006,7 +4006,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     0xF472B6, 0xD946EF, 0xF8FAFC, 0xA1A1AA, 0x64748B, 0x27272A,
                 ];
                 let columns = ((w - 36 + 8) / 36).clamp(3, 6);
-                let palette_rows = 18_i32.div_ceil(columns);
+                let palette_rows = (18 + columns - 1) / columns;
                 let palette_x = x + 18;
                 let palette_y = ry + 72;
                 for (index, color) in ACCENT_PALETTE.iter().copied().enumerate() {
