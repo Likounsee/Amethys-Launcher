@@ -85,18 +85,15 @@ async fn load_or_sync_catalog_index(
 ) -> Result<Vec<amethys_catalog::remote::CatalogSearchEntry>, String> {
     match client.fetch_manifest().await {
         Ok(remote_manifest) => {
-            let cache_is_current = client
-                .load_cached_manifest()
-                .ok()
-                .is_some_and(|cached| {
-                    cached.catalog_version == remote_manifest.catalog_version
-                        && cached.game_count == remote_manifest.game_count
-                        && cached.search_index.file == remote_manifest.search_index.file
-                        && cached.search_index.sha256 == remote_manifest.search_index.sha256
-                        && cached.search_index.compressed_sha256
-                            == remote_manifest.search_index.compressed_sha256
-                        && cached.search_index.size == remote_manifest.search_index.size
-                });
+            let cache_is_current = client.load_cached_manifest().ok().is_some_and(|cached| {
+                cached.catalog_version == remote_manifest.catalog_version
+                    && cached.game_count == remote_manifest.game_count
+                    && cached.search_index.file == remote_manifest.search_index.file
+                    && cached.search_index.sha256 == remote_manifest.search_index.sha256
+                    && cached.search_index.compressed_sha256
+                        == remote_manifest.search_index.compressed_sha256
+                    && cached.search_index.size == remote_manifest.search_index.size
+            });
 
             if cache_is_current {
                 if let Ok(entries) = client.load_cached_index() {
@@ -405,8 +402,11 @@ fn catalogue_identity_matches(
     detail: &amethys_catalog::remote::CatalogGameDetail,
 ) -> bool {
     let normalize = |value: &str| {
-        value.chars().filter(|ch| ch.is_ascii_alphanumeric())
-            .flat_map(char::to_lowercase).collect::<String>()
+        value
+            .chars()
+            .filter(|ch| ch.is_ascii_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
     };
     let provider = normalize(provider);
     let external_id = external_id.trim();
@@ -421,10 +421,15 @@ fn catalogue_identity_matches(
     };
     detail.source_ids.iter().any(|identity| {
         matches_provider(&identity.source)
-            && identity.external_id.trim().eq_ignore_ascii_case(external_id)
+            && identity
+                .external_id
+                .trim()
+                .eq_ignore_ascii_case(external_id)
     }) || detail.stores.iter().any(|identity| {
         matches_provider(&identity.store)
-            && identity.external_id.as_deref()
+            && identity
+                .external_id
+                .as_deref()
                 .is_some_and(|id| id.trim().eq_ignore_ascii_case(external_id))
     })
 }
@@ -498,9 +503,15 @@ async fn sync_local_catalogue_metadata_once(
     let entries = load_or_sync_catalog_index(&client, &cache_dir).await?;
     let manifest = match client.fetch_manifest().await {
         Ok(manifest) => manifest,
-        Err(_) => client.load_cached_manifest().map_err(|error| error.to_string())?,
+        Err(_) => client
+            .load_cached_manifest()
+            .map_err(|error| error.to_string())?,
     };
-    let local_games = database.lock().await.list_games().map_err(|error| error.to_string())?;
+    let local_games = database
+        .lock()
+        .await
+        .list_games()
+        .map_err(|error| error.to_string())?;
     let mut updated = 0usize;
 
     for local in local_games {
@@ -1707,9 +1718,15 @@ mod tests {
         let server_state = Arc::clone(&state);
         let server_notify = Arc::clone(&notify);
         let server_task = tokio::spawn(async move {
-            serve_database_connection(&mut server, &server_state, &server_database, &server_notify, &server_notify)
-                .await
-                .expect("serve game import");
+            serve_database_connection(
+                &mut server,
+                &server_state,
+                &server_database,
+                &server_notify,
+                &server_notify,
+            )
+            .await
+            .expect("serve game import");
         });
 
         write_message(&mut client, &request)
@@ -1909,9 +1926,15 @@ mod tests {
         let server_state = Arc::clone(&state);
         let notify = Notify::new();
         let server_task = tokio::spawn(async move {
-            serve_database_connection(&mut server, &server_state, &server_database, &notify, &notify)
-                .await
-                .expect("serve rejected request");
+            serve_database_connection(
+                &mut server,
+                &server_state,
+                &server_database,
+                &notify,
+                &notify,
+            )
+            .await
+            .expect("serve rejected request");
         });
 
         write_message(&mut client, &request)
@@ -1945,9 +1968,15 @@ mod tests {
         let server_state = Arc::clone(state);
         let notify = Notify::new();
         let server_task = tokio::spawn(async move {
-            serve_database_connection(&mut server, &server_state, &server_database, &notify, &notify)
-                .await
-                .expect("serve IPC request");
+            serve_database_connection(
+                &mut server,
+                &server_state,
+                &server_database,
+                &notify,
+                &notify,
+            )
+            .await
+            .expect("serve IPC request");
         });
 
         write_message(&mut client, &request)
@@ -2478,8 +2507,9 @@ mod tests {
             promotions: Vec::new(),
         };
         assert!(super::catalogue_identity_matches("steam", "12345", &detail));
-        assert!(!super::catalogue_identity_matches("steam", "99999", &detail));
+        assert!(!super::catalogue_identity_matches(
+            "steam", "99999", &detail
+        ));
         assert!(!super::catalogue_identity_matches("epic", "12345", &detail));
     }
-
 }
