@@ -208,8 +208,8 @@ fn selected_game_index_after_refresh(
 
 /// Builds one ownership signal per distinct local game, even when multiple
 /// installations differ only by path, title punctuation, or ID padding.
-/// Canonical IDs let the catalogue resolve genres itself; locally stored genres
-/// are sent only for unlinked installations so the same game is not counted twice.
+/// Canonical IDs and local metadata can describe the same game; the catalogue
+/// recommender merges both sources by maximum per-genre count to avoid double weight.
 fn has_recommendation_profile_for_games(games: &[IpcGameEntry]) -> bool {
     let (_, owned_ids, owned_names) = recommendation_profile_for_games(games);
     !owned_ids.is_empty() || !owned_names.is_empty()
@@ -292,9 +292,8 @@ fn recommendation_profile_for_games(
             continue;
         }
 
-        if catalogue_id.is_none()
-            && !normalized_name.is_empty()
-            && !canonical_names.contains(&normalized_name)
+        if !normalized_name.is_empty()
+            && (catalogue_id.is_some() || !canonical_names.contains(&normalized_name))
         {
             if let Some(metadata) = &game.catalogue_metadata {
                 let mut seen_genres = std::collections::HashSet::new();
@@ -5027,8 +5026,8 @@ mod tests {
         assert_eq!(names, vec!["Legacy Game"]);
         assert_eq!(
             genres,
-            vec!["Puzzle"],
-            "unlinked local games contribute their stored genres while canonical games are resolved by ID"
+            vec!["RPG", "Adventure", "Puzzle", "Strategy", "Puzzle"],
+            "each distinct installed game contributes its local genres exactly once"
         );
     }
 
