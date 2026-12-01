@@ -140,7 +140,7 @@ fn backdrop(p: &mut Painter, lay: &Layout) {
         x + w - 120,
         60,
         420,
-        Color::rgba(70, 120, 235, 16),
+        p.accent_tint(18),
         x,
         0,
         w,
@@ -3723,7 +3723,9 @@ pub struct SettingsView {
     pub close_after_launch: bool,
     pub confirm_before_remove: bool,
     pub notifications_enabled: bool,
-    pub accent_color: usize,
+    pub accent_color: u32,
+    pub accent_hex: String,
+    pub accent_hex_focused: bool,
     pub reduced_motion: bool,
 }
 
@@ -3731,6 +3733,7 @@ pub struct SettingsView {
 enum SettingControl {
     Switch(bool, Action),
     Choice([(&'static str, Action); 2], usize),
+    HexColor(String, bool),
 }
 
 struct SettingRow {
@@ -3766,13 +3769,10 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
         1 => vec![
             SettingRow {
                 title: "Couleur d'accentuation",
-                description: "Appliquer une palette violette ou bleue à toute l'interface.",
-                control: SettingControl::Choice(
-                    [
-                        ("Améthyste", Action::SetAccentColor(0)),
-                        ("Bleu", Action::SetAccentColor(1)),
-                    ],
-                    view.accent_color,
+                description: "Saisis n'importe quelle couleur au format hexadécimal (#RRGGBB).",
+                control: SettingControl::HexColor(
+                    view.accent_hex.clone(),
+                    view.accent_hex_focused,
                 ),
             },
             SettingRow {
@@ -3927,6 +3927,8 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
             (false, _) => 76,
             (true, SettingControl::Switch(..)) => 124,
             (true, SettingControl::Choice(..)) => 140,
+            (false, SettingControl::HexColor(..)) => 76,
+            (true, SettingControl::HexColor(..)) => 124,
         })
         .collect();
     let total: i32 = heights.iter().sum();
@@ -3939,6 +3941,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
         let control_w = match row.control {
             SettingControl::Switch(..) => 44,
             SettingControl::Choice(..) => 252.min(w - 36),
+            SettingControl::HexColor(..) => 164.min(w - 36),
         };
         if stacked {
             p.text_fit(x + 18, ry + 12, 22, row.title, 14.0, W::Semi, TXT, w - 36);
@@ -3975,6 +3978,29 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     (x + w - 20 - control_w, ry + 26)
                 };
                 switch_control(p, cx, cy, on, action);
+            }
+            SettingControl::HexColor(value, focused) => {
+                let (cx, cy) = if stacked {
+                    (x + 18, ry + h - 48)
+                } else {
+                    (x + w - 20 - control_w, ry + 18)
+                };
+                p.rrect(cx, cy, control_w, 40, 10, PANEL_HI);
+                p.rrect_line(
+                    cx,
+                    cy,
+                    control_w,
+                    40,
+                    10,
+                    if focused { VIO } else { alpha(Color::WHITE, 28) },
+                );
+                let swatch = p.accent_color();
+                p.rrect(cx + 8, cy + 8, 24, 24, 6, swatch);
+                p.text(cx + 40, cy, 40, &format!("#{}", value), 12.5, W::Semi, TXT);
+                if focused {
+                    p.rrect(cx + 40 + p.width(&format!("#{}", value), 12.5, W::Semi) as i32 + 2, cy + 12, 2, 16, 1, VIO_HI);
+                }
+                p.hit_with(cx, cy, control_w, 40, 10, Action::FocusAccentHex, false, Hover::Soft);
             }
             SettingControl::Choice(options, active) => {
                 let (cx, cy) = if stacked {
