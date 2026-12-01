@@ -82,7 +82,7 @@ The current `main` branch is developing the 0.3 scope; these changes are not par
 
 The 0.3 scope deliberately excludes Amethys accounts, partner APIs, payments, direct sales, Amethys-managed game downloads/installation/updates/repairs, cloud saves and macOS. Promotions may legitimately be empty until fresh, officially sourced offer records are published. Recommendation responses already include the genres that contributed to each result's score; the desktop presents these as explicit `Correspondances`.
 
-See the [0.3 roadmap](../../ROADMAP-0.3.md) for acceptance criteria. The version is not ready to tag or publish until the targeted Windows/Linux CI, release packaging and remaining functional criteria have been verified.
+See the [0.3 roadmap](../../ROADMAP-0.3.md) for acceptance criteria and the [0.3 release-readiness register](0.3-RELEASE-READINESS.md) for exact evidence, machine-test checklists and the release gate. The version is not ready to tag or publish until the targeted Windows/Linux CI, release packaging and remaining functional criteria have been verified.
 ## Amethys Launcher 0.1.0 — first public test milestone
 
 The first public version, `v0.1.0`, was an experimental agent/CLI prototype for Windows and Linux. It provided a Rust background agent, CLI, local IPC, SQLite-backed storage, initial read-only launcher discovery, explicit import and basic local library operations. It did not include a graphical interface.
