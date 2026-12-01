@@ -65,7 +65,8 @@ pub enum Action {
     ToggleCloseAfterLaunch,
     ToggleConfirmBeforeRemove,
     ToggleNotifications,
-    SetAccentColor(usize),
+    SetAccentColor(u32),
+    FocusAccentHex,
     ToggleReducedMotion,
     RefreshLibrary,
     ScanGames,
@@ -364,7 +365,7 @@ pub struct Painter<'a> {
     covers: Option<&'a CoverStore>,
     scratch: Framebuffer,
     scale: f32,
-    accent: usize,
+    accent: u32,
 }
 
 impl<'a> Painter<'a> {
@@ -377,7 +378,7 @@ impl<'a> Painter<'a> {
             covers: None,
             scratch: Framebuffer::new(1, 1, BG).expect("scratch"),
             scale: 1.0,
-            accent: 0,
+            accent: 0xB59BFF,
         }
     }
 
@@ -394,25 +395,57 @@ impl<'a> Painter<'a> {
     }
 
     /// Scales logical UI coordinates and typography into physical pixels.
-    pub fn with_accent(mut self, accent: usize) -> Self {
-        self.accent = accent.min(1);
+    pub fn with_accent(mut self, accent: u32) -> Self {
+        self.accent = accent & 0x00FF_FFFF;
         self
     }
 
+    /// Selected accent colour in RGB form.
+    pub fn accent_color(&self) -> Color {
+        let value = self.accent;
+        Color::rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
+    }
+
+    /// Accent colour with the requested opacity, used by page and sidebar gradients.
+    pub fn accent_tint(&self, alpha: u8) -> Color {
+        let color = self.accent_color();
+        Color::rgba(color.r, color.g, color.b, alpha)
+    }
+
     fn themed_color(&self, color: Color) -> Color {
-        if self.accent == 0 {
-            return color;
-        }
-        let target = if (color.r, color.g, color.b) == (VIO.r, VIO.g, VIO.b) {
-            Some(Color::rgb(0x75, 0xC8, 0xFF))
-        } else if (color.r, color.g, color.b) == (VIO_HI.r, VIO_HI.g, VIO_HI.b) {
-            Some(Color::rgb(0xA8, 0xDE, 0xFF))
-        } else if (color.r, color.g, color.b) == (VIO_LO.r, VIO_LO.g, VIO_LO.b) {
-            Some(Color::rgb(0x3D, 0x9D, 0xE0))
-        } else if (color.r, color.g, color.b) == (ACT.r, ACT.g, ACT.b) {
-            Some(Color::rgb(0x16, 0x2D, 0x43))
-        } else if (color.r, color.g, color.b) == (ACT_TXT.r, ACT_TXT.g, ACT_TXT.b) {
-            Some(Color::rgb(0xC8, 0xEA, 0xFF))
+        let rgb = (color.r, color.g, color.b);
+        let accent = self.accent_color();
+        let mix = |target: Color, amount: f32| {
+            Color::rgb(
+                (accent.r as f32 + (target.r as f32 - accent.r as f32) * amount)
+                    .round() as u8,
+                (accent.g as f32 + (target.g as f32 - accent.g as f32) * amount)
+                    .round() as u8,
+                (accent.b as f32 + (target.b as f32 - accent.b as f32) * amount)
+                    .round() as u8,
+            )
+        };
+        let luminance = (0.2126 * accent.r as f32
+            + 0.7152 * accent.g as f32
+            + 0.0722 * accent.b as f32)
+            / 255.0;
+        let contrast = if luminance > 0.58 {
+            Color::rgb(0x18, 0x12, 0x24)
+        } else {
+            Color::rgb(0xF8, 0xF5, 0xFF)
+        };
+        let target = if rgb == (VIO.r, VIO.g, VIO.b) {
+            Some(accent)
+        } else if rgb == (VIO_HI.r, VIO_HI.g, VIO_HI.b) {
+            Some(mix(Color::WHITE, 0.24))
+        } else if rgb == (VIO_LO.r, VIO_LO.g, VIO_LO.b) {
+            Some(mix(Color::rgb(0x00, 0x00, 0x00), 0.22))
+        } else if rgb == (ACT.r, ACT.g, ACT.b) {
+            Some(mix(Color::rgb(0x0B, 0x0A, 0x11), 0.78))
+        } else if rgb == (ACT_TXT.r, ACT_TXT.g, ACT_TXT.b)
+            || rgb == (VIO_DARK.r, VIO_DARK.g, VIO_DARK.b)
+        {
+            Some(contrast)
         } else {
             None
         };
