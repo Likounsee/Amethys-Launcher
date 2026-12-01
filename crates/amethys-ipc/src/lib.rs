@@ -151,7 +151,7 @@ pub enum IpcResponsePayload {
         games: Vec<IpcCatalogSearchEntry>,
     },
     CatalogGameDetails {
-        game: IpcCatalogGameDetail,
+        game: Box<IpcCatalogGameDetail>,
     },
 }
 
