@@ -1378,6 +1378,9 @@ impl App {
             && (!owned_ids.is_empty() || !owned_names.is_empty());
         let result_limit = self.store_result_limit.clamp(PAGE_SIZE, 500);
         let promotions = self.store_promotions;
+        eprintln!(
+            "[amethys-store] request query={query:?} promotions={promotions} genre={genre:?} sort_by_name={sort_by_name} personalized={personalized} limit={result_limit} synchronize={synchronize}"
+        );
         std::thread::spawn(move || {
             if synchronize {
                 match crate::core_client::sync_master_catalog() {
@@ -1508,6 +1511,7 @@ impl App {
         }
         match result {
             StoreTaskResult::Search(Ok(games)) => {
+                eprintln!("[amethys-store] response: {} games", games.len());
                 self.store_results = games;
                 for game in &self.store_results {
                     if let Some(path) = game.cover_cache_path.as_deref() {
