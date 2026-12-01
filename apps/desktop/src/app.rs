@@ -349,6 +349,8 @@ struct DesktopSettings {
     confirm_before_remove: bool,
     notifications_enabled: bool,
     accent_color: u32,
+    custom_colors: [u32; 8],
+    custom_color_count: usize,
     reduced_motion: bool,
 }
 
@@ -360,6 +362,8 @@ impl Default for DesktopSettings {
             confirm_before_remove: true,
             notifications_enabled: true,
             accent_color: 0xB59BFF,
+            custom_colors: [0; 8],
+            custom_color_count: 0,
             reduced_motion: false,
         }
     }
@@ -405,6 +409,15 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
             } else {
                 u32::from_str_radix(value.trim_start_matches('#'), 16).unwrap_or(u32::MAX)
             };
+        } else if let Some(value) = line.strip_prefix("custom_colors=") {
+            let mut parsed = [0_u32; 8];
+            for (index, entry) in value.split(',').filter(|entry| !entry.trim().is_empty()).take(8).enumerate() {
+                let Ok(color) = u32::from_str_radix(entry.trim().trim_start_matches('#'), 16) else { return DesktopSettings::default(); };
+                if color > 0x00FF_FFFF { return DesktopSettings::default(); }
+                parsed[index] = color;
+                settings.custom_color_count = index + 1;
+            }
+            settings.custom_colors = parsed;
         } else if let Some(value) = line.strip_prefix("reduced_motion=") {
             settings.reduced_motion = match value {
                 "true" => true,
@@ -413,7 +426,7 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
             };
         }
     }
-    if !matches!(schema, Some(1..=4))
+    if !matches!(schema, Some(1..=5))
         || settings.startup_page > 1
         || settings.accent_color > 0x00FF_FFFF
     {
@@ -424,14 +437,12 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
 }
 
 fn save_desktop_settings(path: &std::path::Path, settings: DesktopSettings) -> std::io::Result<()> {
+    let custom_colors = settings.custom_colors[..settings.custom_color_count.min(8)]
+        .iter().map(|color| format!("{color:06X}")).collect::<Vec<_>>().join(",");
     let contents = format!(
-        "schema=4\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={:06X}\nreduced_motion={}\n",
-        settings.startup_page.min(1),
-        settings.close_after_launch,
-        settings.confirm_before_remove,
-        settings.notifications_enabled,
-        settings.accent_color & 0x00FF_FFFF,
-        settings.reduced_motion,
+        "schema=5\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={:06X}\ncustom_colors={}\nreduced_motion={}\n",
+        settings.startup_page.min(1), settings.close_after_launch, settings.confirm_before_remove,
+        settings.notifications_enabled, settings.accent_color & 0x00FF_FFFF, custom_colors, settings.reduced_motion,
     );
     write_atomic_text_file(path, &contents)
 }
@@ -968,6 +979,7 @@ pub struct App {
     settings_category: usize,
     accent_hex_draft: String,
     accent_hex_focused: bool,
+    accent_picker_drag: Option<Action>,
     quit_requested: bool,
     keyboard_focus: Option<usize>,
     pub games: Vec<IpcGameEntry>,
@@ -1189,6 +1201,7 @@ impl App {
             desktop_settings,
             settings_category: 0,
             accent_hex_focused: false,
+            accent_picker_drag: None,
             quit_requested: false,
             keyboard_focus: None,
             games,
@@ -2124,6 +2137,8 @@ impl App {
                     accent_color: self.desktop_settings.accent_color,
                     accent_hex: self.accent_hex_draft.clone(),
                     accent_hex_focused: self.accent_hex_focused,
+                    custom_colors: self.desktop_settings.custom_colors,
+                    custom_color_count: self.desktop_settings.custom_color_count,
                     reduced_motion: self.desktop_settings.reduced_motion,
                 },
             ),
@@ -2572,6 +2587,30 @@ impl App {
                 self.persist_desktop_settings();
                 self.render(false);
             }
+            Action::AdjustAccentComponent(component, delta) => {
+                let current=self.desktop_settings.accent_color;
+                let (mut h,mut s,mut v)=pages::rgb_to_hsv(current);
+                match component {
+                    0=>h=(h+delta as f32).rem_euclid(360.0),
+                    1=>s=(s+delta as f32/100.0).clamp(0.0,1.0),
+                    2=>v=(v+delta as f32/100.0).clamp(0.0,1.0),
+                    3..=5=>{let shift=(component-3)*8;let channel=((current>>shift)&255) as i32;let next=(channel+delta as i32).clamp(0,255) as u32;self.desktop_settings.accent_color=(current&!(255_u32<<shift))|(next<<shift);}
+                    _=>{}
+                }
+                if component<=2 { self.desktop_settings.accent_color=pages::hsv_to_rgb(h,s,v); }
+                self.accent_hex_draft=format!("{:06X}",self.desktop_settings.accent_color);
+                self.persist_desktop_settings();self.render(false);
+            }
+            Action::SaveAccentColor => {
+                let color=self.desktop_settings.accent_color&0x00FF_FFFF;
+                if !self.desktop_settings.custom_colors[..self.desktop_settings.custom_color_count.min(8)].contains(&color) {
+                    if self.desktop_settings.custom_color_count<8 {let i=self.desktop_settings.custom_color_count;self.desktop_settings.custom_colors[i]=color;self.desktop_settings.custom_color_count+=1;}
+                    else {self.desktop_settings.custom_colors.copy_within(1..8,0);self.desktop_settings.custom_colors[7]=color;}
+                    self.persist_desktop_settings();
+                }
+                self.render(false);
+            }
+            Action::AccentSvPicker | Action::AccentHuePicker => {}
             Action::FocusAccentHex => {
                 if !self.accent_hex_focused {
                     self.accent_hex_draft.clear();
@@ -3366,6 +3405,33 @@ impl App {
         (t < 1.0).then(|| ((1.0 - ease_out(t)) * 235.0).round() as u8)
     }
 
+    /// Tracks pointer movement over the HSV picker until the mouse button is released.
+    fn update_accent_picker_drag(&mut self, input: &InputState) {
+        if input.left_mouse_pressed {
+            self.accent_picker_drag=input.mouse_position.and_then(|point| self.hits.iter()
+                .find(|hit| matches!(hit.action,Action::AccentSvPicker|Action::AccentHuePicker)&&hit.rect.contains(point))
+                .map(|hit|hit.action));
+        }
+        if input.left_mouse_down {
+            if let (Some(action),Some(point))=(self.accent_picker_drag,input.mouse_position) {
+                if let Some(rect)=self.hits.iter().find(|hit|hit.action==action).map(|hit|hit.rect) {
+                    let rw=rect.width.saturating_sub(1).max(1) as f32;
+                    let rh=rect.height.saturating_sub(1).max(1) as f32;
+                    let px=((point.x as f32-rect.x as f32)/rw).clamp(0.0,1.0);
+                    let py=((point.y as f32-rect.y as f32)/rh).clamp(0.0,1.0);
+                    let (mut h,mut s,mut v)=pages::rgb_to_hsv(self.desktop_settings.accent_color);
+                    match action {Action::AccentSvPicker=>{s=px;v=1.0-py;},Action::AccentHuePicker=>h=px*360.0,_=>{}}
+                    self.desktop_settings.accent_color=pages::hsv_to_rgb(h,s,v);
+                    self.accent_hex_draft=format!("{:06X}",self.desktop_settings.accent_color);
+                    self.render(false);
+                }
+            }
+        }
+        if input.left_mouse_released && self.accent_picker_drag.take().is_some() {
+            self.persist_desktop_settings();
+        }
+    }
+
     /// Pages, hover, scrollbar. `mask` hides the pointer from the page (used while it is over the overlays).
     fn draw_scene(&mut self, fb: &mut Framebuffer, real: &InputState, mask: bool, dt: f32) {
         let blank = InputState::default();
@@ -3378,6 +3444,7 @@ impl App {
         );
         let pointer = input.mouse_position;
         let in_main = pointer.is_some_and(|p| main.contains(p));
+        if !mask && self.page == Page::Settings { self.update_accent_picker_drag(input); }
 
         // Smooth scrolling toward the wheel target (frozen while a dialog is open).
         if input.scroll_delta_y != 0 && in_main && self.pending_remove.is_none() {
@@ -4350,6 +4417,8 @@ mod tests {
             confirm_before_remove: false,
             notifications_enabled: false,
             accent_color: 0x3366CC,
+            custom_colors: [0; 8],
+            custom_color_count: 0,
             reduced_motion: true,
         };
         save_desktop_settings(&path, expected).expect("settings save");
@@ -4364,7 +4433,7 @@ mod tests {
 
         std::fs::write(
             &path,
-            "schema=5\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
+            "schema=6\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
         )
         .expect("unknown schema");
         assert_eq!(load_desktop_settings(&path), DesktopSettings::default());

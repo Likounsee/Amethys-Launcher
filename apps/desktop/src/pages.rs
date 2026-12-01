@@ -3740,6 +3740,8 @@ pub struct SettingsView {
     pub accent_color: u32,
     pub accent_hex: String,
     pub accent_hex_focused: bool,
+    pub custom_colors: [u32; 8],
+    pub custom_color_count: usize,
     pub reduced_motion: bool,
 }
 
@@ -3747,7 +3749,7 @@ pub struct SettingsView {
 enum SettingControl {
     Switch(bool, Action),
     Choice([(&'static str, Action); 2], usize),
-    HexColor(u32, String, bool),
+    AccentPicker(u32, String, bool, [u32; 8], usize),
 }
 
 struct SettingRow {
@@ -3784,10 +3786,12 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
             SettingRow {
                 title: "Couleur d'accentuation",
                 description: "Choisis une teinte dans la palette ou saisis une couleur personnalisée.",
-                control: SettingControl::HexColor(
+                control: SettingControl::AccentPicker(
                     view.accent_color,
                     view.accent_hex.clone(),
                     view.accent_hex_focused,
+                    view.custom_colors,
+                    view.custom_color_count,
                 ),
             },
             SettingRow {
@@ -3932,6 +3936,22 @@ fn row_separator(p: &mut Painter, x: i32, y: i32, w: i32) {
     p.fill(x + 1, y, w - 2, 1, alpha(Color::WHITE, 13));
 }
 
+/// Convert RGB24 into HSV (hue degrees, saturation/value in 0..1).
+pub(crate) fn rgb_to_hsv(rgb: u32) -> (f32, f32, f32) {
+    let r=((rgb>>16)&255) as f32/255.0; let g=((rgb>>8)&255) as f32/255.0; let b=(rgb&255) as f32/255.0;
+    let max=r.max(g).max(b); let min=r.min(g).min(b); let d=max-min;
+    let h=if d<=f32::EPSILON {0.0} else if max==r {60.0*((g-b)/d).rem_euclid(6.0)} else if max==g {60.0*((b-r)/d+2.0)} else {60.0*((r-g)/d+4.0)};
+    (h.rem_euclid(360.0),if max<=f32::EPSILON {0.0} else {d/max},max)
+}
+/// Convert HSV into RGB24.
+pub(crate) fn hsv_to_rgb(hue:f32,saturation:f32,value:f32)->u32 {
+    let h=hue.rem_euclid(360.0)/60.0; let s=saturation.clamp(0.0,1.0); let v=value.clamp(0.0,1.0);
+    let c=v*s; let x=c*(1.0-(h.rem_euclid(2.0)-1.0).abs());
+    let (r,g,b)=match h as u32 {0=>(c,x,0.0),1=>(x,c,0.0),2=>(0.0,c,x),3=>(0.0,x,c),4=>(x,0.0,c),_=>(c,0.0,x)};
+    let m=v-c; let byte=|n:f32| ((n+m)*255.0).round().clamp(0.0,255.0) as u32;
+    (byte(r)<<16)|(byte(g)<<8)|byte(b)
+}
+
 /// All working preferences of a category in a single card. Returns its height.
 fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>) -> i32 {
     // On narrow cards the control moves under the text.
@@ -3939,11 +3959,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
     let heights: Vec<i32> = rows
         .iter()
         .map(|row| match (stacked, &row.control) {
-            (_, SettingControl::HexColor(..)) => {
-                let columns = ((w - 36 + 8) / 36).clamp(3, 6);
-                let palette_rows = (18 + columns - 1) / columns;
-                134 + palette_rows * 36
-            }
+            (_, SettingControl::AccentPicker(..)) => if stacked { 650 } else { 500 },
             (false, _) => 76,
             (true, SettingControl::Switch(..)) => 124,
             (true, SettingControl::Choice(..)) => 140,
@@ -3959,7 +3975,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
         let control_w = match row.control {
             SettingControl::Switch(..) => 44,
             SettingControl::Choice(..) => 252.min(w - 36),
-            SettingControl::HexColor(..) => 164.min(w - 36),
+            SettingControl::AccentPicker(..) => 164.min(w - 36),
         };
         if stacked {
             p.text_fit(x + 18, ry + 12, 22, row.title, 14.0, W::Semi, TXT, w - 36);
@@ -3997,63 +4013,108 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                 };
                 switch_control(p, cx, cy, on, action);
             }
-            SettingControl::HexColor(active, value, focused) => {
-                // Compact, responsive swatch palette: 18 curated colours over
-                // three to six columns, followed by the unrestricted HEX field.
-                const ACCENT_PALETTE: [u32; 18] = [
+            SettingControl::AccentPicker(active, value, focused, custom_colors, custom_count) => {
+                const PRESETS: [u32; 18] = [
                     0xB59BFF, 0x8B5CF6, 0x6366F1, 0x3B82F6, 0x38BDF8, 0x2DD4BF,
                     0x52DDA6, 0x84CC16, 0xEAB308, 0xF59E0B, 0xF97316, 0xEF4444,
                     0xF472B6, 0xD946EF, 0xF8FAFC, 0xA1A1AA, 0x64748B, 0x27272A,
                 ];
-                let columns = ((w - 36 + 8) / 36).clamp(3, 6);
-                let palette_rows = (18 + columns - 1) / columns;
-                let palette_x = x + 18;
-                let palette_y = ry + 72;
-                for (index, color) in ACCENT_PALETTE.iter().copied().enumerate() {
-                    let column = index as i32 % columns;
-                    let row = index as i32 / columns;
-                    let sx = palette_x + column * 36;
-                    let sy = palette_y + row * 36;
-                    let swatch = Color::rgb((color >> 16) as u8, (color >> 8) as u8, color as u8);
-                    p.rrect(sx, sy, 28, 28, 8, swatch);
-                    if color == active {
-                        p.rrect_line(sx - 2, sy - 2, 32, 32, 10, Color::WHITE);
-                        p.rrect_line(sx - 1, sy - 1, 30, 30, 9, VIO_DARK);
-                    } else {
-                        p.rrect_line(sx, sy, 28, 28, 8, alpha(Color::WHITE, 70));
-                    }
-                    p.hit_with(
-                        sx,
-                        sy,
-                        28,
-                        28,
-                        8,
-                        Action::SetAccentColor(color),
-                        false,
-                        Hover::Glow,
-                    );
+                let (hue, saturation, brightness) = rgb_to_hsv(active);
+                let px = x + 18;
+                let py = ry + 72;
+                let wide = w >= 680;
+                let plane_w = if wide { 300.min(w - 390) } else { (w - 36).max(150) };
+                let plane_h = 128;
+                p.rrect(px, py, plane_w, plane_h, 8, hsv_to_rgb(hue, 1.0, 1.0));
+                p.gradient(px, py, plane_w, plane_h, 0.0, &[
+                    (0.0, Color::WHITE), (1.0, Color::rgba(255,255,255,0)),
+                ]);
+                p.gradient(px, py, plane_w, plane_h, 90.0, &[
+                    (0.0, Color::rgba(0,0,0,0)), (1.0, Color::BLACK),
+                ]);
+                p.rrect_line(px, py, plane_w, plane_h, 8, alpha(Color::WHITE, 180));
+                let mx = px + (saturation * (plane_w - 1) as f32).round() as i32;
+                let my = py + ((1.0 - brightness) * (plane_h - 1) as f32).round() as i32;
+                p.circle(mx, my, 7, Color::BLACK);
+                p.circle(mx, my, 5, Color::WHITE);
+                p.hit_with(px, py, plane_w, plane_h, 8, Action::AccentSvPicker, false, Hover::Soft);
+
+                let hy = py + plane_h + 12;
+                let hue_stops = [
+                    (0.0, hsv_to_rgb(0.0,1.0,1.0)), (0.1667, hsv_to_rgb(60.0,1.0,1.0)),
+                    (0.3333, hsv_to_rgb(120.0,1.0,1.0)), (0.5, hsv_to_rgb(180.0,1.0,1.0)),
+                    (0.6667, hsv_to_rgb(240.0,1.0,1.0)), (0.8333, hsv_to_rgb(300.0,1.0,1.0)),
+                    (1.0, hsv_to_rgb(360.0,1.0,1.0)),
+                ];
+                p.gradient(px, hy, plane_w, 14, 0.0, &hue_stops);
+                p.rrect_line(px, hy, plane_w, 14, 7, alpha(Color::WHITE, 150));
+                let hm = px + (hue / 360.0 * (plane_w - 1) as f32).round() as i32;
+                p.rrect_line(hm - 3, hy - 3, 6, 20, 3, Color::WHITE);
+                p.hit_with(px, hy - 2, plane_w, 18, 8, Action::AccentHuePicker, false, Hover::Soft);
+
+                let vx = if wide { px + plane_w + 24 } else { px };
+                let vy = if wide { py - 2 } else { hy + 30 };
+                let values = [
+                    ("H", format!("{:.0}°", hue), 0_u8, 5_i16),
+                    ("S", format!("{:.0}%", saturation * 100.0), 1, 5),
+                    ("V", format!("{:.0}%", brightness * 100.0), 2, 5),
+                    ("R", ((active >> 16) & 255).to_string(), 3, 8),
+                    ("G", ((active >> 8) & 255).to_string(), 4, 8),
+                    ("B", (active & 255).to_string(), 5, 8),
+                ];
+                for (index, (label, shown, component, step)) in values.iter().enumerate() {
+                    let yy = vy + index as i32 * 27;
+                    p.text(vx, yy, 24, label, 11.5, W::Semi, MUT);
+                    p.text(vx + 22, yy, 24, shown, 11.5, W::Semi, TXT);
+                    let bx = vx + 84;
+                    p.rrect(bx, yy + 2, 22, 20, 6, PANEL_HI);
+                    p.text_center(bx, 22, yy + 1, 21, "−", 13.0, W::Semi, SOFT);
+                    p.hit_with(bx, yy + 2, 22, 20, 6, Action::AdjustAccentComponent(*component, -*step), false, Hover::Soft);
+                    p.rrect(bx + 26, yy + 2, 22, 20, 6, PANEL_HI);
+                    p.text_center(bx + 26, 22, yy + 1, 21, "+", 13.0, W::Semi, SOFT);
+                    p.hit_with(bx + 26, yy + 2, 22, 20, 6, Action::AdjustAccentComponent(*component, *step), false, Hover::Soft);
                 }
 
-                let cx = palette_x;
-                let cy = palette_y + palette_rows * 36 + 8;
-                let displayed = format!("#{}", value);
-                p.rrect(cx, cy, control_w, 40, 10, PANEL_HI);
-                p.rrect_line(
-                    cx,
-                    cy,
-                    control_w,
-                    40,
-                    10,
-                    if focused { VIO } else { alpha(Color::WHITE, 28) },
-                );
-                let swatch = p.accent_color();
-                let text_width = p.width(&displayed, 12.5, W::Semi).round() as i32;
-                p.rrect(cx + 8, cy + 8, 24, 24, 6, swatch);
-                p.text(cx + 40, cy, 40, &displayed, 12.5, W::Semi, TXT);
-                if focused {
-                    p.rrect(cx + 42 + text_width, cy + 12, 2, 16, 1, VIO_HI);
+                let lower = if wide { hy + 32 } else { vy + 6 * 27 + 6 };
+                p.text(px, lower, 18, "HEX", 10.5, W::Semi, FAINT);
+                let hx = px + 34;
+                p.rrect(hx, lower - 4, 142, 32, 8, PANEL_HI);
+                p.rrect_line(hx, lower - 4, 142, 32, 8, if focused { VIO } else { alpha(Color::WHITE, 28) });
+                p.rrect(hx + 7, lower + 2, 20, 20, 5, p.accent_color());
+                p.text(hx + 34, lower - 4, 32, &format!("#{}", value.trim_start_matches('#')), 11.5, W::Semi, TXT);
+                p.hit_with(hx, lower - 4, 142, 32, 8, Action::FocusAccentHex, false, Hover::Soft);
+                let save_x = hx + 150;
+                p.rrect(save_x, lower - 4, 112, 32, 8, ACT);
+                p.text_center(save_x, 112, lower - 4, 32, "Enregistrer", 10.5, W::Semi, VIO_HI);
+                p.hit_with(save_x, lower - 4, 112, 32, 8, Action::SaveAccentColor, false, Hover::Glow);
+
+                let custom_y = lower + 38;
+                p.text(px, custom_y, 16, "COULEURS PERSONNALISÉES", 9.5, W::Semi, FAINT);
+                for index in 0..8 {
+                    let sx = px + index * 36;
+                    let sy = custom_y + 20;
+                    if index < custom_count.min(8) {
+                        let color = custom_colors[index];
+                        let swatch = Color::rgb((color >> 16) as u8, (color >> 8) as u8, color as u8);
+                        p.rrect(sx, sy, 28, 28, 7, swatch);
+                        p.rrect_line(sx, sy, 28, 28, 7, alpha(Color::WHITE, 100));
+                        p.hit_with(sx, sy, 28, 28, 7, Action::SetAccentColor(color), false, Hover::Glow);
+                    } else {
+                        p.rrect_line(sx, sy, 28, 28, 7, alpha(Color::WHITE, 35));
+                    }
                 }
-                p.hit_with(cx, cy, control_w, 40, 10, Action::FocusAccentHex, false, Hover::Soft);
+                let palette_y = custom_y + 60;
+                p.text(px, palette_y, 16, "COULEURS DE BASE", 9.5, W::Semi, FAINT);
+                let columns = ((w - 36 + 8) / 36).clamp(3, 8);
+                for (index, color) in PRESETS.iter().copied().enumerate() {
+                    let sx = px + (index as i32 % columns) * 36;
+                    let sy = palette_y + 20 + (index as i32 / columns) * 36;
+                    let swatch = Color::rgb((color >> 16) as u8, (color >> 8) as u8, color as u8);
+                    p.rrect(sx, sy, 28, 28, 8, swatch);
+                    if color == active { p.rrect_line(sx - 2, sy - 2, 32, 32, 10, Color::WHITE); }
+                    else { p.rrect_line(sx, sy, 28, 28, 8, alpha(Color::WHITE, 70)); }
+                    p.hit_with(sx, sy, 28, 28, 8, Action::SetAccentColor(color), false, Hover::Glow);
+                }
             }
             SettingControl::Choice(options, active) => {
                 let (cx, cy) = if stacked {
