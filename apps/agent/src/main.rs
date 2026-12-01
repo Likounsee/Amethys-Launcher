@@ -473,9 +473,9 @@ fn unique_catalogue_title_match<'a>(
     if normalized.is_empty() {
         return None;
     }
-    let mut matches = entries.iter().filter(|entry| {
-        normalize_catalogue_title(&entry.name) == normalized
-    });
+    let mut matches = entries
+        .iter()
+        .filter(|entry| normalize_catalogue_title(&entry.name) == normalized);
     let candidate = matches.next()?;
     matches.next().is_none().then_some(candidate)
 }
@@ -612,7 +612,10 @@ async fn run_local_catalogue_metadata_sync(
         }
         match sync_local_catalogue_metadata_once(&database).await {
             Ok(updated) if updated > 0 => {
-                tracing::info!(updated, "Enriched local games with catalogue genres or verified metadata");
+                tracing::info!(
+                    updated,
+                    "Enriched local games with catalogue genres or verified metadata"
+                );
             }
             Ok(_) => {}
             Err(error) => tracing::warn!(%error, "Local catalogue metadata synchronization failed"),
