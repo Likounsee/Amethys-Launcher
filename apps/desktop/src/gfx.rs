@@ -403,19 +403,20 @@ impl<'a> Painter<'a> {
         if self.accent == 0 {
             return color;
         }
-        if color == VIO {
-            Color::rgb(0x75, 0xC8, 0xFF)
-        } else if color == VIO_HI {
-            Color::rgb(0xA8, 0xDE, 0xFF)
-        } else if color == VIO_LO {
-            Color::rgb(0x3D, 0x9D, 0xE0)
-        } else if color == ACT {
-            Color::rgb(0x16, 0x2D, 0x43)
-        } else if color == ACT_TXT {
-            Color::rgb(0xC8, 0xEA, 0xFF)
+        let target = if (color.r, color.g, color.b) == (VIO.r, VIO.g, VIO.b) {
+            Some(Color::rgb(0x75, 0xC8, 0xFF))
+        } else if (color.r, color.g, color.b) == (VIO_HI.r, VIO_HI.g, VIO_HI.b) {
+            Some(Color::rgb(0xA8, 0xDE, 0xFF))
+        } else if (color.r, color.g, color.b) == (VIO_LO.r, VIO_LO.g, VIO_LO.b) {
+            Some(Color::rgb(0x3D, 0x9D, 0xE0))
+        } else if (color.r, color.g, color.b) == (ACT.r, ACT.g, ACT.b) {
+            Some(Color::rgb(0x16, 0x2D, 0x43))
+        } else if (color.r, color.g, color.b) == (ACT_TXT.r, ACT_TXT.g, ACT_TXT.b) {
+            Some(Color::rgb(0xC8, 0xEA, 0xFF))
         } else {
-            color
-        }
+            None
+        };
+        target.map_or(color, |mapped| Color::rgba(mapped.r, mapped.g, mapped.b, color.a))
     }
 
     pub fn with_scale(mut self, scale: f32) -> Self {
