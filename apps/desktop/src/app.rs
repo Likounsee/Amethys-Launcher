@@ -2299,9 +2299,7 @@ impl App {
             self.store_search_focused = false;
         }
         if !matches!(action, Action::FocusAccentHex) && self.accent_hex_focused {
-            if self.accent_hex_draft.len() != 6 {
-                self.accent_hex_draft = format!("{:06X}", self.desktop_settings.accent_color);
-            }
+            self.accent_hex_draft = format!("{:06X}", self.desktop_settings.accent_color);
             self.accent_hex_focused = false;
         }
         if !matches!(
