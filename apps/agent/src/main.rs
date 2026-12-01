@@ -436,8 +436,11 @@ async fn sync_local_catalogue_metadata_once(
     let client = amethys_catalog::remote::RemoteCatalogClient::new(provider, cache_dir.clone())
         .map_err(|error| error.to_string())?;
     let entries = load_or_sync_catalog_index(&client, &cache_dir).await?;
-    let manifest = client.fetch_manifest().await.map_err(|error| error.to_string())?;
-    let local_games = database.lock().await.list_games().map_err(|error| error.to_string())?
+    let manifest = match client.fetch_manifest().await {
+        Ok(manifest) => manifest,
+        Err(_) => client.load_cached_manifest().map_err(|error| error.to_string())?,
+    };
+    let local_games = database.lock().await.list_games().map_err(|error| error.to_string())?;
     let mut linked = 0usize;
 
     for local in local_games {
