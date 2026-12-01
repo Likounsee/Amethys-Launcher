@@ -3614,32 +3614,52 @@ fn settings_toggle(
 }
 
 fn settings_empty_state(p: &mut Painter, x: i32, y: i32, w: i32, category: &str) -> i32 {
-    let h = 176;
-    panel(p, x, y, w, h, 16);
-    p.icon(Icon::Info, x + 22, y + 22, 24, VIO, PANEL);
-    p.text_fit(
-        x + 58,
-        y + 20,
-        26,
-        "Aucun réglage disponible pour le moment",
-        14.0,
-        W::Semi,
-        TXT,
-        w - 82,
-    );
-    p.text_fit(
-        x + 22,
-        y + 64,
-        72,
-        &format!(
-            "Les options de {category} apparaîtront ici lorsqu'elles seront prises en charge par Amethys. Aucun réglage fictif n'est affiché."
-        ),
-        12.5,
-        W::Reg,
-        MUT,
-        w - 44,
-    );
-    h
+    // These are intentionally visual previews: no controls or hit targets are
+    // created, so a planned preference can never appear to be active.
+    let previews: [(&str, &str); 3] = match category {
+        "apparence" => [
+            ("Thème de l'interface", "Clair, sombre ou synchronisé avec le système."),
+            ("Couleur d'accentuation", "Personnaliser les couleurs principales d'Amethys."),
+            ("Animations", "Réduire ou désactiver les animations de l'interface."),
+        ],
+        "boutique" => [
+            ("Pays et région", "Adapter le catalogue et les contenus à ta région."),
+            ("Devise d'affichage", "Choisir la devise utilisée pour les prix."),
+            ("Préférences de découverte", "Personnaliser les genres et recommandations."),
+        ],
+        "comptes et plateformes" => [
+            ("Comptes connectés", "Consulter et gérer les plateformes associées."),
+            ("Connexion automatique", "Définir les plateformes à connecter au démarrage."),
+            ("Autorisations", "Gérer les accès accordés aux services externes."),
+        ],
+        "notifications et mises à jour" => [
+            ("Notifications de jeu", "Choisir les événements qui déclenchent une alerte."),
+            ("Mises à jour automatiques", "Définir quand Amethys recherche ses mises à jour."),
+            ("Canal de mise à jour", "Stable, bêta ou versions de développement."),
+        ],
+        "confidentialité, sécurité et réseau" => [
+            ("Données de diagnostic", "Choisir les données techniques partagées."),
+            ("Connexion réseau", "Configurer proxy et préférences de connexion."),
+            ("Protection des comptes", "Gérer les autorisations et sessions."),
+        ],
+        _ => [
+            ("Emplacement des caches", "Choisir où conserver les données temporaires."),
+            ("Gestion de l'espace", "Consulter et nettoyer les données locales."),
+            ("Journaux et diagnostic", "Consulter les rapports utiles au dépannage."),
+        ],
+    };
+    let compact = w < 470;
+    let card_h = if compact { 118 } else { 96 };
+    let gap = 10;
+    for (index, (title, description)) in previews.iter().enumerate() {
+        let cy = y + index as i32 * (card_h + gap);
+        panel(p, x, cy, w, card_h, 14);
+        p.text_fit(x + 18, cy + 14, 24, title, 13.5, W::Semi, TXT, w - 36);
+        p.text_fit(x + 18, cy + 42, 34, description, 11.5, W::Reg, MUT, w - 36);
+        let tag = "FICTIF · NON PRIS EN CHARGE";
+        p.text_fit(x + 18, cy + card_h - 27, 18, tag, 9.5, W::Semi, Color::rgb(0xD6, 0xA5, 0x55), w - 36);
+    }
+    card_h * 3 + gap * 2
 }
 
 pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
