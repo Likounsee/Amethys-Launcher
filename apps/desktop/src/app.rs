@@ -208,11 +208,8 @@ fn selected_game_index_after_refresh(
 
 /// Builds one ownership signal per distinct local game, even when multiple
 /// installations differ only by path, title punctuation, or ID padding.
-///
-/// Genre weights are intentionally resolved by the catalogue client: it has
-/// the canonical genre record for each owned catalogue ID and can count each
-/// owned game exactly once. Sending local genres as a flat list here would make
-/// the client count the same game's local and catalogue metadata twice.
+/// Canonical IDs let the catalogue resolve genres itself; locally stored genres
+/// are sent only for unlinked installations so the same game is not counted twice.
 fn has_recommendation_profile_for_games(games: &[IpcGameEntry]) -> bool {
     let (_, owned_ids, owned_names) = recommendation_profile_for_games(games);
     !owned_ids.is_empty() || !owned_names.is_empty()
@@ -255,6 +252,7 @@ fn normalize_recommendation_title(value: &str) -> String {
 fn recommendation_profile_for_games(
     games: &[IpcGameEntry],
 ) -> (Vec<String>, Vec<u64>, Vec<String>) {
+    let mut owned_genres = Vec::new();
     let mut owned_ids = Vec::new();
     let mut owned_names = Vec::with_capacity(games.len());
     let mut seen_ids = std::collections::HashSet::new();
@@ -294,6 +292,25 @@ fn recommendation_profile_for_games(
             continue;
         }
 
+        if catalogue_id.is_none()
+            && !normalized_name.is_empty()
+            && !canonical_names.contains(&normalized_name)
+        {
+            if let Some(metadata) = &game.catalogue_metadata {
+                let mut seen_genres = std::collections::HashSet::new();
+                for genre in &metadata.genres {
+                    let genre = genre.trim();
+                    let key = normalize_recommendation_title(genre);
+                    if !key.is_empty()
+                        && seen_genres.insert(key)
+                        && owned_genres.len() < 512
+                    {
+                        owned_genres.push(genre.to_owned());
+                    }
+                }
+            }
+        }
+
         if let Some(id) = catalogue_id {
             // Canonical IDs are authoritative. A title fallback here could
             // incorrectly mark a different catalogue game with the same
@@ -307,7 +324,7 @@ fn recommendation_profile_for_games(
         }
     }
 
-    (Vec::new(), owned_ids, owned_names)
+    (owned_genres, owned_ids, owned_names)
 }
 
 /// Default window size (the window itself can be resized freely).
@@ -5008,9 +5025,10 @@ mod tests {
 
         assert_eq!(ids, vec![42, 77, 88]);
         assert_eq!(names, vec!["Legacy Game"]);
-        assert!(
-            genres.is_empty(),
-            "catalogue client owns genre weighting to avoid duplicate local/catalogue signals"
+        assert_eq!(
+            genres,
+            vec!["Puzzle"],
+            "unlinked local games contribute their stored genres while canonical games are resolved by ID"
         );
     }
 
