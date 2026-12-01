@@ -857,12 +857,15 @@ pub fn search_master_catalog(
 
 /// Searches the catalogue with an optional exact genre filter and explicit sort order.
 pub fn search_master_catalog_filtered(
-    store_debug_log(&format!("Recherche filtrée : query={query:?}, genre={genre:?}, sort_by_name={sort_by_name}, limit={}", limit.clamp(1, 500)));
     query: &str,
     genre: Option<&str>,
     sort_by_name: bool,
     limit: usize,
 ) -> Result<Vec<IpcCatalogSearchEntry>, String> {
+    store_debug_log(&format!(
+        "Recherche filtrée : query={query:?}, genre={genre:?}, sort_by_name={sort_by_name}, limit={}",
+        limit.clamp(1, 500)
+    ));
     match send_core_command(
         IpcCommand::SearchMasterCatalogFiltered {
             query: query.to_owned(),
