@@ -436,7 +436,8 @@ async fn sync_local_catalogue_metadata_once(
     let client = amethys_catalog::remote::RemoteCatalogClient::new(provider, cache_dir.clone())
         .map_err(|error| error.to_string())?;
     let entries = load_or_sync_catalog_index(&client, &cache_dir).await?;
-    let local_games = database.lock().await.list_games().map_err(|error| error.to_string())?;
+    let manifest = client.fetch_manifest().await.map_err(|error| error.to_string())?;
+    let local_games = database.lock().await.list_games().map_err(|error| error.to_string())?
     let mut linked = 0usize;
 
     for local in local_games {
@@ -457,10 +458,7 @@ async fn sync_local_catalogue_metadata_once(
             .map_err(|error| error.to_string())?;
         let mut matched = None;
         for candidate in candidates.into_iter().take(8) {
-            let detail = match client.fetch_game(
-                &client.fetch_manifest().await.map_err(|error| error.to_string())?,
-                candidate.amethys_id,
-            ).await {
+            let detail = match client.fetch_game(&manifest, candidate.amethys_id).await {
                 Ok(detail) => detail,
                 Err(error) => {
                     tracing::debug!(game = %local.name, %error, "Catalogue candidate detail unavailable");
@@ -506,6 +504,8 @@ async fn sync_local_catalogue_metadata_once(
 /// Runs once at startup and then periodically so new installations and catalogue
 /// updates are eventually reflected without blocking the desktop UI or IPC loop.
 async fn run_local_catalogue_metadata_sync(database: Arc<Mutex<Database>>) {
+    // Let the initial local discovery pass populate the library before syncing metadata.
+    tokio::time::sleep(std::time::Duration::from_secs(20)).await;
     let mut interval = tokio::time::interval(std::time::Duration::from_secs(30 * 60));
     loop {
         interval.tick().await;
