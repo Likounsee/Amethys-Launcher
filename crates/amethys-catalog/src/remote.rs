@@ -2534,10 +2534,8 @@ mod tests {
 
     #[test]
     fn legacy_detail_records_without_company_credits_remain_compatible() {
-        let detail: CatalogGameDetail = serde_json::from_str(
-            r#"{"amethys_id":1001,"name":"Legacy game"}"#,
-        )
-        .unwrap();
+        let detail: CatalogGameDetail =
+            serde_json::from_str(r#"{"amethys_id":1001,"name":"Legacy game"}"#).unwrap();
         assert_eq!(detail.developer, None);
         assert_eq!(detail.publisher, None);
     }
