@@ -3273,11 +3273,40 @@ pub fn store_product(
         TXT,
         2,
     );
+    let mut metadata_y = info_y + 96;
+    for (label, value) in [
+        ("Développeur", detail.developer.as_deref()),
+        ("Éditeur", detail.publisher.as_deref()),
+    ] {
+        if let Some(value) = value.filter(|value| !value.trim().is_empty()) {
+            p.text_fit(
+                info_x,
+                metadata_y,
+                20,
+                &format!("{label} : {value}"),
+                12.0,
+                W::Med,
+                MUT,
+                info_w,
+            );
+            metadata_y += 22;
+        }
+    }
     let release = detail
         .release_date
         .as_deref()
         .unwrap_or("Date de sortie non renseignée");
-    p.text_fit(info_x, info_y + 96, 22, release, 13.0, W::Med, MUT, info_w);
+    p.text_fit(
+        info_x,
+        metadata_y,
+        22,
+        release,
+        13.0,
+        W::Med,
+        MUT,
+        info_w,
+    );
+    metadata_y += 26;
     if !detail.genres.is_empty() {
         let genres = detail
             .genres
@@ -3288,7 +3317,7 @@ pub fn store_product(
             .join(" · ");
         p.text_fit(
             info_x,
-            info_y + 126,
+            metadata_y,
             22,
             &genres,
             12.5,
