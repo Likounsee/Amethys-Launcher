@@ -6,7 +6,6 @@ use amethys_ipc::{
     IpcRequest, IpcResponsePayload,
 };
 
-
 /// Appends storefront diagnostics to a file because the Windows GUI binary has no console.
 pub(crate) fn store_debug_log(message: &str) {
     let Some(app_data) = std::env::var_os("APPDATA") else {
@@ -19,7 +18,11 @@ pub(crate) fn store_debug_log(message: &str) {
         return;
     }
     let path = directory.join("store-debug.log");
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
         use std::io::Write;
         let timestamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
