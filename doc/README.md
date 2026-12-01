@@ -2,6 +2,12 @@
 
 This directory contains the project's documentation. Start with the root [README](../README.md) for the project overview and [LICENSE](../LICENSE) for usage and ownership terms.
 
+## Latest release — 0.3.0
+
+- [Amethys Launcher 0.3.0 release](https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.3.0) — Windows/Linux portable archives and SHA-256 checksums.
+- [0.3 release readiness](technical/0.3-RELEASE-READINESS.md) — final Windows/Linux validation record and release evidence.
+- [0.3.0 scope archive](releases/0.3.0-scope-archive.md) — historical scope and acceptance criteria.
+
 ## Previous downloadable release — 0.2.0
 
 - [Amethys Launcher 0.2.0 release notes](releases/0.2.0-release-notes.md) — published downloads, installation, SHA-256 hashes, features, validation evidence and limitations.
@@ -13,11 +19,8 @@ This directory contains the project's documentation. Start with the root [README
 ## Completed milestone — 0.3.0
 
 - [0.3.0 scope archive](releases/0.3.0-scope-archive.md) — historical scope and acceptance criteria, retained for traceability.
-- [0.3 release readiness](technical/0.3-RELEASE-READINESS.md) — final Windows/Linux validation record and release evidence.
-
 ## Active roadmap — 0.3.5
 
-- [0.3.5 development roadmap](../ROADMAP-0.3.5.md) — functional settings and repository cleanup before 0.4.
 - [0.3.5 development roadmap](../ROADMAP-0.3.5.md) — functional settings and repository cleanup before 0.4.
 - [Repository cleanup audit](technical/REPOSITORY-CLEANUP.md) — repository structure, confirmed redundant files removed and hygiene rules.
 - [Settings audit for 0.3.5](technical/SETTINGS-AUDIT-0.3.5.md) — existing preferences, inactive categories and implementation constraints.
