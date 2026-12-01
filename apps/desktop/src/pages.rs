@@ -126,21 +126,32 @@ fn tail_fit(p: &mut Painter, s: &str, size: f32, w: W, max_w: i32) -> String {
 /// Soft violet light at the top of every page.
 fn backdrop(p: &mut Painter, lay: &Layout) {
     let (x, w) = (lay.side_w, lay.w - lay.side_w);
+    let accent_glow = p.accent_tint(40);
+    let accent_gradient = p.accent_tint(42);
+    p.gradient(
+        x,
+        0,
+        w,
+        640,
+        180.0,
+        &[(0.0, accent_gradient), (1.0, Color::rgba(11, 10, 17, 0))],
+    );
     p.glow(
         x + w / 3,
         0,
         640,
-        Color::rgba(122, 92, 232, 40),
+        accent_glow,
         x,
         0,
         w,
         640,
     );
+    let accent_secondary_glow = p.accent_tint(18);
     p.glow(
         x + w - 120,
         60,
         420,
-        Color::rgba(70, 120, 235, 16),
+        accent_secondary_glow,
         x,
         0,
         w,
@@ -428,8 +439,11 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
     let vh = lay.h;
     let sw = lay.side_w;
     p.fill(0, 0, sw, vh, SIDE);
+    let sidebar_gradient = p.accent_tint(46);
+    p.gradient(0, 0, sw, vh, 180.0, &[(0.0, sidebar_gradient), (1.0, SIDE)]);
     p.fill(sw - 1, 0, 1, vh, alpha(Color::WHITE, 14));
-    p.glow(0, 0, 260, Color::rgba(122, 92, 232, 38), 0, 0, sw - 1, 260);
+    let sidebar_glow = p.accent_tint(36);
+    p.glow(0, 0, 260, sidebar_glow, 0, 0, sw - 1, 260);
 
     // Compact windows use a short icon rail. Its three controls keep a
     // fixed minimum gap even at the app's 200 px minimum window height.
@@ -3723,7 +3737,9 @@ pub struct SettingsView {
     pub close_after_launch: bool,
     pub confirm_before_remove: bool,
     pub notifications_enabled: bool,
-    pub accent_color: usize,
+    pub accent_color: u32,
+    pub accent_hex: String,
+    pub accent_hex_focused: bool,
     pub reduced_motion: bool,
 }
 
@@ -3731,6 +3747,7 @@ pub struct SettingsView {
 enum SettingControl {
     Switch(bool, Action),
     Choice([(&'static str, Action); 2], usize),
+    HexColor(String, bool),
 }
 
 struct SettingRow {
@@ -3766,13 +3783,10 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
         1 => vec![
             SettingRow {
                 title: "Couleur d'accentuation",
-                description: "Appliquer une palette violette ou bleue à toute l'interface.",
-                control: SettingControl::Choice(
-                    [
-                        ("Améthyste", Action::SetAccentColor(0)),
-                        ("Bleu", Action::SetAccentColor(1)),
-                    ],
-                    view.accent_color,
+                description: "Saisis n'importe quelle couleur au format hexadécimal (#RRGGBB).",
+                control: SettingControl::HexColor(
+                    view.accent_hex.clone(),
+                    view.accent_hex_focused,
                 ),
             },
             SettingRow {
@@ -3924,6 +3938,8 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
     let heights: Vec<i32> = rows
         .iter()
         .map(|row| match (stacked, &row.control) {
+            (false, SettingControl::HexColor(..)) => 76,
+            (true, SettingControl::HexColor(..)) => 124,
             (false, _) => 76,
             (true, SettingControl::Switch(..)) => 124,
             (true, SettingControl::Choice(..)) => 140,
@@ -3939,6 +3955,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
         let control_w = match row.control {
             SettingControl::Switch(..) => 44,
             SettingControl::Choice(..) => 252.min(w - 36),
+            SettingControl::HexColor(..) => 164.min(w - 36),
         };
         if stacked {
             p.text_fit(x + 18, ry + 12, 22, row.title, 14.0, W::Semi, TXT, w - 36);
@@ -3975,6 +3992,31 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     (x + w - 20 - control_w, ry + 26)
                 };
                 switch_control(p, cx, cy, on, action);
+            }
+            SettingControl::HexColor(value, focused) => {
+                let (cx, cy) = if stacked {
+                    (x + 18, ry + h - 48)
+                } else {
+                    (x + w - 20 - control_w, ry + 18)
+                };
+                p.rrect(cx, cy, control_w, 40, 10, PANEL_HI);
+                p.rrect_line(
+                    cx,
+                    cy,
+                    control_w,
+                    40,
+                    10,
+                    if focused { VIO } else { alpha(Color::WHITE, 28) },
+                );
+                let swatch = p.accent_color();
+                let displayed = format!("#{}", value);
+                let text_width = p.width(&displayed, 12.5, W::Semi).round() as i32;
+                p.rrect(cx + 8, cy + 8, 24, 24, 6, swatch);
+                p.text(cx + 40, cy, 40, &displayed, 12.5, W::Semi, TXT);
+                if focused {
+                    p.rrect(cx + 42 + text_width, cy + 12, 2, 16, 1, VIO_HI);
+                }
+                p.hit_with(cx, cy, control_w, 40, 10, Action::FocusAccentHex, false, Hover::Soft);
             }
             SettingControl::Choice(options, active) => {
                 let (cx, cy) = if stacked {
