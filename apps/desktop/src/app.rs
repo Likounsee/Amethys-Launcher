@@ -417,8 +417,7 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
                 .take(8)
                 .enumerate()
             {
-                let Ok(color) =
-                    u32::from_str_radix(entry.trim().trim_start_matches('#'), 16)
+                let Ok(color) = u32::from_str_radix(entry.trim().trim_start_matches('#'), 16)
                 else {
                     return DesktopSettings::default();
                 };

@@ -4811,7 +4811,11 @@ mod tests {
         assert_eq!(hsv_to_rgb(360.0, 1.0, 1.0), 0xFF0000);
         for rgb in [0xB59BFF, 0x2DD4BF, 0xF97316, 0x123456, 0xFFFFFF, 0x000000] {
             let (h, s, v) = rgb_to_hsv(rgb);
-            assert_eq!(hsv_to_rgb(h, s, v), rgb, "RGB round-trip failed for {rgb:06X}");
+            assert_eq!(
+                hsv_to_rgb(h, s, v),
+                rgb,
+                "RGB round-trip failed for {rgb:06X}"
+            );
         }
     }
 
