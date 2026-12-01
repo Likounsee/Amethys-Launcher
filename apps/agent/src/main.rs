@@ -2492,6 +2492,8 @@ mod tests {
             amethys_id: 42,
             igdb_id: None,
             name: "Example Game".to_owned(),
+            developer: None,
+            publisher: None,
             slug: Some("example-game".to_owned()),
             summary: None,
             release_date: None,
