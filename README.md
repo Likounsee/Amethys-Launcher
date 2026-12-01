@@ -52,13 +52,15 @@ The Core can synchronize the verified search index and search it offline through
 
 The current branch provides a verified Windows package script at `scripts/package-desktop-windows.ps1` and a Linux equivalent at `scripts/package-desktop-linux.sh`. The dedicated [Windows desktop workflow](.github/workflows/desktop-windows.yml) and [Linux desktop workflow](.github/workflows/desktop-linux.yml) build, package and smoke-test their extracted archives. These are development artifacts, not published 0.3 release packages.
 
-## Current development version — 0.3.0 (not released)
+## Latest milestone — 0.3.0
 
-The `main` branch currently develops Amethys Launcher **0.3.0**. This development version is not yet published; the latest downloadable release remains **0.2.0** as described above. The version badge reflects the current development branch, not the latest published archive.
+The `v0.3.0` tag and GitHub release page have been created. The official Windows and Linux release workflow is currently building and validating the final archives; until those assets appear on the [release page](https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.3.0), the latest downloadable package remains **0.2.0**. The `main` branch now prepares the intermediate **0.3.5** milestone before 0.4.
 
-## Development roadmap — 0.3
+## Development roadmap — 0.3.5
 
-Amethys Launcher 0.3 focuses on the real master catalogue, the Store and game discovery, a unified local Windows/Linux library, and recommendations based on all games in that library. The Promotions area must never display invented prices or discounts. The Download Manager, Install Manager, Update Manager and Repair Manager are **not functional 0.3 deliverables**: only small, documented provider-capability boundaries may be prepared so authorized integrations can be added later. Amethys-managed game downloads and installs will wait until authorized distribution sources are available. Amethys accounts, two-factor authentication and cloud synchronization are planned for a later release. See the [0.3 roadmap](ROADMAP-0.3.md) for the complete scope and acceptance criteria.
+The 0.3.0 milestone has been validated by the project owner on Windows and Linux. The next intermediate version, 0.3.5, completes the settings that can be supported by the current architecture and cleans the repository before the 0.4 quality campaign. See [ROADMAP-0.3.5.md](ROADMAP-0.3.5.md) and [the repository cleanup audit](doc/technical/REPOSITORY-CLEANUP.md).
+
+The 0.3.0 milestone focused on the real master catalogue, the Store and game discovery, a unified local Windows/Linux library, and recommendations based on all games in that library. The Promotions area must never display invented prices or discounts. The Download Manager, Install Manager, Update Manager and Repair Manager are **not functional 0.3 deliverables**: only small, documented provider-capability boundaries may be prepared so authorized integrations can be added later. Amethys-managed game downloads and installs will wait until authorized distribution sources are available. Amethys accounts, two-factor authentication and cloud synchronization are planned for a later release. See the [0.3 roadmap](ROADMAP-0.3.md) for the complete scope and acceptance criteria.
 
 
 ## Project status and scope
