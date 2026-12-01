@@ -2298,7 +2298,10 @@ impl App {
         if !matches!(action, Action::FocusStoreSearch) {
             self.store_search_focused = false;
         }
-        if !matches!(action, Action::FocusAccentHex) {
+        if !matches!(action, Action::FocusAccentHex) && self.accent_hex_focused {
+            if self.accent_hex_draft.len() != 6 {
+                self.accent_hex_draft = format!("{:06X}", self.desktop_settings.accent_color);
+            }
             self.accent_hex_focused = false;
         }
         if !matches!(
@@ -2572,6 +2575,9 @@ impl App {
                 self.render(false);
             }
             Action::FocusAccentHex => {
+                if !self.accent_hex_focused {
+                    self.accent_hex_draft.clear();
+                }
                 self.accent_hex_focused = true;
                 self.search_focused = false;
                 self.store_search_focused = false;
@@ -4364,6 +4370,20 @@ mod tests {
         assert_eq!(migrated.startup_page, 1);
         assert_eq!(migrated.accent_color, 0xB59BFF);
         assert!(!migrated.reduced_motion);
+
+        std::fs::write(
+            &path,
+            "schema=3\\nstartup_page=0\\nclose_after_launch=false\\nconfirm_before_remove=true\\nnotifications_enabled=true\\naccent_color=1\\nreduced_motion=false\\n",
+        )
+        .expect("legacy blue accent");
+        assert_eq!(load_desktop_settings(&path).accent_color, 0x75C8FF);
+
+        std::fs::write(
+            &path,
+            "schema=4\\nstartup_page=0\\nclose_after_launch=false\\nconfirm_before_remove=true\\nnotifications_enabled=true\\naccent_color=NOTHEX\\nreduced_motion=false\\n",
+        )
+        .expect("invalid RGB accent");
+        assert_eq!(load_desktop_settings(&path), DesktopSettings::default());
         std::fs::remove_dir_all(root).expect("remove settings fixture");
     }
 
