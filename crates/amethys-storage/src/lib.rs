@@ -872,14 +872,26 @@ impl Database {
     ) -> Result<bool, AmethysError> {
         let catalogue_game_id = validate_game_id(catalogue_game_id)?;
         if metadata.genres.len() > 64 {
-            return Err(storage_error("A catalogue game cannot have more than 64 genres."));
+            return Err(storage_error(
+                "A catalogue game cannot have more than 64 genres.",
+            ));
         }
-        let genres = metadata.genres.iter().map(|value| value.trim()).collect::<Vec<_>>();
-        if genres.iter().any(|value| value.is_empty() || value.len() > 128 || value.contains('\0')) {
-            return Err(storage_error("Catalogue genre names must be non-empty, NUL-free and at most 128 bytes."));
+        let genres = metadata
+            .genres
+            .iter()
+            .map(|value| value.trim())
+            .collect::<Vec<_>>();
+        if genres
+            .iter()
+            .any(|value| value.is_empty() || value.len() > 128 || value.contains('\0'))
+        {
+            return Err(storage_error(
+                "Catalogue genre names must be non-empty, NUL-free and at most 128 bytes.",
+            ));
         }
-        let genres_json = serde_json::to_string(&genres)
-            .map_err(|error| storage_error(format!("Could not encode catalogue genres: {error}")))?;
+        let genres_json = serde_json::to_string(&genres).map_err(|error| {
+            storage_error(format!("Could not encode catalogue genres: {error}"))
+        })?;
         for (value, max_bytes, label) in [
             (&metadata.developer, 512, "developer"),
             (&metadata.publisher, 512, "publisher"),
@@ -890,8 +902,13 @@ impl Database {
             (&metadata.cover_ref, 2048, "cover reference"),
             (&metadata.banner_ref, 2048, "banner reference"),
         ] {
-            if value.as_ref().is_some_and(|value| value.contains('\0') || value.len() > max_bytes) {
-                return Err(storage_error(format!("Catalogue {label} is invalid or exceeds {max_bytes} bytes.")));
+            if value
+                .as_ref()
+                .is_some_and(|value| value.contains('\0') || value.len() > max_bytes)
+            {
+                return Err(storage_error(format!(
+                    "Catalogue {label} is invalid or exceeds {max_bytes} bytes."
+                )));
             }
         }
         let changed = self.connection.execute(
