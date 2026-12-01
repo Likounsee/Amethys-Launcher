@@ -300,10 +300,7 @@ fn recommendation_profile_for_games(
                 for genre in &metadata.genres {
                     let genre = genre.trim();
                     let key = normalize_recommendation_title(genre);
-                    if !key.is_empty()
-                        && seen_genres.insert(key)
-                        && owned_genres.len() < 512
-                    {
+                    if !key.is_empty() && seen_genres.insert(key) && owned_genres.len() < 512 {
                         owned_genres.push(genre.to_owned());
                     }
                 }
@@ -4356,7 +4353,10 @@ mod tests {
         assert_eq!(store_genre_filter_value(0), None);
         assert_eq!(store_genre_filter_value(1), Some("Action"));
         assert_eq!(store_genre_filter_value(3), Some("Indie"));
-        assert_eq!(store_genre_filter_value(pages::STORE_GENRE_FILTERS.len() + 1), None);
+        assert_eq!(
+            store_genre_filter_value(pages::STORE_GENRE_FILTERS.len() + 1),
+            None
+        );
     }
 
     #[test]
