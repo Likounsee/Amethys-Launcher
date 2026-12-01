@@ -511,12 +511,18 @@ async fn sync_local_catalogue_metadata_once(
 
 /// Runs once at startup and then periodically so new installations and catalogue
 /// updates are eventually reflected without blocking the desktop UI or IPC loop.
-async fn run_local_catalogue_metadata_sync(database: Arc<Mutex<Database>>) {
+async fn run_local_catalogue_metadata_sync(
+    database: Arc<Mutex<Database>>,
+    sync_notify: Arc<Notify>,
+) {
     // Let the initial local discovery pass populate the library before syncing metadata.
     tokio::time::sleep(std::time::Duration::from_secs(20)).await;
     let mut interval = tokio::time::interval(std::time::Duration::from_secs(30 * 60));
     loop {
-        interval.tick().await;
+        tokio::select! {
+            _ = interval.tick() => {},
+            _ = sync_notify.notified() => {},
+        }
         match sync_local_catalogue_metadata_once(&database).await {
             Ok(linked) if linked > 0 => {
                 tracing::info!(linked, "Linked local games to master catalogue metadata");
@@ -545,6 +551,7 @@ async fn serve_database_connection<S>(
     shared_state: &AtomicU8,
     database: &Mutex<Database>,
     discovery_notify: &Notify,
+    catalogue_sync_notify: &Notify,
 ) -> Result<(), Box<dyn Error + Send + Sync>>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -664,6 +671,10 @@ where
         return Ok(());
     }
     let retry_executable_discovery = matches!(
+        &request.payload.command,
+        IpcCommand::AddGame { .. } | IpcCommand::AddDetectedGame { .. }
+    );
+    let retry_catalogue_metadata_sync = matches!(
         &request.payload.command,
         IpcCommand::AddGame { .. } | IpcCommand::AddDetectedGame { .. }
     );
@@ -975,6 +986,9 @@ where
     // resolver immediately instead of waiting for the next process restart.
     if retry_executable_discovery {
         discovery_notify.notify_one();
+    }
+    if retry_catalogue_metadata_sync {
+        catalogue_sync_notify.notify_one();
     }
     let response = match result {
         Ok(payload) => IpcResponse::success(request.request_id, payload),
@@ -1355,11 +1369,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // Start executable discovery before serving requests. The worker scans once
     // immediately, then reacts to imports and retries periodically.
     let discovery_notify = Arc::new(Notify::new());
+    let catalogue_sync_notify = Arc::new(Notify::new());
     tokio::spawn(run_game_executable_discovery(
         Arc::clone(&database),
         Arc::clone(&discovery_notify),
     ));
-    tokio::spawn(run_local_catalogue_metadata_sync(Arc::clone(&database)));
+    tokio::spawn(run_local_catalogue_metadata_sync(
+        Arc::clone(&database),
+        Arc::clone(&catalogue_sync_notify),
+    ));
 
     tracing::info!("Amethys Core is running and waiting for local requests");
 
@@ -1400,6 +1418,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                                     &shared_state,
                                     &database,
                                     &discovery_notify,
+                                    &catalogue_sync_notify,
                                 ),
                             ).await {
                                 Ok(Ok(())) => {}
@@ -1564,7 +1583,7 @@ mod tests {
         let server_state = Arc::clone(&state);
         let server_notify = Arc::clone(&notify);
         let server_task = tokio::spawn(async move {
-            serve_database_connection(&mut server, &server_state, &server_database, &server_notify)
+            serve_database_connection(&mut server, &server_state, &server_database, &server_notify, &server_notify)
                 .await
                 .expect("serve game import");
         });
@@ -1766,7 +1785,7 @@ mod tests {
         let server_state = Arc::clone(&state);
         let notify = Notify::new();
         let server_task = tokio::spawn(async move {
-            serve_database_connection(&mut server, &server_state, &server_database, &notify)
+            serve_database_connection(&mut server, &server_state, &server_database, &notify, &notify)
                 .await
                 .expect("serve rejected request");
         });
