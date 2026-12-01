@@ -74,29 +74,53 @@ async fn cache_visible_covers(
     paths
 }
 
-/// Loads the validated local catalogue, bootstrapping it from the official
-/// static provider on first use. A missing cache is an initialization state,
-/// not a filesystem failure exposed to Store users.
+/// Loads the validated catalogue and checks the remote manifest on every
+/// request. A previously initialized cache must not become permanently stale:
+/// otherwise users can keep searching an old (even empty) catalogue forever.
 async fn load_or_sync_catalog_index(
     client: &amethys_catalog::remote::RemoteCatalogClient<
         amethys_catalog::remote::StaticCatalogProvider,
     >,
-    cache_dir: &Path,
+    _cache_dir: &Path,
 ) -> Result<Vec<amethys_catalog::remote::CatalogSearchEntry>, String> {
-    if cache_dir.join("manifest.json").is_file() {
-        return client
-            .load_cached_index()
-            .map_err(|error| error.to_string());
-    }
+    match client.fetch_manifest().await {
+        Ok(remote_manifest) => {
+            let cache_is_current = client
+                .load_cached_manifest()
+                .ok()
+                .is_some_and(|cached| {
+                    cached.catalog_version == remote_manifest.catalog_version
+                        && cached.game_count == remote_manifest.game_count
+                        && cached.search_index.file == remote_manifest.search_index.file
+                        && cached.search_index.sha256 == remote_manifest.search_index.sha256
+                        && cached.search_index.compressed_sha256
+                            == remote_manifest.search_index.compressed_sha256
+                        && cached.search_index.size == remote_manifest.search_index.size
+                });
 
-    let manifest = client
-        .fetch_manifest()
-        .await
-        .map_err(|error| error.to_string())?;
-    client
-        .synchronize_index(&manifest)
-        .await
-        .map_err(|error| error.to_string())
+            if cache_is_current {
+                if let Ok(entries) = client.load_cached_index() {
+                    return Ok(entries);
+                }
+            }
+
+            // Download and atomically activate the new index only when its
+            // manifest differs or the existing cache fails validation.
+            client
+                .synchronize_index(&remote_manifest)
+                .await
+                .map_err(|error| error.to_string())
+        }
+        Err(remote_error) => {
+            // Preserve offline operation, but never hide the remote failure if
+            // no verified local index exists yet.
+            client.load_cached_index().map_err(|cache_error| {
+                format!(
+                    "Catalogue distant indisponible ({remote_error}) et cache local inutilisable ({cache_error})."
+                )
+            })
+        }
+    }
 }
 
 async fn sync_master_catalog() -> Result<IpcResponsePayload, String> {
