@@ -541,6 +541,16 @@ jobs:
           done
           rm -rf "$snapshot" "$AMETHYS_DATA_DIR"
 
+      - name: Upload validated portable Linux desktop package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Amethys-Linux-x64-desktop
+          path: |
+            dist/Amethys-Linux-x64.tar.gz
+            dist/Amethys-Linux-x64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+
   desktop-integration:
     name: Desktop application integration
     timeout-minutes: 60
@@ -637,3 +647,13 @@ jobs:
               }
             }
           }
+
+      - name: Upload validated portable Windows desktop package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Amethys-Windows-x64-desktop
+          path: |
+            Amethys-Launcher/dist/Amethys-Windows-x64.zip
+            Amethys-Launcher/dist/Amethys-Windows-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
