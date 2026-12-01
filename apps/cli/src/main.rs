@@ -639,6 +639,14 @@ fn build_catalog_game_detail_text(game: &amethys_ipc::IpcCatalogGameDetail) -> S
     if let Some(slug) = game.slug.as_deref() {
         let _ = writeln!(output, "Slug : {slug}");
     }
+    for (label, value) in [
+        ("Développeur", game.developer.as_deref()),
+        ("Éditeur", game.publisher.as_deref()),
+    ] {
+        if let Some(value) = value.filter(|value| !value.trim().is_empty()) {
+            let _ = writeln!(output, "{label} : {value}");
+        }
+    }
     if let Some(release_date) = game.release_date.as_deref() {
         let _ = writeln!(output, "Sortie : {release_date}");
     }
@@ -2876,6 +2884,8 @@ mod tests {
             amethys_id: 123,
             igdb_id: Some(456),
             name: "Example Game".into(),
+            developer: Some("Example Studio".into()),
+            publisher: Some("Example Publisher".into()),
             slug: Some("example-game".into()),
             summary: Some("A catalogue summary".into()),
             release_date: Some("2026-01-02".into()),
@@ -2898,6 +2908,8 @@ mod tests {
         let text = build_catalog_game_detail_text(&game);
         assert!(text.contains("Example Game (Amethys ID: 123)"));
         assert!(text.contains("Genres : RPG, Adventure"));
+        assert!(text.contains("Développeur : Example Studio"));
+        assert!(text.contains("Éditeur : Example Publisher"));
         assert!(text.contains("igdb : 456"));
         assert!(text.contains("Steam (ID : 570)"));
         assert!(text.contains("A catalogue summary"));
@@ -2910,6 +2922,8 @@ mod tests {
             amethys_id: 123,
             igdb_id: Some(456),
             name: "Example Game".into(),
+            developer: None,
+            publisher: None,
             slug: Some("example-game".into()),
             summary: Some("A catalogue summary".into()),
             release_date: None,
