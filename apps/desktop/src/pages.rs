@@ -3574,16 +3574,16 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 8] = [
         icon: Icon::Contrast,
         upcoming: [
             (
-                "Thème de l'interface",
-                "Clair, sombre ou synchronisé avec le système.",
+                "Thème clair et synchronisation système",
+                "Seul le thème sombre est disponible pour le moment.",
             ),
             (
-                "Couleur d'accentuation",
-                "Personnaliser les couleurs principales d'Amethys.",
+                "Densité de l'interface",
+                "Choisir un espacement compact ou confortable.",
             ),
             (
-                "Animations",
-                "Réduire ou désactiver les animations de l'interface.",
+                "Taille du texte",
+                "Ajuster la taille des textes dans le launcher.",
             ),
         ],
     },
@@ -3723,6 +3723,8 @@ pub struct SettingsView {
     pub close_after_launch: bool,
     pub confirm_before_remove: bool,
     pub notifications_enabled: bool,
+    pub accent_color: usize,
+    pub reduced_motion: bool,
 }
 
 /// The control shown by one working preference.
@@ -3758,6 +3760,27 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
                 control: SettingControl::Switch(
                     view.close_after_launch,
                     Action::ToggleCloseAfterLaunch,
+                ),
+            },
+        ],
+        1 => vec![
+            SettingRow {
+                title: "Couleur d'accentuation",
+                description: "Appliquer une palette violette ou bleue à toute l'interface.",
+                control: SettingControl::Choice(
+                    [
+                        ("Améthyste", Action::SetAccentColor(0)),
+                        ("Bleu", Action::SetAccentColor(1)),
+                    ],
+                    view.accent_color,
+                ),
+            },
+            SettingRow {
+                title: "Animations",
+                description: "Désactiver les transitions et effets animés de survol.",
+                control: SettingControl::Switch(
+                    view.reduced_motion,
+                    Action::ToggleReducedMotion,
                 ),
             },
         ],

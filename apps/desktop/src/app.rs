@@ -348,6 +348,8 @@ struct DesktopSettings {
     close_after_launch: bool,
     confirm_before_remove: bool,
     notifications_enabled: bool,
+    accent_color: usize,
+    reduced_motion: bool,
 }
 
 impl Default for DesktopSettings {
@@ -357,6 +359,8 @@ impl Default for DesktopSettings {
             close_after_launch: false,
             confirm_before_remove: true,
             notifications_enabled: true,
+            accent_color: 0,
+            reduced_motion: false,
         }
     }
 }
@@ -391,9 +395,20 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
                 "false" => false,
                 _ => return DesktopSettings::default(),
             };
+        } else if let Some(value) = line.strip_prefix("accent_color=") {
+            settings.accent_color = value.parse::<usize>().unwrap_or(usize::MAX);
+        } else if let Some(value) = line.strip_prefix("reduced_motion=") {
+            settings.reduced_motion = match value {
+                "true" => true,
+                "false" => false,
+                _ => return DesktopSettings::default(),
+            };
         }
     }
-    if !matches!(schema, Some(1 | 2)) || settings.startup_page > 1 {
+    if !matches!(schema, Some(1 | 2 | 3))
+        || settings.startup_page > 1
+        || settings.accent_color > 1
+    {
         DesktopSettings::default()
     } else {
         settings
@@ -402,11 +417,13 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
 
 fn save_desktop_settings(path: &std::path::Path, settings: DesktopSettings) -> std::io::Result<()> {
     let contents = format!(
-        "schema=2\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\nnotifications_enabled={}\n",
+        "schema=3\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={}\nreduced_motion={}\n",
         settings.startup_page.min(1),
         settings.close_after_launch,
         settings.confirm_before_remove,
         settings.notifications_enabled,
+        settings.accent_color.min(1),
+        settings.reduced_motion,
     );
     write_atomic_text_file(path, &contents)
 }
@@ -1973,7 +1990,7 @@ impl App {
     }
 
     fn start_page_fade(&mut self) {
-        self.page_fade = Some(Instant::now());
+        self.page_fade = (!self.desktop_settings.reduced_motion).then(Instant::now);
     }
 
     // ------------------------------------------------------------------ render
@@ -1983,6 +2000,7 @@ impl App {
         let t_alloc = Instant::now();
         let mut p = Painter::new(self.win_w as u32, buf_h, self.fonts)
             .with_scale(lay.scale)
+            .with_accent(self.desktop_settings.accent_color)
             .with_covers(&*self.covers);
         let alloc_ms = t_alloc.elapsed().as_secs_f64() * 1000.0;
         let t_side = Instant::now();
@@ -2091,6 +2109,8 @@ impl App {
                     close_after_launch: self.desktop_settings.close_after_launch,
                     confirm_before_remove: self.desktop_settings.confirm_before_remove,
                     notifications_enabled: self.desktop_settings.notifications_enabled,
+                    accent_color: self.desktop_settings.accent_color,
+                    reduced_motion: self.desktop_settings.reduced_motion,
                 },
             ),
         };
@@ -2140,7 +2160,9 @@ impl App {
             &mut self.content,
             Framebuffer::new(1, 1, gfx::BG).expect("temporary framebuffer"),
         );
-        let mut painter = Painter::from_framebuffer(old, self.fonts).with_scale(self.lay.scale);
+        let mut painter = Painter::from_framebuffer(old, self.fonts)
+            .with_scale(self.lay.scale)
+            .with_accent(self.desktop_settings.accent_color);
         pages::redraw_store_search(
             &mut painter,
             &self.lay,
@@ -2523,6 +2545,20 @@ impl App {
             Action::ToggleNotifications => {
                 self.desktop_settings.notifications_enabled =
                     !self.desktop_settings.notifications_enabled;
+                self.persist_desktop_settings();
+                self.render(false);
+            }
+            Action::SetAccentColor(color) => {
+                self.desktop_settings.accent_color = color.min(1);
+                self.persist_desktop_settings();
+                self.render(false);
+            }
+            Action::ToggleReducedMotion => {
+                self.desktop_settings.reduced_motion = !self.desktop_settings.reduced_motion;
+                if self.desktop_settings.reduced_motion {
+                    self.page_fade = None;
+                    self.fades.clear();
+                }
                 self.persist_desktop_settings();
                 self.render(false);
             }
@@ -3168,7 +3204,11 @@ impl App {
             } else {
                 (0.0, HOVER_OUT_S)
             };
-            fade.level = step_level(fade.level, target, dt, seconds);
+            fade.level = if self.desktop_settings.reduced_motion {
+                target
+            } else {
+                step_level(fade.level, target, dt, seconds)
+            };
         }
         if let (Some((action, rect)), Some(i)) = (current, self.inter.hovered()) {
             if !self
@@ -3288,6 +3328,9 @@ impl App {
     }
 
     fn page_fade_alpha(&self) -> Option<u8> {
+        if self.desktop_settings.reduced_motion {
+            return None;
+        }
         let started = self.page_fade?;
         let t = started.elapsed().as_secs_f32() / PAGE_FADE_S;
         (t < 1.0).then(|| ((1.0 - ease_out(t)) * 235.0).round() as u8)
@@ -4218,6 +4261,8 @@ mod tests {
             close_after_launch: true,
             confirm_before_remove: false,
             notifications_enabled: false,
+            accent_color: 1,
+            reduced_motion: true,
         };
         save_desktop_settings(&path, expected).expect("settings save");
         assert_eq!(load_desktop_settings(&path), expected);
@@ -4231,10 +4276,20 @@ mod tests {
 
         std::fs::write(
             &path,
-            "schema=3\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
+            "schema=4\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
         )
         .expect("unknown schema");
         assert_eq!(load_desktop_settings(&path), DesktopSettings::default());
+
+        std::fs::write(
+            &path,
+            "schema=2\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=false\n",
+        )
+        .expect("legacy settings");
+        let migrated = load_desktop_settings(&path);
+        assert_eq!(migrated.startup_page, 1);
+        assert_eq!(migrated.accent_color, 0);
+        assert!(!migrated.reduced_motion);
         std::fs::remove_dir_all(root).expect("remove settings fixture");
     }
 
