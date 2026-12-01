@@ -396,7 +396,7 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
                 _ => return DesktopSettings::default(),
             };
         } else if let Some(value) = line.strip_prefix("accent_color=") {
-            settings.accent_color = u32::from_str_radix(value.trim_start_matches('#'), 16).unwrap_or(u32::MAX);
+            settings.accent_color = if schema.unwrap_or(0) < 4 {\n                match value.parse::<u32>() {\n                    Ok(0) => 0xB59BFF,\n                    Ok(1) => 0x75C8FF,\n                    _ => u32::MAX,\n                }\n            } else {\n                u32::from_str_radix(value.trim_start_matches('#'), 16).unwrap_or(u32::MAX)\n            };
         } else if let Some(value) = line.strip_prefix("reduced_motion=") {
             settings.reduced_motion = match value {
                 "true" => true,
