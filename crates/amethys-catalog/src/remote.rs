@@ -2294,7 +2294,9 @@ mod tests {
             assert!(!ids.contains(&4), "{query:?} must not match San Andreas");
         }
 
-        let enhanced = client.search_cached(&entries, "GTA V Enhanced", 10).unwrap();
+        let enhanced = client
+            .search_cached(&entries, "GTA V Enhanced", 10)
+            .unwrap();
         assert_eq!(enhanced.first().map(|game| game.amethys_id), Some(2));
     }
 
@@ -3295,7 +3297,10 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            results.iter().map(|game| game.amethys_id).collect::<Vec<_>>(),
+            results
+                .iter()
+                .map(|game| game.amethys_id)
+                .collect::<Vec<_>>(),
             vec![2, 3],
             "catalogue metadata for an owned game must not double its locally assigned genre weight",
         );
