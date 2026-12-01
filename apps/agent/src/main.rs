@@ -1409,6 +1409,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         let shared_state = Arc::clone(&shared_state);
                         let database = Arc::clone(&database);
                         let discovery_notify = Arc::clone(&discovery_notify);
+                        let catalogue_sync_notify = Arc::clone(&catalogue_sync_notify);
                         connections.spawn(async move {
                             let _permit = permit;
                             match tokio::time::timeout(
