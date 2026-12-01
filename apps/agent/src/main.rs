@@ -413,6 +413,9 @@ fn catalogue_identity_matches(
         identity == provider
             || (provider == "epic" && identity == "epicgames")
             || (provider == "amazongames" && identity == "amazon")
+            || (provider == "ubisoft" && identity == "ubisoftconnect")
+            || (provider == "ea" && identity == "eaapp")
+            || (provider == "riot" && identity == "riotgames")
     };
     detail.source_ids.iter().any(|identity| {
         matches_provider(&identity.source)
