@@ -176,6 +176,11 @@ pub struct CatalogGameDetail {
     #[serde(default)]
     pub igdb_id: Option<u64>,
     pub name: String,
+    /// Optional developer and publisher metadata supplied by the catalogue pipeline.
+    #[serde(default)]
+    pub developer: Option<String>,
+    #[serde(default)]
+    pub publisher: Option<String>,
     pub slug: Option<String>,
     pub summary: Option<String>,
     pub release_date: Option<String>,
@@ -1305,6 +1310,14 @@ fn validate_detail_shard(
                 .slug
                 .as_ref()
                 .is_some_and(|value| value.len() > 512 || value.contains('\0'))
+            || record
+                .developer
+                .as_ref()
+                .is_some_and(|value| value.trim().is_empty() || value.len() > 512 || value.contains('\0'))
+            || record
+                .publisher
+                .as_ref()
+                .is_some_and(|value| value.trim().is_empty() || value.len() > 512 || value.contains('\0'))
             || record
                 .summary
                 .as_ref()
@@ -2519,6 +2532,8 @@ mod tests {
             amethys_id: 1001,
             igdb_id: Some(77),
             name: "Valid game".into(),
+            developer: Some("Example Studio".into()),
+            publisher: Some("Example Publishing".into()),
             slug: Some("valid-game".into()),
             summary: Some("A short summary".into()),
             release_date: None,
