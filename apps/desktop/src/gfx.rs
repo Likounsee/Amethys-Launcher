@@ -390,7 +390,7 @@ impl<'a> Painter<'a> {
             covers: None,
             scratch: Framebuffer::new(1, 1, BG).expect("scratch"),
             scale: 1.0,
-            accent: 0,
+            accent: 0xB59BFF,
         }
     }
 
