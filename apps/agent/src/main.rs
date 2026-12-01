@@ -395,6 +395,130 @@ async fn get_master_catalog_game(amethys_id: u64) -> Result<IpcResponsePayload, 
     })
 }
 
+/// Compares a discovered storefront identity with identities explicitly published
+/// by a full catalogue record. Names are used only to find candidates, never to link.
+fn catalogue_identity_matches(
+    provider: &str,
+    external_id: &str,
+    detail: &amethys_catalog::remote::CatalogGameDetail,
+) -> bool {
+    let normalize = |value: &str| {
+        value.chars().filter(|ch| ch.is_ascii_alphanumeric())
+            .flat_map(char::to_lowercase).collect::<String>()
+    };
+    let provider = normalize(provider);
+    let external_id = external_id.trim();
+    detail.source_ids.iter().any(|identity| {
+        normalize(&identity.source) == provider
+            && identity.external_id.trim().eq_ignore_ascii_case(external_id)
+    }) || detail.stores.iter().any(|identity| {
+        let store = normalize(&identity.store);
+        let same_provider = store == provider
+            || (provider == "epic" && store == "epicgames")
+            || (provider == "amazongames" && store == "amazon")
+            || (provider == "battlenet" && store == "battle.net");
+        same_provider && identity.external_id.as_deref()
+            .is_some_and(|id| id.trim().eq_ignore_ascii_case(external_id))
+    })
+}
+
+/// Enriches local installations only when a catalogue detail contains the exact
+/// platform identity. A title match alone is never sufficient to link games.
+async fn sync_local_catalogue_metadata_once(
+    database: &Arc<Mutex<Database>>,
+) -> Result<usize, String> {
+    let data_dir = amethys_config::prepare_data_directory().map_err(|error| error.to_string())?;
+    let base_url = std::env::var("AMETHYS_CATALOG_URL")
+        .unwrap_or_else(|_| DEFAULT_MASTER_CATALOG_URL.to_owned());
+    let provider = amethys_catalog::remote::StaticCatalogProvider::new(&base_url)
+        .map_err(|error| error.to_string())?;
+    let cache_dir = data_dir.join("catalog-cache");
+    let client = amethys_catalog::remote::RemoteCatalogClient::new(provider, cache_dir.clone())
+        .map_err(|error| error.to_string())?;
+    let entries = load_or_sync_catalog_index(&client, &cache_dir).await?;
+    let local_games = database.lock().await.list_games().map_err(|error| error.to_string())?;
+    let mut linked = 0usize;
+
+    for local in local_games {
+        let (Some(provider_key), Some(external_id)) = (
+            catalogue_provider_key(&local.platform),
+            local.platform_id.as_deref(),
+        ) else {
+            continue;
+        };
+        let external_id = external_id.trim();
+        if external_id.is_empty() {
+            continue;
+        }
+
+        // Search results are only candidate discovery. The exact provider ID
+        // in the detail record is the authority for the eventual association.
+        let candidates = client.search_cached(&entries, &local.name, 8)
+            .map_err(|error| error.to_string())?;
+        let mut matched = None;
+        for candidate in candidates.into_iter().take(8) {
+            let detail = match client.fetch_game(
+                &client.fetch_manifest().await.map_err(|error| error.to_string())?,
+                candidate.amethys_id,
+            ).await {
+                Ok(detail) => detail,
+                Err(error) => {
+                    tracing::debug!(game = %local.name, %error, "Catalogue candidate detail unavailable");
+                    continue;
+                }
+            };
+            if catalogue_identity_matches(provider_key, external_id, &detail) {
+                matched = Some(detail);
+                break;
+            }
+        }
+
+        let Some(detail) = matched else {
+            continue;
+        };
+        let catalogue_id = detail.amethys_id.to_string();
+        let metadata = amethys_storage::GameMetadata {
+            genres: detail.genres.clone(),
+            developer: None,
+            publisher: None,
+            release_date: detail.release_date.clone(),
+            description: detail.summary.clone(),
+            icon_ref: None,
+            logo_ref: None,
+            cover_ref: detail.cover_url.clone(),
+            banner_ref: None,
+        };
+
+        let db = database.lock().await;
+        db.register_catalogue_game(&catalogue_id, detail.amethys_id, &detail.name, false)
+            .map_err(|error| error.to_string())?;
+        db.set_catalogue_external_id(detail.amethys_id, provider_key, external_id)
+            .map_err(|error| error.to_string())?;
+        db.set_catalogue_game_metadata(&catalogue_id, &metadata)
+            .map_err(|error| error.to_string())?;
+        db.set_game_catalogue_id(&local.id, &catalogue_id)
+            .map_err(|error| error.to_string())?;
+        linked += 1;
+    }
+    Ok(linked)
+}
+
+/// Runs once at startup and then periodically so new installations and catalogue
+/// updates are eventually reflected without blocking the desktop UI or IPC loop.
+async fn run_local_catalogue_metadata_sync(database: Arc<Mutex<Database>>) {
+    let mut interval = tokio::time::interval(std::time::Duration::from_secs(30 * 60));
+    loop {
+        interval.tick().await;
+        match sync_local_catalogue_metadata_once(&database).await {
+            Ok(linked) if linked > 0 => {
+                tracing::info!(linked, "Linked local games to master catalogue metadata");
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!(%error, "Local catalogue metadata synchronization failed"),
+        }
+    }
+}
+
 fn mutation_allowed(state: IpcCoreStatus) -> bool {
     state == IpcCoreStatus::Running
 }
@@ -1227,6 +1351,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Arc::clone(&database),
         Arc::clone(&discovery_notify),
     ));
+    tokio::spawn(run_local_catalogue_metadata_sync(Arc::clone(&database)));
 
     tracing::info!("Amethys Core is running and waiting for local requests");
 
