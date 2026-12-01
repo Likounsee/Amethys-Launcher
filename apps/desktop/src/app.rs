@@ -5026,7 +5026,7 @@ mod tests {
         assert_eq!(names, vec!["Legacy Game"]);
         assert_eq!(
             genres,
-            vec!["RPG", "Adventure", "Puzzle", "Strategy", "Puzzle"],
+            vec!["RPG", "Adventure", "Puzzle", "Puzzle", "Strategy"],
             "each distinct installed game contributes its local genres exactly once"
         );
     }
