@@ -925,7 +925,7 @@ pub fn get_master_catalog_game(amethys_id: u64) -> Result<IpcCatalogGameDetail, 
         IpcCommand::GetMasterCatalogGame { amethys_id },
         std::time::Duration::from_secs(60),
     )? {
-        IpcResponsePayload::CatalogGameDetails { game } => Ok(game),
+        IpcResponsePayload::CatalogGameDetails { game } => Ok(*game),
         other => Err(format!("Réponse IPC inattendue : {other:?}")),
     }
 }
