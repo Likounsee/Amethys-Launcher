@@ -427,6 +427,59 @@ fn catalogue_identity_matches(
     })
 }
 
+/// Normalizes a game title for conservative local-metadata lookup.
+/// Punctuation and whitespace are ignored; common Latin diacritics are folded.
+fn normalize_catalogue_title(value: &str) -> String {
+    let mut normalized = String::with_capacity(value.len());
+    for character in value.chars().flat_map(char::to_lowercase) {
+        match character {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => normalized.push('a'),
+            'ç' | 'ć' | 'č' | 'ĉ' => normalized.push('c'),
+            'ď' | 'đ' => normalized.push('d'),
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => normalized.push('e'),
+            'ĝ' | 'ğ' | 'ġ' | 'ģ' => normalized.push('g'),
+            'ĥ' => normalized.push('h'),
+            'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'į' => normalized.push('i'),
+            'ĵ' => normalized.push('j'),
+            'ķ' => normalized.push('k'),
+            'ĺ' | 'ļ' | 'ľ' | 'ł' => normalized.push('l'),
+            'ñ' | 'ń' | 'ň' | 'ņ' => normalized.push('n'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => normalized.push('o'),
+            'ŕ' | 'ř' | 'ŗ' => normalized.push('r'),
+            'ś' | 'š' | 'ş' | 'ŝ' => normalized.push('s'),
+            'ť' | 'ţ' | 'ŧ' => normalized.push('t'),
+            'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ů' | 'ű' | 'ų' => normalized.push('u'),
+            'ŵ' => normalized.push('w'),
+            'ý' | 'ÿ' | 'ŷ' => normalized.push('y'),
+            'ź' | 'ż' | 'ž' => normalized.push('z'),
+            'æ' => normalized.push_str("ae"),
+            'œ' => normalized.push_str("oe"),
+            'ß' => normalized.push_str("ss"),
+            '\\u{0300}'..='\\u{036f}' => {}
+            character if character.is_alphanumeric() => normalized.push(character),
+            _ => {}
+        }
+    }
+    normalized
+}
+
+/// Returns a catalogue index entry only when the normalized title is unique.
+/// This is metadata lookup, not an ownership or platform-identity association.
+fn unique_catalogue_title_match<'a>(
+    entries: &'a [amethys_catalog::remote::CatalogSearchEntry],
+    local_title: &str,
+) -> Option<&'a amethys_catalog::remote::CatalogSearchEntry> {
+    let normalized = normalize_catalogue_title(local_title);
+    if normalized.is_empty() {
+        return None;
+    }
+    let mut matches = entries.iter().filter(|entry| {
+        normalize_catalogue_title(&entry.name) == normalized
+    });
+    let candidate = matches.next()?;
+    matches.next().is_none().then_some(candidate)
+}
+
 /// Enriches local installations only when a catalogue detail contains the exact
 /// platform identity. A title match alone is never sufficient to link games.
 async fn sync_local_catalogue_metadata_once(
@@ -449,62 +502,96 @@ async fn sync_local_catalogue_metadata_once(
     let mut linked = 0usize;
 
     for local in local_games {
-        let (Some(provider_key), Some(external_id)) = (
+        let mut matched = None;
+        if let (Some(provider_key), Some(external_id)) = (
             catalogue_provider_key(&local.platform),
             local.platform_id.as_deref(),
-        ) else {
-            continue;
-        };
-        let external_id = external_id.trim();
-        if external_id.is_empty() {
-            continue;
-        }
-
-        // Search results are only candidate discovery. The exact provider ID
-        // in the detail record is the authority for the eventual association.
-        let candidates = client.search_cached(&entries, &local.name, 5)
-            .map_err(|error| error.to_string())?;
-        let mut matched = None;
-        for candidate in candidates.into_iter().take(5) {
-            let detail = match client.fetch_game(&manifest, candidate.amethys_id).await {
-                Ok(detail) => detail,
-                Err(error) => {
-                    tracing::debug!(game = %local.name, %error, "Catalogue candidate detail unavailable");
-                    continue;
+        ) {
+            let external_id = external_id.trim();
+            if !external_id.is_empty() {
+                // Search results are only candidate discovery. The exact provider ID
+                // in the detail record remains the authority for canonical linking.
+                let candidates = client
+                    .search_cached(&entries, &local.name, 5)
+                    .map_err(|error| error.to_string())?;
+                for candidate in candidates.into_iter().take(5) {
+                    let detail = match client.fetch_game(&manifest, candidate.amethys_id).await {
+                        Ok(detail) => detail,
+                        Err(error) => {
+                            tracing::debug!(game = %local.name, %error, "Catalogue candidate detail unavailable");
+                            continue;
+                        }
+                    };
+                    if catalogue_identity_matches(provider_key, external_id, &detail) {
+                        matched = Some((provider_key, external_id.to_owned(), detail));
+                        break;
+                    }
                 }
-            };
-            if catalogue_identity_matches(provider_key, external_id, &detail) {
-                matched = Some(detail);
-                break;
             }
         }
 
-        let Some(detail) = matched else {
+        if let Some((provider_key, external_id, detail)) = matched {
+            let catalogue_id = detail.amethys_id.to_string();
+            let metadata = amethys_storage::GameMetadata {
+                genres: detail.genres.clone(),
+                developer: None,
+                publisher: None,
+                release_date: detail.release_date.clone(),
+                description: detail.summary.clone(),
+                icon_ref: None,
+                logo_ref: None,
+                cover_ref: detail.cover_url.clone(),
+                banner_ref: None,
+            };
+
+            let db = database.lock().await;
+            db.register_catalogue_game(&catalogue_id, detail.amethys_id, &detail.name, false)
+                .map_err(|error| error.to_string())?;
+            db.set_catalogue_external_id(detail.amethys_id, provider_key, &external_id)
+                .map_err(|error| error.to_string())?;
+            db.set_catalogue_game_metadata(&catalogue_id, &metadata)
+                .map_err(|error| error.to_string())?;
+            db.set_game_catalogue_id(&local.id, &catalogue_id)
+                .map_err(|error| error.to_string())?;
+            linked += 1;
+            continue;
+        }
+
+        // Many local imports have no provider ID. Assign genres only when the
+        // complete catalogue index contains one unambiguous exact normalized
+        // title. Do not link the installation or infer a store identity here.
+        let Some(candidate) = unique_catalogue_title_match(&entries, &local.name) else {
             continue;
         };
-        let catalogue_id = detail.amethys_id.to_string();
-        let metadata = amethys_storage::GameMetadata {
-            genres: detail.genres.clone(),
-            developer: None,
-            publisher: None,
-            release_date: detail.release_date.clone(),
-            description: detail.summary.clone(),
-            icon_ref: None,
-            logo_ref: None,
-            cover_ref: detail.cover_url.clone(),
-            banner_ref: None,
+        let detail = match client.fetch_game(&manifest, candidate.amethys_id).await {
+            Ok(detail) => detail,
+            Err(error) => {
+                tracing::debug!(game = %local.name, %error, "Catalogue genre detail unavailable");
+                continue;
+            }
         };
+        if normalize_catalogue_title(&detail.name) != normalize_catalogue_title(&local.name)
+            || detail.genres.is_empty()
+        {
+            continue;
+        }
 
         let db = database.lock().await;
-        db.register_catalogue_game(&catalogue_id, detail.amethys_id, &detail.name, false)
-            .map_err(|error| error.to_string())?;
-        db.set_catalogue_external_id(detail.amethys_id, provider_key, external_id)
-            .map_err(|error| error.to_string())?;
-        db.set_catalogue_game_metadata(&catalogue_id, &metadata)
-            .map_err(|error| error.to_string())?;
-        db.set_game_catalogue_id(&local.id, &catalogue_id)
-            .map_err(|error| error.to_string())?;
-        linked += 1;
+        let mut metadata = db
+            .get_game_metadata(&local.id)
+            .map_err(|error| error.to_string())?
+            .unwrap_or_default();
+        // Preserve user-entered metadata and avoid repeatedly rewriting records.
+        if !metadata.genres.is_empty() {
+            continue;
+        }
+        metadata.genres = detail.genres;
+        if db
+            .set_game_metadata(&local.id, &metadata)
+            .map_err(|error| error.to_string())?
+        {
+            linked += 1;
+        }
     }
     Ok(linked)
 }
@@ -524,8 +611,8 @@ async fn run_local_catalogue_metadata_sync(
             _ = sync_notify.notified() => {},
         }
         match sync_local_catalogue_metadata_once(&database).await {
-            Ok(linked) if linked > 0 => {
-                tracing::info!(linked, "Linked local games to master catalogue metadata");
+            Ok(updated) if updated > 0 => {
+                tracing::info!(updated, "Enriched local games with catalogue genres or verified metadata");
             }
             Ok(_) => {}
             Err(error) => tracing::warn!(%error, "Local catalogue metadata synchronization failed"),
@@ -1288,18 +1375,28 @@ fn ipc_game_entry(
 ) -> Result<IpcGameEntry, amethys_errors::AmethysError> {
     let catalogue_game_id = database.get_catalogue_game_id(&game.id)?;
     let install_locations = database.list_game_locations(&game.id)?;
-    let catalogue_metadata = catalogue_game_id
+    let mut metadata = catalogue_game_id
         .as_deref()
         .map(|catalogue_id| database.get_catalogue_game_metadata(catalogue_id))
         .transpose()?
-        .flatten()
-        .map(|metadata| amethys_ipc::IpcGameMetadata {
-            genres: metadata.genres,
-            developer: metadata.developer,
-            publisher: metadata.publisher,
-            release_date: metadata.release_date,
-            description: metadata.description,
-        });
+        .flatten();
+    // Unlinked installations keep their own genre metadata. For linked games,
+    // canonical catalogue fields win, with local genres as a safe fallback.
+    let local_metadata = database.get_game_metadata(&game.id)?;
+    match (&mut metadata, local_metadata) {
+        (Some(catalogue), Some(local)) if catalogue.genres.is_empty() => {
+            catalogue.genres = local.genres;
+        }
+        (None, Some(local)) => metadata = Some(local),
+        _ => {}
+    }
+    let catalogue_metadata = metadata.map(|metadata| amethys_ipc::IpcGameMetadata {
+        genres: metadata.genres,
+        developer: metadata.developer,
+        publisher: metadata.publisher,
+        release_date: metadata.release_date,
+        description: metadata.description,
+    });
     Ok(IpcGameEntry {
         catalogue_game_id,
         catalogue_metadata,
@@ -1455,6 +1552,27 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn catalogue_title_lookup_requires_one_unambiguous_normalized_match() {
+        use amethys_catalog::remote::CatalogSearchEntry;
+        let entry = |id, name: &str| CatalogSearchEntry {
+            amethys_id: id,
+            name: name.to_owned(),
+            slug: None,
+            genres: Vec::new(),
+            cover_url: None,
+            promotions: Vec::new(),
+        };
+        let unique = vec![entry(1, "L'Été en Provence"), entry(2, "Another Game")];
+        assert_eq!(
+            super::unique_catalogue_title_match(&unique, "L'Ete en Provence")
+                .map(|game| game.amethys_id),
+            Some(1),
+        );
+        let ambiguous = vec![entry(1, "Example-Game"), entry(2, "Example Game")];
+        assert!(super::unique_catalogue_title_match(&ambiguous, "Example Game").is_none());
+    }
+
     #[cfg(unix)]
     #[test]
     fn startup_executable_validation_recognizes_secondary_installation_copies() {
