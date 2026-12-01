@@ -4,24 +4,24 @@
   <a href="https://github.com/Likounsee/Amethys-Launcher/actions/workflows/ci.yml"><img src="https://github.com/Likounsee/Amethys-Launcher/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <img src="https://img.shields.io/badge/Rust-2024-orange?logo=rust" alt="Rust 2024">
   <img src="https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-blue" alt="Windows and Linux">
-  <img src="https://img.shields.io/badge/Version-0.3.0--dev-blueviolet" alt="Version 0.2.0">
+  <img src="https://img.shields.io/badge/Version-0.3.0-blueviolet" alt="Version 0.3.0">
 </p>
 
 A free, community-driven, cross-platform game library and launcher client.
 
 Amethys Launcher aims to bring game libraries, installations and platform integrations together without replacing official stores, accounts, licenses, DRM or platform policies.
 
-## Latest release — Amethys Launcher 0.2.0
+## Latest release — Amethys Launcher 0.3.0
 
-<https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.2.0>
+<https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.3.0>
 
-**Version 0.2.0 was published on 23 November 2026.** It is the first published desktop preview of Amethys Launcher, available as portable packages for Windows x64 and Linux x86_64.
+**Version 0.3.0 was published on 1 December 2026.** It is the validated Windows/Linux desktop release, available as portable packages.
 
 | Platform | Package | Download |
 | --- | --- | --- |
-| Windows x64 | ZIP | [Download](https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.2.0/amethys-v0.2.0-x86_64-pc-windows-msvc.zip) |
-| Linux x86_64 (GNU) | TAR.GZ | [Download](https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.2.0/amethys-v0.2.0-x86_64-unknown-linux-gnu.tar.gz) |
-| Checksums | SHA-256 | [SHA256SUMS](https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.2.0/SHA256SUMS) |
+| Windows x64 | ZIP | [Download](https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.0/amethys-v0.3.0-x86_64-pc-windows-msvc.zip) |
+| Linux x86_64 (GNU) | TAR.GZ | [Download](https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.0/amethys-v0.3.0-x86_64-unknown-linux-gnu.tar.gz) |
+| Checksums | SHA-256 | [SHA256SUMS](https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.0/SHA256SUMS) |
 
 ### What is included
 
@@ -32,9 +32,11 @@ Amethys Launcher aims to bring game libraries, installations and platform integr
 - Custom game covers, responsive layout, keyboard navigation and asynchronous loading/operation feedback.
 - Core agent, CLI, fonts and cover assets in both portable release archives.
 
-See the [0.2.0 release notes](doc/releases/0.2.0-release-notes.md) for installation instructions, archive checksums, validation evidence and known limitations.
+See the [0.3.0 release readiness record](doc/technical/0.3-RELEASE-READINESS.md) for validation evidence and known limitations. The archives are portable packages, not installers. macOS is not supported by this release.
 
-**Important:** 0.2.0 is an experimental development preview, not a finished or production-ready launcher. The archives are portable packages, not installers. Linux passed automated release validation but has not yet been manually tested on a physical Linux machine. macOS is not supported by this release.
+## Previous release — Amethys Launcher 0.2.0
+
+The 0.2.0 desktop preview is retained in the [0.2.0 release notes](doc/releases/0.2.0-release-notes.md). Its original archives and checksums remain available from the [v0.2.0 release page](https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.2.0).
 
 ## Previous release — 0.1.0
 
@@ -52,9 +54,9 @@ The Core can synchronize the verified search index and search it offline through
 
 The current branch provides a verified Windows package script at `scripts/package-desktop-windows.ps1` and a Linux equivalent at `scripts/package-desktop-linux.sh`. The dedicated [Windows desktop workflow](.github/workflows/desktop-windows.yml) and [Linux desktop workflow](.github/workflows/desktop-linux.yml) build, package and smoke-test their extracted archives. These are development artifacts, not published 0.3 release packages.
 
-## Latest milestone — 0.3.0
+## Active development roadmap — 0.3.5
 
-The `v0.3.0` tag and GitHub release page have been created. The official Windows and Linux release workflow is currently building and validating the final archives; until those assets appear on the [release page](https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.3.0), the latest downloadable package remains **0.2.0**. The `main` branch now prepares the intermediate **0.3.5** milestone before 0.4.
+The 0.3.0 milestone is published and validated on Windows and Linux. The `main` branch now prepares the intermediate **0.3.5** milestone before 0.4.
 
 ## Development roadmap — 0.3.5
 
@@ -67,7 +69,7 @@ The 0.3.0 milestone focused on the real master catalogue, the Store and game dis
 
 The latest **published release** remains 0.2.0. Its contents and limitations are documented above and in [the 0.2.0 release notes](doc/releases/0.2.0-release-notes.md). The current `main` branch is development work for 0.3 and must not be confused with that published archive.
 
-The 0.3 development branch now includes the public master-catalogue connection, offline catalogue search, detailed product pages, a library-based recommendation feed and a Promotions view that only displays verified offers. The library development work also adds filters for launch availability, persisted filter preferences and batch import with retryable partial failures. The local library also continues to use the real Core/IPC path for discovery, import, launch configuration and management. The 0.3.0 application was validated on Windows and Linux by the project owner. The active development branch now targets 0.3.5; the archived [0.3.0 scope](doc/releases/0.3.0-scope-archive.md) and [release readiness record](doc/technical/0.3-RELEASE-READINESS.md) preserve the previous milestone's criteria and evidence.
+Version 0.3.0 includes the public master-catalogue connection, offline catalogue search, detailed product pages, a library-based recommendation feed, verified Promotions, local game discovery/import and Windows/Linux desktop packages. The 0.3.0 scope is archived in [the release scope record](doc/releases/0.3.0-scope-archive.md); validation evidence is in [the release readiness record](doc/technical/0.3-RELEASE-READINESS.md). The active development branch targets 0.3.5.
 
 Neither 0.2.0 nor the current 0.3 scope includes Amethys accounts, platform account linking, purchases, Amethys-managed game downloads or installation. Cloud saves, cross-device synchronization and automatic updates are also outside 0.3. Official launchers remain responsible for protected downloads, updates, authentication, licences, DRM and anti-cheat.
 
