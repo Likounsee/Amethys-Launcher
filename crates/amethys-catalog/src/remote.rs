@@ -274,6 +274,26 @@ fn within_one_edit(left: &str, right: &str) -> bool {
     true
 }
 
+/// Expands well-known, unambiguous franchise abbreviations into canonical title terms.
+fn expand_search_query_tokens(tokens: Vec<String>) -> Vec<String> {
+    if tokens.len() >= 2
+        && tokens[0] == "gta"
+        && matches!(tokens[1].as_str(), "v" | "5")
+    {
+        let installment = if tokens[1] == "5" { "v" } else { "v" };
+        let mut expanded = vec![
+            "grand".to_owned(),
+            "theft".to_owned(),
+            "auto".to_owned(),
+            installment.to_owned(),
+        ];
+        expanded.extend(tokens.into_iter().skip(2));
+        expanded
+    } else {
+        tokens
+    }
+}
+
 /// Matches short query tokens as whole words to avoid accidental substring hits.
 fn search_token_matches(query_token: &str, value: &str, normalized_value: &str) -> bool {
     if query_token.chars().count() <= 3 {
@@ -557,11 +577,13 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         }
 
         let normalized_needle = normalize_game_title(&needle);
-        let query_tokens = needle
-            .split_whitespace()
-            .map(normalize_game_title)
-            .filter(|token| !token.is_empty())
-            .collect::<Vec<_>>();
+        let query_tokens = expand_search_query_tokens(
+            needle
+                .split_whitespace()
+                .map(normalize_game_title)
+                .filter(|token| !token.is_empty())
+                .collect::<Vec<_>>(),
+        );
         let mut ranked = entries
             .iter()
             .filter_map(|entry| {
@@ -2235,6 +2257,42 @@ mod tests {
         assert!(validate_relative_path("shards/file.json#fragment").is_err());
         assert!(validate_relative_path("shards/000001.json.zst").is_ok());
         assert!(validate_relative_path("index/games-index.json.zst").is_ok());
+    }
+
+    #[test]
+    fn catalogue_search_recognizes_gta_v_and_gta_5_aliases() {
+        let directory = tempfile::tempdir().unwrap();
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            directory.path(),
+        )
+        .unwrap();
+        let entry = |amethys_id, name: &str, slug: &str| CatalogSearchEntry {
+            amethys_id,
+            name: name.to_owned(),
+            slug: Some(slug.to_owned()),
+            genres: vec!["Action".to_owned()],
+            cover_url: None,
+            promotions: Vec::new(),
+        };
+        let entries = vec![
+            entry(1, "Grand Theft Auto V", "grand-theft-auto-v"),
+            entry(2, "Grand Theft Auto V Enhanced", "grand-theft-auto-v-enhanced"),
+            entry(3, "Grand Theft Auto IV", "grand-theft-auto-iv"),
+            entry(4, "Grand Theft Auto: San Andreas", "grand-theft-auto-san-andreas"),
+        ];
+
+        for query in ["GTA V", "gta v", "GTA 5", "gta 5"] {
+            let results = client.search_cached(&entries, query, 10).unwrap();
+            let ids = results.iter().map(|game| game.amethys_id).collect::<Vec<_>>();
+            assert!(ids.contains(&1), "{query:?} must find Grand Theft Auto V");
+            assert!(ids.contains(&2), "{query:?} must find the Enhanced edition");
+            assert!(!ids.contains(&3), "{query:?} must not match GTA IV");
+            assert!(!ids.contains(&4), "{query:?} must not match San Andreas");
+        }
+
+        let enhanced = client.search_cached(&entries, "GTA V Enhanced", 10).unwrap();
+        assert_eq!(enhanced.first().map(|game| game.amethys_id), Some(2));
     }
 
     #[test]
