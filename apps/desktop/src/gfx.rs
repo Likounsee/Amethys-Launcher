@@ -442,9 +442,9 @@ impl<'a> Painter<'a> {
             Some(mix(Color::rgb(0x00, 0x00, 0x00), 0.22))
         } else if rgb == (ACT.r, ACT.g, ACT.b) {
             Some(mix(Color::rgb(0x0B, 0x0A, 0x11), 0.78))
-        } else if rgb == (ACT_TXT.r, ACT_TXT.g, ACT_TXT.b)
-            || rgb == (VIO_DARK.r, VIO_DARK.g, VIO_DARK.b)
-        {
+        } else if rgb == (ACT_TXT.r, ACT_TXT.g, ACT_TXT.b) {
+            Some(Color::rgb(0xF8, 0xF5, 0xFF))
+        } else if rgb == (VIO_DARK.r, VIO_DARK.g, VIO_DARK.b) {
             Some(contrast)
         } else {
             None
