@@ -4030,11 +4030,6 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                 switch_control(p, cx, cy, on, action);
             }
             SettingControl::AccentPicker(active, value, focused, custom_colors, custom_count) => {
-                const PRESETS: [u32; 18] = [
-                    0xB59BFF, 0x8B5CF6, 0x6366F1, 0x3B82F6, 0x38BDF8, 0x2DD4BF, 0x52DDA6, 0x84CC16,
-                    0xEAB308, 0xF59E0B, 0xF97316, 0xEF4444, 0xF472B6, 0xD946EF, 0xF8FAFC, 0xA1A1AA,
-                    0x64748B, 0x27272A,
-                ];
                 let (hue, saturation, brightness) = rgb_to_hsv(active);
                 let px = x + 18;
                 let py = ry + 72;
