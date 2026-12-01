@@ -76,13 +76,17 @@ The published 0.2.0 archive does not provide a connected Store, recommendations,
 
 The main branch now has a standalone Linux packaging script, `scripts/package-desktop-linux.sh`, matching the Windows portable package script. It builds the agent, CLI and GhostEngine desktop executable; stages required fonts, covers and documentation; creates a SHA-256 manifest; extracts the archive into a temporary directory; verifies every staged file; and smoke-tests the packaged CLI and agent IPC startup. The dedicated [Linux desktop workflow](../../.github/workflows/desktop-linux.yml) runs this path on Linux CI. The script accepts `--skip-validation` only for local packaging when the caller has already run the validation suite.
 
-## Amethys Launcher 0.3.0 — release publication in progress
+## Amethys Launcher 0.3.0 — published 1 December 2026
 
 **Tag:** `v0.3.0`  
 **Release page:** https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.3.0  
 **Release workflow:** https://github.com/Likounsee/Amethys-Launcher/actions/runs/46761395645
 
-The 0.3.0 tag and release page exist. The official Windows and Linux release workflow is building and validating the final archives. Until both archives and their SHA-256 manifest are attached, 0.2.0 remains the latest downloadable package.
+The official release workflow [46761395645](https://github.com/Likounsee/Amethys-Launcher/actions/runs/46761395645) completed successfully for both targets. The published release includes both portable archives and the SHA-256 manifest:
+
+- Windows x64: [amethys-v0.3.0-x86_64-pc-windows-msvc.zip](https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.0/amethys-v0.3.0-x86_64-pc-windows-msvc.zip)
+- Linux x86_64: [amethys-v0.3.0-x86_64-unknown-linux-gnu.tar.gz](https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.0/amethys-v0.3.0-x86_64-unknown-linux-gnu.tar.gz)
+- Checksums: [SHA256SUMS](https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.0/SHA256SUMS)
 
 The 0.3.0 milestone delivered a desktop application connected to the public Amethys master catalogue through Core/IPC, including catalogue synchronization, offline search, detailed product pages, recommendations derived from the local library and a Promotions view that filters out stale or unverified offers. Library work continues to improve discovery/import deduplication, selected installation handling and launch readiness.
 
