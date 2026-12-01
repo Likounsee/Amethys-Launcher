@@ -348,7 +348,7 @@ struct DesktopSettings {
     close_after_launch: bool,
     confirm_before_remove: bool,
     notifications_enabled: bool,
-    accent_color: usize,
+    accent_color: u32,
     reduced_motion: bool,
 }
 
@@ -359,7 +359,7 @@ impl Default for DesktopSettings {
             close_after_launch: false,
             confirm_before_remove: true,
             notifications_enabled: true,
-            accent_color: 0,
+            accent_color: 0xB59BFF,
             reduced_motion: false,
         }
     }
@@ -396,7 +396,7 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
                 _ => return DesktopSettings::default(),
             };
         } else if let Some(value) = line.strip_prefix("accent_color=") {
-            settings.accent_color = value.parse::<usize>().unwrap_or(usize::MAX);
+            settings.accent_color = u32::from_str_radix(value.trim_start_matches('#'), 16).unwrap_or(u32::MAX);
         } else if let Some(value) = line.strip_prefix("reduced_motion=") {
             settings.reduced_motion = match value {
                 "true" => true,
@@ -405,9 +405,9 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
             };
         }
     }
-    if !matches!(schema, Some(1 | 2 | 3))
+    if !matches!(schema, Some(1 | 2 | 3 | 4))
         || settings.startup_page > 1
-        || settings.accent_color > 1
+        || settings.accent_color > 0x00FF_FFFF
     {
         DesktopSettings::default()
     } else {
@@ -417,12 +417,12 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
 
 fn save_desktop_settings(path: &std::path::Path, settings: DesktopSettings) -> std::io::Result<()> {
     let contents = format!(
-        "schema=3\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={}\nreduced_motion={}\n",
+        "schema=4\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={:06X}\nreduced_motion={}\n",
         settings.startup_page.min(1),
         settings.close_after_launch,
         settings.confirm_before_remove,
         settings.notifications_enabled,
-        settings.accent_color.min(1),
+        settings.accent_color & 0x00FF_FFFF,
         settings.reduced_motion,
     );
     write_atomic_text_file(path, &contents)
@@ -958,6 +958,8 @@ pub struct App {
     library_limit: usize,
     desktop_settings: DesktopSettings,
     settings_category: usize,
+    accent_hex_draft: String,
+    accent_hex_focused: bool,
     quit_requested: bool,
     keyboard_focus: Option<usize>,
     pub games: Vec<IpcGameEntry>,
@@ -1177,6 +1179,8 @@ impl App {
             library_limit: PAGE_SIZE,
             desktop_settings,
             settings_category: 0,
+            accent_hex_draft: format!("{:06X}", desktop_settings.accent_color),
+            accent_hex_focused: false,
             quit_requested: false,
             keyboard_focus: None,
             games,
@@ -2110,6 +2114,8 @@ impl App {
                     confirm_before_remove: self.desktop_settings.confirm_before_remove,
                     notifications_enabled: self.desktop_settings.notifications_enabled,
                     accent_color: self.desktop_settings.accent_color,
+                    accent_hex: self.accent_hex_draft.clone(),
+                    accent_hex_focused: self.accent_hex_focused,
                     reduced_motion: self.desktop_settings.reduced_motion,
                 },
             ),
@@ -2283,6 +2289,9 @@ impl App {
         }
         if !matches!(action, Action::FocusStoreSearch) {
             self.store_search_focused = false;
+        }
+        if !matches!(action, Action::FocusAccentHex) {
+            self.accent_hex_focused = false;
         }
         if !matches!(
             action,
@@ -2549,8 +2558,17 @@ impl App {
                 self.render(false);
             }
             Action::SetAccentColor(color) => {
-                self.desktop_settings.accent_color = color.min(1);
+                self.desktop_settings.accent_color = color & 0x00FF_FFFF;
+                self.accent_hex_draft = format!("{:06X}", self.desktop_settings.accent_color);
                 self.persist_desktop_settings();
+                self.render(false);
+            }
+            Action::FocusAccentHex => {
+                self.accent_hex_focused = true;
+                self.search_focused = false;
+                self.store_search_focused = false;
+                self.executable_focused = false;
+                self.keyboard_focus = focus_index_for_action(&self.hits, Action::FocusAccentHex);
                 self.render(false);
             }
             Action::ToggleReducedMotion => {
@@ -3733,6 +3751,54 @@ impl App {
 
     // -------------------------------------------------------------------- input
     fn handle_text_input(&mut self, input: &InputState) {
+        if self.accent_hex_focused {
+            let mut next = self.accent_hex_draft.clone();
+            let mut changed = false;
+            if input.backspace_pressed {
+                changed |= next.pop().is_some();
+            }
+            let mut insert = |value: &str| {
+                for character in value.chars().filter(|character| character.is_ascii_hexdigit()) {
+                    if next.len() == 6 {
+                        break;
+                    }
+                    next.push(character.to_ascii_uppercase());
+                    changed = true;
+                }
+            };
+            if input.paste_pressed {
+                if let Some(value) = input.clipboard_text.as_deref() {
+                    insert(value.trim().trim_start_matches('#'));
+                }
+            }
+            if !input.text_events.is_empty() {
+                for event in &input.text_events {
+                    match event {
+                        ghostengine::TextInputEvent::Insert(value)
+                        | ghostengine::TextInputEvent::CompositionCommit(value) => insert(value),
+                        ghostengine::TextInputEvent::CompositionUpdate(_)
+                        | ghostengine::TextInputEvent::CompositionCancel => {}
+                    }
+                }
+            } else {
+                for character in &input.pressed_characters {
+                    insert(&character.to_string());
+                }
+            }
+            self.accent_hex_draft = next;
+            let submitted = input.enter_pressed;
+            if submitted && self.accent_hex_draft.len() == 6 {
+                if let Ok(color) = u32::from_str_radix(&self.accent_hex_draft, 16) {
+                    self.desktop_settings.accent_color = color;
+                    self.persist_desktop_settings();
+                    self.accent_hex_focused = false;
+                }
+            }
+            if changed || submitted {
+                self.render(false);
+            }
+            return;
+        }
         if !self.search_focused && !self.store_search_focused && !self.executable_focused {
             return;
         }
@@ -4261,7 +4327,7 @@ mod tests {
             close_after_launch: true,
             confirm_before_remove: false,
             notifications_enabled: false,
-            accent_color: 1,
+            accent_color: 0x3366CC,
             reduced_motion: true,
         };
         save_desktop_settings(&path, expected).expect("settings save");
