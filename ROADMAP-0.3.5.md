@@ -1,0 +1,107 @@
+# Amethys Launcher 0.3.5 — paramètres et assainissement du dépôt
+
+> Version intermédiaire entre 0.3.0 et 0.4.0. Son objectif est de rendre les paramètres réellement utiles et de laisser un dépôt propre, cohérent et documenté avant le prochain cycle fonctionnel.
+
+## 1. Objectifs
+
+1. Compléter les paramètres qui peuvent être appliqués immédiatement par le desktop et le Core existants.
+2. Persister les préférences, les valider et préserver les fichiers de configuration des versions précédentes.
+3. Supprimer les éléments redondants ou générés qui n'ont pas leur place dans les sources.
+4. Mettre à jour la documentation et les références de version devenues obsolètes.
+5. Garder les fonctions qui nécessitent un service, un compte, une API ou un support système absent hors de cette version.
+
+La 0.3.5 ne doit pas introduire de faux réglages : chaque contrôle visible doit modifier un comportement réel et survivre au redémarrage.
+
+## 2. Paramètres à livrer
+
+### Général
+- Page d'ouverture : Bibliothèque ou Boutique.
+- Comportement après le lancement d'un jeu : garder le launcher ouvert ou le fermer.
+- Paramètres de démarrage uniquement lorsqu'un comportement est effectivement pris en charge par l'application.
+
+### Apparence et accessibilité
+- Couleur d'accentuation personnalisée.
+- Palette de couleurs personnalisées persistante.
+- Réduction des animations.
+- Autres options visuelles uniquement si elles sont prises en charge sur toutes les tailles de fenêtre et les deux systèmes.
+
+### Jeux et bibliothèque
+- Tri par défaut de la bibliothèque.
+- Confirmation avant le retrait d'un jeu.
+- Préférences supplémentaires de bibliothèque uniquement si elles correspondent à des filtres, tris ou comportements déjà implémentés et testables.
+- Ne jamais proposer un réglage qui déplace, modifie ou désinstalle les fichiers des launchers officiels.
+
+### Notifications
+- Activation/désactivation des notifications non critiques du launcher.
+- Les erreurs et alertes nécessaires à la compréhension d'un échec restent visibles.
+- Les réglages par type ne seront ajoutés que si les événements correspondants existent réellement.
+
+### Boutique et recommandations
+- N'ajouter que des préférences locales ayant un effet réel sur les résultats ou l'affichage.
+- Ne pas proposer de région, devise, filtres de prix ou préférences de genres tant que les données et le pipeline ne les appliquent pas correctement.
+- Les recommandations restent fondées sur la bibliothèque locale ; aucune personnalisation fictive.
+
+## 3. Catégories à laisser en attente
+
+Ces fonctions ne sont pas promises pour 0.3.5 tant que leurs dépendances ne sont pas présentes :
+- Langues multiples et traduction complète.
+- Démarrage automatique avec Windows/Linux et réduction dans la zone de notification sans intégration native fiable.
+- Thèmes clair/synchronisé, densité et taille du texte si les composants ne les prennent pas tous en charge.
+- Gestion avancée des dossiers de détection et arguments de lancement par jeu.
+- Comptes connectés, connexion automatique et autorisations de plateformes.
+- Canaux de mise à jour et mises à jour automatiques.
+- Télémétrie, proxy et gestion de sessions.
+- Déplacement des caches, nettoyage avancé, statistiques détaillées et export de diagnostics.
+
+Ces éléments ne doivent pas apparaître comme des contrôles actifs tant qu'ils ne fonctionnent pas. Les catégories vides doivent être masquées ou présenter une explication honnête, pas une liste de promesses.
+
+## 4. Exigences techniques
+
+- Garder le Core propriétaire des données persistantes et le desktop client IPC.
+- Ajouter des valeurs par défaut sûres et des validations bornées.
+- Faire évoluer les schémas de préférences de façon rétrocompatible ; les anciennes configurations doivent être chargées sans perte.
+- Écrire les fichiers de préférences de façon atomique et conserver la récupération après corruption.
+- Tester les valeurs par défaut, chargement, sauvegarde, migration, valeurs invalides et redémarrage.
+- Vérifier les interactions clavier/souris et les mises en page compactes et larges.
+- Aucune option ne doit être sauvegardée si son action a échoué.
+
+## 5. Nettoyage du dépôt
+
+- Supprimer les copies exactes non utilisées et les archives de build commitées lorsqu'une source maintenable et un pipeline reproductible existent.
+- Conserver les sources du site dans `website/` ; le workflow Pages assemble le site depuis ce dossier et `doc/asset/`.
+- Garder les binaires, archives de release et artefacts de CI dans GitHub Releases / Actions, pas dans les sources.
+- Vérifier les références croisées avant toute suppression ou déplacement.
+- Garder les actifs réellement utilisés par le launcher et les captures/documentations utiles.
+- Vérifier les fichiers de build, fichiers temporaires, fichiers IDE et données locales dans `.gitignore`.
+- Corriger les liens morts, versions obsolètes, descriptions contradictoires et documents historiques insuffisamment étiquetés.
+- Ne pas supprimer les anciennes notes de release, les rapports de validation ou les documents historiques utiles à l'audit.
+
+## 6. Validation et critères de sortie
+
+- Tous les paramètres actifs ont un effet observable, sont persistants et ont des tests.
+- Les préférences précédentes sont conservées lors de la migration.
+- Aucun réglage inactif ou simulé n'est présenté comme disponible.
+- Les parcours Paramètres sont utilisables sur Windows et Linux.
+- Le dépôt ne contient plus de copies ou archives redondantes identifiées.
+- Les workflows CI, desktop et Pages passent après le nettoyage.
+- README, index documentaire, roadmap et notes de release décrivent la version réelle.
+- Aucun changement de fonctionnalité 0.4 ne doit être glissé dans cette version.
+
+## 7. Ordre de réalisation
+
+| Lot | Travail | Résultat |
+|---:|---|---|
+| 1 | Audit complet des réglages et de leurs consommateurs | Matrice réglage → état → effet → persistance → tests |
+| 2 | Paramètres immédiatement réalisables | Contrôles fonctionnels, persistants et rétrocompatibles |
+| 3 | Suppression des placeholders | Interface claire, sans réglages factices |
+| 4 | Nettoyage des sources | Suppression des doublons/artefacts confirmés et hygiène Git |
+| 5 | Documentation | Roadmap, README, documentation technique et version |
+| 6 | Validation | Tests, Clippy, formatage, CI Windows/Linux et Pages |
+
+## 8. Règles de réalisation
+
+- Développer directement sur `main`, sans Pull Request.
+- Examiner les appels, états, stockage et tests avant chaque modification.
+- Regrouper les changements cohérents, éviter les micro-commits.
+- Ne jamais annoncer une validation qui n'a pas été exécutée.
+- Mettre à jour cette roadmap à partir des résultats réels.
