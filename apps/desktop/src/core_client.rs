@@ -8,7 +8,7 @@ use amethys_ipc::{
 
 
 /// Appends storefront diagnostics to a file because the Windows GUI binary has no console.
-fn store_debug_log(message: &str) {
+pub(crate) fn store_debug_log(message: &str) {
     let Some(app_data) = std::env::var_os("APPDATA") else {
         return;
     };
@@ -857,6 +857,7 @@ pub fn search_master_catalog(
 
 /// Searches the catalogue with an optional exact genre filter and explicit sort order.
 pub fn search_master_catalog_filtered(
+    store_debug_log(&format!("Recherche filtrée : query={query:?}, genre={genre:?}, sort_by_name={sort_by_name}, limit={}", limit.clamp(1, 500)));
     query: &str,
     genre: Option<&str>,
     sort_by_name: bool,
