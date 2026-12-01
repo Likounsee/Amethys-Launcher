@@ -13,9 +13,9 @@ Le format publié est décrit dans le [README du dépôt catalogue](https://gith
 
 ## Séparation des données
 
-Le catalogue global contient les fiches maîtres des jeux PC Windows et leurs identités de boutiques. Il ne signifie ni possession ni installation.
+Le catalogue global contient les fiches maîtres des jeux PC Windows, leurs identités de boutiques et les crédits développeur/éditeur lorsqu'IGDB les fournit. Il ne signifie ni possession ni installation.
 
-La bibliothèque locale est conservée dans la base privée du Core de chaque PC. Elle ne contient que les installations détectées, importées ou gérées sur cette machine, leurs chemins et leur état. Les deux ensembles restent séparés et ne sont rapprochés que par des identifiants stables vérifiés, jamais par le titre seul.
+La bibliothèque locale est conservée dans la base privée du Core de chaque PC. Elle ne contient que les installations détectées, importées ou gérées sur cette machine, leurs chemins et leur état. Les deux ensembles restent séparés : l'association canonique utilise uniquement des identifiants stables vérifiés. Un titre normalisé unique peut seulement servir à enrichir les genres locaux, sans attribuer d'identifiant catalogue ni d'identité de boutique.
 
 ## Distribution et cache
 
@@ -23,7 +23,7 @@ Le catalogue est distribué sous forme de fichiers statiques versionnés :
 
 - `manifest.json` : version, compteurs, schéma, checksums et liste des fragments ;
 - `index/games-index.json.zst` : index compact ID/nom/slug pour la recherche hors ligne ;
-- `shards/*.json.zst` : détails et identités de boutiques chargés à la demande ;
+- `shards/*.json.zst` : détails (dont développeur et éditeur facultatifs) et identités de boutiques chargés à la demande ;
 - `metadata/genres.json` : liste commune des genres.
 
 Le launcher doit télécharger l'index compact, puis uniquement les fragments de détails nécessaires. Chaque fichier est vérifié par SHA-256 et placé dans un cache local borné. La base SQLite complète utilisée pendant la génération reste temporaire dans le runner ; elle n'est pas publiée ni téléchargée par les utilisateurs.
