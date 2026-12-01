@@ -25,7 +25,7 @@ Ces dossiers ne doivent pas être déplacés uniquement pour changer leur appare
 | `index.html` à la racine | Même blob Git que `website/index.html` ; le workflow Pages copie uniquement `website/.` | Supprimé sur `main` (`cc5f071`) |
 | `amethys-site.zip` à la racine | Archive ajoutée manuellement, non référencée par les workflows ni par la documentation ; les sources du site sont présentes dans `website/` | Supprimée sur `main` (`cc36287`) |
 | `website/index.html` | Source effectivement utilisée par `.github/workflows/deploy-pages.yml` | Conserver |
-| `.nojekyll` | Le workflow Pages publie un artefact assemblé depuis `website/` et ne copie pas le fichier racine | Vérifier si nécessaire au déploiement ; ne pas supprimer sans preuve |
+| `.nojekyll` | Le workflow Pages publie un artefact assemblé depuis `website/` et ne copie pas le fichier racine | Supprimé à la racine ; le déploiement Pages n'en dépend pas |
 
 ## Roadmaps et documents de version
 
