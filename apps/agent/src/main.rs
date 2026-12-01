@@ -455,7 +455,7 @@ fn normalize_catalogue_title(value: &str) -> String {
             'æ' => normalized.push_str("ae"),
             'œ' => normalized.push_str("oe"),
             'ß' => normalized.push_str("ss"),
-            '\\u{0300}'..='\\u{036f}' => {}
+            '\u{0300}'..='\u{036f}' => {}
             character if character.is_alphanumeric() => normalized.push(character),
             _ => {}
         }
@@ -480,8 +480,8 @@ fn unique_catalogue_title_match<'a>(
     matches.next().is_none().then_some(candidate)
 }
 
-/// Enriches local installations only when a catalogue detail contains the exact
-/// platform identity. A title match alone is never sufficient to link games.
+/// Enriches local installations through exact platform IDs when available, or
+/// through a unique normalized title for genre metadata only.
 async fn sync_local_catalogue_metadata_once(
     database: &Arc<Mutex<Database>>,
 ) -> Result<usize, String> {
@@ -499,7 +499,7 @@ async fn sync_local_catalogue_metadata_once(
         Err(_) => client.load_cached_manifest().map_err(|error| error.to_string())?,
     };
     let local_games = database.lock().await.list_games().map_err(|error| error.to_string())?;
-    let mut linked = 0usize;
+    let mut updated = 0usize;
 
     for local in local_games {
         let mut matched = None;
@@ -553,7 +553,7 @@ async fn sync_local_catalogue_metadata_once(
                 .map_err(|error| error.to_string())?;
             db.set_game_catalogue_id(&local.id, &catalogue_id)
                 .map_err(|error| error.to_string())?;
-            linked += 1;
+            updated += 1;
             continue;
         }
 
@@ -590,10 +590,10 @@ async fn sync_local_catalogue_metadata_once(
             .set_game_metadata(&local.id, &metadata)
             .map_err(|error| error.to_string())?
         {
-            linked += 1;
+            updated += 1;
         }
     }
-    Ok(linked)
+    Ok(updated)
 }
 
 /// Runs once at startup and then periodically so new installations and catalogue
@@ -1383,12 +1383,12 @@ fn ipc_game_entry(
     // Unlinked installations keep their own genre metadata. For linked games,
     // canonical catalogue fields win, with local genres as a safe fallback.
     let local_metadata = database.get_game_metadata(&game.id)?;
-    match (&mut metadata, local_metadata) {
-        (Some(catalogue), Some(local)) if catalogue.genres.is_empty() => {
+    if metadata.is_none() {
+        metadata = local_metadata;
+    } else if let (Some(catalogue), Some(local)) = (metadata.as_mut(), local_metadata) {
+        if catalogue.genres.is_empty() {
             catalogue.genres = local.genres;
         }
-        (None, Some(local)) => metadata = Some(local),
-        _ => {}
     }
     let catalogue_metadata = metadata.map(|metadata| amethys_ipc::IpcGameMetadata {
         genres: metadata.genres,
