@@ -1177,9 +1177,9 @@ impl App {
             library_sort,
             library_status_filter,
             library_limit: PAGE_SIZE,
+            accent_hex_draft: format!("{:06X}", desktop_settings.accent_color),
             desktop_settings,
             settings_category: 0,
-            accent_hex_draft: format!("{:06X}", desktop_settings.accent_color),
             accent_hex_focused: false,
             quit_requested: false,
             keyboard_focus: None,
@@ -4342,7 +4342,7 @@ mod tests {
 
         std::fs::write(
             &path,
-            "schema=4\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
+            "schema=5\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
         )
         .expect("unknown schema");
         assert_eq!(load_desktop_settings(&path), DesktopSettings::default());
@@ -4354,7 +4354,7 @@ mod tests {
         .expect("legacy settings");
         let migrated = load_desktop_settings(&path);
         assert_eq!(migrated.startup_page, 1);
-        assert_eq!(migrated.accent_color, 0);
+        assert_eq!(migrated.accent_color, 0xB59BFF);
         assert!(!migrated.reduced_motion);
         std::fs::remove_dir_all(root).expect("remove settings fixture");
     }
