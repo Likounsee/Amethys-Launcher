@@ -3286,7 +3286,13 @@ mod tests {
             entry(3, "Zulu Action", &["Action"]),
         ];
         let results = client
-            .recommend_cached(&entries, &["Action".into(), "Adventure".into()], &[1], &[], 10)
+            .recommend_cached(
+                &entries,
+                &["Action".into(), "Adventure".into()],
+                &[1],
+                &[],
+                10,
+            )
             .unwrap();
         assert_eq!(
             results.iter().map(|game| game.amethys_id).collect::<Vec<_>>(),
