@@ -5,7 +5,7 @@ Source : `apps/desktop/src/pages.rs` et `apps/desktop/src/app.rs` sur `main`.
 
 ## État actuel
 
-La page Paramètres contient huit catégories : Général, Apparence, Jeux & bibliothèque, Boutique, Comptes, Notifications, Sécurité & réseau, Stockage & aide.
+La page Paramètres ne présente plus que les quatre catégories qui contiennent des réglages actifs : Général, Apparence, Jeux & bibliothèque et Notifications.
 
 Huit réglages/comportements sont actuellement présentés comme fonctionnels :
 
@@ -16,7 +16,7 @@ Huit réglages/comportements sont actuellement présentés comme fonctionnels :
 | Apparence | Couleur d'accentuation personnalisée | Fonctionnel, persisté |
 | Apparence | Palette de couleurs personnalisées (8 emplacements) | Fonctionnelle, persistée |
 | Apparence | Réduction des animations | Fonctionnelle, persistée |
-| Jeux & bibliothèque | Tri par défaut (nom / plateforme) | Présent dans l'interface ; vérifier et compléter sa persistance |
+| Jeux & bibliothèque | Tri par défaut (nom / plateforme) | Fonctionnel, persisté dans `launcher-preferences-v1` |
 | Jeux & bibliothèque | Confirmation avant retrait | Fonctionnelle, persistée |
 | Notifications | Notifications non critiques du launcher | Fonctionnelles, persistées ; les erreurs restent visibles |
 
@@ -24,9 +24,9 @@ La palette est un sous-contrôle du sélecteur d'accentuation et ne constitue pa
 
 Les préférences desktop utilisent des fichiers dédiés (`launcher-settings-v1` et `launcher-preferences-v1`). Le format de `launcher-settings-v1` est versionné (schéma 5 au moment de l'audit), borné et écrit de façon atomique. Toute extension doit préserver les anciennes configurations.
 
-## Catégories contenant encore des éléments annoncés comme futurs
+## Catégories et contrôles retirés de l'interface
 
-Les listes ci-dessous sont présentes dans les descriptions de catégories ; elles ne sont pas des fonctionnalités actives.
+Les catégories Boutique, Comptes, Sécurité et Stockage ont été retirées de la navigation Paramètres : elles ne contenaient aucun réglage actif. Les cartes « Bientôt disponible » ont été supprimées. Les capacités ci-dessous restent des pistes futures, pas des promesses visibles dans l'application.
 
 - Général : langue de l'interface, démarrage avec Windows, comportement à la fermeture/réduction dans la zone de notification.
 - Apparence : thème clair/synchronisation système, densité, taille du texte.
@@ -55,3 +55,11 @@ Les listes ci-dessous sont présentes dans les descriptions de catégories ; ell
 - Garder les réglages dépendant de comptes, d'intégrations système, de services réseau ou de données commerciales pour une version ultérieure.
 
 Aucun réglage supplémentaire n'est déclaré implémenté par cet audit. Ce document est la base de travail et doit être mis à jour avec les changements et les résultats de tests réels.
+
+## Mise à jour après nettoyage de l'interface
+
+- La navigation Paramètres contient désormais quatre catégories réellement actives.
+- Les catégories vides et leurs cartes « Bientôt disponible » ont été supprimées de l'interface.
+- Le tri de bibliothèque n'est modifié en mémoire qu'après la réussite de sa sauvegarde.
+- En cas d'échec d'écriture de `launcher-settings-v1`, l'état en mémoire est restauré depuis la dernière configuration durable (ou les valeurs par défaut si aucun fichier valide n'existe).
+- La validation automatisée de ces changements reste à effectuer après le commit.

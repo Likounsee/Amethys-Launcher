@@ -3559,177 +3559,37 @@ const SETTINGS_CONTENT_MAX_W: i32 = 860;
 const SETTINGS_NAV_W: i32 = 212;
 const SETTINGS_NAV_STEP: i32 = 44;
 
-/// A planned preference: listed for information, never interactive.
-type Upcoming = (&'static str, &'static str);
-
 struct SettingsCategory {
     title: &'static str,
     nav_label: &'static str,
     description: &'static str,
     icon: Icon,
-    upcoming: [Upcoming; 3],
 }
 
-const SETTINGS_CATEGORIES: [SettingsCategory; 8] = [
+const SETTINGS_CATEGORIES: [SettingsCategory; 4] = [
     SettingsCategory {
         title: "Général",
         nav_label: "Général",
         description: "Démarrage et comportement général du launcher.",
         icon: Icon::Sliders,
-        upcoming: [
-            (
-                "Langue de l'interface",
-                "Choisir la langue d'affichage du launcher.",
-            ),
-            (
-                "Démarrage avec Windows",
-                "Lancer Amethys à l'ouverture de session.",
-            ),
-            (
-                "Comportement à la fermeture",
-                "Réduire dans la zone de notification ou quitter.",
-            ),
-        ],
     },
     SettingsCategory {
         title: "Apparence",
         nav_label: "Apparence",
-        description: "Thème, couleurs, interface et accessibilité.",
+        description: "Couleurs et accessibilité de l'interface.",
         icon: Icon::Contrast,
-        upcoming: [
-            (
-                "Thème clair et synchronisation système",
-                "Seul le thème sombre est disponible pour le moment.",
-            ),
-            (
-                "Densité de l'interface",
-                "Choisir un espacement compact ou confortable.",
-            ),
-            (
-                "Taille du texte",
-                "Ajuster la taille des textes dans le launcher.",
-            ),
-        ],
     },
     SettingsCategory {
-        title: "Jeux",
+        title: "Jeux & bibliothèque",
         nav_label: "Jeux & biblio.",
-        description: "Lancement des jeux et organisation de la bibliothèque.",
+        description: "Organisation et gestion de ta bibliothèque locale.",
         icon: Icon::Library,
-        upcoming: [
-            (
-                "Détection automatique",
-                "Planifier la recherche de nouveaux jeux installés.",
-            ),
-            (
-                "Dossiers de jeux",
-                "Gérer les emplacements analysés par Amethys.",
-            ),
-            (
-                "Options de lancement",
-                "Définir des arguments et préférences par jeu.",
-            ),
-        ],
-    },
-    SettingsCategory {
-        title: "Boutique",
-        nav_label: "Boutique",
-        description: "Région du catalogue, filtres et recommandations.",
-        icon: Icon::Bag,
-        upcoming: [
-            (
-                "Pays et région",
-                "Adapter le catalogue et les contenus à ta région.",
-            ),
-            (
-                "Devise d'affichage",
-                "Choisir la devise utilisée pour les prix.",
-            ),
-            (
-                "Préférences de découverte",
-                "Personnaliser les genres et recommandations.",
-            ),
-        ],
-    },
-    SettingsCategory {
-        title: "Comptes",
-        nav_label: "Comptes",
-        description: "Connexions et intégrations avec les plateformes.",
-        icon: Icon::User,
-        upcoming: [
-            (
-                "Comptes connectés",
-                "Consulter et gérer les plateformes associées.",
-            ),
-            (
-                "Connexion automatique",
-                "Définir les plateformes à connecter au démarrage.",
-            ),
-            (
-                "Autorisations",
-                "Gérer les accès accordés aux services externes.",
-            ),
-        ],
     },
     SettingsCategory {
         title: "Notifications",
         nav_label: "Notifications",
-        description: "Alertes, sons et mises à jour du launcher.",
+        description: "Notifications non critiques du launcher.",
         icon: Icon::Bell,
-        upcoming: [
-            (
-                "Alertes de bibliothèque",
-                "Être averti lorsqu'un jeu est détecté.",
-            ),
-            (
-                "Mises à jour automatiques",
-                "Définir quand Amethys recherche ses mises à jour.",
-            ),
-            (
-                "Canal de mise à jour",
-                "Stable, bêta ou versions de développement.",
-            ),
-        ],
-    },
-    SettingsCategory {
-        title: "Sécurité",
-        nav_label: "Sécurité & réseau",
-        description: "Confidentialité, autorisations et paramètres réseau.",
-        icon: Icon::Shield,
-        upcoming: [
-            (
-                "Données de diagnostic",
-                "Choisir les données techniques partagées.",
-            ),
-            (
-                "Connexion réseau",
-                "Configurer le proxy et les préférences de connexion.",
-            ),
-            (
-                "Protection des comptes",
-                "Gérer les autorisations et les sessions.",
-            ),
-        ],
-    },
-    SettingsCategory {
-        title: "Stockage",
-        nav_label: "Stockage & aide",
-        description: "Caches, données locales, journaux et dépannage.",
-        icon: Icon::Database,
-        upcoming: [
-            (
-                "Emplacement des caches",
-                "Choisir où conserver les données temporaires.",
-            ),
-            (
-                "Gestion de l'espace",
-                "Consulter et nettoyer les données locales.",
-            ),
-            (
-                "Journaux et diagnostic",
-                "Consulter les rapports utiles au dépannage.",
-            ),
-        ],
     },
 ];
 
@@ -3832,7 +3692,7 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
                 ),
             },
         ],
-        5 => vec![SettingRow {
+        3 => vec![SettingRow {
             title: "Notifications dans le launcher",
             description: "Afficher les confirmations. Les erreurs restent toujours visibles.",
             control: SettingControl::Switch(
@@ -4296,42 +4156,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
     total
 }
 
-/// Planned preferences in one quiet card without any hit region.
-fn upcoming_card(p: &mut Painter, x: i32, y: i32, w: i32, items: &[Upcoming]) -> i32 {
-    let stacked = w < 470;
-    let row_h = if stacked { 104 } else { 64 };
-    let total = row_h * items.len() as i32;
-    panel(p, x, y, w, total, 16);
-    for (index, (title, description)) in items.iter().enumerate() {
-        let ry = y + index as i32 * row_h;
-        if index > 0 {
-            row_separator(p, x, ry, w);
-        }
-        let text_w = if stacked { w - 36 } else { w - 134 };
-        p.text_fit(x + 20, ry + 11, 22, title, 13.0, W::Semi, SOFT, text_w);
-        p.paragraph(
-            x + 20,
-            ry + 35,
-            text_w,
-            17,
-            description,
-            11.5,
-            W::Reg,
-            FAINT,
-            if stacked { 2 } else { 1 },
-        );
-        let (bx, by) = if stacked {
-            (x + 20, ry + 74)
-        } else {
-            (x + w - 84, ry + 20)
-        };
-        p.rrect_line(bx, by, 64, 24, 12, alpha(Color::WHITE, 30));
-        p.text_center(bx, 64, by, 24, "Bientôt", 11.0, W::Semi, MUT);
-    }
-    total
-}
-
-/// Title, working preferences, planned ones and footer. Returns the bottom edge.
+/// Title, working preferences and footer. Returns the bottom edge.
 fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView) -> i32 {
     let selected = settings_category_index(view.selected_category);
     let category = &SETTINGS_CATEGORIES[selected];
@@ -4344,8 +4169,7 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
         cy += settings_heading(p, x, cy, "PRÉFÉRENCES");
         cy += settings_card(p, x, cy, w, rows) + 20;
     }
-    cy += settings_heading(p, x, cy, "BIENTÔT DISPONIBLE");
-    cy += upcoming_card(p, x, cy, w, &category.upcoming) + 18;
+    cy += 18;
 
     p.icon(Icon::Gem, x + 4, cy + 2, 16, FAINT, BG);
     let version = format!(

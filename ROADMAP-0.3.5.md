@@ -92,8 +92,8 @@ Ces éléments ne doivent pas apparaître comme des contrôles actifs tant qu'il
 | Lot | Travail | Résultat |
 |---:|---|---|
 | 1 | Audit complet des réglages et de leurs consommateurs | Matrice réglage → état → effet → persistance → tests |
-| 2 | Paramètres immédiatement réalisables | Contrôles fonctionnels, persistants et rétrocompatibles |
-| 3 | Suppression des placeholders | Interface claire, sans réglages factices |
+| 2 | Paramètres immédiatement réalisables | Contrôles fonctionnels, persistants et rétrocompatibles | **Implémenté**
+| 3 | Suppression des placeholders | Interface claire, sans réglages factices | **Implémenté**
 | 4 | Nettoyage des sources | Suppression des doublons/artefacts confirmés et hygiène Git |
 | 5 | Documentation | Roadmap, README, documentation technique et version |
 | 6 | Validation | Tests, Clippy, formatage, CI Windows/Linux et Pages |

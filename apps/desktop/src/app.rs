@@ -1338,21 +1338,34 @@ impl App {
         });
     }
 
-    fn persist_desktop_settings(&mut self) {
+    fn persist_desktop_settings(&mut self) -> bool {
         let Some(store) = self.media_store else {
+            self.desktop_settings = DesktopSettings::default();
+            self.accent_hex_draft = format!("{:06X}", self.desktop_settings.accent_color);
             self.notify(
                 ToastKind::Error,
-                "Le stockage local est indisponible : ce réglage ne peut pas être enregistré.",
+                "Le stockage local est indisponible : le réglage n'a pas été appliqué.",
             );
-            return;
+            return false;
         };
         let path = store.root().join(DESKTOP_SETTINGS_FILE);
         match save_desktop_settings(&path, self.desktop_settings) {
-            Ok(()) => self.notify(ToastKind::Success, "Paramètre enregistré sur cet appareil."),
-            Err(error) => self.notify(
-                ToastKind::Error,
-                format!("Impossible d'enregistrer le paramètre : {error}"),
-            ),
+            Ok(()) => {
+                self.notify(ToastKind::Success, "Paramètre enregistré sur cet appareil.");
+                true
+            }
+            Err(error) => {
+                // Actions update the in-memory value before reaching this helper.
+                // Restore the last durable snapshot so the UI never advertises an
+                // unsaved preference as active.
+                self.desktop_settings = load_desktop_settings(&path);
+                self.accent_hex_draft = format!("{:06X}", self.desktop_settings.accent_color);
+                self.notify(
+                    ToastKind::Error,
+                    format!("Impossible d'enregistrer le paramètre : {error}"),
+                );
+                false
+            }
         }
     }
 
@@ -2745,28 +2758,30 @@ impl App {
                 self.render(false);
             }
             Action::SetLibrarySort(i) => {
-                self.library_sort = i % 2;
+                let next_sort = i % 2;
                 if let Some(store) = self.media_store {
                     let path = store.root().join(DESKTOP_PREFERENCES_FILE);
-                    if let Err(error) = save_library_preferences(
+                    match save_library_preferences(
                         &path,
-                        self.library_sort,
+                        next_sort,
                         self.library_status_filter,
                     ) {
-                        self.notify(
+                        Ok(()) => {
+                            self.library_sort = next_sort;
+                            self.notify(
+                                ToastKind::Success,
+                                "Ordre de tri enregistré sur cet appareil.",
+                            );
+                        }
+                        Err(error) => self.notify(
                             ToastKind::Error,
                             format!("Préférence de tri non enregistrée : {error}"),
-                        );
-                    } else {
-                        self.notify(
-                            ToastKind::Success,
-                            "Ordre de tri enregistré sur cet appareil.",
-                        );
+                        ),
                     }
                 } else {
                     self.notify(
                         ToastKind::Error,
-                        "Stockage des préférences indisponible : le tri ne sera pas conservé.",
+                        "Stockage des préférences indisponible : le tri n'a pas été modifié.",
                     );
                 }
                 self.render(false);
