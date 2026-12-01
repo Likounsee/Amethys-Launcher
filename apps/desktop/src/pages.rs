@@ -3574,16 +3574,16 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 8] = [
         icon: Icon::Contrast,
         upcoming: [
             (
-                "Thème de l'interface",
-                "Le thème clair et la synchronisation système ne sont pas encore pris en charge.",
+                "Thème clair et synchronisation système",
+                "Seul le thème sombre est disponible pour le moment.",
             ),
             (
-                "Couleur d'accentuation",
-                "Personnaliser les couleurs principales d'Amethys.",
+                "Densité de l'interface",
+                "Choisir un espacement compact ou confortable.",
             ),
             (
-                "Animations",
-                "Réduire ou désactiver les animations de l'interface.",
+                "Taille du texte",
+                "Ajuster la taille des textes dans le launcher.",
             ),
         ],
     },
