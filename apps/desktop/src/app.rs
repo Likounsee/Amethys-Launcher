@@ -2160,7 +2160,9 @@ impl App {
             &mut self.content,
             Framebuffer::new(1, 1, gfx::BG).expect("temporary framebuffer"),
         );
-        let mut painter = Painter::from_framebuffer(old, self.fonts).with_scale(self.lay.scale);
+        let mut painter = Painter::from_framebuffer(old, self.fonts)
+            .with_scale(self.lay.scale)
+            .with_accent(self.desktop_settings.accent_color);
         pages::redraw_store_search(
             &mut painter,
             &self.lay,
@@ -4259,6 +4261,8 @@ mod tests {
             close_after_launch: true,
             confirm_before_remove: false,
             notifications_enabled: false,
+            accent_color: 1,
+            reduced_motion: true,
         };
         save_desktop_settings(&path, expected).expect("settings save");
         assert_eq!(load_desktop_settings(&path), expected);
@@ -4272,10 +4276,20 @@ mod tests {
 
         std::fs::write(
             &path,
-            "schema=3\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
+            "schema=4\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
         )
         .expect("unknown schema");
         assert_eq!(load_desktop_settings(&path), DesktopSettings::default());
+
+        std::fs::write(
+            &path,
+            "schema=2\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=false\n",
+        )
+        .expect("legacy settings");
+        let migrated = load_desktop_settings(&path);
+        assert_eq!(migrated.startup_page, 1);
+        assert_eq!(migrated.accent_color, 0);
+        assert!(!migrated.reduced_motion);
         std::fs::remove_dir_all(root).expect("remove settings fixture");
     }
 
