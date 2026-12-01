@@ -15,6 +15,7 @@ This directory contains the project's documentation. Start with the root [README
 - [0.3 development roadmap](../ROADMAP-0.3.md) — scope and acceptance criteria for the 0.3.0 milestone.
 - [0.3.5 development roadmap](../ROADMAP-0.3.5.md) — functional settings and repository cleanup before 0.4.
 - [Repository cleanup audit](technical/REPOSITORY-CLEANUP.md) — repository structure, confirmed redundant files removed and hygiene rules.
+- [Settings audit for 0.3.5](technical/SETTINGS-AUDIT-0.3.5.md) — existing preferences, inactive categories and implementation constraints.
 - [0.3.0 pre-release checklist](releases/0.3.0-pre-release-checklist.md) — original checklist; final validation evidence and the release decision are recorded in [0.3 release readiness](technical/0.3-RELEASE-READINESS.md).
 - [Catalogue integration](technical/MASTER-CATALOG-INTEGRATION.md) — implementation réelle du catalogue maître, synchronisation, cache hors ligne, IPC et CLI.
 - [Référence CLI](technical/CLI-REFERENCE.md) — commandes de bibliothèque, recherche catalogue, rapports JSON versionnés et limites de sécurité.
