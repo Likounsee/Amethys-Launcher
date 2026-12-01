@@ -126,11 +126,21 @@ fn tail_fit(p: &mut Painter, s: &str, size: f32, w: W, max_w: i32) -> String {
 /// Soft violet light at the top of every page.
 fn backdrop(p: &mut Painter, lay: &Layout) {
     let (x, w) = (lay.side_w, lay.w - lay.side_w);
+    let accent_glow = p.accent_tint(40);
+    let accent_gradient = p.accent_tint(42);
+    p.gradient(
+        x,
+        0,
+        w,
+        640,
+        180.0,
+        &[(0.0, accent_gradient), (1.0, Color::rgba(11, 10, 17, 0))],
+    );
     p.glow(
         x + w / 3,
         0,
         640,
-        Color::rgba(122, 92, 232, 40),
+        accent_glow,
         x,
         0,
         w,
@@ -428,8 +438,11 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
     let vh = lay.h;
     let sw = lay.side_w;
     p.fill(0, 0, sw, vh, SIDE);
+    let sidebar_gradient = p.accent_tint(46);
+    p.gradient(0, 0, sw, vh, 180.0, &[(0.0, sidebar_gradient), (1.0, SIDE)]);
     p.fill(sw - 1, 0, 1, vh, alpha(Color::WHITE, 14));
-    p.glow(0, 0, 260, Color::rgba(122, 92, 232, 38), 0, 0, sw - 1, 260);
+    let sidebar_glow = p.accent_tint(36);
+    p.glow(0, 0, 260, sidebar_glow, 0, 0, sw - 1, 260);
 
     // Compact windows use a short icon rail. Its three controls keep a
     // fixed minimum gap even at the app's 200 px minimum window height.
