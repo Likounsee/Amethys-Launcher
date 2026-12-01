@@ -188,6 +188,56 @@ This is a portable development package, not an MSI installer or a production rel
             -not $CliHelp.Contains("games locations <id>")) {
             throw "Packaged CLI help is incomplete or failed to execute."
         }
+
+        # Exercise the binaries from the extracted archive together, using an
+        # isolated data directory so packaging validation never touches a real
+        # user's Amethys database or named-pipe state.
+        $PreviousDataDir = $env:AMETHYS_DATA_DIR
+        $SmokeDataDir = Join-Path $env:TEMP ("amethys-package-smoke-" + [guid]::NewGuid())
+        $AgentProcess = $null
+        try {
+            New-Item -ItemType Directory -Force $SmokeDataDir | Out-Null
+            $env:AMETHYS_DATA_DIR = $SmokeDataDir
+            $AgentPath = Join-Path $VerifyDir "amethys-agent.exe"
+            $CliPath = Join-Path $VerifyDir "amethysctl.exe"
+            $AgentProcess = Start-Process -FilePath $AgentPath -PassThru -NoNewWindow
+
+            $AgentReady = $false
+            for ($Attempt = 0; $Attempt -lt 30; $Attempt++) {
+                if ($AgentProcess.HasExited) {
+                    throw "Packaged Amethys Core exited during IPC smoke test (code $($AgentProcess.ExitCode))."
+                }
+                $PingOutput = (& $CliPath ping 2>&1 | Out-String)
+                if ($LASTEXITCODE -eq 0) {
+                    $AgentReady = $true
+                    break
+                }
+                Start-Sleep -Seconds 1
+            }
+            if (-not $AgentReady) {
+                throw "Packaged Amethys Core did not become ready through the packaged CLI."
+            }
+
+            $StatusOutput = (& $CliPath status 2>&1 | Out-String)
+            if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($StatusOutput)) {
+                throw "Packaged CLI could not retrieve Core status: $StatusOutput"
+            }
+            Write-Host "Extracted package agent/CLI IPC smoke test passed."
+        }
+        finally {
+            if ($AgentProcess -and -not $AgentProcess.HasExited) {
+                Stop-Process -Id $AgentProcess.Id -Force
+                Wait-Process -Id $AgentProcess.Id -ErrorAction SilentlyContinue
+            }
+            if ($null -eq $PreviousDataDir) {
+                Remove-Item Env:AMETHYS_DATA_DIR -ErrorAction SilentlyContinue
+            } else {
+                $env:AMETHYS_DATA_DIR = $PreviousDataDir
+            }
+            if (Test-Path -LiteralPath $SmokeDataDir) {
+                Remove-Item -LiteralPath $SmokeDataDir -Recurse -Force
+            }
+        }
     }
     finally {
         if (Test-Path -LiteralPath $VerifyDir) {
