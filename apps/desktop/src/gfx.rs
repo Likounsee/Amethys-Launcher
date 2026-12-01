@@ -317,6 +317,13 @@ pub enum Icon {
     Image,
     Edit,
     Info,
+    Sliders,
+    Contrast,
+    Bag,
+    User,
+    Bell,
+    Shield,
+    Database,
 }
 
 // -------------------------------------------------------------- placeholders
@@ -1014,6 +1021,59 @@ impl<'a> Painter<'a> {
                     ],
                     c,
                 );
+            }
+            Icon::Sliders => {
+                for (b, knob) in [(5.5, 13.0), (14.5, 7.0)] {
+                    self.rrect(ix(2.0), iy(b - 1.0), iw(16.0), iw(2.0), iw(1.0), c);
+                    self.circle(ix(knob), iy(b), iw(3.5), c);
+                    self.circle(ix(knob), iy(b), iw(1.5), bg);
+                }
+            }
+            Icon::Contrast => {
+                self.circle(ix(10.0), iy(10.0), iw(8.0), c);
+                self.circle(ix(10.0), iy(10.0), iw(6.0), bg);
+                self.poly(
+                    &[
+                        pt(10.0, 3.0),
+                        pt(15.0, 5.0),
+                        pt(17.0, 10.0),
+                        pt(15.0, 15.0),
+                        pt(10.0, 17.0),
+                    ],
+                    c,
+                );
+            }
+            Icon::Bag => {
+                self.rrect(ix(6.5), iy(2.0), iw(7.0), iw(8.0), iw(3.5), c);
+                self.rrect(ix(8.2), iy(3.7), iw(3.6), iw(6.0), iw(1.8), bg);
+                self.rrect(ix(3.0), iy(6.5), iw(14.0), iw(11.5), iw(2.5), c);
+            }
+            Icon::User => {
+                self.circle(ix(10.0), iy(6.0), iw(4.0), c);
+                self.rrect(ix(3.0), iy(11.5), iw(14.0), iw(6.5), iw(3.2), c);
+            }
+            Icon::Bell => {
+                self.rrect(ix(5.0), iy(3.0), iw(10.0), iw(12.0), iw(5.0), c);
+                self.rrect(ix(3.0), iy(12.5), iw(14.0), iw(2.5), iw(1.0), c);
+                self.circle(ix(10.0), iy(17.0), iw(2.0), c);
+            }
+            Icon::Shield => {
+                self.poly(
+                    &[
+                        pt(10.0, 1.5),
+                        pt(17.0, 4.5),
+                        pt(16.3, 12.0),
+                        pt(10.0, 18.5),
+                        pt(3.7, 12.0),
+                        pt(3.0, 4.5),
+                    ],
+                    c,
+                );
+            }
+            Icon::Database => {
+                for b in [2.5, 8.0, 13.5] {
+                    self.rrect(ix(3.0), iy(b), iw(14.0), iw(4.2), iw(2.0), c);
+                }
             }
             Icon::Info => {
                 self.circle(ix(10.0), iy(10.0), iw(8.0), c);

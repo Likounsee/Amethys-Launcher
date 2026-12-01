@@ -2504,7 +2504,7 @@ impl App {
                 self.render(false);
             }
             Action::SelectSettingsCategory(category) => {
-                self.settings_category = category.min(7);
+                self.settings_category = category.min(pages::SETTINGS_CATEGORY_COUNT - 1);
                 self.keyboard_focus = None;
                 self.render(true);
             }
