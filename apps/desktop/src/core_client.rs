@@ -6,6 +6,29 @@ use amethys_ipc::{
     IpcRequest, IpcResponsePayload,
 };
 
+;
+
+/// Appends storefront diagnostics to a file because the Windows GUI binary has no console.
+fn store_debug_log(message: &str) {
+    let Some(app_data) = std::env::var_os("APPDATA") else {
+        return;
+    };
+    let directory = std::path::PathBuf::from(app_data)
+        .join("Amethys")
+        .join("logs");
+    if std::fs::create_dir_all(&directory).is_err() {
+        return;
+    }
+    let path = directory.join("store-debug.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        use std::io::Write;
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or_default();
+        let _ = writeln!(file, "[{timestamp}] {message}");
+    }
+}
 /// Reads the real local library through the same IPC protocol used by Amethys clients.
 pub fn list_games() -> Result<Vec<IpcGameEntry>, String> {
     // Missing executable discovery belongs to Amethys Core startup, where it
@@ -803,10 +826,10 @@ pub fn search_master_catalog(
     query: &str,
     limit: usize,
 ) -> Result<Vec<IpcCatalogSearchEntry>, String> {
-    eprintln!(
-        "[Amethys Store] Envoi recherche catalogue : query={query:?}, limit={}",
+    store_debug_log(&format!(
+        "Envoi recherche catalogue : query={query:?}, limit={}",
         limit.clamp(1, 500)
-    );
+    ));
     let response = send_core_command(
         IpcCommand::SearchMasterCatalog {
             query: query.to_owned(),
@@ -816,18 +839,18 @@ pub fn search_master_catalog(
     );
     match response {
         Ok(IpcResponsePayload::CatalogSearchResults { games }) => {
-            eprintln!(
-                "[Amethys Store] Réponse catalogue : query={query:?}, résultats={}",
+            store_debug_log(&format!(
+                "Réponse catalogue : query={query:?}, résultats={}",
                 games.len()
-            );
+            ));
             Ok(games)
         }
         Ok(other) => {
-            eprintln!("[Amethys Store] Réponse IPC inattendue : {other:?}");
+            store_debug_log(&format!("Réponse IPC inattendue : {other:?}"));
             Err(format!("Réponse IPC inattendue : {other:?}"))
         }
         Err(error) => {
-            eprintln!("[Amethys Store] Échec recherche query={query:?} : {error}");
+            store_debug_log(&format!("Échec recherche query={query:?} : {error}"));
             Err(error)
         }
     }
