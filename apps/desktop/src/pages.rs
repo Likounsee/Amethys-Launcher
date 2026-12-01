@@ -3962,7 +3962,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
     let heights: Vec<i32> = rows
         .iter()
         .map(|row| match (stacked, &row.control) {
-            (_, SettingControl::AccentPicker(..)) => if w >= 680 { 500 } else { 820 },
+            (_, SettingControl::AccentPicker(..)) => if w >= 680 { 500 } else { 920 },
             (false, _) => 76,
             (true, SettingControl::Switch(..)) => 124,
             (true, SettingControl::Choice(..)) => 140,
@@ -4026,7 +4026,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                 let px = x + 18;
                 let py = ry + 72;
                 let wide = w >= 680;
-                let plane_w = if wide { 300.min(w - 390) } else { (w - 36).max(150) };
+                let plane_w = if wide { 300.min(w - 390) } else { (w - 36).max(1) };
                 let plane_h = 128;
                 p.rrect(px, py, plane_w, plane_h, 8, color_from_rgb(hsv_to_rgb(hue, 1.0, 1.0)));
                 p.gradient(px, py, plane_w, plane_h, 0.0, &[
@@ -4652,6 +4652,18 @@ mod tests {
         let positions = compact_sidebar_nav_positions(520);
         assert_eq!(positions, [64, 124, 184]);
         assert!(positions[2] + 36 <= 520 - 16);
+    }
+
+    #[test]
+    fn hsv_colour_conversion_round_trips_primary_and_custom_colours() {
+        assert_eq!(hsv_to_rgb(0.0, 1.0, 1.0), 0xFF0000);
+        assert_eq!(hsv_to_rgb(120.0, 1.0, 1.0), 0x00FF00);
+        assert_eq!(hsv_to_rgb(240.0, 1.0, 1.0), 0x0000FF);
+        assert_eq!(hsv_to_rgb(360.0, 1.0, 1.0), 0xFF0000);
+        for rgb in [0xB59BFF, 0x2DD4BF, 0xF97316, 0x123456, 0xFFFFFF, 0x000000] {
+            let (h, s, v) = rgb_to_hsv(rgb);
+            assert_eq!(hsv_to_rgb(h, s, v), rgb, "RGB round-trip failed for {rgb:06X}");
+        }
     }
 
     #[test]
