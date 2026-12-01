@@ -244,6 +244,10 @@ pub struct IpcCatalogGameDetail {
     #[serde(default)]
     pub igdb_id: Option<u64>,
     pub name: String,
+    #[serde(default)]
+    pub developer: Option<String>,
+    #[serde(default)]
+    pub publisher: Option<String>,
     pub slug: Option<String>,
     pub summary: Option<String>,
     pub release_date: Option<String>,
