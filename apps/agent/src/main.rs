@@ -344,7 +344,7 @@ async fn get_master_catalog_game(amethys_id: u64) -> Result<IpcResponsePayload, 
         None => None,
     };
     Ok(IpcResponsePayload::CatalogGameDetails {
-        game: IpcCatalogGameDetail {
+        game: Box::new(IpcCatalogGameDetail {
             amethys_id: game.amethys_id,
             igdb_id: game.igdb_id,
             name: game.name,
@@ -390,7 +390,7 @@ async fn get_master_catalog_game(amethys_id: u64) -> Result<IpcResponsePayload, 
                     source_url: promotion.source_url,
                 })
                 .collect(),
-        },
+        }),
     })
 }
 
