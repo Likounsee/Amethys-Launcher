@@ -4373,14 +4373,14 @@ mod tests {
 
         std::fs::write(
             &path,
-            "schema=3\\nstartup_page=0\\nclose_after_launch=false\\nconfirm_before_remove=true\\nnotifications_enabled=true\\naccent_color=1\\nreduced_motion=false\\n",
+            "schema=3\nstartup_page=0\nclose_after_launch=false\nconfirm_before_remove=true\nnotifications_enabled=true\naccent_color=1\nreduced_motion=false\n",
         )
         .expect("legacy blue accent");
         assert_eq!(load_desktop_settings(&path).accent_color, 0x75C8FF);
 
         std::fs::write(
             &path,
-            "schema=4\\nstartup_page=0\\nclose_after_launch=false\\nconfirm_before_remove=true\\nnotifications_enabled=true\\naccent_color=NOTHEX\\nreduced_motion=false\\n",
+            "schema=4\nstartup_page=0\nclose_after_launch=false\nconfirm_before_remove=true\nnotifications_enabled=true\naccent_color=NOTHEX\nreduced_motion=false\n",
         )
         .expect("invalid RGB accent");
         assert_eq!(load_desktop_settings(&path), DesktopSettings::default());
