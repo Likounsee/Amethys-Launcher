@@ -4053,20 +4053,22 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     8,
                     color_from_rgb(hsv_to_rgb(hue, 1.0, 1.0)),
                 );
-                p.gradient(
-                    px,
-                    py,
-                    plane_w,
-                    plane_h,
-                    0.0,
-                    &[(0.0, Color::WHITE), (1.0, Color::rgba(255, 255, 255, 0))],
-                );
+                // Saturation runs from white (left) to pure hue (right).
                 p.gradient(
                     px,
                     py,
                     plane_w,
                     plane_h,
                     90.0,
+                    &[(0.0, Color::WHITE), (1.0, Color::rgba(255, 255, 255, 0))],
+                );
+                // Value runs from full brightness (top) to black (bottom).
+                p.gradient(
+                    px,
+                    py,
+                    plane_w,
+                    plane_h,
+                    180.0,
                     &[(0.0, Color::rgba(0, 0, 0, 0)), (1.0, Color::BLACK)],
                 );
                 p.rrect_line(px, py, plane_w, plane_h, 8, alpha(Color::WHITE, 180));
@@ -4095,7 +4097,8 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     (0.8333, color_from_rgb(hsv_to_rgb(300.0, 1.0, 1.0))),
                     (1.0, color_from_rgb(hsv_to_rgb(360.0, 1.0, 1.0))),
                 ];
-                p.gradient(px, hy, plane_w, 14, 0.0, &hue_stops);
+                // The hue strip is horizontal: 90° maps its stops left-to-right.
+                p.gradient(px, hy, plane_w, 14, 90.0, &hue_stops);
                 p.rrect_line(px, hy, plane_w, 14, 7, alpha(Color::WHITE, 150));
                 let hm = px + (hue / 360.0 * (plane_w - 1) as f32).round() as i32;
                 p.rrect_line(hm - 3, hy - 3, 6, 20, 3, Color::WHITE);
@@ -4212,64 +4215,49 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     Hover::Glow,
                 );
 
-                let custom_y = lower + if wide { 38 } else { 72 };
+                // Keep saved swatches beside the picker on wide cards. On narrow
+                // windows they move below the controls to avoid clipping.
+                let custom_x = if wide { vx } else { px };
+                let custom_y = if wide {
+                    vy + 6 * 27 + 12
+                } else {
+                    lower + 72
+                };
                 p.text(
-                    px,
+                    custom_x,
                     custom_y,
                     16,
-                    "COULEURS PERSONNALISÉES",
+                    "COULEURS ENREGISTRÉES",
                     9.5,
                     W::Semi,
                     FAINT,
                 );
-                let custom_columns = ((w - 36 + 8) / 36).clamp(1, 8);
+                let custom_columns = if wide { 3 } else { ((w - 36 + 8) / 36).clamp(1, 8) };
                 for index in 0..8 {
-                    let sx = px + (index as i32 % custom_columns) * 36;
-                    let sy = custom_y + 20 + (index as i32 / custom_columns) * 36;
+                    let sx = custom_x + (index as i32 % custom_columns) * 30;
+                    let sy = custom_y + 20 + (index as i32 / custom_columns) * 30;
                     if index < custom_count.min(8) {
                         let color = custom_colors[index];
                         let swatch =
                             Color::rgb((color >> 16) as u8, (color >> 8) as u8, color as u8);
-                        p.rrect(sx, sy, 28, 28, 7, swatch);
-                        p.rrect_line(sx, sy, 28, 28, 7, alpha(Color::WHITE, 100));
+                        p.rrect(sx, sy, 24, 24, 6, swatch);
+                        p.rrect_line(sx, sy, 24, 24, 6, alpha(Color::WHITE, 120));
+                        if color == active {
+                            p.rrect_line(sx - 2, sy - 2, 28, 28, 8, Color::WHITE);
+                        }
                         p.hit_with(
                             sx,
                             sy,
-                            28,
-                            28,
-                            7,
+                            24,
+                            24,
+                            6,
                             Action::SetAccentColor(color),
                             false,
                             Hover::Glow,
                         );
                     } else {
-                        p.rrect_line(sx, sy, 28, 28, 7, alpha(Color::WHITE, 35));
+                        p.rrect_line(sx, sy, 24, 24, 6, alpha(Color::WHITE, 35));
                     }
-                }
-                let custom_rows = (8 + custom_columns - 1) / custom_columns;
-                let palette_y = custom_y + 20 + custom_rows * 36 + 12;
-                p.text(px, palette_y, 16, "COULEURS DE BASE", 9.5, W::Semi, FAINT);
-                let columns = ((w - 36 + 8) / 36).clamp(1, 8);
-                for (index, color) in PRESETS.iter().copied().enumerate() {
-                    let sx = px + (index as i32 % columns) * 36;
-                    let sy = palette_y + 20 + (index as i32 / columns) * 36;
-                    let swatch = Color::rgb((color >> 16) as u8, (color >> 8) as u8, color as u8);
-                    p.rrect(sx, sy, 28, 28, 8, swatch);
-                    if color == active {
-                        p.rrect_line(sx - 2, sy - 2, 32, 32, 10, Color::WHITE);
-                    } else {
-                        p.rrect_line(sx, sy, 28, 28, 8, alpha(Color::WHITE, 70));
-                    }
-                    p.hit_with(
-                        sx,
-                        sy,
-                        28,
-                        28,
-                        8,
-                        Action::SetAccentColor(color),
-                        false,
-                        Hover::Glow,
-                    );
                 }
             }
             SettingControl::Choice(options, active) => {
