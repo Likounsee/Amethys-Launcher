@@ -45,6 +45,7 @@ Ces dossiers ne doivent pas être déplacés uniquement pour changer leur appare
 
 - Suppression de la copie racine `index.html`, identique à `website/index.html` et ignorée par le workflow Pages.
 - Suppression de `amethys-site.zip`, archive non référencée ; le site est conservé sous forme de source dans `website/` et assemblé par GitHub Actions.
+- Suppression de `.nojekyll` à la racine : le workflow Pages publie un artefact déjà assemblé et n'utilise pas le traitement Jekyll de la branche.
 
 ## Limites de cet audit
 
