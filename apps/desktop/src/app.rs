@@ -2594,7 +2594,7 @@ impl App {
                     0=>h=(h+delta as f32).rem_euclid(360.0),
                     1=>s=(s+delta as f32/100.0).clamp(0.0,1.0),
                     2=>v=(v+delta as f32/100.0).clamp(0.0,1.0),
-                    3..=5=>{let shift=(component-3)*8;let channel=((current>>shift)&255) as i32;let next=(channel+delta as i32).clamp(0,255) as u32;self.desktop_settings.accent_color=(current&!(255_u32<<shift))|(next<<shift);}
+                    3..=5=>{let shift=(5-component)*8;let channel=((current>>shift)&255) as i32;let next=(channel+delta as i32).clamp(0,255) as u32;self.desktop_settings.accent_color=(current&!(255_u32<<shift))|(next<<shift);}
                     _=>{}
                 }
                 if component<=2 { self.desktop_settings.accent_color=pages::hsv_to_rgb(h,s,v); }

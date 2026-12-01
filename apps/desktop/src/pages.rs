@@ -3943,6 +3943,9 @@ pub(crate) fn rgb_to_hsv(rgb: u32) -> (f32, f32, f32) {
     let h=if d<=f32::EPSILON {0.0} else if max==r {60.0*((g-b)/d).rem_euclid(6.0)} else if max==g {60.0*((b-r)/d+2.0)} else {60.0*((r-g)/d+4.0)};
     (h.rem_euclid(360.0),if max<=f32::EPSILON {0.0} else {d/max},max)
 }
+fn color_from_rgb(rgb: u32) -> Color {
+    Color::rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+}
 /// Convert HSV into RGB24.
 pub(crate) fn hsv_to_rgb(hue:f32,saturation:f32,value:f32)->u32 {
     let h=hue.rem_euclid(360.0)/60.0; let s=saturation.clamp(0.0,1.0); let v=value.clamp(0.0,1.0);
@@ -3959,7 +3962,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
     let heights: Vec<i32> = rows
         .iter()
         .map(|row| match (stacked, &row.control) {
-            (_, SettingControl::AccentPicker(..)) => if stacked { 650 } else { 500 },
+            (_, SettingControl::AccentPicker(..)) => if w >= 680 { 500 } else { 820 },
             (false, _) => 76,
             (true, SettingControl::Switch(..)) => 124,
             (true, SettingControl::Choice(..)) => 140,
@@ -4025,7 +4028,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                 let wide = w >= 680;
                 let plane_w = if wide { 300.min(w - 390) } else { (w - 36).max(150) };
                 let plane_h = 128;
-                p.rrect(px, py, plane_w, plane_h, 8, hsv_to_rgb(hue, 1.0, 1.0));
+                p.rrect(px, py, plane_w, plane_h, 8, color_from_rgb(hsv_to_rgb(hue, 1.0, 1.0)));
                 p.gradient(px, py, plane_w, plane_h, 0.0, &[
                     (0.0, Color::WHITE), (1.0, Color::rgba(255,255,255,0)),
                 ]);
@@ -4041,10 +4044,10 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
 
                 let hy = py + plane_h + 12;
                 let hue_stops = [
-                    (0.0, hsv_to_rgb(0.0,1.0,1.0)), (0.1667, hsv_to_rgb(60.0,1.0,1.0)),
-                    (0.3333, hsv_to_rgb(120.0,1.0,1.0)), (0.5, hsv_to_rgb(180.0,1.0,1.0)),
-                    (0.6667, hsv_to_rgb(240.0,1.0,1.0)), (0.8333, hsv_to_rgb(300.0,1.0,1.0)),
-                    (1.0, hsv_to_rgb(360.0,1.0,1.0)),
+                    (0.0, color_from_rgb(hsv_to_rgb(0.0,1.0,1.0))), (0.1667, color_from_rgb(hsv_to_rgb(60.0,1.0,1.0))),
+                    (0.3333, color_from_rgb(hsv_to_rgb(120.0,1.0,1.0))), (0.5, color_from_rgb(hsv_to_rgb(180.0,1.0,1.0))),
+                    (0.6667, color_from_rgb(hsv_to_rgb(240.0,1.0,1.0))), (0.8333, color_from_rgb(hsv_to_rgb(300.0,1.0,1.0))),
+                    (1.0, color_from_rgb(hsv_to_rgb(360.0,1.0,1.0))),
                 ];
                 p.gradient(px, hy, plane_w, 14, 0.0, &hue_stops);
                 p.rrect_line(px, hy, plane_w, 14, 7, alpha(Color::WHITE, 150));
@@ -4080,19 +4083,22 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                 let hx = px + 34;
                 p.rrect(hx, lower - 4, 142, 32, 8, PANEL_HI);
                 p.rrect_line(hx, lower - 4, 142, 32, 8, if focused { VIO } else { alpha(Color::WHITE, 28) });
-                p.rrect(hx + 7, lower + 2, 20, 20, 5, p.accent_color());
+                let active_swatch = p.accent_color();
+                p.rrect(hx + 7, lower + 2, 20, 20, 5, active_swatch);
                 p.text(hx + 34, lower - 4, 32, &format!("#{}", value.trim_start_matches('#')), 11.5, W::Semi, TXT);
                 p.hit_with(hx, lower - 4, 142, 32, 8, Action::FocusAccentHex, false, Hover::Soft);
-                let save_x = hx + 150;
-                p.rrect(save_x, lower - 4, 112, 32, 8, ACT);
-                p.text_center(save_x, 112, lower - 4, 32, "Enregistrer", 10.5, W::Semi, VIO_HI);
-                p.hit_with(save_x, lower - 4, 112, 32, 8, Action::SaveAccentColor, false, Hover::Glow);
+                let save_x = if wide { hx + 150 } else { hx };
+                let save_y = if wide { lower - 4 } else { lower + 34 };
+                p.rrect(save_x, save_y, 112, 32, 8, ACT);
+                p.text_center(save_x, 112, save_y, 32, "Enregistrer", 10.5, W::Semi, VIO_HI);
+                p.hit_with(save_x, save_y, 112, 32, 8, Action::SaveAccentColor, false, Hover::Glow);
 
-                let custom_y = lower + 38;
+                let custom_y = lower + if wide { 38 } else { 72 };
                 p.text(px, custom_y, 16, "COULEURS PERSONNALISÉES", 9.5, W::Semi, FAINT);
+                let custom_columns = ((w - 36 + 8) / 36).clamp(1, 8);
                 for index in 0..8 {
-                    let sx = px + index * 36;
-                    let sy = custom_y + 20;
+                    let sx = px + (index as i32 % custom_columns) * 36;
+                    let sy = custom_y + 20 + (index as i32 / custom_columns) * 36;
                     if index < custom_count.min(8) {
                         let color = custom_colors[index];
                         let swatch = Color::rgb((color >> 16) as u8, (color >> 8) as u8, color as u8);
@@ -4103,9 +4109,10 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                         p.rrect_line(sx, sy, 28, 28, 7, alpha(Color::WHITE, 35));
                     }
                 }
-                let palette_y = custom_y + 60;
+                let custom_rows = (8 + custom_columns - 1) / custom_columns;
+                let palette_y = custom_y + 20 + custom_rows * 36 + 12;
                 p.text(px, palette_y, 16, "COULEURS DE BASE", 9.5, W::Semi, FAINT);
-                let columns = ((w - 36 + 8) / 36).clamp(3, 8);
+                let columns = ((w - 36 + 8) / 36).clamp(1, 8);
                 for (index, color) in PRESETS.iter().copied().enumerate() {
                     let sx = px + (index as i32 % columns) * 36;
                     let sy = palette_y + 20 + (index as i32 / columns) * 36;
