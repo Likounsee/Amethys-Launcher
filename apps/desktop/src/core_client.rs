@@ -6,7 +6,6 @@ use amethys_ipc::{
     IpcRequest, IpcResponsePayload,
 };
 
-;
 
 /// Appends storefront diagnostics to a file because the Windows GUI binary has no console.
 fn store_debug_log(message: &str) {
