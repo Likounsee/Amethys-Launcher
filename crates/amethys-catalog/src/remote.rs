@@ -1732,10 +1732,12 @@ fn image_extension(bytes: &[u8]) -> Option<&'static str> {
 }
 
 fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
-    // Schema 2 added source identities; schema 3 adds optional verified
-    // store promotions. Older additive catalogue formats remain readable.
+    // Manifest schema 2 added source identities; catalogue schema 3 adds
+    // verified store promotions and schema 4 adds optional developer/publisher
+    // credits. These are additive fields, so older readers can safely ignore
+    // them while this client validates and exposes the fields it understands.
     if !matches!(manifest.manifest_schema_version, 1..=3)
-        || !matches!(manifest.catalog_schema_version, 1..=3)
+        || !matches!(manifest.catalog_schema_version, 1..=4)
     {
         return Err(RemoteCatalogError::InvalidData(
             "unsupported catalogue manifest/schema version".into(),
@@ -2763,12 +2765,16 @@ mod tests {
         current_schema.catalog_schema_version = 2;
         assert!(validate_manifest(&current_schema).is_ok());
 
-        let mut newest_supported_schema = manifest.clone();
-        newest_supported_schema.catalog_schema_version = 3;
-        assert!(validate_manifest(&newest_supported_schema).is_ok());
+        let mut schema_with_promotions = manifest.clone();
+        schema_with_promotions.catalog_schema_version = 3;
+        assert!(validate_manifest(&schema_with_promotions).is_ok());
+
+        let mut current_schema = manifest.clone();
+        current_schema.catalog_schema_version = 4;
+        assert!(validate_manifest(&current_schema).is_ok());
 
         let mut unsupported_schema = manifest.clone();
-        unsupported_schema.catalog_schema_version = 4;
+        unsupported_schema.catalog_schema_version = 5;
         assert!(validate_manifest(&unsupported_schema).is_err());
 
         let mut wrong_total = manifest.clone();
