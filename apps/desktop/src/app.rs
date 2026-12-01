@@ -413,7 +413,7 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
             };
         }
     }
-    if !matches!(schema, Some(1 | 2 | 3 | 4))
+    if !matches!(schema, Some(1..=4))
         || settings.startup_page > 1
         || settings.accent_color > 0x00FF_FFFF
     {
