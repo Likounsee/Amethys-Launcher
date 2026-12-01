@@ -3747,7 +3747,7 @@ pub struct SettingsView {
 enum SettingControl {
     Switch(bool, Action),
     Choice([(&'static str, Action); 2], usize),
-    HexColor(String, bool),
+    HexColor(u32, String, bool),
 }
 
 struct SettingRow {
@@ -3783,8 +3783,9 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
         1 => vec![
             SettingRow {
                 title: "Couleur d'accentuation",
-                description: "Saisis n'importe quelle couleur au format hexadécimal (#RRGGBB).",
+                description: "Choisis une teinte dans la palette ou saisis une couleur personnalisée.",
                 control: SettingControl::HexColor(
+                    view.accent_color,
                     view.accent_hex.clone(),
                     view.accent_hex_focused,
                 ),
@@ -3938,8 +3939,11 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
     let heights: Vec<i32> = rows
         .iter()
         .map(|row| match (stacked, &row.control) {
-            (false, SettingControl::HexColor(..)) => 76,
-            (true, SettingControl::HexColor(..)) => 124,
+            (_, SettingControl::HexColor(..)) => {
+                let columns = ((w - 36 + 8) / 36).clamp(3, 6);
+                let palette_rows = 18_i32.div_ceil(columns);
+                134 + palette_rows * 36
+            }
             (false, _) => 76,
             (true, SettingControl::Switch(..)) => 124,
             (true, SettingControl::Choice(..)) => 140,
@@ -3993,12 +3997,46 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                 };
                 switch_control(p, cx, cy, on, action);
             }
-            SettingControl::HexColor(value, focused) => {
-                let (cx, cy) = if stacked {
-                    (x + 18, ry + h - 48)
-                } else {
-                    (x + w - 20 - control_w, ry + 18)
-                };
+            SettingControl::HexColor(active, value, focused) => {
+                // Compact, responsive swatch palette: 18 curated colours over
+                // three to six columns, followed by the unrestricted HEX field.
+                const ACCENT_PALETTE: [u32; 18] = [
+                    0xB59BFF, 0x8B5CF6, 0x6366F1, 0x3B82F6, 0x38BDF8, 0x2DD4BF,
+                    0x52DDA6, 0x84CC16, 0xEAB308, 0xF59E0B, 0xF97316, 0xEF4444,
+                    0xF472B6, 0xD946EF, 0xF8FAFC, 0xA1A1AA, 0x64748B, 0x27272A,
+                ];
+                let columns = ((w - 36 + 8) / 36).clamp(3, 6);
+                let palette_rows = 18_i32.div_ceil(columns);
+                let palette_x = x + 18;
+                let palette_y = ry + 72;
+                for (index, color) in ACCENT_PALETTE.iter().copied().enumerate() {
+                    let column = index as i32 % columns;
+                    let row = index as i32 / columns;
+                    let sx = palette_x + column * 36;
+                    let sy = palette_y + row * 36;
+                    let swatch = Color::rgb((color >> 16) as u8, (color >> 8) as u8, color as u8);
+                    p.rrect(sx, sy, 28, 28, 8, swatch);
+                    if color == active {
+                        p.rrect_line(sx - 2, sy - 2, 32, 32, 10, Color::WHITE);
+                        p.rrect_line(sx - 1, sy - 1, 30, 30, 9, VIO_DARK);
+                    } else {
+                        p.rrect_line(sx, sy, 28, 28, 8, alpha(Color::WHITE, 70));
+                    }
+                    p.hit_with(
+                        sx,
+                        sy,
+                        28,
+                        28,
+                        8,
+                        Action::SetAccentColor(color),
+                        false,
+                        Hover::Glow,
+                    );
+                }
+
+                let cx = palette_x;
+                let cy = palette_y + palette_rows * 36 + 8;
+                let displayed = format!("#{}", value);
                 p.rrect(cx, cy, control_w, 40, 10, PANEL_HI);
                 p.rrect_line(
                     cx,
@@ -4009,7 +4047,6 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     if focused { VIO } else { alpha(Color::WHITE, 28) },
                 );
                 let swatch = p.accent_color();
-                let displayed = format!("#{}", value);
                 let text_width = p.width(&displayed, 12.5, W::Semi).round() as i32;
                 p.rrect(cx + 8, cy + 8, 24, 24, 6, swatch);
                 p.text(cx + 40, cy, 40, &displayed, 12.5, W::Semi, TXT);
