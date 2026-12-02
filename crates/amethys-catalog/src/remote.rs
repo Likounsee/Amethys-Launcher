@@ -27,6 +27,8 @@ pub enum RemoteCatalogError {
     InvalidUrl(String),
     #[error("catalogue network request failed: {0}")]
     Network(String),
+    #[error("catalogue server returned HTTP status {0}")]
+    HttpStatus(u16),
     #[error("catalogue response is invalid: {0}")]
     InvalidData(String),
     #[error("catalogue cache I/O failed: {0}")]
@@ -997,9 +999,16 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             }
         }
 
-        let response = self
-            .http
-            .get(url.clone())
+        let mut request = self.http.get(url.clone());
+        // The manifest is the mutable pointer to an immutable catalogue generation.
+        // Revalidate it on every request so a stale CDN response cannot keep clients
+        // pinned to paths removed by a newer publication.
+        if url.path().ends_with("/manifest.json") {
+            request = request
+                .header(reqwest::header::CACHE_CONTROL, "no-cache")
+                .header(reqwest::header::PRAGMA, "no-cache");
+        }
+        let response = request
             .send()
             .await
             .map_err(|error| RemoteCatalogError::Network(error.to_string()))?;
@@ -1007,6 +1016,9 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             return Err(RemoteCatalogError::InvalidUrl(
                 "catalogue cover redirect was rejected".into(),
             ));
+        }
+        if response.status().is_client_error() || response.status().is_server_error() {
+            return Err(RemoteCatalogError::HttpStatus(response.status().as_u16()));
         }
         let mut response = response
             .error_for_status()
@@ -1920,7 +1932,7 @@ fn catalog_version_path_segment(value: &str) -> Option<String> {
     if !is_utc_timestamp(value) {
         return None;
     }
-    let segment = value.replace('-', "").replace(':', "");
+    let segment = value.replace(['-', ':'], "");
     segment
         .bytes()
         .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
