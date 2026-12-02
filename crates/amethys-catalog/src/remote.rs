@@ -1746,6 +1746,18 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
             "unsupported catalogue manifest/schema version".into(),
         ));
     }
+    let version_prefix = if manifest.shards.path_template.starts_with("versions/") {
+        let version = catalog_version_path_segment(&manifest.catalog_version).ok_or_else(|| {
+            RemoteCatalogError::InvalidData("manifest catalogue version is not a canonical UTC timestamp".into())
+        })?;
+        Some(format!("versions/{version}"))
+    } else {
+        None
+    };
+    let expected_template = version_prefix
+        .as_ref()
+        .map(|prefix| format!("{prefix}/shards/{{bucket:06d}}.json.zst"))
+        .unwrap_or_else(|| "shards/{bucket:06d}.json.zst".into());
     if manifest.catalog_version.trim().is_empty()
         || manifest.generated_at.trim().is_empty()
         || !is_utc_timestamp(&manifest.generated_at)
@@ -1755,13 +1767,20 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
         || manifest.shards.bucket_size == 0
         || manifest.shards.game_count != manifest.game_count
         || manifest.shards.scheme != "amethys-id-range-v1"
-        || manifest.shards.path_template != "shards/{bucket:06d}.json.zst"
+        || manifest.shards.path_template != expected_template
     {
         return Err(RemoteCatalogError::InvalidData(
             "manifest counters, version or shard layout are invalid".into(),
         ));
     }
     validate_relative_path(&manifest.search_index.file)?;
+    if let Some(prefix) = &version_prefix {
+        if manifest.search_index.file != format!("{prefix}/index/games-index.json.zst") {
+            return Err(RemoteCatalogError::InvalidData(
+                "manifest search-index path is outside its immutable generation".into(),
+            ));
+        }
+    }
     if manifest
         .search_index
         .compressed_size
@@ -1802,7 +1821,10 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
     let mut shard_game_count = 0u64;
     for shard in &manifest.shards.files {
         validate_relative_path(&shard.file)?;
-        let expected_path = format!("shards/{:06}.json.zst", shard.bucket);
+        let expected_path = version_prefix
+            .as_ref()
+            .map(|prefix| format!("{prefix}/shards/{:06}.json.zst", shard.bucket))
+            .unwrap_or_else(|| format!("shards/{:06}.json.zst", shard.bucket));
         if !buckets.insert(shard.bucket)
             || !paths.insert(shard.file.as_str())
             || shard.file != expected_path
@@ -1827,6 +1849,13 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
         ));
     }
     validate_relative_path(&manifest.metadata.genres.file)?;
+    if let Some(prefix) = &version_prefix {
+        if manifest.metadata.genres.file != format!("{prefix}/metadata/genres.json") {
+            return Err(RemoteCatalogError::InvalidData(
+                "manifest genres path is outside its immutable generation".into(),
+            ));
+        }
+    }
     if manifest
         .metadata
         .genres
@@ -1883,6 +1912,17 @@ fn is_valid_store_url(value: &str) -> bool {
             && url.password().is_none()
             && url.port().is_none()
     })
+}
+
+fn catalog_version_path_segment(value: &str) -> Option<String> {
+    if !is_utc_timestamp(value) {
+        return None;
+    }
+    let segment = value.replace('-', "").replace(':', "");
+    segment
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        .then_some(segment)
 }
 
 fn validate_relative_path(value: &str) -> RemoteCatalogResult<()> {
@@ -3911,6 +3951,16 @@ mod tests {
                 .recommend_cached_with_reasons(&entries, &[], &[], &[], MAX_SEARCH_RESULTS + 1)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn immutable_catalogue_version_paths_are_url_safe_and_canonical() {
+        assert_eq!(
+            catalog_version_path_segment("2026-12-02T16:18:00Z").as_deref(),
+            Some("20261202T161800Z"),
+        );
+        assert!(catalog_version_path_segment("../2026-12-02T16:18:00Z").is_none());
+        assert!(catalog_version_path_segment("not-a-timestamp").is_none());
     }
 
     #[test]
