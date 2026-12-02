@@ -115,6 +115,10 @@ Ces éléments ne doivent pas apparaître comme des contrôles actifs tant qu'il
 - Les paramètres actifs sont conservés sans ajouter de contrôles redondants : le tri et le filtre de disponibilité sont déjà des préférences de bibliothèque persistées, pas des réglages globaux à dupliquer.
 - Cette validation CI ne remplace pas une nouvelle vérification interactive sur machines physiques de la version 0.3.5. La release 0.3.5 n'est donc pas déclarée publiée ni prête à être taguée par cette seule validation.
 
+## 11. Compléments fonctionnels demandés le 2 décembre 2026
+
+Le document [0.3.5-FUNCTIONAL-FOLLOWUP.md](doc/technical/0.3.5-FUNCTIONAL-FOLLOWUP.md) définit les lots complémentaires : paramètres à prévoir, promotions et prix, couverture du catalogue, intégrité SHA-256 et règle d'éligibilité des jeux à la Boutique. Ces lots sont **à faire** ; ils ne sont pas inclus dans la validation CI précédente. Les blocages catalogue doivent être corrigés avant la release 0.3.5.
+
 ## 10. Validation manuelle avant release
 
 La checklist détaillée à exécuter sur Windows et Linux est disponible dans [doc/releases/0.3.5-validation-checklist.md](doc/releases/0.3.5-validation-checklist.md). Les résultats, le commit testé et les anomalies doivent y être consignés avant toute création du tag `v0.3.5`.
