@@ -2662,6 +2662,107 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
     bottom
 }
 
+/// Draws small, data-driven genre shelves on the Store landing page.
+/// A shelf is shown only when the current catalogue response contains at least
+/// two matching games; no popularity or release ranking is implied.
+fn render_store_genre_shelves(
+    p: &mut Painter,
+    lay: &Layout,
+    results: &[IpcCatalogSearchEntry],
+    start_y: i32,
+) -> i32 {
+    let (mx, mw) = (lay.mx, lay.mw);
+    let compact = lay.compact();
+    let mut y = start_y;
+    let mut rendered = 0usize;
+
+    for genre in STORE_GENRE_FILTERS {
+        let games = results
+            .iter()
+            .filter(|game| {
+                game.genres
+                    .iter()
+                    .any(|candidate| candidate.eq_ignore_ascii_case(genre))
+            })
+            .take(4)
+            .collect::<Vec<_>>();
+        if games.len() < 2 {
+            continue;
+        }
+
+        if rendered == 0 {
+            p.text(mx, y, 24, "Collections à explorer", 19.0, W::Semi, TXT);
+            y += 34;
+        }
+        p.text(mx, y, 22, genre, 15.0, W::Semi, SOFT);
+        p.text_right(
+            mx + mw,
+            y,
+            22,
+            &format!("{} jeux", games.len()),
+            11.5,
+            W::Med,
+            MUT,
+        );
+        y += 30;
+
+        let columns = lay.columns().min(if compact { 2 } else { 4 }).max(1);
+        let gap = 12;
+        let card_w = (mw - gap * (columns - 1)) / columns;
+        let art_h = (card_w * 3 / 4).clamp(92, 150);
+        let card_h = art_h + 62;
+        for (index, game) in games.iter().enumerate() {
+            let col = index as i32 % columns;
+            let row = index as i32 / columns;
+            let x = mx + col * (card_w + gap);
+            let cy = y + row * (card_h + gap);
+            panel(p, x, cy, card_w, card_h, 13);
+            p.cover_or_placeholder(
+                &game.amethys_id.to_string(),
+                "",
+                &game.name,
+                x + 1,
+                cy + 1,
+                card_w - 2,
+                art_h,
+            );
+            p.scrim(x + 1, cy + 1, card_w - 2, art_h, 0.32, 150);
+            p.round_corners(x + 1, cy + 1, card_w - 2, art_h, 12, PANEL);
+            p.text_fit(
+                x + 10,
+                cy + art_h + 8,
+                20,
+                &game.name,
+                12.0,
+                W::Semi,
+                TXT,
+                card_w - 20,
+            );
+            p.hit_with(
+                x,
+                cy,
+                card_w,
+                card_h,
+                13,
+                Action::SelectCatalogGame(game.amethys_id),
+                false,
+                Hover::Card,
+            );
+        }
+        let rows = (games.len() as i32 + columns - 1) / columns;
+        y += rows * (card_h + gap) + 18;
+        rendered += 1;
+        if rendered == 3 {
+            break;
+        }
+    }
+
+    if rendered > 0 {
+        y += 4;
+    }
+    y
+}
+
 pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
@@ -2939,6 +3040,12 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             MUT,
         );
         y += 58;
+    }
+
+    // The landing page includes genuine catalogue collections derived from
+    // the metadata returned by Core. Search/filter views stay focused.
+    if view.query.trim().is_empty() && view.genre_filter == 0 {
+        y = render_store_genre_shelves(p, lay, view.results, y);
     }
 
     // Browse by genre. These are exact catalogue filters, not decorative tags.
