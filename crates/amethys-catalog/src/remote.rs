@@ -999,16 +999,9 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             }
         }
 
-        let mut request = self.http.get(url.clone());
-        // The manifest is the mutable pointer to an immutable catalogue generation.
-        // Revalidate it on every request so a stale CDN response cannot keep clients
-        // pinned to paths removed by a newer publication.
-        if url.path().ends_with("/manifest.json") {
-            request = request
-                .header(reqwest::header::CACHE_CONTROL, "no-cache")
-                .header(reqwest::header::PRAGMA, "no-cache");
-        }
-        let response = request
+        let response = self
+            .http
+            .get(url.clone())
             .send()
             .await
             .map_err(|error| RemoteCatalogError::Network(error.to_string()))?;
@@ -1153,9 +1146,16 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 "only HTTPS catalogue files are accepted".into(),
             ));
         }
-        let response = self
-            .http
-            .get(url.clone())
+        let mut request = self.http.get(url.clone());
+        // The manifest is the mutable pointer to an immutable catalogue generation.
+        // Revalidate it on every request so a stale CDN response cannot keep clients
+        // pinned to paths removed by a newer publication.
+        if url.path().ends_with("/manifest.json") {
+            request = request
+                .header(reqwest::header::CACHE_CONTROL, "no-cache")
+                .header(reqwest::header::PRAGMA, "no-cache");
+        }
+        let response = request
             .send()
             .await
             .map_err(|error| RemoteCatalogError::Network(error.to_string()))?;
@@ -1163,6 +1163,9 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             return Err(RemoteCatalogError::InvalidUrl(
                 "catalogue redirect was rejected".into(),
             ));
+        }
+        if response.status().is_client_error() || response.status().is_server_error() {
+            return Err(RemoteCatalogError::HttpStatus(response.status().as_u16()));
         }
         let mut response = response
             .error_for_status()
