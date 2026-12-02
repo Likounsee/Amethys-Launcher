@@ -2741,7 +2741,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             // backdrop and a separate portrait cover. This gives the Store a
             // storefront identity instead of looking like a product detail.
             let hero_h = if compact { 286 } else { 306 };
-            let poster_w = if compact { 112 } else { 164 };
+            let poster_w = if mw < 460 { 0 } else if compact { 112 } else { 164 };
             p.blurred_cover_banner(
                 &featured.amethys_id.to_string(),
                 "",
@@ -2776,30 +2776,36 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             );
             p.round_corners(mx, y, mw, hero_h, 22, BG);
 
-            let poster_x = mx + mw - poster_w - 22;
-            let poster_y = y + 20;
-            p.shadow(poster_x, poster_y, poster_w, hero_h - 40, 16, 12, 72);
-            p.cover_or_placeholder(
-                &featured.amethys_id.to_string(),
-                "",
-                &featured.name,
-                poster_x,
-                poster_y,
-                poster_w,
-                hero_h - 40,
-            );
-            p.round_corners(poster_x, poster_y, poster_w, hero_h - 40, 16, BG);
-            p.rrect_line(
-                poster_x,
-                poster_y,
-                poster_w,
-                hero_h - 40,
-                16,
-                alpha(Color::WHITE, 42),
-            );
+            if poster_w > 0 {
+                let poster_x = mx + mw - poster_w - 22;
+                let poster_y = y + 20;
+                p.shadow(poster_x, poster_y, poster_w, hero_h - 40, 16, 12, 72);
+                p.cover_or_placeholder(
+                    &featured.amethys_id.to_string(),
+                    "",
+                    &featured.name,
+                    poster_x,
+                    poster_y,
+                    poster_w,
+                    hero_h - 40,
+                );
+                p.round_corners(poster_x, poster_y, poster_w, hero_h - 40, 16, BG);
+                p.rrect_line(
+                    poster_x,
+                    poster_y,
+                    poster_w,
+                    hero_h - 40,
+                    16,
+                    alpha(Color::WHITE, 42),
+                );
+            }
 
             let text_x = mx + 26;
-            let text_w = (mw - poster_w - 86).max(120);
+            let text_w = if poster_w > 0 {
+                (mw - poster_w - 86).max(120)
+            } else {
+                (mw - 52).max(120)
+            };
             chip(
                 p,
                 text_x,
