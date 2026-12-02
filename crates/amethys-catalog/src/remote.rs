@@ -1184,9 +1184,12 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         if let Some(expected) = expected_sha256 {
             let actual = sha256_hex(&bytes);
             if !constant_time_eq(expected, &actual) {
-                return Err(RemoteCatalogError::InvalidData(
-                    "catalogue SHA-256 mismatch".into(),
-                ));
+                return Err(RemoteCatalogError::InvalidData(format!(
+                    "catalogue SHA-256 mismatch for {} (expected {}, received {})",
+                    url.path(),
+                    expected,
+                    actual
+                )));
             }
         }
         Ok(bytes)
