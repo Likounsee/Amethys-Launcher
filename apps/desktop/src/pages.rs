@@ -2847,14 +2847,14 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 );
             }
             let cta_label = if compact { "Découvrir" } else { "Voir le jeu" };
-            let cta_width = button_width(p, cta_label, Some(Icon::ArrowRight));
+            let cta_width = button_width(p, cta_label, Some(Icon::Search));
             button(
                 p,
                 text_x,
                 y + hero_h - 58,
                 Some(cta_width),
                 cta_label,
-                Some(Icon::ArrowRight),
+                Some(Icon::Search),
                 Btn::Primary,
                 PANEL,
                 Some(Action::SelectCatalogGame(featured.amethys_id)),
@@ -3100,7 +3100,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             W::Med,
             VIO_HI,
         );
-        p.icon(Icon::ArrowRight, x + card_w - 30, cy + card_h - 28, 14, VIO_HI, PANEL);
+        p.icon(Icon::Search, x + card_w - 30, cy + card_h - 28, 14, VIO_HI, PANEL);
         p.hit_with(
             x,
             cy,
