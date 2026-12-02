@@ -2841,18 +2841,16 @@ mod tests {
         let mut immutable_generation = manifest.clone();
         let prefix = "versions/20261124T130000Z";
         immutable_generation.manifest_schema_version = 3;
-        immutable_generation.search_index.file =
-            format!("{prefix}/index/games-index.json.zst");
+        immutable_generation.search_index.file = format!("{prefix}/index/games-index.json.zst");
         immutable_generation.shards.path_template =
             format!("{prefix}/shards/{{bucket:06d}}.json.zst");
-        immutable_generation.shards.files[0].file =
-            format!("{prefix}/shards/000001.json.zst");
-        immutable_generation.metadata.genres.file =
-            format!("{prefix}/metadata/genres.json");
+        immutable_generation.shards.files[0].file = format!("{prefix}/shards/000001.json.zst");
+        immutable_generation.metadata.genres.file = format!("{prefix}/metadata/genres.json");
         assert!(validate_manifest(&immutable_generation).is_ok());
 
         let mut escaped_generation = immutable_generation.clone();
-        escaped_generation.search_index.file = "versions/20261125T130000Z/index/games-index.json.zst".into();
+        escaped_generation.search_index.file =
+            "versions/20261125T130000Z/index/games-index.json.zst".into();
         assert!(validate_manifest(&escaped_generation).is_err());
     }
 
