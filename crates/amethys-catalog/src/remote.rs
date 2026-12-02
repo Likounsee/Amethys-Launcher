@@ -1748,7 +1748,9 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
     }
     let version_prefix = if manifest.shards.path_template.starts_with("versions/") {
         let version = catalog_version_path_segment(&manifest.catalog_version).ok_or_else(|| {
-            RemoteCatalogError::InvalidData("manifest catalogue version is not a canonical UTC timestamp".into())
+            RemoteCatalogError::InvalidData(
+                "manifest catalogue version is not a canonical UTC timestamp".into(),
+            )
         })?;
         Some(format!("versions/{version}"))
     } else {
