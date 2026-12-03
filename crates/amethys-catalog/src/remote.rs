@@ -3417,6 +3417,49 @@ mod tests {
         promotion_manifest.manifest_schema_version = 3;
         validate_manifest(&promotion_manifest).unwrap();
 
+        let mut regional_price_manifest = manifest.clone();
+        let version_prefix = format!(
+            "versions/{}",
+            catalog_version_path_segment(&regional_price_manifest.catalog_version).unwrap()
+        );
+        regional_price_manifest.catalog_schema_version = 6;
+        regional_price_manifest.store_product_count = Some(1);
+        regional_price_manifest.shards.path_template =
+            format!("{version_prefix}/shards/{{bucket:06d}}.json.zst");
+        regional_price_manifest.search_index.file =
+            format!("{version_prefix}/index/games-index.json.zst");
+        regional_price_manifest.metadata.genres.file =
+            format!("{version_prefix}/metadata/genres.json");
+        regional_price_manifest.shards.files[0].file =
+            format!("{version_prefix}/shards/001000.json.zst");
+        regional_price_manifest.price_count = 2;
+        regional_price_manifest.fresh_price_count = 1;
+        regional_price_manifest.price_freshness_window_seconds = Some(48 * 60 * 60);
+        regional_price_manifest.latest_price_checked_at =
+            Some("2026-11-24T12:00:00Z".into());
+        regional_price_manifest.regional_prices_index =
+            Some(CatalogPriceIndexDescriptor {
+                file: CatalogFileDescriptor {
+                    file: format!("{version_prefix}/index/regional-prices-index.json.zst"),
+                    compressed_size: Some(10),
+                    compressed_sha256: Some("a".repeat(64)),
+                    sha256: Some("b".repeat(64)),
+                    size: Some(20),
+                    format: Some("json-array-zstd".into()),
+                },
+                records: 1,
+            });
+        validate_manifest(&regional_price_manifest).unwrap();
+
+        let mut invalid_price_index = regional_price_manifest.clone();
+        invalid_price_index.regional_prices_index.as_mut().unwrap().file.file =
+            format!("{version_prefix}/index/unexpected.json.zst");
+        assert!(validate_manifest(&invalid_price_index).is_err());
+
+        let mut missing_freshness = regional_price_manifest.clone();
+        missing_freshness.price_freshness_window_seconds = None;
+        assert!(validate_manifest(&missing_freshness).is_err());
+
         let mut future_catalog_schema = manifest.clone();
         future_catalog_schema.catalog_schema_version = 7;
         assert!(validate_manifest(&future_catalog_schema).is_err());
