@@ -349,7 +349,9 @@ async fn get_master_catalog_game(amethys_id: u64) -> Result<IpcResponsePayload, 
                     "Fiche distante indisponible ({remote_error}) et manifeste local inutilisable ({cache_error})."
                 )
             })?;
-            if cached_manifest.catalog_version == manifest.catalog_version {
+            if cached_manifest.catalog_version == manifest.catalog_version
+                && cached_manifest.generated_at == manifest.generated_at
+            {
                 return Err(remote_error.to_string());
             }
             client
