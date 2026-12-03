@@ -5558,11 +5558,11 @@ mod tests {
 
     #[test]
     fn promotion_prices_format_zero_two_three_and_four_decimal_currencies() {
-        assert_eq!(format_promotion_price(1_234, "EUR", 0), "12,34 EUR");
-        assert_eq!(format_promotion_price(1_234, "JPY", 0), "1234 JPY");
+        assert_eq!(format_promotion_price(1_234, "EUR", 0), "12,34 €");
+        assert_eq!(format_promotion_price(1_234, "JPY", 0), "1234 ¥");
         assert_eq!(format_promotion_price(1_234, "UYI", 0), "1234 UYI");
         assert_eq!(format_promotion_price(12_345, "KWD", 0), "12,345 KWD");
-        assert_eq!(format_promotion_price(12_345, "CLF"), "1,2345 CLF");
+        assert_eq!(format_promotion_price(12_345, "CLF", 0), "1,2345 CLF");
         assert_eq!(format_promotion_price(12_345, "UYW", 0), "1,2345 UYW");
         // Unknown codes retain the safe two-decimal fallback.
         assert_eq!(format_promotion_price(1_234, "XXX", 0), "12,34 XXX");
