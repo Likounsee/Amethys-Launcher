@@ -539,7 +539,15 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             &cache_path,
             std::time::Duration::from_secs(30 * 24 * 60 * 60),
         );
-        Ok(entries)
+        // Persist the validated source rows unchanged. Freshness is a view
+        // concern, so recompute it on every sync and every offline cache read.
+        let mut visible_entries = entries;
+        let now_seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        filter_current_search_promotions(&mut visible_entries, now_seconds);
+        Ok(visible_entries)
     }
 
     /// Loads the offline search index if a previous verified sync exists.
@@ -606,7 +614,13 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 )));
             }
         }
-        Ok(entries)
+        let mut visible_entries = entries;
+        let now_seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        filter_current_search_promotions(&mut visible_entries, now_seconds);
+        Ok(visible_entries)
     }
 
     pub fn search_cached(
@@ -1597,14 +1611,29 @@ fn price_is_current(price: &CatalogPrice, now: &str, fresh_after: &str) -> bool 
 
 /// Applies the same freshness policy to product details used by the desktop UI
 /// and CLI. Cached raw shards remain intact; only the returned view is filtered.
+fn filter_current_promotions(promotions: &mut Vec<CatalogPromotion>, now_seconds: u64) {
+    let now = utc_timestamp_at(now_seconds);
+    let fresh_after = utc_timestamp_at(now_seconds.saturating_sub(48 * 60 * 60));
+    promotions.retain(|promotion| promotion_is_current(promotion, &now, &fresh_after));
+}
+
+/// Search-index promotions must obey the same freshness rules as product
+/// details. The cache keeps the unfiltered source rows; only this returned
+/// view is filtered, so offline reads cannot resurrect expired offers.
+fn filter_current_search_promotions(entries: &mut [CatalogSearchEntry], now_seconds: u64) {
+    for entry in entries {
+        filter_current_promotions(&mut entry.promotions, now_seconds);
+    }
+}
+
 fn filter_current_catalog_offers(
     promotions: &mut Vec<CatalogPromotion>,
     prices: &mut Vec<CatalogPrice>,
     now_seconds: u64,
 ) {
+    filter_current_promotions(promotions, now_seconds);
     let now = utc_timestamp_at(now_seconds);
     let fresh_after = utc_timestamp_at(now_seconds.saturating_sub(48 * 60 * 60));
-    promotions.retain(|promotion| promotion_is_current(promotion, &now, &fresh_after));
     prices.retain(|price| price_is_current(price, &now, &fresh_after));
 }
 
@@ -2727,6 +2756,56 @@ mod tests {
             format!("{}+00:00", &utc_timestamp_at(now_seconds + 60)[..19]),
         );
         assert!(promotion_is_current(&zero_offset, &now, &fresh_after));
+    }
+
+    #[test]
+    fn search_index_promotions_apply_the_same_freshness_policy_as_details() {
+        let now_seconds = 1_798_900_000;
+        let now = utc_timestamp_at(now_seconds);
+        let make_promotion = |id: &str, checked_at: String, valid_until: String| CatalogPromotion {
+            promotion_id: id.into(),
+            store: "steam".into(),
+            external_id: "570".into(),
+            current_price_minor: 500,
+            regular_price_minor: 1_000,
+            currency: "EUR".into(),
+            valid_from: utc_timestamp_at(now_seconds - 60),
+            valid_until,
+            checked_at,
+            source_url: "https://store.steampowered.com/app/570/".into(),
+        };
+        let mut entries = vec![CatalogSearchEntry {
+            amethys_id: 1,
+            name: "Example".into(),
+            slug: None,
+            genres: Vec::new(),
+            cover_url: None,
+            promotions: vec![
+                make_promotion("active", now.clone(), utc_timestamp_at(now_seconds + 60)),
+                make_promotion("expired", now.clone(), utc_timestamp_at(now_seconds - 1)),
+                make_promotion(
+                    "stale",
+                    utc_timestamp_at(now_seconds - 48 * 60 * 60 - 1),
+                    utc_timestamp_at(now_seconds + 60),
+                ),
+                make_promotion(
+                    "future-check",
+                    utc_timestamp_at(now_seconds + 1),
+                    utc_timestamp_at(now_seconds + 60),
+                ),
+            ],
+        }];
+
+        filter_current_search_promotions(&mut entries, now_seconds);
+
+        assert_eq!(
+            entries[0]
+                .promotions
+                .iter()
+                .map(|promotion| promotion.promotion_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["active"]
+        );
     }
 
     #[test]
