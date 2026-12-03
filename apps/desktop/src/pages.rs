@@ -3636,10 +3636,18 @@ fn best_price_card(
                 && promotion.currency == slot.currency
         })
     });
-    let store_action = detail
-        .stores
-        .iter()
-        .position(|store| store.url.is_some())
+    // When a verified price is selected, the CTA must open that same
+    // store. Falling back to the first URL could send users to a different
+    // retailer than the price displayed in the card.
+    let store_action = slot
+        .store
+        .as_deref()
+        .and_then(|selected_store| {
+            detail.stores.iter().position(|store| {
+                store.store.eq_ignore_ascii_case(selected_store) && store.url.is_some()
+            })
+        })
+        .or_else(|| detail.stores.iter().position(|store| store.url.is_some()))
         .map(Action::OpenCatalogStore);
     let (label, action) = match (promotion_index, store_action) {
         (Some(index), _) => (
