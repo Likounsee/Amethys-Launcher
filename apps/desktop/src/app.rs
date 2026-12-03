@@ -2146,6 +2146,7 @@ impl App {
         let mut p = Painter::new(self.win_w as u32, buf_h, self.fonts)
             .with_scale(lay.scale)
             .with_accent(self.desktop_settings.accent_color)
+            .with_locale(self.desktop_settings.locale)
             .with_covers(&*self.covers);
         let alloc_ms = t_alloc.elapsed().as_secs_f64() * 1000.0;
         let t_side = Instant::now();
