@@ -3444,15 +3444,23 @@ fn product_store_cta_label(has_store_records: bool, has_valid_url: bool) -> &'st
 /// identifier, de-slugged (`epic-games` → `Epic Games`). No store list here.
 /// Resolve a product CTA without ever sending a user to a different
 /// retailer than the one whose verified price is displayed.
+fn store_has_valid_product_identity(store: &IpcCatalogStoreIdentity) -> bool {
+    store
+        .external_id
+        .as_deref()
+        .is_some_and(|external_id| !external_id.trim().is_empty())
+        && store.url.as_deref().is_some_and(|url| !url.trim().is_empty())
+}
+
 fn store_action_index(
     stores: &[IpcCatalogStoreIdentity],
     selected_store: Option<&str>,
 ) -> Option<usize> {
     match selected_store {
-        Some(selected) => stores
-            .iter()
-            .position(|store| store.store.eq_ignore_ascii_case(selected) && store.url.is_some()),
-        None => stores.iter().position(|store| store.url.is_some()),
+        Some(selected) => stores.iter().position(|store| {
+            store.store.eq_ignore_ascii_case(selected) && store_has_valid_product_identity(store)
+        }),
+        None => stores.iter().position(store_has_valid_product_identity),
     }
 }
 
@@ -3715,7 +3723,7 @@ fn compare_stores_panel(
         .iter()
         .enumerate()
         .filter(|(_, store)| {
-            store.url.is_some()
+            store_has_valid_product_identity(store)
                 || detail
                     .promotions
                     .iter()
@@ -5791,6 +5799,17 @@ mod tests {
         assert_eq!(store_action_index(&stores, Some("GOG")), Some(1));
         assert_eq!(store_action_index(&stores, Some("missing")), None);
         assert_eq!(store_action_index(&stores, None), Some(0));
+
+        let mut missing_product_id = store_identity(
+            "steam",
+            Some("https://store.steampowered.com/app/42/"),
+        );
+        missing_product_id.external_id = None;
+        assert_eq!(
+            store_action_index(&[missing_product_id], None),
+            None,
+            "a URL without a non-empty external product ID is not a purchasable identity",
+        );
 
         let selected_without_url = [
             store_identity("steam", None),
