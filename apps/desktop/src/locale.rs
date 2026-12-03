@@ -354,6 +354,6 @@ mod tests {
         assert_eq!(format_price(5999, "USD", us), "$59.99");
         assert_eq!(format_price(5999, "CHF", ch), "CHF 59.99");
         assert_eq!(format_price(5980, "JPY", us), "¥5980");
-        assert_eq!(locale_display(fr), "Français (France) — EUR");
+        assert_eq!(currency_display("EUR"), "EUR (€)");
     }
 }

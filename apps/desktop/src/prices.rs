@@ -6,8 +6,8 @@
 //! « Prix bientôt disponible ». No price is ever invented.
 //!
 //! Integration point: implement [`PriceProvider`] (for instance a regional
-//! price fetcher keyed on the user's locale) and pass it where
-//! [`NoPriceProvider`] is used today. The pages need no change.
+//! price fetcher keyed on the preferred currency and interface locale) and pass
+//! it where [`NoPriceProvider`] is used today. The pages need no change.
 
 use amethys_ipc::IpcCatalogPromotion;
 
@@ -211,6 +211,8 @@ mod tests {
         assert!(!slot.is_available());
         assert_eq!(slot.currency, "EUR");
         assert_eq!(slot.current_minor, None);
+        let cad = best_price(1, &[], "CAD", locale_index("en-US").unwrap());
+        assert_eq!(cad.currency, "CAD");
     }
 
     #[test]
