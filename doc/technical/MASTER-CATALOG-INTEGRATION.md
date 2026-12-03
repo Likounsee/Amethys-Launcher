@@ -49,6 +49,20 @@ L'URL par défaut est :
 
 Pour tester un autre hébergement statique compatible, définir `AMETHYS_CATALOG_URL` dans l'environnement du processus Core. L'URL doit être HTTPS et le serveur doit publier le même contrat de manifeste et de fichiers. Aucun identifiant GitHub ou secret IGDB n'est nécessaire côté client.
 
+## Diagnostic de compatibilité du Core
+
+Le manifeste actuellement publié utilise le schéma de manifeste 3 et le schéma catalogue 6. Le client Rust doit accepter ces versions explicitement ; une réponse « unsupported catalogue manifest/schema version » indique généralement qu'un ancien processus `amethys-agent` est encore actif ou qu'un ancien exécutable Core a été réutilisé.
+
+En développement, le Launcher reconstruit désormais `amethys-agent` depuis le workspace racine avant de le démarrer, plutôt que de préférer un exécutable éventuellement copié dans le répertoire de build desktop. Si un ancien Core est déjà actif, il doit être arrêté une fois avant le prochain lancement afin que le nouveau processus puisse prendre le relais. Ne supprimez pas la base de bibliothèque locale pour résoudre ce problème : le cache du catalogue et les données de jeux sont distincts.
+
+Sous PowerShell, après avoir fermé le Launcher, arrêter uniquement le processus Core Amethys restant si nécessaire :
+
+```powershell
+Get-Process amethys-agent -ErrorAction SilentlyContinue | Stop-Process
+cargo build --release --package amethys-agent
+cargo run --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
+```
+
 ## Enrichissement de la bibliothèque locale
 
 La synchronisation des métadonnées locales s'exécute en arrière-plan au démarrage, puis périodiquement et après les imports/détections concernés.
