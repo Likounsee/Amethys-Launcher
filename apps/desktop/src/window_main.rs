@@ -140,6 +140,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &assets_dir.join("covers-disabled"), // pas de PNG fournis : jaquettes dessinées par le moteur
         media_library_dir.as_deref(),
     )));
+    core_client::begin_desktop_session();
+
     // Headless snapshots need a deterministic, fully loaded library before replay.
     // The interactive desktop starts immediately and retrieves Core data in the background.
     let mut app = if snapshot.is_some() {
@@ -152,7 +154,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     if let Some(dir) = snapshot {
-        return match replay(&mut app, dir.clone(), width, height) {
+        let result = match replay(&mut app, dir.clone(), width, height) {
             Ok(()) => Ok(()),
             Err(error) => {
                 let _ = std::fs::create_dir_all(&dir);
@@ -160,11 +162,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Err(error)
             }
         };
+        drop(app);
+        return result;
     }
 
     let window_config =
         HostWindowConfig::new("Amethys Launcher", width, height).with_min_inner_size(MIN_W, MIN_H);
-    DesktopHost::run_with_config_control(window_config, move |fb, events, _clipboard| {
+    let host_result = DesktopHost::run_with_config_control(window_config, move |fb, events, _clipboard| {
         if events
             .iter()
             .any(|event| matches!(event, HostEvent::CloseRequested))
@@ -189,7 +193,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             HostRunControl::Wait
         }
-    })?;
+    });
+    host_result?;
     Ok(())
 }
 
