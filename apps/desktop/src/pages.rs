@@ -5323,7 +5323,7 @@ mod tests {
         assert_eq!(SETTINGS_CATEGORIES[1].title, "Apparence");
         assert_eq!(SETTINGS_CATEGORIES[2].title, "Jeux & bibliothèque");
         assert_eq!(SETTINGS_CATEGORIES[3].title, "Notifications");
-        assert_eq!(SETTINGS_CATEGORIES[4].title, "Langue et région");
+        assert_eq!(SETTINGS_CATEGORIES[4].title, "Langue et devise");
         assert_eq!(settings_category_index(0), 0);
         assert_eq!(settings_category_index(3), 3);
         assert_eq!(settings_category_index(99), 4);
