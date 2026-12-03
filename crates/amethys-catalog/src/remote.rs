@@ -2763,6 +2763,7 @@ mod tests {
             release_date: None,
             cover_url: None,
             promotions: Vec::new(),
+            prices: Vec::new(),
             genres: vec!["Adventure".into()],
             source_ids: vec![CatalogSourceIdentity {
                 source: "igdb".into(),
