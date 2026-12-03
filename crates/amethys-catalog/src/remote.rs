@@ -2271,13 +2271,11 @@ fn verify_uncompressed_descriptor(
     descriptor: &CatalogFileDescriptor,
     bytes: &[u8],
 ) -> RemoteCatalogResult<()> {
-    if descriptor
-        .size
-        .is_some_and(|size| size != bytes.len() as u64)
-    {
-        return Err(RemoteCatalogError::InvalidData(
-            "catalogue search-index size mismatch".into(),
-        ));
+    if let Some(expected) = descriptor.size.filter(|size| *size != bytes.len() as u64) {
+        return Err(RemoteCatalogError::InvalidData(format!(
+            "catalogue search-index size mismatch (expected {expected}, received {} bytes)",
+            bytes.len()
+        )));
     }
     if let Some(expected) = descriptor.sha256.as_deref() {
         let actual = sha256_hex(bytes);
@@ -4770,6 +4768,23 @@ mod tests {
             "the exact 48-hour freshness boundary is inclusive; stale, future-checked, not-yet-started and just-expired offers are excluded",
         );
     }
+    #[test]
+    fn uncompressed_index_size_error_reports_expected_and_received_bytes() {
+        let descriptor = CatalogFileDescriptor {
+            file: "versions/20261203T000000Z/index/games-index.json.zst".into(),
+            compressed_size: Some(1),
+            compressed_sha256: Some("a".repeat(64)),
+            sha256: None,
+            size: Some(8),
+            format: Some("json-array-zstd".into()),
+        };
+        let error = verify_uncompressed_descriptor(&descriptor, b"test").unwrap_err();
+        let message = error.to_string();
+
+        assert!(message.contains("expected 8"));
+        assert!(message.contains("received 4 bytes"));
+    }
+
     #[test]
     fn uncompressed_index_checksum_error_reports_hashes_and_file_context() {
         let descriptor = CatalogFileDescriptor {
