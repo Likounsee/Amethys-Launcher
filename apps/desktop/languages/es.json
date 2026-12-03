@@ -143,6 +143,9 @@
     "Afficher les confirmations. Les erreurs restent toujours visibles.": "Mostrar confirmaciones. Los errores siempre permanecen visibles.",
     "Pays de tarification": "País de precios",
     "Les prix ne sont affichés comme régionaux que si le catalogue possède un tarif vérifié pour ce pays.": "Los precios solo se muestran como regionales si el catálogo contiene un precio verificado para este país.",
-    "Les préférences sont enregistrées sur cet appareil.": "Las preferencias se guardan en este dispositivo."
+    "Les préférences sont enregistrées sur cet appareil.": "Las preferencias se guardan en este dispositivo.",
+    "Promotion régionale vérifiée · -{percent} %": "Oferta regional verificada · -{percent}%",
+    "Promotion vérifiée · -{percent} % · non régionale": "Oferta verificada · -{percent}% · no regional",
+    "Prix vérifié · non régional": "Precio verificado · no regional"
   }
 }
