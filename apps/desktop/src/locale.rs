@@ -87,6 +87,7 @@ fn currency_symbol(currency: &str) -> &str {
     match currency {
         "EUR" => "€",
         "USD" | "CAD" | "MXN" => "$",
+        "BRL" => "R$",
         "GBP" => "£",
         "JPY" => "¥",
         other => other,
