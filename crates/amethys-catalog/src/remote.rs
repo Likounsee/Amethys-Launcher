@@ -2552,7 +2552,11 @@ mod tests {
                 utc_timestamp_at(now_seconds - 48 * 60 * 60 - 1),
                 utc_timestamp_at(now_seconds + 60),
             ),
-            make_promotion("future-check", utc_timestamp_at(now_seconds + 1), utc_timestamp_at(now_seconds + 60)),
+            make_promotion(
+                "future-check",
+                utc_timestamp_at(now_seconds + 1),
+                utc_timestamp_at(now_seconds + 60),
+            ),
         ];
         let mut prices = vec![
             make_price("fresh", now.clone()),
@@ -2564,11 +2568,17 @@ mod tests {
         filter_current_catalog_offers(&mut promotions, &mut prices, now_seconds);
 
         assert_eq!(
-            promotions.iter().map(|item| item.promotion_id.as_str()).collect::<Vec<_>>(),
+            promotions
+                .iter()
+                .map(|item| item.promotion_id.as_str())
+                .collect::<Vec<_>>(),
             vec!["active"]
         );
         assert_eq!(
-            prices.iter().map(|item| item.price_id.as_str()).collect::<Vec<_>>(),
+            prices
+                .iter()
+                .map(|item| item.price_id.as_str())
+                .collect::<Vec<_>>(),
             vec!["fresh", "boundary"]
         );
 
