@@ -399,6 +399,7 @@ impl<'a> Painter<'a> {
             scratch: Framebuffer::new(1, 1, BG).expect("scratch"),
             scale: 1.0,
             accent: 0xB59BFF,
+            locale: crate::locale::DEFAULT_LOCALE,
         }
     }
 
@@ -408,7 +409,13 @@ impl<'a> Painter<'a> {
         self
     }
 
-    /// Sets the language used for launcher-owned interface copy.\n    pub fn with_locale(mut self, locale: usize) -> Self {\n        self.locale = locale;\n        self\n    }\n\n    /// Selected accent colour in RGB form.
+    /// Sets the language used for launcher-owned interface copy.
+    pub fn with_locale(mut self, locale: usize) -> Self {
+        self.locale = locale;
+        self
+    }
+
+    /// Selected accent colour in RGB form.
     pub fn accent_color(&self) -> Color {
         let value = self.accent;
         Color::rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
