@@ -7,7 +7,9 @@
 
 use crate::gfx::*;
 use crate::status::{GameStatus, StatusKind};
-use amethys_ipc::{IpcCatalogGameDetail, IpcCatalogSearchEntry, IpcCatalogStoreIdentity, IpcGameEntry};
+use amethys_ipc::{
+    IpcCatalogGameDetail, IpcCatalogSearchEntry, IpcCatalogStoreIdentity, IpcGameEntry,
+};
 use ghostengine::Color;
 
 pub const SIDE_W: i32 = 240;
@@ -3447,9 +3449,9 @@ fn store_action_index(
     selected_store: Option<&str>,
 ) -> Option<usize> {
     match selected_store {
-        Some(selected) => stores.iter().position(|store| {
-            store.store.eq_ignore_ascii_case(selected) && store.url.is_some()
-        }),
+        Some(selected) => stores
+            .iter()
+            .position(|store| store.store.eq_ignore_ascii_case(selected) && store.url.is_some()),
         None => stores.iter().position(|store| store.url.is_some()),
     }
 }
