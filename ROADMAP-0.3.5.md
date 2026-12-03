@@ -143,9 +143,10 @@ La checklist détaillée à exécuter sur Windows et Linux est disponible dans [
 ## 12. Décision prix du 3 décembre 2026
 
 - [x] Décision d'architecture enregistrée dans [PRICE-PREVIEW-AND-PROVIDER-ARCHITECTURE.md](doc/technical/PRICE-PREVIEW-AND-PROVIDER-ARCHITECTURE.md).
-- [ ] Ajouter une provenance typée aux prix et un fournisseur de démonstration alimenté par des fixtures structurées.
-- [ ] Exposer un mode aperçu explicitement activable et désactivé par défaut ; afficher « Simulation — prix fictifs » dans la Boutique et les fiches.
-- [ ] Garantir qu'en production sans connecteur autorisé, les prix restent indisponibles.
+- [x] Ajouter un marquage de provenance simulation aux slots et un fournisseur de démonstration alimenté par des fixtures structurées.
+- [x] Exposer le mode aperçu par opt-in (`AMETHYS_PRICE_MODE=demo`), désactivé par défaut ; afficher `SIMULATION` dans la Boutique et « Simulation — prix fictifs » dans les fiches.
+- [x] Garantir qu'en production sans connecteur autorisé, les prix restent indisponibles.
 - [ ] Séparer les adaptateurs par boutique ; aucun agrégateur payant ou scraper non autorisé.
-- [ ] Remplacer le gate de release fondé sur le sidecar de prix statique par les tests de contrat, de simulation et d'absence de prix réels.
+- [x] Retirer l'obligation de sidecar non vide du gate de release ; garder les contrôles si des prix réels sont publiés.
 - [ ] Ajouter les intégrations live une par une après validation des APIs officielles et des autorisations nécessaires.
+- [ ] Vérifier les workflows CI Windows/Linux du commit final avant de déclarer ce lot validé.
