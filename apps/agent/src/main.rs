@@ -27,6 +27,13 @@ const STATE_STOPPED: u8 = 3;
 
 const DEFAULT_MASTER_CATALOG_URL: &str = "https://likounsee.github.io/Amethys-Catalog/";
 
+fn same_catalogue_generation(
+    left: &amethys_catalog::remote::CatalogManifest,
+    right: &amethys_catalog::remote::CatalogManifest,
+) -> bool {
+    left.catalog_version == right.catalog_version && left.generated_at == right.generated_at
+}
+
 async fn cache_visible_covers(
     client: &amethys_catalog::remote::RemoteCatalogClient<
         amethys_catalog::remote::StaticCatalogProvider,
@@ -349,8 +356,7 @@ async fn get_master_catalog_game(amethys_id: u64) -> Result<IpcResponsePayload, 
                     "Fiche distante indisponible ({remote_error}) et manifeste local inutilisable ({cache_error})."
                 )
             })?;
-            if cached_manifest.catalog_version == manifest.catalog_version
-                && cached_manifest.generated_at == manifest.generated_at
+            if same_catalogue_generation(&cached_manifest, &manifest)
             {
                 return Err(remote_error.to_string());
             }
@@ -373,8 +379,7 @@ async fn get_master_catalog_game(amethys_id: u64) -> Result<IpcResponsePayload, 
                     "Fiche du catalogue courant indisponible ({remote_error}) et manifeste local inutilisable ({cache_error})."
                 )
             })?;
-            if cached_manifest.catalog_version == manifest.catalog_version
-                && cached_manifest.generated_at == manifest.generated_at
+            if same_catalogue_generation(&cached_manifest, &manifest)
             {
                 return Err(remote_error.to_string());
             }
@@ -1642,6 +1647,51 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn catalogue_fallback_only_uses_a_distinct_verified_generation() {
+        let manifest = |version: &str, generated_at: &str| {
+            let value = serde_json::json!({
+                "manifest_schema_version": 5,
+                "catalog_schema_version": 1,
+                "catalog_version": version,
+                "generated_at": generated_at,
+                "source": "Amethys",
+                "platform": "windows-pc",
+                "game_count": 0,
+                "store_identity_count": 0,
+                "search_index": {
+                    "file": "index/games-index.json.zst",
+                    "compressed_size": 1,
+                    "compressed_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                },
+                "shards": {
+                    "scheme": "amethys-id-range-v1",
+                    "bucket_size": 1000,
+                    "path_template": "shards/{bucket:06d}.json.zst",
+                    "game_count": 0,
+                    "files": []
+                },
+                "metadata": {
+                    "genres": {
+                        "file": "metadata/genres.json",
+                        "size": 1,
+                        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    }
+                }
+            });
+            serde_json::from_value(value).expect("valid test manifest")
+        };
+
+        let current = manifest("v2", "2026-12-03T10:00:00Z");
+        let same_version = manifest("v2", "2026-12-03T10:00:00Z");
+        let newer_generation = manifest("v2", "2026-12-03T11:00:00Z");
+        let newer_version = manifest("v3", "2026-12-03T11:00:00Z");
+
+        assert!(super::same_catalogue_generation(&current, &same_version));
+        assert!(!super::same_catalogue_generation(&current, &newer_generation));
+        assert!(!super::same_catalogue_generation(&current, &newer_version));
+    }
+
     #[test]
     fn catalogue_title_lookup_requires_one_unambiguous_normalized_match() {
         use amethys_catalog::remote::CatalogSearchEntry;
