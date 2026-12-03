@@ -108,15 +108,12 @@ async fn load_or_sync_catalog_index(
             // manifest/index pair active and safe to serve.
             match client.synchronize_index(&remote_manifest).await {
                 Ok(entries) => Ok(entries),
-                Err(sync_error) => client.load_cached_index().map_err(|cache_error| {
-                    format!(
+                Err(sync_error) => match client.load_cached_index() {
+                    Ok(entries) => Ok(entries),
+                    Err(cache_error) => Err(format!(
                         "La synchronisation du catalogue a échoué ({sync_error}) et le dernier cache vérifié est inutilisable ({cache_error})."
-                    )
-                }).or_else(|_| {
-                    Err(format!(
-                        "La synchronisation du catalogue a échoué ({sync_error}) et aucun index local vérifié n'est disponible."
-                    ))
-                }),
+                    )),
+                },
             }
         }
         Err(remote_error) => {
@@ -364,7 +361,30 @@ async fn get_master_catalog_game(amethys_id: u64) -> Result<IpcResponsePayload, 
                     )
                 })?
         }
-        Err(error) => return Err(error.to_string()),
+        Err(remote_error) => {
+            // Integrity errors (including SHA-256 mismatches) must not disable
+            // a previously verified generation. Retry only when the cached
+            // manifest identifies a genuinely older generation; never hide
+            // an error from the same generation.
+            let cached_manifest = client.load_cached_manifest().map_err(|cache_error| {
+                format!(
+                    "Fiche du catalogue courant indisponible ({remote_error}) et manifeste local inutilisable ({cache_error})."
+                )
+            })?;
+            if cached_manifest.catalog_version == manifest.catalog_version
+                && cached_manifest.generated_at == manifest.generated_at
+            {
+                return Err(remote_error.to_string());
+            }
+            client
+                .fetch_game(&cached_manifest, amethys_id)
+                .await
+                .map_err(|cache_error| {
+                    format!(
+                        "Fiche indisponible dans la génération courante ({remote_error}) et dans la dernière génération vérifiée ({cache_error})."
+                    )
+                })?
+        },
     };
     let cover_cache_path = match game.cover_url.as_deref() {
         Some(url) => tokio::time::timeout(
