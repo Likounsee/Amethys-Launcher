@@ -281,16 +281,26 @@ impl PriceProvider for DemoPriceProvider {
                     && entry.country.eq_ignore_ascii_case(request.country)
                     && entry.minor_unit_exponent
                         == crate::locale::currency_minor_unit_exponent(&entry.currency)
-                    && request.store.is_none_or(|store| entry.store.eq_ignore_ascii_case(store))
+                    && request
+                        .store
+                        .is_none_or(|store| entry.store.eq_ignore_ascii_case(store))
             })
-            .filter(|entry| entry.currency.eq_ignore_ascii_case(request.preferred_currency))
+            .filter(|entry| {
+                entry
+                    .currency
+                    .eq_ignore_ascii_case(request.preferred_currency)
+            })
             .min_by_key(|entry| entry.current_minor);
 
         let Some(entry) = selected else {
             return PriceSlot::unavailable(request.preferred_currency);
         };
         PriceSlot {
-            state: if entry.current_minor == 0 { PriceState::Free } else { PriceState::Available },
+            state: if entry.current_minor == 0 {
+                PriceState::Free
+            } else {
+                PriceState::Available
+            },
             current_minor: Some(entry.current_minor),
             regular_minor: entry.regular_minor,
             currency: entry.currency.clone(),
@@ -341,7 +351,13 @@ pub fn best_price_with_regional(
     }) {
         return slot;
     }
-    let regional = regional_best_price(amethys_id, prices, country, preferred_currency, locale_index);
+    let regional = regional_best_price(
+        amethys_id,
+        prices,
+        country,
+        preferred_currency,
+        locale_index,
+    );
     if regional.is_available() {
         regional
     } else {
