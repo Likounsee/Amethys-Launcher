@@ -3578,7 +3578,7 @@ fn best_price_card(
             cy + 9,
             iw - 56,
             18,
-            "Prix bientôt disponible. Les tarifs suivront votre langue et devise.",
+            "Aucun tarif vérifié pour ce pays et cette devise. Les prix apparaîtront dès qu'une source fiable sera disponible.",
             12.0,
             W::Reg,
             SOFT,
