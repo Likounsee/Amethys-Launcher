@@ -227,7 +227,6 @@ pub fn translate(source: &str, locale_index: usize) -> String {
             "Choisis ta langue et le pays où tu paies." => "Choose your language and the country where you pay.",
             "Configure Amethys selon tes préférences" => "Configure Amethys to your preferences",
             "Retirer de la bibliothèque ?" => "Remove from library?",
-            "Annuler" => "Cancel",
             "Seule l'entrée Amethys est retirée. Les fichiers du jeu sur le disque ne sont pas supprimés." => "Only the Amethys entry is removed. Game files on disk are not deleted.",
             "Retirer cette installation ?" => "Remove this installation?",
             "Seul cet emplacement secondaire sera retiré de la bibliothèque. Les fichiers du jeu resteront sur le disque." => "Only this secondary location will be removed from the library. Game files will remain on disk.",
@@ -441,7 +440,6 @@ pub fn translate(source: &str, locale_index: usize) -> String {
             "Page au démarrage" => "Pagina iniziale",
             "Animations" => "Animazioni",
             "Tri par défaut" => "Ordinamento predefinito",
-            "Enregistrer" => "Salva",
             "Retirer de la bibliothèque ?" => "Rimuovere dalla libreria?",
             _ => source,
         },
@@ -527,7 +525,10 @@ mod tests {
         assert_eq!(format_price(5980, "JPY", us), "¥5980");
         assert_eq!(locale_display(fr), "Français (France) — EUR");
         assert_eq!(translate("Bibliothèque", us), "Library");
-        assert_eq!(translate("Bibliothèque", locale_index("es-ES").unwrap()), "Biblioteca");
+        assert_eq!(
+            translate("Bibliothèque", locale_index("es-ES").unwrap()),
+            "Biblioteca"
+        );
         assert_eq!(translate("Paramètres", locale_index("de-DE").unwrap()), "Einstellungen");
     }
 }
