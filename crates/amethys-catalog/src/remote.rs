@@ -2655,8 +2655,7 @@ mod tests {
             !amazon_only.has_valid_storefront_identity(),
             "a storefront root URL is not a product identity"
         );
-        amazon_only.stores[0].url =
-            Some("https://gaming.amazon.com/game/example".into());
+        amazon_only.stores[0].url = Some("https://gaming.amazon.com/game/example".into());
         assert!(amazon_only.has_valid_storefront_identity());
     }
 
