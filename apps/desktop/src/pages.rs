@@ -2266,6 +2266,8 @@ pub struct StoreView<'a> {
     pub locale: usize,
     /// Preferred ISO-4217 currency, independent from interface language.
     pub currency: &'a str,
+    /// Country used to select an exact regional price snapshot.
+    pub country: &'a str,
 }
 
 fn store_empty_state_labels(
@@ -2944,9 +2946,11 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
 
             let cta_label = if compact { "Découvrir" } else { "Voir le jeu" };
             let cta_width = button_width(p, cta_label, Some(Icon::Search));
-            let slot = crate::prices::best_price(
+            let slot = crate::prices::best_price_with_regional(
                 featured.amethys_id,
+                &featured.prices,
                 &featured.promotions,
+                view.country,
                 view.currency,
                 view.locale,
             );
@@ -3340,9 +3344,11 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         p.text_fit(tx, ty + 22, 18, &subtitle, 11.5, W::Reg, MUT, tw);
 
         // Price slot: a verified promotion when Core has one, else empty.
-        let slot = crate::prices::best_price(
+        let slot = crate::prices::best_price_with_regional(
             game.amethys_id,
+            &game.prices,
             &game.promotions,
+            view.country,
             view.currency,
             view.locale,
         );
@@ -3357,10 +3363,11 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             W::Semi,
             if slot.is_available() { TXT } else { FAINT },
         );
-        let tag = match slot.discount_percent() {
-            Some(percent) => format!("-{percent} %"),
-            None if slot.is_available() => "prix vérifié".to_owned(),
-            None => "prix à venir".to_owned(),
+        let tag = match (slot.discount_percent(), slot.region_country.as_deref()) {
+            (Some(percent), _) => format!("-{percent} %"),
+            (None, Some(country)) if slot.is_available() => format!("prix vérifié · {country}"),
+            (None, _) if slot.is_available() => "prix vérifié".to_owned(),
+            (None, _) => "prix à venir".to_owned(),
         };
         let tag_w = p.width(&tag, 10.5, W::Med).round() as i32 + 14;
         let tag_x = tx + tw - tag_w;
