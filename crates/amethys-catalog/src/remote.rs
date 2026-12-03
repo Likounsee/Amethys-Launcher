@@ -2010,10 +2010,12 @@ fn validate_cached_search_entries(entries: &[CatalogSearchEntry]) -> RemoteCatal
     Ok(())
 }
 
+type RegionalPriceIndexRow = (u64, Vec<CatalogPrice>, Vec<CatalogStoreIdentity>);
+
 fn parse_regional_price_index_rows(
     bytes: &[u8],
     expected_count: u64,
-) -> RemoteCatalogResult<Vec<(u64, Vec<CatalogPrice>, Vec<CatalogStoreIdentity>)>> {
+) -> RemoteCatalogResult<Vec<RegionalPriceIndexRow>> {
     let rows: Vec<serde_json::Value> = serde_json::from_slice(bytes).map_err(|error| {
         RemoteCatalogError::InvalidData(format!("regional price index JSON: {error}"))
     })?;
@@ -2072,7 +2074,7 @@ fn parse_regional_price_index_rows(
 
 fn merge_regional_price_rows(
     entries: &mut [CatalogSearchEntry],
-    price_rows: Vec<(u64, Vec<CatalogPrice>, Vec<CatalogStoreIdentity>)>,
+    price_rows: Vec<RegionalPriceIndexRow>,
 ) -> RemoteCatalogResult<()> {
     for (amethys_id, prices, stores) in price_rows {
         let index = entries
