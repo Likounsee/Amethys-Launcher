@@ -89,6 +89,8 @@ pub struct CatalogManifest {
     pub game_count: u64,
     pub store_identity_count: u64,
     #[serde(default)]
+    pub store_product_count: u64,
+    #[serde(default)]
     pub source_identity_count: u64,
     #[serde(default)]
     pub price_count: u64,
@@ -476,7 +478,7 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         verify_size(descriptor.compressed_size, compressed.len())?;
         let decoded = decompress_bounded(&compressed)?;
         verify_uncompressed_descriptor(descriptor, &decoded)?;
-        let entries = parse_search_index_rows(&decoded, manifest.game_count)?;
+        let entries = parse_search_index_rows(&decoded, search_index_expected_count(manifest))?;
         let json = serde_json::to_vec(&entries)
             .map_err(|error| RemoteCatalogError::InvalidData(error.to_string()))?;
         let manifest_json = serde_json::to_vec(manifest)
@@ -557,11 +559,11 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         validate_cached_search_entries(&entries)?;
 
         if let Some(manifest) = manifest {
-            if entries.len() as u64 != manifest.game_count {
+            if entries.len() as u64 != search_index_expected_count(&manifest) {
                 return Err(RemoteCatalogError::InvalidData(format!(
                     "cached search index contains {} games but cached manifest declares {}",
                     entries.len(),
-                    manifest.game_count
+                    search_index_expected_count(&manifest)
                 )));
             }
         }
@@ -1839,12 +1841,20 @@ fn image_extension(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+fn search_index_expected_count(manifest: &CatalogManifest) -> u64 {
+    if manifest.catalog_schema_version >= 6 {
+        manifest.store_product_count
+    } else {
+        manifest.game_count
+    }
+}
+
 fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
     // Manifest schema 2 added source identities; catalogue schema 3 adds
     // verified store promotions and schema 4 adds optional developer/publisher
-    // Schema 5 adds source-attributed regional price snapshots.
+    // Schema 5 adds source-attributed regional price snapshots; schema 6 separates\n    // the full metadata catalogue from the storefront-eligible search index.
     if !matches!(manifest.manifest_schema_version, 1..=3)
-        || !matches!(manifest.catalog_schema_version, 1..=5)
+        || !matches!(manifest.catalog_schema_version, 1..=6)
     {
         return Err(RemoteCatalogError::InvalidData(
             "unsupported catalogue manifest/schema version".into(),
@@ -1872,6 +1882,8 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
         || manifest.game_count == 0
         || manifest.shards.bucket_size == 0
         || manifest.shards.game_count != manifest.game_count
+        || (manifest.catalog_schema_version >= 6
+            && manifest.store_product_count > manifest.game_count)
         || manifest.shards.scheme != "amethys-id-range-v1"
         || manifest.shards.path_template != expected_template
     {
