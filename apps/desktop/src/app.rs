@@ -479,8 +479,12 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
     } else {
         let legacy_locale = crate::locale::locale(settings.locale);
         let legacy_region_currency = legacy_locale.currency.clone();
-        let legacy_country = legacy_locale.tag.split('-').nth(1)
-            .unwrap_or(crate::locale::DEFAULT_PRICING_COUNTRY).to_ascii_uppercase();
+        let legacy_country = legacy_locale
+            .tag
+            .split('-')
+            .nth(1)
+            .unwrap_or(crate::locale::DEFAULT_PRICING_COUNTRY)
+            .to_ascii_uppercase();
         settings.locale = crate::locale::canonical_language_locale_index(settings.locale);
         settings.currency = stored_currency
             .filter(|currency| crate::locale::currency_option_index(currency).is_some())
@@ -2308,7 +2312,10 @@ impl App {
                         &self.desktop_settings.currency,
                     )
                     .unwrap_or(0),
-                    pricing_region_index: crate::locale::pricing_region_index(&self.desktop_settings.pricing_country).unwrap_or(0),
+                    pricing_region_index: crate::locale::pricing_region_index(
+                        &self.desktop_settings.pricing_country,
+                    )
+                    .unwrap_or(0),
                     language_menu_open: self.language_menu_open,
                     currency_menu_open: self.currency_menu_open,
                     pricing_region_menu_open: self.pricing_region_menu_open,
@@ -2766,7 +2773,10 @@ impl App {
             }
             Action::TogglePricingRegionMenu => {
                 self.pricing_region_menu_open = !self.pricing_region_menu_open;
-                if self.pricing_region_menu_open { self.language_menu_open = false; self.currency_menu_open = false; }
+                if self.pricing_region_menu_open {
+                    self.language_menu_open = false;
+                    self.currency_menu_open = false;
+                }
                 self.render(false);
             }
             Action::SetPricingRegion(index) => {
