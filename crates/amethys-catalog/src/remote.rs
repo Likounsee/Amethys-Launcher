@@ -2313,6 +2313,7 @@ mod tests {
     fn previous_manifest_is_preserved_before_a_new_generation_is_activated() {
         let directory = tempfile::tempdir().unwrap();
         let make_manifest = |version: &str, generated_at: &str| {
+            let version_path = version.replace('-', "").replace(':', "").replace('T', "T");
             serde_json::from_value::<CatalogManifest>(serde_json::json!({
                 "manifest_schema_version": 3,
                 "catalog_schema_version": 6,
@@ -2324,7 +2325,7 @@ mod tests {
                 "store_identity_count": 1,
                 "store_product_count": 1,
                 "search_index": {
-                    "file": format!("versions/{version}/index/games-index.json.zst"),
+                    "file": format!("versions/{version_path}/index/games-index.json.zst"),
                     "compressed_size": 1,
                     "compressed_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "format": "json-array-zstd"
@@ -2332,10 +2333,10 @@ mod tests {
                 "shards": {
                     "scheme": "amethys-id-range-v1",
                     "bucket_size": 1000,
-                    "path_template": format!("versions/{version}/shards/{{bucket:06d}}.json.zst"),
+                    "path_template": format!("versions/{version_path}/shards/{{bucket:06d}}.json.zst"),
                     "game_count": 1,
                     "files": [{
-                        "file": format!("versions/{version}/shards/000000.json.zst"),
+                        "file": format!("versions/{version_path}/shards/000000.json.zst"),
                         "bucket": 0,
                         "game_count": 1,
                         "compressed_size": 1,
@@ -2344,15 +2345,15 @@ mod tests {
                 },
                 "metadata": {
                     "genres": {
-                        "file": format!("versions/{version}/metadata/genres.json"),
+                        "file": format!("versions/{version_path}/metadata/genres.json"),
                         "size": 1,
                         "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
                     }
                 }
             })).unwrap()
         };
-        let previous = make_manifest("20261202T100000Z", "2026-12-02T10:00:00Z");
-        let current = make_manifest("20261203T100000Z", "2026-12-03T10:00:00Z");
+        let previous = make_manifest("2026-12-02T10:00:00Z", "2026-12-02T10:00:00Z");
+        let current = make_manifest("2026-12-03T10:00:00Z", "2026-12-03T10:00:00Z");
         let current_bytes = serde_json::to_vec(&previous).unwrap();
         std::fs::write(directory.path().join("manifest.json"), current_bytes).unwrap();
 
