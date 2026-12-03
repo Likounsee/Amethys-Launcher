@@ -1852,7 +1852,8 @@ fn search_index_expected_count(manifest: &CatalogManifest) -> u64 {
 fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
     // Manifest schema 2 added source identities; catalogue schema 3 adds
     // verified store promotions and schema 4 adds optional developer/publisher
-    // Schema 5 adds source-attributed regional price snapshots; schema 6 separates\n    // the full metadata catalogue from the storefront-eligible search index.
+    // Schema 5 adds source-attributed regional price snapshots; schema 6 separates
+    // the full metadata catalogue from the storefront-eligible search index.
     if !matches!(manifest.manifest_schema_version, 1..=3)
         || !matches!(manifest.catalog_schema_version, 1..=6)
     {
