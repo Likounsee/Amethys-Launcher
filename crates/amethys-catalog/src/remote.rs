@@ -1856,6 +1856,9 @@ fn validate_price_records(
                 .is_some_and(|regular| regular < price.current_price_minor)
             || price.source.trim().is_empty()
             || price.source.len() > 128
+            // The undocumented Steam Storefront collector is intentionally
+            // experimental and must never cross the production trust boundary.
+            || price.source == "steam-storefront-appdetails-experimental"
             || !matches!(
                 price.store.as_str(),
                 "steam"
@@ -2801,7 +2804,7 @@ mod tests {
             regular_price_minor: Some(1999),
             minor_unit_exponent: 2,
             checked_at: "2026-12-03T10:00:00Z".into(),
-            source: "steam-storefront-appdetails-experimental".into(),
+            source: "test-approved-price-source".into(),
             source_url: "https://store.steampowered.com/app/570/".into(),
         };
         assert!(validate_price_records(&[price("de", "DE"), price("fr", "FR")], &stores).is_ok());
@@ -2819,6 +2822,9 @@ mod tests {
         invalid.minor_unit_exponent = 3;
         assert!(validate_price_records(&[invalid.clone()], &stores).is_err());
         invalid.minor_unit_exponent = 2;
+        invalid.source = "steam-storefront-appdetails-experimental".into();
+        assert!(validate_price_records(&[invalid.clone()], &stores).is_err());
+        invalid.source = "test-approved-price-source".into();
         invalid.source_url = "https://attacker.example/".into();
         assert!(validate_price_records(&[invalid], &stores).is_err());
     }
@@ -2896,7 +2902,7 @@ mod tests {
             regular_price_minor: None,
             minor_unit_exponent: 2,
             checked_at: "2026-12-03T10:00:00Z".into(),
-            source: "steam-storefront-appdetails-experimental".into(),
+            source: "test-approved-price-source".into(),
             source_url: "https://store.steampowered.com/app/570/".into(),
         };
         let mismatched = CatalogStoreIdentity {
