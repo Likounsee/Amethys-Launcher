@@ -2213,8 +2213,10 @@ impl App {
                 self.store_loading,
                 self.store_error.as_deref(),
                 self.desktop_settings.locale,
-                &self.desktop_settings.currency,
-                &self.desktop_settings.pricing_country,
+                pages::PricePreferences {
+                    currency: &self.desktop_settings.currency,
+                    country: &self.desktop_settings.pricing_country,
+                },
             ),
             Page::Store => pages::store(
                 &mut p,
@@ -4720,6 +4722,7 @@ mod tests {
             reduced_motion: true,
             locale: crate::locale::locale_index("en-US").expect("known locale"),
             currency: "CAD".to_owned(),
+            pricing_country: "CA".to_owned(),
         };
         save_desktop_settings(&path, &expected).expect("settings save");
         assert_eq!(load_desktop_settings(&path), expected);
