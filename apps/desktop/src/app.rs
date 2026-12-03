@@ -386,7 +386,9 @@ impl Default for DesktopSettings {
             custom_color_count: 0,
             reduced_motion: false,
             locale: crate::locale::DEFAULT_LOCALE,
-            currency: crate::locale::locale(crate::locale::DEFAULT_LOCALE).currency.clone(),
+            currency: crate::locale::locale(crate::locale::DEFAULT_LOCALE)
+                .currency
+                .clone(),
         }
     }
 }
@@ -477,7 +479,10 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
     }
 }
 
-fn save_desktop_settings(path: &std::path::Path, settings: &DesktopSettings) -> std::io::Result<()> {
+fn save_desktop_settings(
+    path: &std::path::Path,
+    settings: &DesktopSettings,
+) -> std::io::Result<()> {
     let custom_colors = settings.custom_colors[..settings.custom_color_count.min(8)]
         .iter()
         .map(|color| format!("{color:06X}"))
@@ -2279,7 +2284,10 @@ impl App {
                     custom_color_count: self.desktop_settings.custom_color_count,
                     reduced_motion: self.desktop_settings.reduced_motion,
                     language_locale: self.desktop_settings.locale,
-                    currency_index: crate::locale::currency_option_index(&self.desktop_settings.currency).unwrap_or(0),
+                    currency_index: crate::locale::currency_option_index(
+                        &self.desktop_settings.currency,
+                    )
+                    .unwrap_or(0),
                     language_menu_open: self.language_menu_open,
                     currency_menu_open: self.currency_menu_open,
                 },
@@ -2704,7 +2712,10 @@ impl App {
                 self.render(false);
             }
             Action::SetLanguage(index) => {
-                if crate::locale::language_options().iter().any(|(locale_index, _)| *locale_index == index) {
+                if crate::locale::language_options()
+                    .iter()
+                    .any(|(locale_index, _)| *locale_index == index)
+                {
                     self.desktop_settings.locale = index;
                     crate::locale::reload_translations();
                     self.persist_desktop_settings();
