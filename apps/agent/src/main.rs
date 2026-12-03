@@ -386,7 +386,7 @@ async fn get_master_catalog_game(amethys_id: u64) -> Result<IpcResponsePayload, 
                         "Fiche indisponible dans la génération courante ({remote_error}) et dans la dernière génération vérifiée ({cache_error})."
                     )
                 })?
-        },
+        }
     };
     let cover_cache_path = match game.cover_url.as_deref() {
         Some(url) => tokio::time::timeout(
