@@ -3464,7 +3464,7 @@ fn price_label(slot: &crate::prices::PriceSlot, locale: usize) -> String {
         return "Gratuit".to_owned();
     }
     match slot.current_minor.filter(|_| slot.is_available()) {
-        Some(minor) => crate::locale::format_price(minor, &slot.currency, locale),
+        Some(minor) => crate::locale::format_price_with_exponent(minor, &slot.currency, slot.minor_unit_exponent, locale),
         None => format!(
             "— {}",
             crate::locale::format_price(0, &slot.currency, locale)
@@ -3490,29 +3490,29 @@ fn best_price_card(
     detail: &IpcCatalogGameDetail,
     locale: usize,
     preferred_currency: &str,
+    preferred_country: &str,
 ) -> i32 {
-    let slot = crate::prices::best_price(
-        detail.amethys_id,
-        &detail.promotions,
-        preferred_currency,
-        locale,
-    );
+    let regional = crate::prices::regional_best_price(&detail.prices, preferred_country, preferred_currency);
+    let slot = if regional.is_available() {
+        regional
+    } else {
+        crate::prices::best_price(detail.amethys_id, &detail.promotions, preferred_currency, locale)
+    };
     let available = slot.is_available();
     let h = if available { 300 } else { 340 };
     panel(p, x, y, w, h, 20);
     let ix = x + 26;
     let iw = w - 52;
-    let price_heading = if slot.currency.eq_ignore_ascii_case(preferred_currency) {
-        "MEILLEUR PRIX"
+    let price_heading = if slot.region_country.is_some() {
+        "PRIX RÉGIONAL VÉRIFIÉ"
     } else {
-        "PRIX DISPONIBLE"
+        "OFFRE DISPONIBLE"
     };
     p.text(ix, y + 22, 18, price_heading, 11.0, W::Semi, MUT);
-    let locale_label = format!(
-        "{} : {}",
-        crate::locale::translate("Devise préférée", locale),
-        preferred_currency
-    );
+    let locale_label = match slot.region_country.as_deref() {
+        Some(country) => format!("{country} · {}", slot.currency),
+        None => format!("{preferred_country} · offre non régionale"),
+    };
     let chip_w = (p.width(&locale_label, 11.0, W::Med).round() as i32 + 22).min(iw - 130);
     p.rrect_line(x + w - 26 - chip_w, y + 18, chip_w, 26, 7, LINE);
     p.text_fit(
@@ -3543,7 +3543,7 @@ fn best_price_card(
         .regular_minor
         .filter(|regular| Some(*regular) != slot.current_minor)
     {
-        let regular = crate::locale::format_price(regular, &slot.currency, locale);
+        let regular = crate::locale::format_price_with_exponent(regular, &slot.currency, slot.minor_unit_exponent, locale);
         after += struck_text(p, after, y + 80, 24, &regular, 15.0, MUT) + 12;
     }
     if let Some(percent) = slot.discount_percent() {
@@ -3655,6 +3655,7 @@ fn compare_stores_panel(
     detail: &IpcCatalogGameDetail,
     locale: usize,
     preferred_currency: &str,
+    preferred_country: &str,
 ) -> i32 {
     // Promotions whose store has no listing still deserve a row.
     let orphan_promotions: Vec<usize> = detail
@@ -3752,13 +3753,12 @@ fn compare_stores_panel(
                 Some(Action::OpenCatalogDetailPromotion(index)),
             )
         };
-        let slot = crate::prices::store_price(
-            detail.amethys_id,
-            &store_key,
-            &detail.promotions,
-            preferred_currency,
-            locale,
-        );
+        let regional = crate::prices::regional_store_price(&detail.prices, &store_key, preferred_country, preferred_currency);
+        let slot = if regional.is_available() {
+            regional
+        } else {
+            crate::prices::store_price(detail.amethys_id, &store_key, &detail.promotions, preferred_currency, locale)
+        };
         p.rrect(x + 20, ry + 8, 34, 34, 9, PANEL_HI);
         p.icon(Icon::Bag, x + 29, ry + 17, 16, MUT, PANEL_HI);
         let name_w = w - 20 - 34 - 14 - price_w - 60;
@@ -3809,6 +3809,7 @@ pub fn store_product(
     error: Option<&str>,
     locale: usize,
     preferred_currency: &str,
+    preferred_country: &str,
 ) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
@@ -3955,9 +3956,9 @@ pub fn store_product(
     let mut right_bottom = y;
     if two_columns {
         right_bottom =
-            y + best_price_card(p, right_x, y, col_w, detail, locale, preferred_currency);
+            y + best_price_card(p, right_x, y, col_w, detail, locale, preferred_currency, preferred_country);
     } else {
-        y += best_price_card(p, mx, y, mw, detail, locale, preferred_currency) + 18;
+        y += best_price_card(p, mx, y, mw, detail, locale, preferred_currency, preferred_country) + 18;
     }
 
     let mut left_y = y;
@@ -3984,7 +3985,7 @@ pub fn store_product(
         );
         left_y += desc_h + 18;
     }
-    left_y += compare_stores_panel(p, mx, left_y, col_w, detail, locale, preferred_currency) + 18;
+    left_y += compare_stores_panel(p, mx, left_y, col_w, detail, locale, preferred_currency, preferred_country) + 18;
 
     left_y.max(right_bottom + 18)
 }
