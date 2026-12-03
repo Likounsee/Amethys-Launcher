@@ -2999,8 +2999,18 @@ mod tests {
         schema_with_prices.catalog_schema_version = 5;
         assert!(validate_manifest(&schema_with_prices).is_ok());
 
+        let mut storefront_schema = manifest.clone();
+        storefront_schema.catalog_schema_version = 6;
+        storefront_schema.store_product_count = 1;
+        assert!(validate_manifest(&storefront_schema).is_ok());
+        assert_eq!(search_index_expected_count(&storefront_schema), 1);
+
+        let mut invalid_storefront_count = storefront_schema.clone();
+        invalid_storefront_count.store_product_count = 3;
+        assert!(validate_manifest(&invalid_storefront_count).is_err());
+
         let mut unsupported_schema = manifest.clone();
-        unsupported_schema.catalog_schema_version = 6;
+        unsupported_schema.catalog_schema_version = 7;
         assert!(validate_manifest(&unsupported_schema).is_err());
 
         let mut wrong_total = manifest.clone();
