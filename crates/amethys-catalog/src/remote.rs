@@ -2595,6 +2595,17 @@ mod tests {
             url: Some("https://www.gog.com/en/game/example".into()),
         });
         assert!(game.has_valid_storefront_identity());
+
+        game.stores.push(CatalogStoreIdentity {
+            store: "amazon-games".into(),
+            external_id: Some("amazon-product-1".into()),
+            name: Some("Amazon game".into()),
+            url: Some("https://gaming.amazon.com/".into()),
+        });
+        assert!(
+            game.has_valid_storefront_identity(),
+            "official storefront root URLs are valid identities even without a product path"
+        );
     }
 
     #[test]
@@ -3229,6 +3240,11 @@ mod tests {
             .source_ids
             .push(invalid_source.source_ids[0].clone());
         assert!(validate_detail_shard(&[invalid_source], 1, 1000, 1).is_err());
+
+        let mut invalid_store_domain = valid.clone();
+        invalid_store_domain.stores[0].url =
+            Some("https://attacker.example/game".into());
+        assert!(validate_detail_shard(&[invalid_store_domain], 1, 1000, 1).is_err());
 
         let mut invalid_store_url = valid;
         invalid_store_url.stores[0].url = Some("x".repeat(2049));
