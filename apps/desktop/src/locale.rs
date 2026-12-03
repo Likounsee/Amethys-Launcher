@@ -384,9 +384,10 @@ pub fn format_price_with_exponent(
     let symbol = currency_symbol(currency);
     // Multi-character symbols written in another script are not reliably
     // readable in a compact price label; use the unambiguous ISO code.
-    let symbol = if symbol.chars().any(|character| {
-        !character.is_ascii() && character.is_alphabetic()
-    }) {
+    let symbol = if symbol
+        .chars()
+        .any(|character| !character.is_ascii() && character.is_alphabetic())
+    {
         currency
     } else {
         symbol
@@ -467,10 +468,7 @@ mod tests {
             format_price_with_exponent(12345, "KWD", 3, us),
             "KWD 12.345"
         );
-        assert_eq!(
-            format_price_with_exponent(12345, "USD", 0, us),
-            "US$12345"
-        );
+        assert_eq!(format_price_with_exponent(12345, "USD", 0, us), "US$12345");
     }
 
     #[test]
