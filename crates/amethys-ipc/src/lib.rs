@@ -212,6 +212,9 @@ pub struct IpcCatalogSearchEntry {
     /// Current, source-verified official price promotions.
     #[serde(default)]
     pub promotions: Vec<IpcCatalogPromotion>,
+    /// Verified regional price snapshots for the selected country/currency.
+    #[serde(default)]
+    pub prices: Vec<IpcCatalogPrice>,
 }
 
 /// A promotion record from an official store product page.
