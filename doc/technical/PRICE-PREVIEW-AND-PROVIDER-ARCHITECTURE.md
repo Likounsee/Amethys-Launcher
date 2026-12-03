@@ -25,7 +25,7 @@ Aucun fournisseur payant ou agrégateur de prix tiers n'est une dépendance obli
 - Activé explicitement par un réglage de développement ou un paramètre de lancement documenté ; désactivé par défaut dans les builds de production.
 - Utilise des fixtures structurées et versionnées, chargées par le même contrat de données que les intégrations réelles. Aucun prix ne doit être écrit directement dans les composants UI.
 - Chaque résultat porte une provenance distincte, par exemple `DemoFixture`, et un état visible « Simulation — prix fictifs ».
-- Les fixtures couvrent les prix normaux, promotions, prix gratuits, plusieurs devises et régions, absence de données et erreurs de fournisseur.
+- Les fixtures couvrent des prix normaux, promotions, un jeu gratuit et plusieurs régions/devises : FR/EUR, US/USD, GB/GBP, JP/JPY et CL/CLP. Les couples région/devise non présents restent indisponibles.
 - Le mode aperçu remplace entièrement les sources de prix pour la vue concernée : il ne mélange jamais une offre simulée et une offre réelle dans une comparaison.
 - Les fixtures ne sont jamais acceptées par les validateurs du feed de production et ne peuvent pas satisfaire le contrôle de release des prix réels.
 
@@ -127,4 +127,4 @@ Le mode aperçu est désactivé par défaut. Pour le lancer localement en **mode
 
 Ne mesurez pas les FPS avec `cargo run` sans `--release` : cela lance le profil Rust `dev` (optimisations désactivées). GhostEngine utilise actuellement un rasterizer CPU et une présentation logicielle ; le coût de chaque frame est donc particulièrement pénalisant en mode debug. Les performances doivent être évaluées sur le binaire `--release`.
 
-Pour revenir au mode production, supprimer la variable d'environnement ou démarrer un nouveau terminal sans la définir. Les fixtures d'exemple ciblent la région FR/EUR et sont volontairement génériques ; elles servent à vérifier le rendu, pas à représenter les tarifs d'un jeu ou d'une boutique réelle.
+Pour revenir au mode production, supprimer la variable d'environnement ou démarrer un nouveau terminal sans la définir. Les fixtures d'exemple couvrent FR/EUR, US/USD, GB/GBP, JP/JPY et CL/CLP avec des prix volontairement fictifs et génériques ; elles servent à vérifier le rendu, pas à représenter les tarifs d'un jeu ou d'une boutique réelle.
