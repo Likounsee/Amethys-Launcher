@@ -3449,7 +3449,10 @@ fn store_has_valid_product_identity(store: &IpcCatalogStoreIdentity) -> bool {
         .external_id
         .as_deref()
         .is_some_and(|external_id| !external_id.trim().is_empty())
-        && store.url.as_deref().is_some_and(|url| !url.trim().is_empty())
+        && store
+            .url
+            .as_deref()
+            .is_some_and(|url| !url.trim().is_empty())
 }
 
 fn store_action_index(
@@ -5800,10 +5803,8 @@ mod tests {
         assert_eq!(store_action_index(&stores, Some("missing")), None);
         assert_eq!(store_action_index(&stores, None), Some(0));
 
-        let mut missing_product_id = store_identity(
-            "steam",
-            Some("https://store.steampowered.com/app/42/"),
-        );
+        let mut missing_product_id =
+            store_identity("steam", Some("https://store.steampowered.com/app/42/"));
         missing_product_id.external_id = None;
         assert_eq!(
             store_action_index(&[missing_product_id], None),
