@@ -115,7 +115,6 @@ impl PriceSlot {
     }
 }
 
-
 /// Selects a standard price published for the requested country. A preferred
 /// currency match wins; otherwise the country's published currency is used
 /// without conversion. Prices from other countries are never considered.
@@ -324,7 +323,10 @@ mod tests {
         let local_currency_fallback = regional_best_price(&prices, "US", "EUR");
         assert_eq!(local_currency_fallback.current_minor, Some(4999));
         assert_eq!(local_currency_fallback.currency, "USD");
-        assert_eq!(local_currency_fallback.region_country.as_deref(), Some("US"));
+        assert_eq!(
+            local_currency_fallback.region_country.as_deref(),
+            Some("US")
+        );
 
         let absent_region = regional_best_price(&prices, "GB", "GBP");
         assert!(!absent_region.is_available());
