@@ -223,6 +223,7 @@ jobs:
           test -d archive-check/assets/fonts
           test -d archive-check/assets/covers
           test -f archive-check/languages/locales.json
+          test -f archive-check/languages/currencies.json
           test -f archive-check/languages/fr.json
           test -f archive-check/languages/en.json
           test -f archive-check/languages/es.json
@@ -230,6 +231,7 @@ jobs:
           test -f archive-check/languages/it.json
           test -f archive-check/languages/pt.json
           test -f archive-check/languages/locales.json
+          test -f archive-check/languages/currencies.json
           test -f archive-check/languages/fr.json
           test -f archive-check/languages/en.json
           test -f archive-check/languages/es.json

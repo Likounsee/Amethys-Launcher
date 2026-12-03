@@ -16,6 +16,14 @@ pub struct LocaleOption {
 
 /// JSON locale metadata. Keep the default locale first in locales.json.
 pub static LOCALES: LazyLock<Vec<LocaleOption>> = LazyLock::new(load_locales);
+/// Currency choices are maintained independently from interface locales.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct CurrencyOption {
+    pub code: String,
+    pub name: String,
+    pub symbol: String,
+}
+pub static CURRENCIES: LazyLock<Vec<CurrencyOption>> = LazyLock::new(load_currencies);
 pub const DEFAULT_LOCALE: usize = 0;
 
 type TranslationMap = HashMap<String, HashMap<String, String>>;
@@ -86,6 +94,36 @@ fn load_locales() -> Vec<LocaleOption> {
             .collect();
     }
     locales
+}
+
+fn load_currencies() -> Vec<CurrencyOption> {
+    let source = read_language_file("currencies.json")
+        .unwrap_or_else(|| include_str!("../languages/currencies.json").to_owned());
+    let parse = |source: &str| -> Option<Vec<CurrencyOption>> {
+        let document: serde_json::Value = serde_json::from_str(source).ok()?;
+        if document.get("schema").and_then(serde_json::Value::as_u64) != Some(1) {
+            return None;
+        }
+        let mut seen = std::collections::HashSet::new();
+        let currencies = document
+            .get("currencies")?
+            .as_array()?
+            .iter()
+            .filter_map(|entry| serde_json::from_value::<CurrencyOption>(entry.clone()).ok())
+            .filter(|entry| {
+                entry.code.len() == 3
+                    && entry.code.is_ascii()
+                    && entry.code.bytes().all(|byte| byte.is_ascii_uppercase())
+                    && !entry.name.trim().is_empty()
+                    && !entry.symbol.trim().is_empty()
+                    && seen.insert(entry.code.clone())
+            })
+            .collect::<Vec<_>>();
+        (!currencies.is_empty()).then_some(currencies)
+    };
+    parse(&source)
+        .or_else(|| parse(include_str!("../languages/currencies.json")))
+        .expect("embedded currency catalogue must be valid JSON")
 }
 
 fn parse_translation_file(path: &Path) -> Option<(String, HashMap<String, String>)> {
@@ -211,17 +249,10 @@ pub fn canonical_language_locale_index(locale_index: usize) -> usize {
         .unwrap_or(DEFAULT_LOCALE)
 }
 
-/// One entry per currency supported by configured store regions.
+/// Currency choices are loaded independently from the locale list.
 #[must_use]
 pub fn currency_options() -> Vec<String> {
-    let mut seen = std::collections::HashSet::new();
-    LOCALES
-        .iter()
-        .filter_map(|entry| {
-            let code = entry.currency.to_ascii_uppercase();
-            seen.insert(code.clone()).then_some(code)
-        })
-        .collect()
+    CURRENCIES.iter().map(|currency| currency.code.clone()).collect()
 }
 
 #[must_use]
@@ -239,14 +270,11 @@ pub fn language(index: usize) -> &'static str {
 }
 
 fn currency_symbol(currency: &str) -> &str {
-    match currency {
-        "EUR" => "€",
-        "USD" | "CAD" | "MXN" => "$",
-        "BRL" => "R$",
-        "GBP" => "£",
-        "JPY" => "¥",
-        other => other,
-    }
+    CURRENCIES
+        .iter()
+        .find(|entry| entry.code.eq_ignore_ascii_case(currency))
+        .map(|entry| entry.symbol.as_str())
+        .unwrap_or(currency)
 }
 
 /// Human-readable selector label with an unambiguous ISO code.
@@ -317,6 +345,11 @@ mod tests {
         assert_eq!(locale_index("xx-YY"), None);
         assert_eq!(locale(usize::MAX).tag, "fr-FR");
         assert!(LOCALES.len() >= 13);
+        assert!(CURRENCIES.len() >= 37);
+        assert!(currency_option_index("AED").is_some());
+        assert!(currency_option_index("ZAR").is_some());
+        assert_eq!(currency_display("USD"), "USD (US$)");
+        assert_eq!(currency_display("CAD"), "CAD (CA$)");
         assert!(language_options()
             .iter()
             .any(|(_, label)| label == "Français"));
@@ -327,8 +360,8 @@ mod tests {
             canonical_language_locale_index(locale_index("en-CA").unwrap()),
             locale_index("en-US").unwrap()
         );
-        assert_eq!(currency_option_index("USD"), Some(3));
-        assert_eq!(currency_option_index("EUR"), Some(0));
+        assert!(currency_option_index("USD").is_some());
+        assert!(currency_option_index("EUR").is_some());
     }
 
     #[test]

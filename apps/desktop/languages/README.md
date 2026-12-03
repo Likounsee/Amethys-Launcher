@@ -4,7 +4,8 @@ Les traductions et les régions disponibles sont configurées dans ces fichiers 
 
 ## Fichiers
 
-- `locales.json` : régions de formatage disponibles et devises qui alimentent les choix initiaux. Dans les paramètres, la langue de l'interface et la devise des prix sont deux préférences indépendantes.
+- `locales.json` : langues/régions et règles de formatage de l'interface. Sa devise sert de valeur par défaut et à migrer les anciennes préférences.
+- `currencies.json` : choix de devise indépendants, codes ISO-4217, noms et symboles d'affichage.
 - `fr.json`, `en.json`, `es.json`, `de.json`, `it.json`, `pt.json` : traductions de l'interface.
 
 ## Modifier une traduction
@@ -32,8 +33,12 @@ Ajoute ou modifie une entrée sans changer sa clé source. Une clé absente ou u
 
 Plusieurs régions peuvent partager le même fichier de langue (par exemple `en-US` et `en-GB` utilisent `en.json`). La liste des langues du menu est dédupliquée par code de langue ; la liste des devises est dédupliquée par code ISO-4217. Changer la devise préférée ne change jamais la langue de l'interface.
 
+## Ajouter une devise
+
+Ajoute une entrée dans `currencies.json` avec un code ISO-4217 majuscule, un nom et un symbole non ambigu. Les devises sont indépendantes des langues et des régions de l'interface. Aucun taux de change n'est appliqué.
+
 ## Emplacement et rechargement
 
 Le launcher recherche les fichiers dans cet ordre : le dossier défini par `AMETHYS_LANGUAGE_DIR`, le dossier `languages/` à côté de l'exécutable, puis le dossier source `apps/desktop/languages/` utilisé pendant le développement.
 
-Les changements de traductions sont rechargés lorsque la langue est sélectionnée dans les paramètres. Les changements de `locales.json` (ajout/suppression/réorganisation des régions ou devises proposées) sont pris en compte au prochain démarrage.
+Les changements de traductions sont rechargés lorsque la langue est sélectionnée dans les paramètres. Les changements de `locales.json` et `currencies.json` sont pris en compte au prochain démarrage.
