@@ -209,6 +209,20 @@
     "Jeu PC": "Juego de PC",
     "prix vérifié": "precio verificado",
     "prix à venir": "precio próximamente",
-    "Affichage limité à 500 jeux. Affinez votre recherche pour trouver un jeu précis.": "Se muestran como máximo 500 juegos. Refina la búsqueda para encontrar uno concreto."
+    "Affichage limité à 500 jeux. Affinez votre recherche pour trouver un jeu précis.": "Se muestran como máximo 500 juegos. Refina la búsqueda para encontrar uno concreto.",
+    "Connexion au service local et récupération de vos jeux. Cette opération ne bloque pas l'ouverture du launcher.": "Conectando con el servicio local y recuperando tus juegos. Esta operación no bloquea el inicio del launcher.",
+    "Lancez la détection pour retrouver les jeux déjà installés sur vos plateformes prises en charge. Rien n'est modifié sur votre disque.": "Inicia la detección para encontrar los juegos ya instalados en las plataformas compatibles. No se modifica nada en tu disco.",
+    "Aucun jeu ne correspond à l'ensemble de vos critères. Réinitialisez la recherche et les filtres pour retrouver toute votre bibliothèque.": "Ningún juego coincide con todos tus criterios. Restablece la búsqueda y los filtros para ver toda tu biblioteca.",
+    "État du dossier": "Estado de la carpeta",
+    "Autres installations détectées": "Otras instalaciones detectadas",
+    "Game ID Amethys": "ID de juego de Amethys",
+    "Role-playing (RPG)": "Juego de rol (RPG)",
+    "Chargement…": "Cargando…",
+    "A–Z": "A–Z",
+    "Informations de publication non renseignées": "Información de publicación no disponible",
+    "COULEURS ENREGISTRÉES": "COLORES GUARDADOS",
+    "PRÉFÉRENCES": "PREFERENCIAS",
+    "Seul cet emplacement secondaire sera retiré de la bibliothèque. Les fichiers du jeu resteront sur le disque.": "Solo se quitará de la biblioteca esta ubicación secundaria. Los archivos del juego permanecerán en el disco.",
+    "Seule l'entrée Amethys est retirée. Les fichiers du jeu sur le disque ne sont pas supprimés.": "Solo se quitará la entrada de Amethys. Los archivos del juego no se eliminarán del disco."
   }
 }
