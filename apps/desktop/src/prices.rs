@@ -374,6 +374,7 @@ pub fn store_price(
     store: &str,
     promotions: &[IpcCatalogPromotion],
     preferred_currency: &str,
+    country: &str,
     locale_index: usize,
 ) -> PriceSlot {
     let request_locale = locale(locale_index);
@@ -381,7 +382,7 @@ pub fn store_price(
         amethys_id,
         store: Some(store),
         locale: request_locale,
-        country: request_country(request_locale),
+        country,
         preferred_currency,
     }) {
         return slot;
@@ -617,7 +618,7 @@ mod tests {
         );
         assert_eq!(best_price(1, &promotions, "USD", 0).currency, "USD");
         assert_eq!(best_price(1, &promotions, "GBP", 0).currency, "EUR");
-        assert!(!store_price(1, "missing", &promotions, "EUR", 0).is_available());
+        assert!(!store_price(1, "missing", &promotions, "EUR", "FR", 0).is_available());
     }
 
     #[test]
@@ -627,11 +628,11 @@ mod tests {
             promo("steam", 2499, 3999, "EUR"),
         ];
         assert_eq!(
-            store_price(1, "steam", &promotions, "EUR", 0).currency,
+            store_price(1, "steam", &promotions, "EUR", "FR", 0).currency,
             "EUR"
         );
         assert_eq!(
-            store_price(1, "steam", &promotions, "GBP", 0).currency,
+            store_price(1, "steam", &promotions, "GBP", "FR", 0).currency,
             "EUR"
         );
     }
