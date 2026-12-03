@@ -343,8 +343,10 @@ pub fn currency_display(currency: &str) -> String {
 
 pub fn currency_minor_unit_exponent(currency: &str) -> u8 {
     match currency {
-        "JPY" | "KRW" | "CLP" | "ISK" | "VND" => 0,
-        "BHD" | "KWD" | "OMR" | "JOD" | "TND" => 3,
+        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF"
+        | "UGX" | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
+        "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
+        "CLF" | "UYW" => 4,
         _ => 2,
     }
 }
@@ -420,6 +422,22 @@ pub fn translate(source: &str, locale_index: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn currency_minor_units_cover_zero_two_three_and_four_decimal_currencies() {
+        for currency in ["JPY", "BIF", "XOF"] {
+            assert_eq!(currency_minor_unit_exponent(currency), 0, "{currency}");
+        }
+        for currency in ["EUR", "USD"] {
+            assert_eq!(currency_minor_unit_exponent(currency), 2, "{currency}");
+        }
+        for currency in ["KWD", "BHD", "IQD"] {
+            assert_eq!(currency_minor_unit_exponent(currency), 3, "{currency}");
+        }
+        for currency in ["CLF", "UYW"] {
+            assert_eq!(currency_minor_unit_exponent(currency), 4, "{currency}");
+        }
+    }
 
     #[test]
     fn locale_metadata_is_loaded_from_json() {
