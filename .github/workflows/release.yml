@@ -68,35 +68,43 @@ jobs:
                   "Release blocked: expected manifest schema 3 and catalogue schema 6; "
                   f"received {manifest_schema}/{catalog_schema}."
               )
-          if price_count <= 0 or fresh_price_count <= 0:
-              raise SystemExit(
-                  f"Release blocked: no fresh regional prices (total={price_count}, "
-                  f"fresh={fresh_price_count})."
-              )
-          if fresh_price_count > price_count:
-              raise SystemExit("Release blocked: fresh_price_count exceeds price_count.")
-          if manifest.get("price_freshness_window_seconds") != 48 * 60 * 60:
-              raise SystemExit("Release blocked: price freshness window must be exactly 48 hours.")
-          if not isinstance(price_index, dict) or int(price_index.get("records", 0)) <= 0:
-              raise SystemExit("Release blocked: regional price sidecar is missing or empty.")
-          if price_index.get("record_fields") != ["amethys_id", "prices", "stores"]:
-              raise SystemExit("Release blocked: regional price sidecar schema is invalid.")
+          if price_count < 0 or fresh_price_count < 0 or fresh_price_count > price_count:
+              raise SystemExit("Release blocked: invalid regional price counters.")
 
           generated_at = parse_utc(manifest.get("generated_at"), "catalogue generated_at")
-          latest_price = parse_utc(
-              manifest.get("latest_price_checked_at"),
-              "latest_price_checked_at",
-          )
           if generated_at > now + dt.timedelta(minutes=5) or now - generated_at > max_age:
               raise SystemExit("Release blocked: published catalogue generation is not recent.")
-          if latest_price > now + dt.timedelta(minutes=5) or now - latest_price > max_age:
-              raise SystemExit("Release blocked: latest regional price is older than 48 hours.")
 
-          print(
-              "Regional price release gate passed: "
-              f"schema={catalog_schema}, prices={price_count}, fresh={fresh_price_count}, "
-              f"latest={latest_price.isoformat()}."
-          )
+          if price_count == 0:
+              if fresh_price_count != 0:
+                  raise SystemExit("Release blocked: fresh prices exist while total price_count is zero.")
+              if isinstance(price_index, dict) and int(price_index.get("records", 0)) != 0:
+                  raise SystemExit("Release blocked: empty price manifest advertises non-empty records.")
+              print(
+                  "Catalogue release gate passed without live prices. "
+                  "Amethys must show unavailable prices in production; demo fixtures are local-only."
+              )
+          else:
+              if fresh_price_count <= 0:
+                  raise SystemExit("Release blocked: published prices contain no fresh observations.")
+              if manifest.get("price_freshness_window_seconds") != 48 * 60 * 60:
+                  raise SystemExit("Release blocked: price freshness window must be exactly 48 hours.")
+              if not isinstance(price_index, dict) or int(price_index.get("records", 0)) <= 0:
+                  raise SystemExit("Release blocked: regional price sidecar is missing or empty.")
+              if price_index.get("record_fields") != ["amethys_id", "prices", "stores"]:
+                  raise SystemExit("Release blocked: regional price sidecar schema is invalid.")
+              latest_price = parse_utc(
+                  manifest.get("latest_price_checked_at"),
+                  "latest_price_checked_at",
+              )
+              if latest_price > now + dt.timedelta(minutes=5) or now - latest_price > max_age:
+                  raise SystemExit("Release blocked: latest regional price is older than 48 hours.")
+              print(
+                  "Regional price release gate passed: "
+                  f"schema={catalog_schema}, prices={price_count}, fresh={fresh_price_count}, "
+                  f"latest={latest_price.isoformat()}."
+              )
+
           PY
 
   build:
