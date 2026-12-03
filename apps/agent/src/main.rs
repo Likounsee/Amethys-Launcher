@@ -350,28 +350,36 @@ async fn get_master_catalog_game(amethys_id: u64) -> Result<IpcResponsePayload, 
     let game = match client.fetch_game(&manifest, amethys_id).await {
         Ok(game) => game,
         Err(amethys_catalog::remote::RemoteCatalogError::HttpStatus(404)) => {
-            // A stale manifest can still reference a flat shard path after the
-            // catalogue has moved to immutable generation paths. Re-fetch the
-            // mutable manifest (with cache revalidation) and retry once.
-            let refreshed_manifest = client.fetch_manifest().await.map_err(|error| {
-                format!(
-                    "Shard absent (HTTP 404) et impossible d'actualiser le catalogue ({error})."
-                )
-            })?;
-            if refreshed_manifest.catalog_version == manifest.catalog_version {
-                return Err(
-                    "Le shard référencé par le manifeste courant est introuvable (HTTP 404)."
-                        .into(),
-                );
-            }
-            client
-                .fetch_game(&refreshed_manifest, amethys_id)
+            // A stale manifest can still reference a removed shard. Revalidate
+            // the mutable pointer, then fall back to the last distinct cached
+            // generation if the refreshed/current shard is still unavailable.
+            let retry_manifest = client
+                .fetch_manifest()
                 .await
-                .map_err(|error| {
-                    format!(
-                        "Le shard reste indisponible après actualisation du catalogue ({error})."
-                    )
-                })?
+                .ok()
+                .filter(|candidate| !same_catalogue_generation(candidate, &manifest))
+                .unwrap_or_else(|| manifest.clone());
+            match client.fetch_game(&retry_manifest, amethys_id).await {
+                Ok(game) => game,
+                Err(retry_error) => {
+                    let cached_manifest =
+                        last_distinct_cached_manifest(&client, &retry_manifest).map_err(
+                            |cache_error| {
+                                format!(
+                                    "Shard absent dans le catalogue courant ({retry_error}) et aucune génération locale antérieure exploitable ({cache_error})."
+                                )
+                            },
+                        )?;
+                    client
+                        .fetch_game(&cached_manifest, amethys_id)
+                        .await
+                        .map_err(|cache_error| {
+                            format!(
+                                "Shard indisponible après actualisation ({retry_error}) et dans la dernière génération vérifiée ({cache_error})."
+                            )
+                        })?
+                }
+            }
         }
         Err(amethys_catalog::remote::RemoteCatalogError::Network(remote_error)) => {
             // A newer manifest may be reachable while its detail shard is not.
