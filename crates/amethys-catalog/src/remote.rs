@@ -95,6 +95,12 @@ pub struct CatalogManifest {
     #[serde(default)]
     pub price_count: u64,
     #[serde(default)]
+    pub fresh_price_count: u64,
+    #[serde(default)]
+    pub price_freshness_window_seconds: Option<u64>,
+    #[serde(default)]
+    pub latest_price_checked_at: Option<String>,
+    #[serde(default)]
     pub regional_prices_index: Option<CatalogPriceIndexDescriptor>,
     pub search_index: CatalogFileDescriptor,
     pub shards: CatalogShardSet,
@@ -2283,12 +2289,35 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
             "manifest counters, version or shard layout are invalid".into(),
         ));
     }
+    if manifest.fresh_price_count > manifest.price_count
+        || manifest
+            .price_freshness_window_seconds
+            .is_some_and(|seconds| seconds != 48 * 60 * 60)
+        || manifest
+            .latest_price_checked_at
+            .as_deref()
+            .is_some_and(|timestamp| !is_utc_timestamp(timestamp))
+    {
+        return Err(RemoteCatalogError::InvalidData(
+            "regional price freshness metadata is invalid".into(),
+        ));
+    }
+    if manifest.fresh_price_count > 0
+        && (manifest.price_freshness_window_seconds != Some(48 * 60 * 60)
+            || manifest.latest_price_checked_at.is_none()
+            || manifest.regional_prices_index.is_none())
+    {
+        return Err(RemoteCatalogError::InvalidData(
+            "fresh regional prices are missing their index or freshness metadata".into(),
+        ));
+    }
     validate_relative_path(&manifest.search_index.file)?;
     if let Some(price_index) = manifest.regional_prices_index.as_ref() {
         let descriptor = &price_index.file;
         validate_relative_path(&descriptor.file)?;
         if price_index.records == 0
             || price_index.records > manifest.store_product_count.unwrap_or(manifest.game_count)
+            || manifest.fresh_price_count == 0
             || descriptor.format.as_deref() != Some("json-array-zstd")
             || descriptor.compressed_size.is_none_or(|size| {
                 size == 0 || size > MAX_COMPRESSED_FILE_BYTES as u64
