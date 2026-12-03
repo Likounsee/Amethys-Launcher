@@ -378,8 +378,7 @@ async fn get_master_catalog_game(amethys_id: u64) -> Result<IpcResponsePayload, 
                     "Fiche du catalogue courant indisponible ({remote_error}) et manifeste local inutilisable ({cache_error})."
                 )
             })?;
-            if same_catalogue_generation(&cached_manifest, &manifest)
-            {
+            if same_catalogue_generation(&cached_manifest, &manifest) {
                 return Err(remote_error.to_string());
             }
             client
