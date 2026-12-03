@@ -19,7 +19,7 @@ pub enum PriceState {
     Unavailable,
     /// A verified price with its provenance.
     Available,
-    /// The store offers the game for free (to be set by a real provider).
+    /// The verified source explicitly reports a zero-price/free listing.
     Free,
 }
 
@@ -65,7 +65,11 @@ impl PriceSlot {
     #[must_use]
     pub fn from_promotion(promotion: &IpcCatalogPromotion) -> Self {
         Self {
-            state: PriceState::Available,
+            state: if promotion.current_price_minor == 0 {
+                PriceState::Free
+            } else {
+                PriceState::Available
+            },
             current_minor: Some(promotion.current_price_minor),
             regular_minor: Some(promotion.regular_price_minor),
             currency: promotion.currency.clone(),
@@ -80,7 +84,11 @@ impl PriceSlot {
     #[must_use]
     pub fn from_catalog_price(price: &IpcCatalogPrice) -> Self {
         Self {
-            state: PriceState::Available,
+            state: if price.current_price_minor == 0 {
+                PriceState::Free
+            } else {
+                PriceState::Available
+            },
             current_minor: Some(price.current_price_minor),
             regular_minor: price.regular_price_minor,
             currency: price.currency.clone(),
@@ -354,6 +362,20 @@ mod tests {
         assert_eq!(store.minor_unit_exponent, 2);
         let kwd = regional_store_price(&prices, "steam", "FR", "KWD");
         assert_eq!(kwd.minor_unit_exponent, 3);
+    }
+
+    #[test]
+    fn verified_zero_price_is_displayed_as_free() {
+        let promotion = promo("steam", 0, 1_000, "EUR");
+        let promotion_slot = PriceSlot::from_promotion(&promotion);
+        assert!(promotion_slot.is_free());
+        assert!(promotion_slot.is_available());
+
+        let mut price = regional_price("steam", "FR", 0, "EUR", 2);
+        price.regular_price_minor = None;
+        let price_slot = PriceSlot::from_catalog_price(&price);
+        assert!(price_slot.is_free());
+        assert!(price_slot.is_available());
     }
 
     #[test]
