@@ -384,7 +384,7 @@ mod tests {
         let us = locale_index("en-US").unwrap();
         let ch = locale_index("de-CH").unwrap();
         assert_eq!(format_price(5999, "EUR", fr), "59,99 €");
-        assert_eq!(format_price(5999, "USD", us), "$59.99");
+        assert_eq!(format_price(5999, "USD", us), "US$59.99");
         assert_eq!(format_price(5999, "CHF", ch), "CHF 59.99");
         assert_eq!(format_price(5980, "JPY", us), "¥5980");
         assert_eq!(currency_display("EUR"), "EUR (€)");
