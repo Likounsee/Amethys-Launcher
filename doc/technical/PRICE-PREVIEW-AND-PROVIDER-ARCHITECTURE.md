@@ -120,9 +120,11 @@ Cette décision ne prétend donc pas qu'un connecteur partenaire existe déjà. 
 
 ## Activation du mode aperçu en développement
 
-Le mode aperçu est désactivé par défaut. Pour le lancer localement :
+Le mode aperçu est désactivé par défaut. Pour le lancer localement en **mode optimisé** (recommandé pour juger la fluidité du moteur) :
 
-- PowerShell : `$env:AMETHYS_PRICE_MODE = "demo"; cargo run --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher`
-- Bash : `AMETHYS_PRICE_MODE=demo cargo run --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher`
+- PowerShell : `$env:AMETHYS_PRICE_MODE = "demo"; cargo run --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher`
+- Bash : `AMETHYS_PRICE_MODE=demo cargo run --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher`
+
+Ne mesurez pas les FPS avec `cargo run` sans `--release` : cela lance le profil Rust `dev` (optimisations désactivées). GhostEngine utilise actuellement un rasterizer CPU et une présentation logicielle ; le coût de chaque frame est donc particulièrement pénalisant en mode debug. Les performances doivent être évaluées sur le binaire `--release`.
 
 Pour revenir au mode production, supprimer la variable d'environnement ou démarrer un nouveau terminal sans la définir. Les fixtures d'exemple ciblent la région FR/EUR et sont volontairement génériques ; elles servent à vérifier le rendu, pas à représenter les tarifs d'un jeu ou d'une boutique réelle.
