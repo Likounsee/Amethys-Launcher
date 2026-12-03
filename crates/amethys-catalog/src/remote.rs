@@ -562,21 +562,11 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 },
             )?;
             let decoded_prices = decompress_bounded(&compressed_prices).map_err(|error| {
-                with_catalog_file_context(
-                    error,
-                    &manifest.catalog_version,
-                    &price_descriptor.file,
-                )
+                with_catalog_file_context(error, &manifest.catalog_version, &price_descriptor.file)
             })?;
-            verify_uncompressed_descriptor(price_descriptor, &decoded_prices).map_err(
-                |error| {
-                    with_catalog_file_context(
-                        error,
-                        &manifest.catalog_version,
-                        &price_descriptor.file,
-                    )
-                },
-            )?;
+            verify_uncompressed_descriptor(price_descriptor, &decoded_prices).map_err(|error| {
+                with_catalog_file_context(error, &manifest.catalog_version, &price_descriptor.file)
+            })?;
             let price_rows =
                 parse_regional_price_index_rows(&decoded_prices, price_index.records).map_err(
                     |error| {
@@ -2041,9 +2031,7 @@ fn parse_regional_price_index_rows(
     let mut parsed = Vec::with_capacity(rows.len());
     for row in rows {
         let fields = row.as_array().ok_or_else(|| {
-            RemoteCatalogError::InvalidData(
-                "regional price index entry is not an array".into(),
-            )
+            RemoteCatalogError::InvalidData("regional price index entry is not an array".into())
         })?;
         if fields.len() != 3 {
             return Err(RemoteCatalogError::InvalidData(
@@ -2060,13 +2048,12 @@ fn parse_regional_price_index_rows(
                 "regional price index IDs are not strictly increasing".into(),
             ));
         }
-        let prices = serde_json::from_value::<Vec<CatalogPrice>>(fields[1].clone()).map_err(
-            |error| {
+        let prices =
+            serde_json::from_value::<Vec<CatalogPrice>>(fields[1].clone()).map_err(|error| {
                 RemoteCatalogError::InvalidData(format!(
                     "regional price index snapshots are invalid: {error}"
                 ))
-            },
-        )?;
+            })?;
         let stores = serde_json::from_value::<Vec<CatalogStoreIdentity>>(fields[2].clone())
             .map_err(|error| {
                 RemoteCatalogError::InvalidData(format!(
@@ -2319,9 +2306,9 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
             || price_index.records > manifest.store_product_count.unwrap_or(manifest.game_count)
             || manifest.fresh_price_count == 0
             || descriptor.format.as_deref() != Some("json-array-zstd")
-            || descriptor.compressed_size.is_none_or(|size| {
-                size == 0 || size > MAX_COMPRESSED_FILE_BYTES as u64
-            })
+            || descriptor
+                .compressed_size
+                .is_none_or(|size| size == 0 || size > MAX_COMPRESSED_FILE_BYTES as u64)
             || descriptor
                 .compressed_sha256
                 .as_deref()
@@ -2329,7 +2316,10 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
             || descriptor
                 .size
                 .is_none_or(|size| size == 0 || size > MAX_DECOMPRESSED_FILE_BYTES as u64)
-            || descriptor.sha256.as_deref().is_none_or(|hash| !valid_sha256(hash))
+            || descriptor
+                .sha256
+                .as_deref()
+                .is_none_or(|hash| !valid_sha256(hash))
         {
             return Err(RemoteCatalogError::InvalidData(
                 "regional price index descriptor is invalid".into(),
