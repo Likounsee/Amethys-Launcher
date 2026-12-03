@@ -357,6 +357,20 @@ mod tests {
     }
 
     #[test]
+    fn promotion_slots_preserve_zero_two_three_and_four_decimal_precision() {
+        for (currency, exponent) in [
+            ("JPY", 0),
+            ("EUR", 2),
+            ("KWD", 3),
+            ("CLF", 4),
+        ] {
+            let promotion = promo("steam", 1234, 5678, currency);
+            let slot = PriceSlot::from_promotion(&promotion);
+            assert_eq!(slot.minor_unit_exponent, exponent, "{currency}");
+        }
+    }
+
+    #[test]
     fn no_data_means_an_empty_slot_never_a_fake_price() {
         let slot = best_price(1, &[], "EUR", 0);
         assert!(!slot.is_available());
