@@ -94,6 +94,8 @@ pub struct CatalogManifest {
     pub source_identity_count: u64,
     #[serde(default)]
     pub price_count: u64,
+    #[serde(default)]
+    pub regional_prices_index: Option<CatalogPriceIndexDescriptor>,
     pub search_index: CatalogFileDescriptor,
     pub shards: CatalogShardSet,
     pub metadata: CatalogMetadataSet,
@@ -107,6 +109,14 @@ pub struct CatalogFileDescriptor {
     pub sha256: Option<String>,
     pub size: Option<u64>,
     pub format: Option<String>,
+}
+
+/// Optional immutable sidecar carrying verified regional prices for search results.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct CatalogPriceIndexDescriptor {
+    #[serde(flatten)]
+    pub file: CatalogFileDescriptor,
+    pub records: u64,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -2105,10 +2115,11 @@ fn search_index_expected_count(manifest: &CatalogManifest) -> u64 {
 fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
     // Manifest schema 2 added source identities; schema 3 adds verified
     // promotions. Catalogue schema 4 adds developer/publisher metadata, schema
-    // 5 adds regional prices to details, schema 6 separates master metadata
-    // from storefront-eligible products, and schema 7 adds prices to search rows.
+    // 5 adds regional prices to details, and schema 6 separates master metadata
+    // from storefront-eligible products. The optional price sidecar is additive
+    // and keeps the six-field search index compatible with older launchers.
     if !matches!(manifest.manifest_schema_version, 1..=3)
-        || !matches!(manifest.catalog_schema_version, 1..=7)
+        || !matches!(manifest.catalog_schema_version, 1..=6)
     {
         return Err(RemoteCatalogError::InvalidData(
             "unsupported catalogue manifest/schema version".into(),
