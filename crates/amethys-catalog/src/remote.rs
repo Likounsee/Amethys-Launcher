@@ -2828,6 +2828,72 @@ mod tests {
     }
 
     #[test]
+    fn search_and_recommendation_results_recheck_promotion_freshness() {
+        let now_seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let now = utc_timestamp_at(now_seconds);
+        let make_promotion = |id: &str, checked_at: String, valid_until: String| CatalogPromotion {
+            promotion_id: id.into(),
+            store: "steam".into(),
+            external_id: "570".into(),
+            current_price_minor: 500,
+            regular_price_minor: 1_000,
+            currency: "EUR".into(),
+            valid_from: utc_timestamp_at(now_seconds - 60),
+            valid_until,
+            checked_at,
+            source_url: "https://store.steampowered.com/app/570/".into(),
+        };
+        let entries = vec![CatalogSearchEntry {
+            amethys_id: 1,
+            name: "Example".into(),
+            slug: None,
+            genres: vec!["Action".into()],
+            cover_url: None,
+            promotions: vec![
+                make_promotion("active", now.clone(), utc_timestamp_at(now_seconds + 60)),
+                make_promotion("expired", now.clone(), utc_timestamp_at(now_seconds - 1)),
+                make_promotion(
+                    "stale",
+                    utc_timestamp_at(now_seconds - 48 * 60 * 60 - 1),
+                    utc_timestamp_at(now_seconds + 60),
+                ),
+            ],
+        }];
+        let client = RemoteCatalogClient::new(
+            StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
+            std::env::temp_dir().join("amethys-search-promotion-freshness-test"),
+        )
+        .unwrap();
+
+        let search_results = client.search_cached(&entries, "Example", 10).unwrap();
+        assert_eq!(search_results.len(), 1);
+        assert_eq!(
+            search_results[0]
+                .promotions
+                .iter()
+                .map(|promotion| promotion.promotion_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["active"]
+        );
+
+        let recommendations = client
+            .recommend_cached(&entries, &["Action".into()], &[], &[], 10)
+            .unwrap();
+        assert_eq!(recommendations.len(), 1);
+        assert_eq!(
+            recommendations[0]
+                .promotions
+                .iter()
+                .map(|promotion| promotion.promotion_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["active"]
+        );
+    }
+
+    #[test]
     fn promotion_freshness_uses_one_consistent_utc_window() {
         let promotion = CatalogPromotion {
             promotion_id: "sale-1".into(),
