@@ -19,7 +19,79 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-catalog-price-sync:
+    name: Require fresh regional prices before release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the published catalogue contains fresh regional prices
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import datetime as dt
+          import json
+          import os
+          import urllib.request
+
+          url = (
+              "https://likounsee.github.io/Amethys-Catalog/manifest.json"
+              f"?release_check={os.environ['GITHUB_RUN_ID']}"
+          )
+          request = urllib.request.Request(
+              url,
+              headers={"Cache-Control": "no-cache", "User-Agent": "Amethys-Release-Check"},
+          )
+          with urllib.request.urlopen(request, timeout=30) as response:
+              manifest = json.load(response)
+
+          def parse_utc(value, label):
+              if not isinstance(value, str) or not value:
+                  raise SystemExit(f"Release blocked: missing {label}.")
+              try:
+                  parsed = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+              except ValueError as error:
+                  raise SystemExit(f"Release blocked: invalid {label}: {error}")
+              if parsed.tzinfo is None or parsed.utcoffset() != dt.timedelta(0):
+                  raise SystemExit(f"Release blocked: {label} must be UTC.")
+              return parsed.astimezone(dt.timezone.utc)
+
+          now = dt.datetime.now(dt.timezone.utc)
+          generated_at = parse_utc(manifest.get("generated_at"), "catalogue generated_at")
+          latest_price = parse_utc(
+              manifest.get("latest_price_checked_at"),
+              "latest_price_checked_at",
+          )
+          price_count = int(manifest.get("price_count", 0))
+          fresh_price_count = int(manifest.get("fresh_price_count", 0))
+          catalog_schema = int(manifest.get("catalog_schema_version", 0))
+          max_age = dt.timedelta(hours=48)
+
+          if catalog_schema < 7:
+              raise SystemExit(
+                  f"Release blocked: catalogue schema {catalog_schema} does not carry "
+                  "regional prices in search results (schema 7 required)."
+              )
+          if price_count <= 0 or fresh_price_count <= 0:
+              raise SystemExit(
+                  f"Release blocked: no fresh regional prices (total={price_count}, "
+                  f"fresh={fresh_price_count})."
+              )
+          if fresh_price_count > price_count:
+              raise SystemExit("Release blocked: fresh_price_count exceeds price_count.")
+          if generated_at > now + dt.timedelta(minutes=5) or now - generated_at > max_age:
+              raise SystemExit("Release blocked: published catalogue generation is not recent.")
+          if latest_price > now + dt.timedelta(minutes=5) or now - latest_price > max_age:
+              raise SystemExit("Release blocked: latest regional price is older than 48 hours.")
+
+          print(
+              "Regional price release gate passed: "
+              f"schema={catalog_schema}, prices={price_count}, fresh={fresh_price_count}, "
+              f"latest={latest_price.isoformat()}."
+          )
+          PY
+
   build:
+    needs: verify-catalog-price-sync
     name: Build (${{ matrix.target }})
     outputs:
       prerelease: ${{ steps.validate.outputs.prerelease }}
