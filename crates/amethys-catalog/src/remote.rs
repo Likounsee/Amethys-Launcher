@@ -503,9 +503,16 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         verify_size(descriptor.compressed_size, compressed.len()).map_err(|error| {
             with_catalog_file_context(error, &manifest.catalog_version, &descriptor.file)
         })?;
-        let decoded = decompress_bounded(&compressed)?;
-        verify_uncompressed_descriptor(descriptor, &decoded)?;
-        let entries = parse_search_index_rows(&decoded, search_index_expected_count(manifest))?;
+        let decoded = decompress_bounded(&compressed).map_err(|error| {
+            with_catalog_file_context(error, &manifest.catalog_version, &descriptor.file)
+        })?;
+        verify_uncompressed_descriptor(descriptor, &decoded).map_err(|error| {
+            with_catalog_file_context(error, &manifest.catalog_version, &descriptor.file)
+        })?;
+        let entries = parse_search_index_rows(&decoded, search_index_expected_count(manifest))
+            .map_err(|error| {
+                with_catalog_file_context(error, &manifest.catalog_version, &descriptor.file)
+            })?;
         let json = serde_json::to_vec(&entries)
             .map_err(|error| RemoteCatalogError::InvalidData(error.to_string()))?;
         let manifest_json = serde_json::to_vec(manifest)
@@ -1153,10 +1160,16 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             verify_size(Some(descriptor.compressed_size), compressed.len()).map_err(|error| {
                 with_catalog_file_context(error, &manifest.catalog_version, &descriptor.file)
             })?;
-            let decoded = decompress_bounded(&compressed)?;
+            let decoded = decompress_bounded(&compressed).map_err(|error| {
+                with_catalog_file_context(error, &manifest.catalog_version, &descriptor.file)
+            })?;
             let records: Vec<CatalogGameDetail> =
                 serde_json::from_slice(&decoded).map_err(|error| {
-                    RemoteCatalogError::InvalidData(format!("detail shard JSON: {error}"))
+                    with_catalog_file_context(
+                        RemoteCatalogError::InvalidData(format!("detail shard JSON: {error}")),
+                        &manifest.catalog_version,
+                        &descriptor.file,
+                    )
                 })?;
             (records, true)
         };
@@ -1166,7 +1179,10 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             bucket,
             manifest.shards.bucket_size,
             descriptor.game_count,
-        )?;
+        )
+        .map_err(|error| {
+            with_catalog_file_context(error, &manifest.catalog_version, &descriptor.file)
+        })?;
 
         // Never persist downloaded data until the entire shard has passed the
         // same validation used for offline cache reads.
@@ -2242,10 +2258,10 @@ fn decompress_bounded(compressed: &[u8]) -> RemoteCatalogResult<Vec<u8>> {
 }
 
 fn verify_size(expected: Option<u64>, actual: usize) -> RemoteCatalogResult<()> {
-    if expected.is_some_and(|size| size != actual as u64) {
-        return Err(RemoteCatalogError::InvalidData(
-            "catalogue compressed-size mismatch".into(),
-        ));
+    if let Some(expected) = expected.filter(|size| *size != actual as u64) {
+        return Err(RemoteCatalogError::InvalidData(format!(
+            "catalogue compressed-size mismatch (expected {expected}, received {actual})"
+        )));
     }
     Ok(())
 }
@@ -2263,14 +2279,14 @@ fn verify_uncompressed_descriptor(
             "catalogue search-index size mismatch".into(),
         ));
     }
-    if descriptor
-        .sha256
-        .as_deref()
-        .is_some_and(|expected| !constant_time_eq(expected, &sha256_hex(bytes)))
-    {
-        return Err(RemoteCatalogError::InvalidData(
-            "catalogue search-index SHA-256 mismatch".into(),
-        ));
+    if let Some(expected) = descriptor.sha256.as_deref() {
+        let actual = sha256_hex(bytes);
+        if !constant_time_eq(expected, &actual) {
+            return Err(RemoteCatalogError::InvalidData(format!(
+                "catalogue search-index SHA-256 mismatch (expected {expected}, received {actual}, {} bytes)",
+                bytes.len()
+            )));
+        }
     }
     Ok(())
 }
@@ -4754,4 +4770,29 @@ mod tests {
             "the exact 48-hour freshness boundary is inclusive; stale, future-checked, not-yet-started and just-expired offers are excluded",
         );
     }
+    #[test]
+    fn uncompressed_index_checksum_error_reports_hashes_and_file_context() {
+        let descriptor = CatalogFileDescriptor {
+            file: "versions/20261203T000000Z/index/games-index.json.zst".into(),
+            compressed_size: Some(1),
+            compressed_sha256: Some("a".repeat(64)),
+            sha256: Some("b".repeat(64)),
+            size: Some(4),
+            format: Some("json-array-zstd".into()),
+        };
+        let error = verify_uncompressed_descriptor(&descriptor, b"test").unwrap_err();
+        let error = with_catalog_file_context(
+            error,
+            "2026-12-03T00:00:00Z",
+            &descriptor.file,
+        );
+        let message = error.to_string();
+
+        assert!(message.contains(&"b".repeat(64)));
+        assert!(message.contains(&sha256_hex(b"test")));
+        assert!(message.contains("4 bytes"));
+        assert!(message.contains("2026-12-03T00:00:00Z"));
+        assert!(message.contains(&descriptor.file));
+    }
+
 }
