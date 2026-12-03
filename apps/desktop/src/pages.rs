@@ -3487,7 +3487,12 @@ fn best_price_card(
     panel(p, x, y, w, h, 20);
     let ix = x + 26;
     let iw = w - 52;
-    p.text(ix, y + 22, 18, "MEILLEUR PRIX", 11.0, W::Semi, MUT);
+    let price_heading = if slot.currency.eq_ignore_ascii_case(preferred_currency) {
+        "MEILLEUR PRIX"
+    } else {
+        "PRIX DISPONIBLE"
+    };
+    p.text(ix, y + 22, 18, price_heading, 11.0, W::Semi, MUT);
     let locale_label = format!("Devise préférée : {}", preferred_currency);
     let chip_w = (p.width(&locale_label, 11.0, W::Med).round() as i32 + 22).min(iw - 130);
     p.rrect_line(x + w - 26 - chip_w, y + 18, chip_w, 26, 7, LINE);
@@ -3997,9 +4002,9 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 5] = [
         icon: Icon::Bell,
     },
     SettingsCategory {
-        title: "Langue et région",
-        nav_label: "Langue et région",
-        description: "Un seul choix : la langue du launcher et la devise des prix.",
+        title: "Langue et devise",
+        nav_label: "Langue et devise",
+        description: "Préférences indépendantes pour l'interface et les prix.",
         icon: Icon::Bag,
     },
 ];

@@ -4686,7 +4686,17 @@ mod tests {
         let migrated = load_desktop_settings(&path);
         assert_eq!(migrated.startup_page, 1);
         assert_eq!(migrated.accent_color, 0xB59BFF);
+        assert_eq!(migrated.currency, "EUR");
         assert!(!migrated.reduced_motion);
+
+        std::fs::write(
+            &path,
+            "schema=6\nstartup_page=0\nclose_after_launch=false\nconfirm_before_remove=true\nnotifications_enabled=true\nlocale=en-US\n",
+        )
+        .expect("preference schema before independent currency");
+        let migrated = load_desktop_settings(&path);
+        assert_eq!(migrated.locale, crate::locale::locale_index("en-US").unwrap());
+        assert_eq!(migrated.currency, "USD");
 
         std::fs::write(
             &path,

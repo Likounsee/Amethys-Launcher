@@ -282,7 +282,7 @@ mod tests {
         assert!(LOCALES.len() >= 13);
         assert!(language_options().iter().any(|(_, label)| label == "Français"));
         assert!(language_options().iter().any(|(_, label)| label == "English"));
-        assert_eq!(currency_option_index("USD"), Some(4));
+        assert_eq!(currency_option_index("USD"), Some(3));
         assert_eq!(currency_option_index("EUR"), Some(0));
     }
 

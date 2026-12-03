@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn no_data_means_an_empty_slot_never_a_fake_price() {
-        let slot = best_price(1, &[], 0);
+        let slot = best_price(1, &[], "EUR", 0);
         assert!(!slot.is_available());
         assert_eq!(slot.currency, "EUR");
         assert_eq!(slot.current_minor, None);
