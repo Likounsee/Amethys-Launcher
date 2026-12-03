@@ -3802,11 +3802,15 @@ fn compare_stores_panel(
         p.icon(Icon::Bag, x + 29, ry + 17, 16, MUT, PANEL_HI);
         let name_w = w - 20 - 34 - 14 - price_w - 60;
         p.text_fit(x + 68, ry + 4, 22, &name, 13.5, W::Semi, TXT, name_w);
-        let sub = match slot.discount_percent() {
-            Some(percent) => format!("Promotion vérifiée · -{percent} %"),
-            None if slot.is_free() => "Gratuit sur cette boutique".to_owned(),
-            None if slot.is_available() => "Prix vérifié".to_owned(),
-            None => "Prix bientôt disponible".to_owned(),
+        let sub = match (slot.discount_percent(), slot.region_country.is_some()) {
+            (Some(percent), true) => format!("Promotion régionale vérifiée · -{percent} %"),
+            (Some(percent), false) => {
+                format!("Promotion vérifiée · -{percent} % · non régionale")
+            }
+            (None, _) if slot.is_free() => "Gratuit sur cette boutique".to_owned(),
+            (None, true) if slot.is_available() => "Prix vérifié".to_owned(),
+            (None, false) if slot.is_available() => "Prix vérifié · non régional".to_owned(),
+            (None, _) => "Prix bientôt disponible".to_owned(),
         };
         p.text_fit(
             x + 68,
