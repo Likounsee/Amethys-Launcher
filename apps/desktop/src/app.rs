@@ -2209,6 +2209,7 @@ impl App {
                 self.store_error.as_deref(),
                 self.desktop_settings.locale,
                 &self.desktop_settings.currency,
+                &self.desktop_settings.pricing_country,
             ),
             Page::Store => pages::store(
                 &mut p,
