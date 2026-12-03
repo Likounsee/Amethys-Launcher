@@ -1635,6 +1635,8 @@ fn validate_promotion_records(
             || promotion.external_id.trim().is_empty()
             || promotion.external_id.len() > 512
             || promotion.regular_price_minor <= promotion.current_price_minor
+            || promotion.currency.len() != 3
+            || !promotion.currency.bytes().all(|byte| byte.is_ascii_uppercase())
             || iso_currency_minor_unit_exponent(&promotion.currency).is_none()
             || !matches!(
                 promotion.store.as_str(),
@@ -1714,6 +1716,8 @@ fn validate_price_records(
                 .region_country
                 .bytes()
                 .all(|byte| byte.is_ascii_uppercase())
+            || price.currency.len() != 3
+            || !price.currency.bytes().all(|byte| byte.is_ascii_uppercase())
             || iso_currency_minor_unit_exponent(&price.currency)
                 != Some(price.minor_unit_exponent)
             || price
@@ -2522,6 +2526,8 @@ mod tests {
         assert!(validate_price_records(&[invalid.clone()], &stores).is_err());
         invalid.region_country = "DE".into();
         invalid.currency = "eur".into();
+        assert!(validate_price_records(&[invalid.clone()], &stores).is_err());
+        invalid.currency = "ZZZ".into();
         assert!(validate_price_records(&[invalid.clone()], &stores).is_err());
         invalid.currency = "EUR".into();
         invalid.regular_price_minor = Some(100);
@@ -4698,7 +4704,13 @@ mod tests {
             name: Some("Example".into()),
             url: Some(promotion.source_url.clone()),
         };
-        assert!(validate_promotion_records(std::slice::from_ref(&promotion), &[store]).is_ok());
+        assert!(validate_promotion_records(std::slice::from_ref(&promotion), &[store.clone()]).is_ok());
+        let mut unknown_currency = promotion.clone();
+        unknown_currency.currency = "ZZZ".into();
+        assert!(validate_promotion_records(&[unknown_currency], &[store.clone()]).is_err());
+        let mut lowercase_currency = promotion.clone();
+        lowercase_currency.currency = "eur".into();
+        assert!(validate_promotion_records(&[lowercase_currency], &[store.clone()]).is_err());
         let mismatched = CatalogStoreIdentity {
             store: "steam".into(),
             external_id: Some("999".into()),
