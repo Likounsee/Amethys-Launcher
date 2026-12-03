@@ -358,7 +358,7 @@ fn append_text_bounded(target: &mut String, text: &str, max_chars: usize) -> boo
 const DESKTOP_PREFERENCES_FILE: &str = "launcher-preferences-v1";
 const DESKTOP_SETTINGS_FILE: &str = "launcher-settings-v1";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct DesktopSettings {
     startup_page: usize,
     close_after_launch: bool,
@@ -368,8 +368,10 @@ struct DesktopSettings {
     custom_colors: [u32; 8],
     custom_color_count: usize,
     reduced_motion: bool,
-    /// Index into `crate::locale::LOCALES` (language + country + currency).
+    /// Interface language and its number-format conventions.
     locale: usize,
+    /// Preferred ISO-4217 price currency, independent from interface language.
+    currency: String,
 }
 
 impl Default for DesktopSettings {
@@ -384,6 +386,7 @@ impl Default for DesktopSettings {
             custom_color_count: 0,
             reduced_motion: false,
             locale: crate::locale::DEFAULT_LOCALE,
+            currency: crate::locale::locale(crate::locale::DEFAULT_LOCALE).currency.clone(),
         }
     }
 }
@@ -394,6 +397,7 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
         return DesktopSettings::default();
     };
     let mut schema = None;
+    let mut stored_currency = None;
     let mut settings = DesktopSettings::default();
     for line in contents.lines() {
         if let Some(value) = line.strip_prefix("schema=") {
@@ -450,6 +454,8 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
         } else if let Some(value) = line.strip_prefix("locale=") {
             settings.locale =
                 crate::locale::locale_index(value).unwrap_or(crate::locale::DEFAULT_LOCALE);
+        } else if let Some(value) = line.strip_prefix("currency=") {
+            stored_currency = Some(value.trim().to_ascii_uppercase());
         } else if let Some(value) = line.strip_prefix("reduced_motion=") {
             settings.reduced_motion = match value {
                 "true" => true,
@@ -458,24 +464,27 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
             };
         }
     }
-    if !matches!(schema, Some(1..=6))
+    if !matches!(schema, Some(1..=7))
         || settings.startup_page > 1
         || settings.accent_color > 0x00FF_FFFF
     {
         DesktopSettings::default()
     } else {
+        settings.currency = stored_currency
+            .filter(|currency| crate::locale::currency_option_index(currency).is_some())
+            .unwrap_or_else(|| crate::locale::locale(settings.locale).currency.clone());
         settings
     }
 }
 
-fn save_desktop_settings(path: &std::path::Path, settings: DesktopSettings) -> std::io::Result<()> {
+fn save_desktop_settings(path: &std::path::Path, settings: &DesktopSettings) -> std::io::Result<()> {
     let custom_colors = settings.custom_colors[..settings.custom_color_count.min(8)]
         .iter()
         .map(|color| format!("{color:06X}"))
         .collect::<Vec<_>>()
         .join(",");
     let contents = format!(
-        "schema=6\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={:06X}\ncustom_colors={}\nreduced_motion={}\nlocale={}\n",
+        "schema=7\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={:06X}\ncustom_colors={}\nreduced_motion={}\nlocale={}\ncurrency={}\n",
         settings.startup_page.min(1),
         settings.close_after_launch,
         settings.confirm_before_remove,
@@ -484,6 +493,7 @@ fn save_desktop_settings(path: &std::path::Path, settings: DesktopSettings) -> s
         custom_colors,
         settings.reduced_motion,
         crate::locale::locale(settings.locale).tag,
+        settings.currency,
     );
     write_atomic_text_file(path, &contents)
 }
@@ -1020,8 +1030,9 @@ pub struct App {
     settings_category: usize,
     accent_hex_draft: String,
     accent_hex_focused: bool,
-    /// Whether the « Langue et devise » selector list is expanded.
-    locale_menu_open: bool,
+    /// Independent dropdown state for language and currency.
+    language_menu_open: bool,
+    currency_menu_open: bool,
     accent_picker_drag: Option<Action>,
     quit_requested: bool,
     keyboard_focus: Option<usize>,
@@ -1255,7 +1266,8 @@ impl App {
             desktop_settings,
             settings_category: 0,
             accent_hex_focused: false,
-            locale_menu_open: false,
+            language_menu_open: false,
+            currency_menu_open: false,
             accent_picker_drag: None,
             quit_requested: false,
             keyboard_focus: None,
@@ -1362,7 +1374,7 @@ impl App {
             return false;
         };
         let path = store.root().join(DESKTOP_SETTINGS_FILE);
-        match save_desktop_settings(&path, self.desktop_settings) {
+        match save_desktop_settings(&path, &self.desktop_settings) {
             Ok(()) => {
                 self.notify(ToastKind::Success, "Paramètre enregistré sur cet appareil.");
                 true
@@ -2173,6 +2185,7 @@ impl App {
                 self.store_loading,
                 self.store_error.as_deref(),
                 self.desktop_settings.locale,
+                &self.desktop_settings.currency,
             ),
             Page::Store => pages::store(
                 &mut p,
@@ -2197,6 +2210,7 @@ impl App {
                     error: self.store_error.as_deref(),
                     detail: self.store_detail.as_ref(),
                     locale: self.desktop_settings.locale,
+                    currency: &self.desktop_settings.currency,
                 },
             ),
             Page::Library => pages::library(
@@ -2264,8 +2278,10 @@ impl App {
                     custom_colors: self.desktop_settings.custom_colors,
                     custom_color_count: self.desktop_settings.custom_color_count,
                     reduced_motion: self.desktop_settings.reduced_motion,
-                    locale: self.desktop_settings.locale,
-                    locale_menu_open: self.locale_menu_open,
+                    language_locale: self.desktop_settings.locale,
+                    currency_index: crate::locale::currency_option_index(&self.desktop_settings.currency).unwrap_or(0),
+                    language_menu_open: self.language_menu_open,
+                    currency_menu_open: self.currency_menu_open,
                 },
             ),
         };
@@ -2680,17 +2696,35 @@ impl App {
                 }
                 self.render(false);
             }
-            Action::ToggleLocaleMenu => {
-                self.locale_menu_open = !self.locale_menu_open;
+            Action::ToggleLanguageMenu => {
+                self.language_menu_open = !self.language_menu_open;
+                if self.language_menu_open {
+                    self.currency_menu_open = false;
+                }
                 self.render(false);
             }
-            Action::SetLocale(index) => {
-                crate::locale::reload_translations();
-                if index < crate::locale::LOCALES.len() {
+            Action::SetLanguage(index) => {
+                if crate::locale::language_options().iter().any(|(locale_index, _)| *locale_index == index) {
                     self.desktop_settings.locale = index;
+                    crate::locale::reload_translations();
                     self.persist_desktop_settings();
                 }
-                self.locale_menu_open = false;
+                self.language_menu_open = false;
+                self.render(false);
+            }
+            Action::ToggleCurrencyMenu => {
+                self.currency_menu_open = !self.currency_menu_open;
+                if self.currency_menu_open {
+                    self.language_menu_open = false;
+                }
+                self.render(false);
+            }
+            Action::SetCurrency(index) => {
+                if let Some(currency) = crate::locale::currency_options().get(index) {
+                    self.desktop_settings.currency = currency.clone();
+                    self.persist_desktop_settings();
+                }
+                self.currency_menu_open = false;
                 self.render(false);
             }
             Action::SetStartupPage(page) => {
@@ -4625,8 +4659,9 @@ mod tests {
             custom_color_count: 0,
             reduced_motion: true,
             locale: crate::locale::locale_index("en-US").expect("known locale"),
+            currency: "CAD".to_owned(),
         };
-        save_desktop_settings(&path, expected).expect("settings save");
+        save_desktop_settings(&path, &expected).expect("settings save");
         assert_eq!(load_desktop_settings(&path), expected);
 
         std::fs::write(
@@ -4638,7 +4673,7 @@ mod tests {
 
         std::fs::write(
             &path,
-            "schema=7\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
+            "schema=8\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
         )
         .expect("unknown schema");
         assert_eq!(load_desktop_settings(&path), DesktopSettings::default());
