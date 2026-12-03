@@ -125,15 +125,22 @@ pub fn regional_best_price(
     country: &str,
     preferred_currency: &str,
 ) -> PriceSlot {
-    let regional = prices.iter().filter(|price|
-        price.region_country.eq_ignore_ascii_case(country));
-    let selected = regional.clone()
+    let regional = prices
+        .iter()
+        .filter(|price| price.region_country.eq_ignore_ascii_case(country));
+    let selected = regional
+        .clone()
         .filter(|price| price.currency.eq_ignore_ascii_case(preferred_currency))
         .min_by_key(|price| price.current_price_minor)
-        .or_else(|| regional.min_by(|a, b|
-            a.currency.cmp(&b.currency)
-                .then_with(|| a.current_price_minor.cmp(&b.current_price_minor))));
-    selected.map(PriceSlot::from_catalog_price)
+        .or_else(|| {
+            regional.min_by(|a, b| {
+                a.currency
+                    .cmp(&b.currency)
+                    .then_with(|| a.current_price_minor.cmp(&b.current_price_minor))
+            })
+        });
+    selected
+        .map(PriceSlot::from_catalog_price)
         .unwrap_or_else(|| PriceSlot::unavailable(preferred_currency))
 }
 
@@ -145,16 +152,23 @@ pub fn regional_store_price(
     country: &str,
     preferred_currency: &str,
 ) -> PriceSlot {
-    let regional = prices.iter().filter(|price|
+    let regional = prices.iter().filter(|price| {
         price.store.eq_ignore_ascii_case(store)
-            && price.region_country.eq_ignore_ascii_case(country));
-    let selected = regional.clone()
+            && price.region_country.eq_ignore_ascii_case(country)
+    });
+    let selected = regional
+        .clone()
         .filter(|price| price.currency.eq_ignore_ascii_case(preferred_currency))
         .min_by_key(|price| price.current_price_minor)
-        .or_else(|| regional.min_by(|a, b|
-            a.currency.cmp(&b.currency)
-                .then_with(|| a.current_price_minor.cmp(&b.current_price_minor))));
-    selected.map(PriceSlot::from_catalog_price)
+        .or_else(|| {
+            regional.min_by(|a, b| {
+                a.currency
+                    .cmp(&b.currency)
+                    .then_with(|| a.current_price_minor.cmp(&b.current_price_minor))
+            })
+        });
+    selected
+        .map(PriceSlot::from_catalog_price)
         .unwrap_or_else(|| PriceSlot::unavailable(preferred_currency))
 }
 
