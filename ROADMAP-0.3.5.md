@@ -38,7 +38,7 @@ La 0.3.5 ne doit pas introduire de faux réglages : chaque contrôle visible doi
 
 ### Boutique et recommandations
 - N'ajouter que des préférences locales ayant un effet réel sur les résultats ou l'affichage.
-- Ne pas proposer de région, devise, filtres de prix ou préférences de genres tant que les données et le pipeline ne les appliquent pas correctement.
+- Les sélecteurs de pays et de devise sont actifs : afficher uniquement une offre vérifiée correspondant au pays/devise, sans conversion inventée. Les filtres de prix et préférences de genres restent reportés tant que leurs données et leur moteur ne sont pas prêts.
 - Les recommandations restent fondées sur la bibliothèque locale ; aucune personnalisation fictive.
 
 ## 3. Catégories à laisser en attente
@@ -93,7 +93,7 @@ Ces éléments ne doivent pas apparaître comme des contrôles actifs tant qu'il
 |---:|---|---|
 | 1 | Audit des réglages et de leurs consommateurs | Réglages actifs, effets, persistance et limites documentés | **Terminé**
 | 2 | Paramètres immédiatement réalisables | Contrôles existants vérifiés ; persistance et restauration après échec renforcées | **Terminé**
-| 3 | Suppression des placeholders | Quatre catégories actives, aucune carte de réglage fictive | **Terminé**
+| 3 | Suppression des placeholders | Six catégories actives, aucune carte de réglage fictive | **Terminé**
 | 4 | Nettoyage des sources | Doublons, archives inutiles et roadmaps périmées retirés ; historique utile conservé | **Terminé**
 | 5 | Documentation | README, index, audit des paramètres, archive 0.3.0 et roadmap 0.3.5 synchronisés | **Terminé**
 | 6 | Validation | 66 tests desktop, qualité Windows/Linux, packaging Linux, intégration desktop et Pages validés sur le commit `f1ecb50` | **CI réussie**
@@ -117,7 +117,7 @@ Ces éléments ne doivent pas apparaître comme des contrôles actifs tant qu'il
 
 ## 11. Compléments fonctionnels demandés le 2 décembre 2026
 
-Le document [0.3.5-FUNCTIONAL-FOLLOWUP.md](doc/technical/0.3.5-FUNCTIONAL-FOLLOWUP.md) définit les lots complémentaires : paramètres à prévoir, promotions et prix, couverture du catalogue, intégrité SHA-256 et règle d'éligibilité des jeux à la Boutique. Ces lots sont **à faire** ; ils ne sont pas inclus dans la validation CI précédente. Les blocages catalogue doivent être corrigés avant la release 0.3.5.
+Le document [0.3.5-FUNCTIONAL-FOLLOWUP.md](doc/technical/0.3.5-FUNCTIONAL-FOLLOWUP.md) suit les compléments fonctionnels : prix/promotions, synchronisation des prix régionaux, couverture du catalogue, intégrité SHA-256 et éligibilité des jeux à la Boutique. Les sélecteurs de langue, de devise et de région sont maintenant implémentés et persistés ; les prix réels restent le verrou de release.
 
 ## 10. Validation manuelle avant release
 
