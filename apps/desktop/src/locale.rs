@@ -382,6 +382,15 @@ pub fn format_price_with_exponent(
         )
     };
     let symbol = currency_symbol(currency);
+    // Multi-character symbols written in another script are not reliably
+    // readable in a compact price label; use the unambiguous ISO code.
+    let symbol = if symbol.chars().any(|character| {
+        !character.is_ascii() && character.is_alphabetic()
+    }) {
+        currency
+    } else {
+        symbol
+    };
     let word_symbol = symbol
         .chars()
         .all(|character| character.is_ascii_alphabetic());
