@@ -168,32 +168,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let window_config =
         HostWindowConfig::new("Amethys Launcher", width, height).with_min_inner_size(MIN_W, MIN_H);
-    let host_result = DesktopHost::run_with_config_control(window_config, move |fb, events, _clipboard| {
-        if events
-            .iter()
-            .any(|event| matches!(event, HostEvent::CloseRequested))
-        {
-            return HostRunControl::Exit;
-        }
-        let input = events
-            .into_iter()
-            .find_map(|event| match event {
-                HostEvent::Input(input) => Some(input),
-                _ => None,
-            })
-            .unwrap_or_default();
-        let frame_started = Instant::now();
-        let outcome = app.frame(fb, &input);
-        if outcome.should_quit {
-            HostRunControl::Exit
-        } else if outcome.redraw_soon {
-            HostRunControl::RedrawAfter(
-                amethys_desktop::app::FRAME_INTERVAL.saturating_sub(frame_started.elapsed()),
-            )
-        } else {
-            HostRunControl::Wait
-        }
-    });
+    let host_result =
+        DesktopHost::run_with_config_control(window_config, move |fb, events, _clipboard| {
+            if events
+                .iter()
+                .any(|event| matches!(event, HostEvent::CloseRequested))
+            {
+                return HostRunControl::Exit;
+            }
+            let input = events
+                .into_iter()
+                .find_map(|event| match event {
+                    HostEvent::Input(input) => Some(input),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            let frame_started = Instant::now();
+            let outcome = app.frame(fb, &input);
+            if outcome.should_quit {
+                HostRunControl::Exit
+            } else if outcome.redraw_soon {
+                HostRunControl::RedrawAfter(
+                    amethys_desktop::app::FRAME_INTERVAL.saturating_sub(frame_started.elapsed()),
+                )
+            } else {
+                HostRunControl::Wait
+            }
+        });
     host_result?;
     Ok(())
 }
