@@ -124,15 +124,9 @@ async fn request_core(command: IpcCommand) -> Result<amethys_ipc::IpcResponse, B
     Ok(response)
 }
 
-/// Formats a price from the currency's minor unit without converting currencies.
-fn format_catalog_price(minor: u64, currency: &str) -> String {
-    let decimals = match currency {
-        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX"
-        | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
-        "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
-        "CLF" | "UYW" => 4,
-        _ => 2,
-    };
+/// Formats a price from an explicit minor-unit exponent without conversion.
+fn format_catalog_price_with_exponent(minor: u64, currency: &str, exponent: u8) -> String {
+    let decimals = exponent.min(4) as u32;
     let divisor = 10_u64.pow(decimals);
     let whole = minor / divisor;
     if decimals == 0 {
@@ -144,6 +138,18 @@ fn format_catalog_price(minor: u64, currency: &str) -> String {
             width = decimals as usize
         )
     }
+}
+
+/// Formats promotion amounts using the ISO currency's conventional minor unit.
+fn format_catalog_price(minor: u64, currency: &str) -> String {
+    let decimals = match currency {
+        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX"
+        | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
+        "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
+        "CLF" | "UYW" => 4,
+        _ => 2,
+    };
+    format_catalog_price_with_exponent(minor, currency, decimals)
 }
 
 fn status_label(status: IpcCoreStatus) -> &'static str {
@@ -684,6 +690,42 @@ fn build_catalog_game_detail_text(game: &amethys_ipc::IpcCatalogGameDetail) -> S
                 .map(|value| format!(" — {value}"))
                 .unwrap_or_default();
             let _ = writeln!(output, "- {name}{external_id}{url}");
+        }
+    }
+    if !game.prices.is_empty() {
+        output.push_str("\nPrix régionaux vérifiés :\n");
+        for price in &game.prices {
+            let current = format_catalog_price_with_exponent(
+                price.current_price_minor,
+                &price.currency,
+                price.minor_unit_exponent,
+            );
+            let regular = price
+                .regular_price_minor
+                .filter(|regular| *regular > price.current_price_minor)
+                .map(|regular| {
+                    format!(
+                        " (prix normal : {})",
+                        format_catalog_price_with_exponent(
+                            regular,
+                            &price.currency,
+                            price.minor_unit_exponent,
+                        )
+                    )
+                })
+                .unwrap_or_default();
+            let _ = writeln!(
+                output,
+                "- {} — {} ({}) : {}{} — vérifié le {} — source : {}\n  {}",
+                price.store,
+                price.region_country,
+                price.currency,
+                current,
+                regular,
+                price.checked_at,
+                price.source,
+                price.source_url,
+            );
         }
     }
     if !game.promotions.is_empty() {
@@ -2876,6 +2918,46 @@ mod tests {
                 "{arguments:?}"
             );
         }
+    }
+
+    #[test]
+    fn catalog_game_detail_text_displays_regional_prices_with_source_precision() {
+        let game = amethys_ipc::IpcCatalogGameDetail {
+            amethys_id: 321,
+            igdb_id: None,
+            name: "Regional Price Fixture".into(),
+            developer: None,
+            publisher: None,
+            slug: None,
+            summary: None,
+            release_date: None,
+            cover_url: None,
+            cover_cache_path: None,
+            genres: Vec::new(),
+            source_ids: Vec::new(),
+            stores: Vec::new(),
+            promotions: Vec::new(),
+            prices: vec![amethys_ipc::IpcCatalogPrice {
+                price_id: "steam-fr-kwd".into(),
+                store: "steam".into(),
+                external_id: "570".into(),
+                region_country: "FR".into(),
+                currency: "KWD".into(),
+                current_price_minor: 12_345,
+                regular_price_minor: Some(19_999),
+                minor_unit_exponent: 3,
+                checked_at: "2026-12-03T10:00:00Z".into(),
+                source: "official-store".into(),
+                source_url: "https://store.steampowered.com/app/570/".into(),
+            }],
+        };
+
+        let text = build_catalog_game_detail_text(&game);
+        assert!(text.contains("Prix régionaux vérifiés"));
+        assert!(text.contains("FR (KWD) : 12.345 KWD"));
+        assert!(text.contains("prix normal : 19.999 KWD"));
+        assert!(text.contains("official-store"));
+        assert!(text.contains("https://store.steampowered.com/app/570/"));
     }
 
     #[test]
