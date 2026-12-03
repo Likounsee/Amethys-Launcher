@@ -129,6 +129,7 @@ jobs:
           New-Item -ItemType Directory -Force dist/assets | Out-Null
           Copy-Item apps/desktop/assets/fonts dist/assets/ -Recurse
           Copy-Item apps/desktop/assets/covers dist/assets/ -Recurse
+          Copy-Item apps/desktop/languages dist/ -Recurse
           Copy-Item README.md,LICENSE,doc/technical/RELEASES.md -Destination dist/
           @'
           Amethys Launcher desktop application — Windows x64
@@ -198,6 +199,7 @@ jobs:
           mkdir -p dist/assets
           cp -R apps/desktop/assets/fonts dist/assets/
           cp -R apps/desktop/assets/covers dist/assets/
+          cp -R apps/desktop/languages dist/
           cp README.md LICENSE doc/technical/RELEASES.md dist/
           cat > dist/LIRE-MOI.txt <<'EOF'
           Amethys Launcher desktop application — Linux x86_64
@@ -220,6 +222,20 @@ jobs:
           test -x archive-check/amethys-launcher
           test -d archive-check/assets/fonts
           test -d archive-check/assets/covers
+          test -f archive-check/languages/locales.json
+          test -f archive-check/languages/fr.json
+          test -f archive-check/languages/en.json
+          test -f archive-check/languages/es.json
+          test -f archive-check/languages/de.json
+          test -f archive-check/languages/it.json
+          test -f archive-check/languages/pt.json
+          test -f archive-check/languages/locales.json
+          test -f archive-check/languages/fr.json
+          test -f archive-check/languages/en.json
+          test -f archive-check/languages/es.json
+          test -f archive-check/languages/de.json
+          test -f archive-check/languages/it.json
+          test -f archive-check/languages/pt.json
           version_output="$(archive-check/amethysctl --version)"
           test "$version_output" = "Amethys Launcher $(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
           archive-check/amethysctl --help | grep -Fq "games scan"
