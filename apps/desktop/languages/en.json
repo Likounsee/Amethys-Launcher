@@ -153,6 +153,9 @@
     "Choisis une teinte dans la palette ou saisis une couleur personnalisée.": "Choose a shade from the palette or enter a custom colour.",
     "Pays de tarification": "Pricing country",
     "Les prix ne sont affichés comme régionaux que si le catalogue possède un tarif vérifié pour ce pays.": "Prices are labelled regional only when the catalogue has a verified price for this country.",
-    "Les préférences sont enregistrées sur cet appareil.": "Preferences are saved on this device."
+    "Les préférences sont enregistrées sur cet appareil.": "Preferences are saved on this device.",
+    "Promotion régionale vérifiée · -{percent} %": "Verified regional sale · -{percent}%",
+    "Promotion vérifiée · -{percent} % · non régionale": "Verified sale · -{percent}% · non-regional",
+    "Prix vérifié · non régional": "Verified price · non-regional"
   }
 }
