@@ -1850,6 +1850,8 @@ mod tests {
             genres: Vec::new(),
             cover_url: None,
             promotions: Vec::new(),
+            prices: Vec::new(),
+            stores: Vec::new(),
         };
         let unique = vec![entry(1, "L'Été en Provence"), entry(2, "Another Game")];
         assert_eq!(
