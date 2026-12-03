@@ -213,7 +213,7 @@ pub struct IpcCatalogSearchEntry {
     #[serde(default)]
     pub promotions: Vec<IpcCatalogPromotion>,
     /// Verified regional price snapshots for the selected country/currency.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prices: Vec<IpcCatalogPrice>,
 }
 
