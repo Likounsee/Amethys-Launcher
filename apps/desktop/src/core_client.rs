@@ -703,13 +703,27 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
                 .and_then(std::ffi::OsStr::to_str)
                 .filter(|name| *name == "debug" || *name == "release")
                 .unwrap_or("debug");
-            let agent_path = match find_agent_executable(&executable) {
-                Some(path) => path,
-                None => build_development_agent(&executable, profile).map_err(|error| {
+            // In a Cargo development checkout, always build/select the Core
+            // agent from the repository workspace. The nested desktop target
+            // directory can contain an older copied agent; preferring it over
+            // the workspace binary silently runs stale catalogue/IPC code.
+            let agent_path = if development_workspace_root(
+                &executable,
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
+            )
+            .is_some()
+            {
+                build_development_agent(&executable, profile).map_err(|error| {
                     format!(
-                        "Amethys Core est inaccessible ({initial_error}) et son exécutable est introuvable. {error}"
+                        "Amethys Core est inaccessible ({initial_error}) et sa reconstruction a échoué. {error}"
                     )
-                })?,
+                })?
+            } else {
+                find_agent_executable(&executable).ok_or_else(|| {
+                    format!(
+                        "Amethys Core est inaccessible ({initial_error}) et amethys-agent est introuvable. Réinstallez le package complet."
+                    )
+                })?
             };
 
             let mut command = std::process::Command::new(&agent_path);
