@@ -2407,25 +2407,13 @@ fn promotion_discount_label(current: u64, regular: u64) -> String {
     }
 }
 
-fn format_promotion_price(minor: u64, currency: &str) -> String {
-    let decimals = match currency {
-        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX"
-        | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
-        "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
-        "CLF" | "UYW" => 4,
-        _ => 2,
-    };
-    let divisor = 10_u64.pow(decimals);
-    let whole = minor / divisor;
-    if decimals == 0 {
-        format!("{whole} {currency}")
-    } else {
-        let fraction = minor % divisor;
-        format!(
-            "{whole},{fraction:0width$} {currency}",
-            width = decimals as usize
-        )
-    }
+fn format_promotion_price(minor: u64, currency: &str, locale: usize) -> String {
+    crate::locale::format_price_with_exponent(
+        minor,
+        currency,
+        crate::locale::currency_minor_unit_exponent(currency),
+        locale,
+    )
 }
 
 fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y: i32) -> i32 {
@@ -2596,9 +2584,9 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
                 card_w - 28,
             );
             let current =
-                format_promotion_price(promotion.current_price_minor, &promotion.currency);
+                format_promotion_price(promotion.current_price_minor, &promotion.currency, view.locale);
             let regular =
-                format_promotion_price(promotion.regular_price_minor, &promotion.currency);
+                format_promotion_price(promotion.regular_price_minor, &promotion.currency, view.locale);
             p.text_fit(
                 x + 14,
                 cy + art_h + 82,
@@ -5545,7 +5533,7 @@ mod tests {
         assert_eq!(promotion_discount_percent(1_000, 1_000), 0);
         assert_eq!(promotion_discount_percent(1_500, 1_000), 0);
         assert_eq!(promotion_discount_percent(0, 0), 0);
-        assert_eq!(format_promotion_price(12_345, "CLF"), "1,2345 CLF");
+        assert_eq!(format_promotion_price(12_345, "CLF", 0), "1,2345 CLF");
     }
 
     #[test]
@@ -5570,14 +5558,14 @@ mod tests {
 
     #[test]
     fn promotion_prices_format_zero_two_three_and_four_decimal_currencies() {
-        assert_eq!(format_promotion_price(1_234, "EUR"), "12,34 EUR");
-        assert_eq!(format_promotion_price(1_234, "JPY"), "1234 JPY");
-        assert_eq!(format_promotion_price(1_234, "UYI"), "1234 UYI");
-        assert_eq!(format_promotion_price(12_345, "KWD"), "12,345 KWD");
+        assert_eq!(format_promotion_price(1_234, "EUR", 0), "12,34 EUR");
+        assert_eq!(format_promotion_price(1_234, "JPY", 0), "1234 JPY");
+        assert_eq!(format_promotion_price(1_234, "UYI", 0), "1234 UYI");
+        assert_eq!(format_promotion_price(12_345, "KWD", 0), "12,345 KWD");
         assert_eq!(format_promotion_price(12_345, "CLF"), "1,2345 CLF");
-        assert_eq!(format_promotion_price(12_345, "UYW"), "1,2345 UYW");
+        assert_eq!(format_promotion_price(12_345, "UYW", 0), "1,2345 UYW");
         // Unknown codes retain the safe two-decimal fallback.
-        assert_eq!(format_promotion_price(1_234, "XXX"), "12,34 XXX");
+        assert_eq!(format_promotion_price(1_234, "XXX", 0), "12,34 XXX");
     }
 
     #[test]
