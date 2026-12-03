@@ -1040,6 +1040,8 @@ pub struct App {
     /// Last automatic library refresh while Core may be discovering executables.
     last_auto_library_refresh: Instant,
     library_receiver: Option<std::sync::mpsc::Receiver<Result<Vec<IpcGameEntry>, String>>>,
+    /// Background Core startup task; shutdown waits for it before terminating the owned agent.
+    library_task: Option<std::thread::JoinHandle<()>>,
     mutation_receiver: Option<std::sync::mpsc::Receiver<CoreMutationResult>>,
     mutation_in_progress: bool,
     pub core_error: Option<String>,
@@ -1270,6 +1272,7 @@ impl App {
             library_silent_refresh: false,
             last_auto_library_refresh: Instant::now(),
             library_receiver: None,
+            library_task: None,
             mutation_receiver: None,
             mutation_in_progress: false,
             core_error,
@@ -1385,10 +1388,10 @@ impl App {
             return;
         }
         let (sender, receiver) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
+        self.library_task = Some(std::thread::spawn(move || {
             let result = crate::core_client::list_games_or_start_agent();
             let _ = sender.send(result);
-        });
+        }));
         self.library_receiver = Some(receiver);
         self.library_loading = true;
         self.library_refreshing = refreshing;
@@ -4378,6 +4381,15 @@ impl App {
         } else {
             FrameOutcome::idle()
         }
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        if let Some(task) = self.library_task.take() {
+            let _ = task.join();
+        }
+        crate::core_client::stop_owned_agent();
     }
 }
 
