@@ -286,7 +286,7 @@ fn request_country(locale: &LocaleOption) -> &str {
 
 /// Explicit opt-in; production remains unavailable unless a real provider is wired.
 fn preview_price(request: &PriceRequest<'_>) -> Option<PriceSlot> {
-    if std::env::var("AMETHYS_PRICE_MODE").as_deref() == Ok("demo") {
+    if std::env::var("AMETHYS_PRICE_MODE").is_ok_and(|mode| mode == "demo") {
         Some(DemoPriceProvider.price(request))
     } else {
         None
