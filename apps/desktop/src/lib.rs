@@ -3,7 +3,9 @@ pub mod core_client;
 pub mod covers;
 pub mod file_dialog;
 pub mod gfx;
+pub mod locale;
 pub mod pages;
+pub mod prices;
 pub mod status;
 
 #[cfg(feature = "window")]

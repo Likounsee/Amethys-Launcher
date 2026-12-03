@@ -72,6 +72,8 @@ pub enum Action {
     AdjustAccentComponent(u8, i16),
     SaveAccentColor,
     ToggleReducedMotion,
+    ToggleLocaleMenu,
+    SetLocale(usize),
     RefreshLibrary,
     ScanGames,
     CancelScan,

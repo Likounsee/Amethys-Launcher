@@ -2260,6 +2260,8 @@ pub struct StoreView<'a> {
     pub offline: bool,
     pub error: Option<&'a str>,
     pub detail: Option<&'a IpcCatalogGameDetail>,
+    /// Index into `crate::locale::LOCALES`, used to format prices.
+    pub locale: usize,
 }
 
 fn store_empty_state_labels(
@@ -2316,11 +2318,22 @@ fn store_status_label(
 const STORE_SEARCH_Y: i32 = 112;
 
 /// Redraws only the store search control over the already-rendered page.
+/// Search box geometry: in the header row on wide windows, full width below
+/// the header on compact ones. Shared by the full paint and key redraws.
+fn store_search_rect(lay: &Layout) -> (i32, i32, i32) {
+    if lay.compact() {
+        (lay.mx, STORE_SEARCH_Y, lay.mw.max(120))
+    } else {
+        let w = 360.min(lay.mw / 3);
+        (lay.mx + lay.mw - w, STORE_HEADER_Y, w)
+    }
+}
+
+/// Top of the storefront header row.
+const STORE_HEADER_Y: i32 = 26;
+
 pub fn redraw_store_search(p: &mut Painter, lay: &Layout, query: &str, focused: bool) {
-    let (mx, mw) = (lay.mx, lay.mw);
-    let search_w = mw.max(120);
-    let x = mx;
-    let y = STORE_SEARCH_Y;
+    let (x, y, search_w) = store_search_rect(lay);
     p.rrect(x, y, search_w, BTN_H, 12, PANEL_HI);
     if focused {
         p.rrect_line(x, y, search_w, BTN_H, 12, VIO);
@@ -2782,27 +2795,41 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     }
 
     let switch_w = 232.min(mw);
-    let switch_h = 36;
-    let switch_x = mx + mw - switch_w;
-    let switch_y = if compact { 70 } else { 26 };
+    let switch_h = BTN_H;
+    let (search_x, _, _) = store_search_rect(lay);
+    let switch_x = if compact {
+        mx + mw - switch_w
+    } else {
+        search_x - 12 - switch_w
+    };
+    let switch_y = if compact { 70 } else { STORE_HEADER_Y };
     p.rrect(switch_x, switch_y, switch_w, switch_h, 11, PANEL_HI);
     let selected_x = switch_x + if view.promotions { switch_w / 2 } else { 0 };
-    p.rrect(selected_x, switch_y, switch_w / 2, switch_h, 11, VIO);
-    p.text(
-        switch_x + 12,
+    p.rrect(
+        selected_x + 4,
+        switch_y + 4,
+        switch_w / 2 - 8,
+        switch_h - 8,
+        9,
+        ACT,
+    );
+    p.text_center(
+        switch_x,
+        switch_w / 2,
         switch_y,
         switch_h,
-        "Découvrir",
-        12.5,
+        "Catalogue",
+        13.0,
         W::Semi,
         if view.promotions { MUT } else { TXT },
     );
-    p.text(
-        switch_x + switch_w / 2 + 12,
+    p.text_center(
+        switch_x + switch_w / 2,
+        switch_w / 2,
         switch_y,
         switch_h,
         "Promotions",
-        12.5,
+        13.0,
         W::Semi,
         if view.promotions { TXT } else { MUT },
     );
@@ -2835,14 +2862,24 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     // can update it without repainting the full catalogue artwork.
     redraw_store_search(p, lay, view.query, view.focused);
 
-    let mut y = STORE_SEARCH_Y + BTN_H + 22;
+    let mut y = if compact {
+        STORE_SEARCH_Y + BTN_H + 22
+    } else {
+        104
+    };
     if view.query.trim().is_empty() {
         if let Some(featured) = view.results.first() {
             // Editorial hero: use the game's real artwork as a subdued wide
             // backdrop and a separate portrait cover. This gives the Store a
             // storefront identity instead of looking like a product detail.
-            let hero_h = if compact { 286 } else { 306 };
-            let poster_w = if mw < 460 { 0 } else if compact { 112 } else { 164 };
+            let hero_h = if compact { 250 } else { 268 };
+            let poster_w = if mw < 460 {
+                0
+            } else if compact {
+                120
+            } else {
+                150
+            };
             p.blurred_cover_banner(
                 &featured.amethys_id.to_string(),
                 "",
@@ -2877,10 +2914,13 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             );
             p.round_corners(mx, y, mw, hero_h, 22, BG);
 
+            // Portrait cover on the left, editorial text next to it, price
+            // slot and call to action aligned on the far right.
+            let poster_x = mx + 26;
+            let poster_h = if poster_w > 0 { poster_w * 4 / 3 } else { 0 };
+            let poster_y = y + hero_h - poster_h - 26;
             if poster_w > 0 {
-                let poster_x = mx + mw - poster_w - 22;
-                let poster_y = y + 20;
-                p.shadow(poster_x, poster_y, poster_w, hero_h - 40, 16, 12, 72);
+                p.shadow(poster_x, poster_y, poster_w, poster_h, 14, 12, 72);
                 p.cover_or_placeholder(
                     &featured.amethys_id.to_string(),
                     "",
@@ -2888,46 +2928,78 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                     poster_x,
                     poster_y,
                     poster_w,
-                    hero_h - 40,
+                    poster_h,
                 );
-                p.round_corners(poster_x, poster_y, poster_w, hero_h - 40, 16, BG);
+                p.round_corners(poster_x, poster_y, poster_w, poster_h, 14, BG);
                 p.rrect_line(
                     poster_x,
                     poster_y,
                     poster_w,
-                    hero_h - 40,
-                    16,
+                    poster_h,
+                    14,
                     alpha(Color::WHITE, 42),
                 );
             }
 
-            let text_x = mx + 26;
-            let text_w = if poster_w > 0 {
-                (mw - poster_w - 86).max(120)
+            let cta_label = if compact { "Découvrir" } else { "Voir le jeu" };
+            let cta_width = button_width(p, cta_label, Some(Icon::Search));
+            let slot =
+                crate::prices::best_price(featured.amethys_id, &featured.promotions, view.locale);
+            let price_text = if slot.is_available() {
+                price_label(&slot, view.locale)
             } else {
-                (mw - 52).max(120)
+                "Prix bientôt disponible".to_owned()
             };
+            let price_w = p.width(&price_text, 12.5, W::Semi).round() as i32 + 26;
+            let actions_w = cta_width + 12 + price_w;
+            let actions_y = y + hero_h - 26 - BTN_H;
+            let wide_actions = !compact && mw >= 760;
+
+            let text_x = if poster_w > 0 {
+                poster_x + poster_w + 24
+            } else {
+                mx + 26
+            };
+            let text_right = if wide_actions {
+                mx + mw - 26 - actions_w - 24
+            } else {
+                mx + mw - 26
+            };
+            let text_w = (text_right - text_x).max(120);
+            let text_y = y + 26;
             chip(
                 p,
                 text_x,
-                y + 26,
-                if view.recommended { "CHOISI POUR VOUS" } else { "À LA UNE" },
+                text_y,
+                if view.recommended {
+                    "CHOISI POUR VOUS"
+                } else {
+                    "À LA UNE"
+                },
                 text_w.min(170),
             );
             p.paragraph(
                 text_x,
-                y + 68,
+                text_y + 40,
                 text_w,
-                34,
+                if compact { 30 } else { 42 },
                 &featured.name,
-                if compact { 22.0 } else { 28.0 },
+                if compact { 24.0 } else { 34.0 },
                 W::Disp,
                 Color::WHITE,
                 2,
             );
+            let name_h = p.paragraph_height(
+                text_w,
+                if compact { 30 } else { 42 },
+                &featured.name,
+                if compact { 24.0 } else { 34.0 },
+                W::Disp,
+                2,
+            );
             p.paragraph(
                 text_x,
-                y + if compact { 132 } else { 146 },
+                text_y + 48 + name_h,
                 text_w,
                 20,
                 if view.recommended {
@@ -2938,34 +3010,21 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 12.5,
                 W::Reg,
                 SOFT,
-                3,
+                2,
             );
-            if view.recommended && !featured.genres.is_empty() {
-                let genres = format!("Genres : {}", featured.genres.join(" · "));
-                p.text_fit(
-                    text_x,
-                    y + if compact { 194 } else { 210 },
-                    17,
-                    &genres,
-                    11.0,
-                    W::Med,
-                    VIO_HI,
-                    text_w,
-                );
+            // Real catalogue genres as outlined tags.
+            let mut tag_x = text_x;
+            let tag_y = text_y + 82 + name_h;
+            for genre in featured.genres.iter().take(4) {
+                let tag_w = p.width(genre, 11.5, W::Med).round() as i32 + 22;
+                if tag_x + tag_w > text_x + text_w {
+                    break;
+                }
+                p.rrect_line(tag_x, tag_y, tag_w, 26, 13, alpha(Color::WHITE, 55));
+                p.text_center(tag_x, tag_w, tag_y, 26, genre, 11.5, W::Med, SOFT);
+                tag_x += tag_w + 8;
             }
-            let cta_label = if compact { "Découvrir" } else { "Voir le jeu" };
-            let cta_width = button_width(p, cta_label, Some(Icon::Search));
-            button(
-                p,
-                text_x,
-                y + hero_h - 58,
-                Some(cta_width),
-                cta_label,
-                Some(Icon::Search),
-                Btn::Primary,
-                PANEL,
-                Some(Action::SelectCatalogGame(featured.amethys_id)),
-            );
+
             p.hit_with(
                 mx,
                 y,
@@ -2975,6 +3034,55 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 Action::SelectCatalogGame(featured.amethys_id),
                 false,
                 Hover::Card,
+            );
+            let (price_x, cta_x) = if wide_actions {
+                let cta_x = mx + mw - 26 - cta_width;
+                (cta_x - 12 - price_w, cta_x)
+            } else {
+                (text_x, text_x + price_w + 12)
+            };
+            let fits = cta_x + cta_width <= mx + mw - 12;
+            if fits {
+                if slot.is_available() {
+                    p.rrect(
+                        price_x,
+                        actions_y,
+                        price_w,
+                        BTN_H,
+                        12,
+                        alpha(Color::BLACK, 120),
+                    );
+                } else {
+                    p.rrect_line(
+                        price_x,
+                        actions_y,
+                        price_w,
+                        BTN_H,
+                        12,
+                        alpha(Color::WHITE, 60),
+                    );
+                }
+                p.text_center(
+                    price_x,
+                    price_w,
+                    actions_y,
+                    BTN_H,
+                    &price_text,
+                    12.5,
+                    W::Semi,
+                    if slot.is_available() { TXT } else { SOFT },
+                );
+            }
+            button(
+                p,
+                if fits { cta_x } else { text_x },
+                actions_y,
+                Some(cta_width),
+                cta_label,
+                Some(Icon::Search),
+                Btn::Primary,
+                PANEL,
+                Some(Action::SelectCatalogGame(featured.amethys_id)),
             );
             y += hero_h + 28;
         }
@@ -2991,43 +3099,55 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         } else {
             "Parcourez les jeux disponibles dans le catalogue Amethys"
         };
-        p.text(mx, y, 28, heading, 21.0, W::Semi, TXT);
-        p.text(mx, y + 30, 20, subtitle, 12.5, W::Reg, MUT);
-        if compact {
-            if view.loading {
-                button_disabled(p, mx, y + 56, "Actualiser", Some(Icon::Refresh));
-            } else {
-                button(
-                    p,
-                    mx,
-                    y + 56,
-                    Some(132),
-                    "Actualiser",
-                    Some(Icon::Refresh),
-                    Btn::Secondary,
-                    PANEL,
-                    Some(Action::SyncMasterCatalog),
-                );
-            }
-            y += 110;
+        // Heading, subtitle and refresh share one line so a full row of games
+        // stays visible under the hero on 16:9 / 16:10 screens.
+        let refresh_w = 140;
+        let heading_w = p.text(mx, y, 30, heading, 21.0, W::Semi, TXT).round() as i32;
+        if !compact {
+            p.text_fit(
+                mx + heading_w + 14,
+                y + 4,
+                26,
+                subtitle,
+                12.5,
+                W::Reg,
+                MUT,
+                (mw - heading_w - 14 - refresh_w - 16).max(0),
+            );
         } else {
-            if view.loading {
-                button_disabled(p, mx + mw - 140, y + 4, "Actualiser", Some(Icon::Refresh));
-            } else {
-                button(
-                    p,
-                    mx + mw - 140,
-                    y + 4,
-                    Some(140),
-                    "Actualiser",
-                    Some(Icon::Refresh),
-                    Btn::Secondary,
-                    PANEL,
-                    Some(Action::SyncMasterCatalog),
-                );
-            }
-            y += 62;
+            p.text_fit(
+                mx,
+                y + 30,
+                20,
+                subtitle,
+                12.5,
+                W::Reg,
+                MUT,
+                mw - refresh_w - 12,
+            );
         }
+        if view.loading {
+            button_disabled(
+                p,
+                mx + mw - refresh_w,
+                y - 4,
+                "Actualiser",
+                Some(Icon::Refresh),
+            );
+        } else {
+            button(
+                p,
+                mx + mw - refresh_w,
+                y - 4,
+                Some(refresh_w),
+                "Actualiser",
+                Some(Icon::Refresh),
+                Btn::Secondary,
+                PANEL,
+                Some(Action::SyncMasterCatalog),
+            );
+        }
+        y += if compact { 58 } else { 46 };
     } else {
         p.text(mx, y, 25, "Résultats de recherche", 20.0, W::Semi, TXT);
         p.text(
@@ -3044,17 +3164,35 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
 
     // The landing page includes genuine catalogue collections derived from
     // the metadata returned by Core. Search/filter views stay focused.
-    if view.query.trim().is_empty() && view.genre_filter == 0 {
-        y = render_store_genre_shelves(p, lay, view.results, y);
-    }
 
-    // Browse by genre. These are exact catalogue filters, not decorative tags.
-    p.text(mx, y, 18, "Parcourir par genre", 12.0, W::Semi, MUT);
+    // Browse by genre: « Tous les jeux » then the exact catalogue genres on
+    // one line, with sort/clear controls on the right of the first line.
+    let sort_label = if view.sort_by_name {
+        "A–Z"
+    } else {
+        "Pertinence"
+    };
+    let sort_w = button_width(p, sort_label, None);
+    let has_filters = view.genre_filter != 0 || view.sort_by_name;
+    let clear_w = if has_filters {
+        button_width(p, "Effacer", None) + 8
+    } else {
+        0
+    };
+    let controls_w = sort_w + clear_w;
+    let first_row_end = mx + mw - controls_w - 12;
     let mut genre_x = mx;
-    let mut genre_y = y + 24;
-    for (index, genre) in STORE_GENRE_FILTERS.iter().enumerate() {
-        let width = p.width(genre, 13.0, W::Semi).round() as i32 + 32;
-        if genre_x + width > mx + mw && genre_x > mx {
+    let mut genre_y = y;
+    let filters = std::iter::once(("Tous les jeux", 0usize)).chain(
+        STORE_GENRE_FILTERS
+            .iter()
+            .enumerate()
+            .map(|(index, genre)| (*genre, index + 1)),
+    );
+    for (label, index) in filters {
+        let width = p.width(label, 13.0, W::Semi).round() as i32 + 32;
+        let row_end = if genre_y == y { first_row_end } else { mx + mw };
+        if genre_x + width > row_end && genre_x > mx {
             genre_x = mx;
             genre_y += 42;
         }
@@ -3062,38 +3200,18 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             p,
             genre_x,
             genre_y,
-            genre,
+            label,
             None,
-            view.genre_filter == index + 1,
-            Action::SetStoreGenre(index + 1),
+            view.genre_filter == index,
+            Action::SetStoreGenre(index),
         ) + 8;
     }
-    let all_width = pill(
-        p,
-        mx,
-        genre_y + 42,
-        "Tous les jeux",
-        None,
-        view.genre_filter == 0,
-        Action::SetStoreGenre(0),
-    );
-    let sort_label = if view.sort_by_name { "A–Z" } else { "Pertinence" };
-    let sort_w = button_width(p, sort_label, None);
-    let has_filters = view.genre_filter != 0 || view.sort_by_name;
-    let clear_w = if has_filters {
-        button_width(p, "Effacer", None)
-    } else {
-        0
-    };
-    let controls_y = genre_y + 42;
-    let required_w = all_width + sort_w + if has_filters { clear_w + 8 } else { 0 } + 8;
-    let sort_y = if mw < required_w { controls_y + 42 } else { controls_y };
     if has_filters {
         button(
             p,
-            mx + mw - sort_w - clear_w - 8,
-            sort_y,
-            Some(clear_w),
+            mx + mw - controls_w,
+            y,
+            Some(clear_w - 8),
             "Effacer",
             None,
             Btn::Ghost,
@@ -3104,7 +3222,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     button(
         p,
         mx + mw - sort_w,
-        sort_y,
+        y,
         Some(sort_w),
         sort_label,
         None,
@@ -3112,11 +3230,19 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         PANEL,
         Some(Action::ToggleStoreSort),
     );
-    y = sort_y + BTN_H + 18;
+    y = genre_y + BTN_H + 20;
 
     if let Some(error) = view.error {
         panel(p, mx, y, mw, 150, 16);
-        p.text(mx + 20, y + 14, 22, "Catalogue indisponible", 16.0, W::Semi, AMBER);
+        p.text(
+            mx + 20,
+            y + 14,
+            22,
+            "Catalogue indisponible",
+            16.0,
+            W::Semi,
+            AMBER,
+        );
         p.paragraph(mx + 20, y + 44, mw - 40, 19, error, 12.5, W::Reg, SOFT, 3);
         button(
             p,
@@ -3151,13 +3277,24 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         y += 132;
     }
 
-    // Product cards stay visually distinct from the editorial hero and open
-    // the dedicated product page only when the user selects a game.
-    let cols = lay.columns().min(if compact { 2 } else { 4 }).max(1);
-    let gap = 16;
+    // Product cards: framed cover, title, genres and price slot. Up to six
+    // columns so a full row is visible under the hero on 16:9 / 16:10.
+    let gap = 18;
+    let min_card_w = if compact { 150 } else { 170 };
+    let cols = ((mw + gap) / (min_card_w + gap)).clamp(1, 6);
     let card_w = (mw - gap * (cols - 1)) / cols;
-    let art_h = (card_w * 4 / 3).max(150);
-    let card_h = art_h + if view.recommended { 112 } else { 92 };
+    let pad = 10;
+    let text_h = 84;
+    // On the landing page, shorten the artwork if needed so the first row of
+    // cards (cover, title and price) fits entirely in the window.
+    let fit_h = lay.h - y - text_h - pad - 16;
+    let full_art = (card_w - pad * 2) * 4 / 3;
+    let art_h = if view.query.trim().is_empty() {
+        full_art.min(fit_h).max(150)
+    } else {
+        full_art.max(150)
+    };
+    let card_h = pad + art_h + text_h;
     let mut displayed = 0usize;
     for (index, game) in view.results.iter().enumerate() {
         if view.query.trim().is_empty() && index == 0 {
@@ -3167,59 +3304,69 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         let row = displayed as i32 / cols;
         let x = mx + col * (card_w + gap);
         let cy = y + row * (card_h + gap);
-        panel(p, x, cy, card_w, card_h, 16);
+        p.rrect(x, cy, card_w, card_h, 14, PANEL);
+        p.rrect_line(x, cy, card_w, card_h, 14, alpha(Color::WHITE, 16));
+        let art_x = x + pad;
+        let art_w = card_w - pad * 2;
         p.cover_or_placeholder(
             &game.amethys_id.to_string(),
             "",
             &game.name,
-            x + 1,
-            cy + 1,
-            card_w - 2,
+            art_x,
+            cy + pad,
+            art_w,
             art_h,
         );
-        p.scrim(x + 1, cy + 1, card_w - 2, art_h, 0.40, 180);
-        p.round_corners(x + 1, cy + 1, card_w - 2, art_h, 15, PANEL);
-        chip(p, x + 12, cy + 12, "PC", card_w - 24);
-        p.paragraph(
-            x + 14,
-            cy + art_h + 10,
-            card_w - 28,
-            21,
-            &game.name,
-            14.0,
-            W::Semi,
-            TXT,
-            2,
-        );
-        if view.recommended && !game.genres.is_empty() {
-            let reasons = format!("Genres : {}", game.genres.join(" · "));
-            p.text_fit(
-                x + 14,
-                cy + art_h + 54,
-                16,
-                &reasons,
-                10.5,
-                W::Med,
-                VIO_HI,
-                card_w - 28,
-            );
-        }
+        p.round_corners(art_x, cy + pad, art_w, art_h, 10, PANEL);
+        let tx = x + pad + 4;
+        let tw = card_w - (pad + 4) * 2;
+        let ty = cy + pad + art_h + 10;
+        p.text_fit(tx, ty, 20, &game.name, 14.0, W::Semi, TXT, tw);
+        let subtitle = if game.genres.is_empty() {
+            "Jeu PC".to_owned()
+        } else {
+            game.genres
+                .iter()
+                .take(2)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" · ")
+        };
+        p.text_fit(tx, ty + 22, 18, &subtitle, 11.5, W::Reg, MUT, tw);
+
+        // Price slot: a verified promotion when Core has one, else empty.
+        let slot = crate::prices::best_price(game.amethys_id, &game.promotions, view.locale);
+        let price = price_label(&slot, view.locale);
+        let row_y = ty + 46;
         p.text(
-            x + 14,
-            cy + card_h - 29,
-            11,
-            "Voir la fiche du jeu",
-            11.5,
-            W::Med,
-            VIO_HI,
+            tx,
+            row_y,
+            22,
+            &price,
+            13.0,
+            W::Semi,
+            if slot.is_available() { TXT } else { FAINT },
         );
-        p.icon(Icon::Search, x + card_w - 30, cy + card_h - 28, 14, VIO_HI, PANEL);
+        let tag = match slot.discount_percent() {
+            Some(percent) => format!("-{percent} %"),
+            None if slot.is_available() => "prix vérifié".to_owned(),
+            None => "prix à venir".to_owned(),
+        };
+        let tag_w = p.width(&tag, 10.5, W::Med).round() as i32 + 14;
+        let tag_x = tx + tw - tag_w;
+        if slot.discount_percent().is_some() {
+            p.rrect(tag_x, row_y + 1, tag_w, 20, 6, GREEN_DARK);
+            p.text_center(tag_x, tag_w, row_y + 1, 20, &tag, 10.5, W::Semi, GREEN);
+        } else {
+            p.rrect_line(tag_x, row_y + 1, tag_w, 20, 6, LINE);
+            p.text_center(tag_x, tag_w, row_y + 1, 20, &tag, 10.5, W::Med, MUT);
+        }
         p.hit_with(
             x,
             cy,
             card_w,
             card_h,
-            16,
+            14,
             Action::SelectCatalogGame(game.amethys_id),
             false,
             Hover::Card,
@@ -3264,6 +3411,10 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         );
         y += 28;
     }
+    // Data-driven genre shelves come after the main grid on the landing page.
+    if view.query.trim().is_empty() && view.genre_filter == 0 && !view.results.is_empty() {
+        y = render_store_genre_shelves(p, lay, view.results, y + 12);
+    }
     y + 24
 }
 
@@ -3279,334 +3430,529 @@ fn product_store_cta_label(has_store_records: bool, has_valid_url: bool) -> &'st
     }
 }
 
+/// Readable store name when the catalogue gives none: the catalogue's own
+/// identifier, de-slugged (`epic-games` → `Epic Games`). No store list here.
+fn store_display_name(key: &str) -> String {
+    key.split(['-', '_'])
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(_) if part.len() <= 3 => part.to_uppercase(),
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Text shown in a price area: the formatted price, or an empty-slot dash.
+fn price_label(slot: &crate::prices::PriceSlot, locale: usize) -> String {
+    if slot.is_free() {
+        return "Gratuit".to_owned();
+    }
+    match slot.current_minor.filter(|_| slot.is_available()) {
+        Some(minor) => crate::locale::format_price(minor, &slot.currency, locale),
+        None => format!(
+            "— {}",
+            crate::locale::format_price(0, &slot.currency, locale)
+                .replace(['0', ',', '.'], "")
+                .trim()
+        ),
+    }
+}
+
+/// Draws `label` struck through (regular price next to a discount).
+fn struck_text(p: &mut Painter, x: i32, y: i32, lh: i32, label: &str, size: f32, c: Color) -> i32 {
+    let w = p.text(x, y, lh, label, size, W::Med, c).round() as i32;
+    p.fill(x, y + lh / 2, w, 1, c);
+    w
+}
+
+/// Large « Meilleur prix » card of the product page. Returns its height.
+fn best_price_card(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    w: i32,
+    detail: &IpcCatalogGameDetail,
+    locale: usize,
+) -> i32 {
+    let slot = crate::prices::best_price(detail.amethys_id, &detail.promotions, locale);
+    let available = slot.is_available();
+    let h = if available { 300 } else { 340 };
+    panel(p, x, y, w, h, 20);
+    let ix = x + 26;
+    let iw = w - 52;
+    p.text(ix, y + 22, 18, "MEILLEUR PRIX", 11.0, W::Semi, MUT);
+    let locale_label = crate::locale::locale_display(locale);
+    let chip_w = (p.width(&locale_label, 11.0, W::Med).round() as i32 + 22).min(iw - 130);
+    p.rrect_line(x + w - 26 - chip_w, y + 18, chip_w, 26, 7, LINE);
+    p.text_fit(
+        x + w - 16 - chip_w,
+        y + 18,
+        26,
+        &locale_label,
+        11.0,
+        W::Med,
+        MUT,
+        chip_w - 20,
+    );
+
+    let price = price_label(&slot, locale);
+    let price_w = p
+        .text(
+            ix,
+            y + 58,
+            64,
+            &price,
+            46.0,
+            W::Disp,
+            if available { TXT } else { FAINT },
+        )
+        .round() as i32;
+    let mut after = ix + price_w + 16;
+    if let Some(regular) = slot
+        .regular_minor
+        .filter(|regular| Some(*regular) != slot.current_minor)
+    {
+        let regular = crate::locale::format_price(regular, &slot.currency, locale);
+        after += struck_text(p, after, y + 80, 24, &regular, 15.0, MUT) + 12;
+    }
+    if let Some(percent) = slot.discount_percent() {
+        let label = format!("-{percent} %");
+        let lw = p.width(&label, 12.5, W::Semi).round() as i32 + 18;
+        p.rrect(after, y + 80, lw, 26, 7, GREEN_DARK);
+        p.text_center(after, lw, y + 80, 26, &label, 12.5, W::Semi, GREEN);
+    }
+
+    let mut cy = y + 138;
+    if !available {
+        p.rrect(ix, cy, iw, 54, 10, PANEL_HI);
+        p.icon(Icon::Info, ix + 14, cy + 17, 18, VIO_HI, PANEL_HI);
+        p.paragraph(
+            ix + 44,
+            cy + 9,
+            iw - 56,
+            18,
+            "Prix bientôt disponible. Les tarifs suivront votre langue et devise.",
+            12.0,
+            W::Reg,
+            SOFT,
+            2,
+        );
+        cy += 70;
+    }
+
+    let col_w = iw / 3;
+    let date = |value: &Option<String>| {
+        value
+            .as_deref()
+            .map(|value| value.get(..10).unwrap_or(value).to_owned())
+            .unwrap_or_else(|| "—".to_owned())
+    };
+    for (index, (label, value)) in [
+        (
+            "Boutique",
+            slot.store.clone().unwrap_or_else(|| "—".to_owned()),
+        ),
+        ("Vérifié le", date(&slot.checked_at)),
+        ("Fin de promo", date(&slot.valid_until)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let cx = ix + index as i32 * col_w;
+        p.text(cx, cy, 18, label, 11.5, W::Reg, MUT);
+        p.text_fit(
+            cx,
+            cy + 20,
+            20,
+            &value,
+            13.0,
+            W::Semi,
+            if available { TXT } else { FAINT },
+            col_w - 10,
+        );
+    }
+
+    let cta_y = y + h - 26 - 48;
+    let promotion_index = slot.store.as_ref().and_then(|store| {
+        detail.promotions.iter().position(|promotion| {
+            &promotion.store == store
+                && Some(promotion.current_price_minor) == slot.current_minor
+                && promotion.currency == slot.currency
+        })
+    });
+    let store_action = detail
+        .stores
+        .iter()
+        .position(|store| store.url.is_some())
+        .map(Action::OpenCatalogStore);
+    let (label, action) = match (promotion_index, store_action) {
+        (Some(index), _) => (
+            "Voir l'offre sur la boutique",
+            Some(Action::OpenCatalogDetailPromotion(index)),
+        ),
+        (None, Some(action)) => ("Retrouver le jeu sur la boutique", Some(action)),
+        (None, None) => (
+            product_store_cta_label(!detail.stores.is_empty(), false),
+            None,
+        ),
+    };
+    if action.is_some() {
+        button(
+            p,
+            ix,
+            cta_y,
+            Some(iw),
+            label,
+            Some(Icon::Bag),
+            Btn::Primary,
+            PANEL,
+            action,
+        );
+    } else {
+        button_disabled(p, ix, cta_y, label, Some(Icon::Bag));
+    }
+    h
+}
+
+/// « Comparer les boutiques »: one row per store, each with its price slot.
+/// Returns the panel height.
+fn compare_stores_panel(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    w: i32,
+    detail: &IpcCatalogGameDetail,
+    locale: usize,
+) -> i32 {
+    // Promotions whose store has no listing still deserve a row.
+    let orphan_promotions: Vec<usize> = detail
+        .promotions
+        .iter()
+        .enumerate()
+        .filter(|(_, promotion)| {
+            !detail
+                .stores
+                .iter()
+                .any(|store| store.store.eq_ignore_ascii_case(&promotion.store))
+        })
+        .map(|(index, _)| index)
+        .take(64)
+        .collect();
+    // Only stores where the game is actually offered: an official listing URL
+    // or a verified price. Identity-only entries (no listing) are hidden.
+    let selling_stores: Vec<usize> = detail
+        .stores
+        .iter()
+        .enumerate()
+        .filter(|(_, store)| {
+            store.url.is_some()
+                || detail
+                    .promotions
+                    .iter()
+                    .any(|promotion| promotion.store.eq_ignore_ascii_case(&store.store))
+        })
+        .map(|(index, _)| index)
+        .take(64)
+        .collect();
+    let store_rows = selling_stores.len();
+    let rows = store_rows + orphan_promotions.len();
+    let row_h = 58;
+    let h = 92 + rows.max(1) as i32 * row_h;
+    panel(p, x, y, w, h, 18);
+    p.text(
+        x + 22,
+        y + 18,
+        24,
+        "Comparer les boutiques",
+        17.0,
+        W::Semi,
+        TXT,
+    );
+    p.text_fit(
+        x + 22,
+        y + 46,
+        18,
+        "Boutiques officielles où ce jeu est proposé, d'après le catalogue.",
+        11.5,
+        W::Reg,
+        MUT,
+        w - 44,
+    );
+    if rows == 0 {
+        p.text(
+            x + 22,
+            y + 82,
+            20,
+            "Aucune boutique officielle ne propose ce jeu dans le catalogue.",
+            12.5,
+            W::Reg,
+            MUT,
+        );
+        return h;
+    }
+    let price_w = 120;
+    for row in 0..rows {
+        let ry = y + 78 + row as i32 * row_h;
+        if row > 0 {
+            p.fill(x + 18, ry - 4, w - 36, 1, LINE);
+        }
+        let (name, store_key, action) = if row < store_rows {
+            let store_index = selling_stores[row];
+            let store = &detail.stores[store_index];
+            (
+                store
+                    .name
+                    .clone()
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| store_display_name(&store.store)),
+                store.store.clone(),
+                store
+                    .url
+                    .as_ref()
+                    .map(|_| Action::OpenCatalogStore(store_index)),
+            )
+        } else {
+            let index = orphan_promotions[row - store_rows];
+            let promotion = &detail.promotions[index];
+            (
+                store_display_name(&promotion.store),
+                promotion.store.clone(),
+                Some(Action::OpenCatalogDetailPromotion(index)),
+            )
+        };
+        let slot =
+            crate::prices::store_price(detail.amethys_id, &store_key, &detail.promotions, locale);
+        p.rrect(x + 20, ry + 8, 34, 34, 9, PANEL_HI);
+        p.icon(Icon::Bag, x + 29, ry + 17, 16, MUT, PANEL_HI);
+        let name_w = w - 20 - 34 - 14 - price_w - 60;
+        p.text_fit(x + 68, ry + 4, 22, &name, 13.5, W::Semi, TXT, name_w);
+        let sub = match slot.discount_percent() {
+            Some(percent) => format!("Promotion vérifiée · -{percent} %"),
+            None if slot.is_free() => "Gratuit sur cette boutique".to_owned(),
+            None if slot.is_available() => "Prix vérifié".to_owned(),
+            None => "Prix bientôt disponible".to_owned(),
+        };
+        p.text_fit(
+            x + 68,
+            ry + 26,
+            18,
+            &sub,
+            11.0,
+            W::Reg,
+            if slot.discount_percent().is_some() {
+                GREEN
+            } else {
+                MUT
+            },
+            name_w,
+        );
+        let price = price_label(&slot, locale);
+        p.text_right(
+            x + w - 50,
+            ry + 4,
+            44,
+            &price,
+            15.0,
+            W::Semi,
+            if slot.is_available() { TXT } else { FAINT },
+        );
+        if let Some(action) = action {
+            p.icon(Icon::Search, x + w - 38, ry + 18, 14, VIO_HI, PANEL);
+            p.hit_with(x + 12, ry, w - 24, row_h - 8, 8, action, false, Hover::Soft);
+        }
+    }
+    h
+}
+
 pub fn store_product(
     p: &mut Painter,
     lay: &Layout,
     detail: Option<&IpcCatalogGameDetail>,
     loading: bool,
     error: Option<&str>,
+    locale: usize,
 ) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
-    button(
-        p,
-        mx,
-        24,
-        None,
-        "Retour à la boutique",
-        Some(Icon::Library),
-        Btn::Secondary,
-        PANEL,
-        Some(Action::BackToStore),
-    );
     let Some(detail) = detail else {
+        button(
+            p,
+            mx,
+            24,
+            None,
+            "Retour à la boutique",
+            Some(Icon::Back),
+            Btn::Secondary,
+            PANEL,
+            Some(Action::BackToStore),
+        );
         let y = 88;
         panel(p, mx, y, mw, 150, 18);
-        if loading {
-            p.text(
-                mx + 22,
-                y + 22,
-                26,
+        let (title, body) = if loading {
+            (
                 "Chargement de la fiche produit…",
-                19.0,
-                W::Semi,
-                TXT,
-            );
-            p.text(
-                mx + 22,
-                y + 62,
-                20,
                 "Récupération des informations du catalogue.",
-                13.0,
-                W::Reg,
-                MUT,
-            );
+            )
         } else {
-            p.text(
-                mx + 22,
-                y + 22,
-                26,
+            (
                 "Fiche produit indisponible",
-                19.0,
-                W::Semi,
-                TXT,
-            );
-            p.paragraph(
-                mx + 22,
-                y + 62,
-                mw - 44,
-                20,
                 error.unwrap_or("Impossible de récupérer les informations de ce jeu."),
-                13.0,
-                W::Reg,
-                MUT,
-                3,
-            );
-        }
+            )
+        };
+        p.text(mx + 22, y + 22, 26, title, 19.0, W::Semi, TXT);
+        p.paragraph(mx + 22, y + 62, mw - 44, 20, body, 13.0, W::Reg, MUT, 3);
         return y + 180;
     };
 
     let compact = lay.compact();
-    let hero_y = 88;
-    let hero_h = if compact { 490 } else { 340 };
-    panel(p, mx, hero_y, mw, hero_h, 20);
-    let cover_w = if compact {
-        mw - 32
-    } else {
-        (mw * 34 / 100).clamp(190, 280)
-    };
-    let cover_h = if compact { 190 } else { hero_h - 28 };
-    let cover_x = mx + 14;
-    let cover_y = hero_y + 14;
-    p.cover_or_placeholder(
-        &detail.amethys_id.to_string(),
-        "",
-        &detail.name,
+    let id = detail.amethys_id.to_string();
+
+    // Blurred banner behind the game: the cover art, softened and darkened.
+    let banner_y = 16;
+    let banner_h = if compact { 300 } else { 340 };
+    p.blurred_cover_banner(&id, "", &detail.name, mx, banner_y, mw, banner_h);
+    p.gradient(
+        mx,
+        banner_y,
+        mw,
+        banner_h,
+        180.0,
+        &[
+            (0.0, Color::rgba(10, 8, 16, 70)),
+            (0.55, Color::rgba(10, 8, 16, 150)),
+            (1.0, Color::rgba(11, 10, 17, 255)),
+        ],
+    );
+    p.round_corners(mx, banner_y, mw, banner_h, 22, BG);
+    button(
+        p,
+        mx + 18,
+        banner_y + 18,
+        None,
+        "Boutique",
+        Some(Icon::Back),
+        Btn::Secondary,
+        PANEL,
+        Some(Action::BackToStore),
+    );
+
+    let cover_w = if compact { 120 } else { 168 };
+    let cover_h = cover_w * 4 / 3;
+    let cover_x = mx + 26;
+    let cover_y = banner_y + banner_h - cover_h - 26;
+    p.shadow(cover_x, cover_y, cover_w, cover_h, 14, 12, 90);
+    p.cover_or_placeholder(&id, "", &detail.name, cover_x, cover_y, cover_w, cover_h);
+    p.round_corners(cover_x, cover_y, cover_w, cover_h, 14, BG);
+    p.rrect_line(
         cover_x,
         cover_y,
         cover_w,
         cover_h,
+        14,
+        alpha(Color::WHITE, 42),
     );
-    p.scrim(cover_x, cover_y, cover_w, cover_h, 0.30, 170);
 
-    let info_x = if compact {
-        mx + 20
-    } else {
-        cover_x + cover_w + 24
-    };
-    let info_y = if compact {
-        cover_y + cover_h + 18
-    } else {
-        hero_y + 26
-    };
-    let info_w = if compact { mw - 40 } else { mw - cover_w - 58 };
-    chip(p, info_x, info_y, "FICHE PRODUIT", info_w.min(160));
+    let info_x = cover_x + cover_w + 26;
+    let info_w = (mx + mw - 26 - info_x).max(120);
+    let title_lines = 2;
+    let title_size = if compact { 26.0 } else { 36.0 };
+    let title_lh = if compact { 32 } else { 44 };
+    let title_h = p.paragraph_height(
+        info_w,
+        title_lh,
+        &detail.name,
+        title_size,
+        W::Disp,
+        title_lines,
+    );
+    let meta: Vec<&str> = [
+        detail.developer.as_deref(),
+        detail.publisher.as_deref(),
+        detail.release_date.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|value| !value.trim().is_empty())
+    .collect();
+    let block_h = title_h + 26 + if detail.genres.is_empty() { 0 } else { 30 };
+    let mut ty = cover_y + cover_h - block_h;
     p.paragraph(
         info_x,
-        info_y + 34,
+        ty,
         info_w,
-        30,
+        title_lh,
         &detail.name,
-        25.0,
+        title_size,
         W::Disp,
-        TXT,
-        2,
+        Color::WHITE,
+        title_lines,
     );
-    let mut metadata_y = info_y + 96;
-    for (label, value) in [
-        ("Développeur", detail.developer.as_deref()),
-        ("Éditeur", detail.publisher.as_deref()),
-    ] {
-        if let Some(value) = value.filter(|value| !value.trim().is_empty()) {
-            p.text_fit(
-                info_x,
-                metadata_y,
-                20,
-                &format!("{label} : {value}"),
-                12.0,
-                W::Med,
-                MUT,
-                info_w,
-            );
-            metadata_y += 22;
-        }
-    }
-    let release = detail
-        .release_date
-        .as_deref()
-        .unwrap_or("Date de sortie non renseignée");
-    p.text_fit(info_x, metadata_y, 22, release, 13.0, W::Med, MUT, info_w);
-    metadata_y += 26;
-    if !detail.genres.is_empty() {
-        let genres = detail
-            .genres
-            .iter()
-            .take(4)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" · ");
-        p.text_fit(
-            info_x,
-            metadata_y,
-            22,
-            &genres,
-            12.5,
-            W::Med,
-            VIO_HI,
-            info_w,
-        );
-    }
-    let first_store_action = detail
-        .stores
-        .iter()
-        .position(|store| store.url.is_some())
-        .map(Action::OpenCatalogStore);
-    let store_label =
-        product_store_cta_label(!detail.stores.is_empty(), first_store_action.is_some());
-    let store_button_y = if compact {
-        hero_y + hero_h - 54
+    ty += title_h + 4;
+    let meta_line = if meta.is_empty() {
+        "Informations de publication non renseignées".to_owned()
     } else {
-        hero_y + hero_h - 58
+        meta.join(" · ")
     };
-    if let Some(action) = first_store_action {
-        button(
-            p,
-            info_x,
-            store_button_y,
-            None,
-            store_label,
-            Some(Icon::Folder),
-            Btn::Primary,
-            PANEL,
-            Some(action),
-        );
-    } else {
-        button_disabled(p, info_x, store_button_y, store_label, Some(Icon::Folder));
+    p.text_fit(info_x, ty, 20, &meta_line, 13.0, W::Med, SOFT, info_w);
+    ty += 28;
+    let mut gx = info_x;
+    for genre in detail.genres.iter().take(4) {
+        let gw = p.width(genre, 11.5, W::Med).round() as i32 + 22;
+        if gx + gw > info_x + info_w {
+            break;
+        }
+        p.rrect_line(gx, ty, gw, 24, 12, alpha(Color::WHITE, 50));
+        p.text_center(gx, gw, ty, 24, genre, 11.5, W::Med, SOFT);
+        gx += gw + 8;
     }
 
-    let mut y = hero_y + hero_h + 24;
+    // Two columns: description + store comparison on the left half, the
+    // large best-price card on the right half. Stacked on narrow windows.
+    let mut y = banner_y + banner_h + 24;
+    let two_columns = mw >= 900;
+    let gap = 24;
+    let col_w = if two_columns { (mw - gap) / 2 } else { mw };
+    let right_x = if two_columns { mx + col_w + gap } else { mx };
+
+    let mut right_bottom = y;
+    if two_columns {
+        right_bottom = y + best_price_card(p, right_x, y, col_w, detail, locale);
+    } else {
+        y += best_price_card(p, mx, y, mw, detail, locale) + 18;
+    }
+
+    let mut left_y = y;
     if let Some(summary) = detail
         .summary
         .as_deref()
         .filter(|summary| !summary.trim().is_empty())
     {
-        let desc_h = (p.paragraph_height(mw - 48, 22, summary, 13.5, W::Reg, 16) + 74).max(130);
-        panel(p, mx, y, mw, desc_h, 18);
-        p.text(mx + 24, y + 18, 24, "À propos du jeu", 17.0, W::Semi, TXT);
+        let max_lines = if two_columns { 8 } else { 12 };
+        let desc_h =
+            (p.paragraph_height(col_w - 48, 22, summary, 13.5, W::Reg, max_lines) + 70).max(120);
+        panel(p, mx, left_y, col_w, desc_h, 18);
+        p.text(mx + 24, left_y + 18, 24, "À propos", 17.0, W::Semi, TXT);
         p.paragraph(
             mx + 24,
-            y + 54,
-            mw - 48,
+            left_y + 52,
+            col_w - 48,
             22,
             summary,
             13.5,
             W::Reg,
             SOFT,
-            16,
+            max_lines,
         );
-        y += desc_h + 18;
+        left_y += desc_h + 18;
     }
-    if !detail.promotions.is_empty() {
-        // The catalogue validates a maximum of 64 offers per game. Show the
-        // complete verified set instead of silently hiding offers after row 8.
-        let promotion_rows = detail.promotions.len().min(64);
-        let promotion_h = 72 + promotion_rows as i32 * 58;
-        panel(p, mx, y, mw, promotion_h, 18);
-        p.text(
-            mx + 24,
-            y + 16,
-            24,
-            "Promotions vérifiées",
-            17.0,
-            W::Semi,
-            TXT,
-        );
-        for (index, promotion) in detail.promotions.iter().take(promotion_rows).enumerate() {
-            let py = y + 54 + index as i32 * 58;
-            if index > 0 {
-                p.fill(mx + 24, py - 8, mw - 48, 1, LINE);
-            }
-            let discount = promotion_discount_label(
-                promotion.current_price_minor,
-                promotion.regular_price_minor,
-            );
-            let current =
-                format_promotion_price(promotion.current_price_minor, &promotion.currency);
-            let regular =
-                format_promotion_price(promotion.regular_price_minor, &promotion.currency);
-            p.text(
-                mx + 24,
-                py,
-                20,
-                &format!("{} · {discount}", promotion.store),
-                12.5,
-                W::Semi,
-                GREEN,
-            );
-            p.text_fit(
-                mx + 24,
-                py + 23,
-                18,
-                &format!(
-                    "{current} au lieu de {regular} · jusqu'au {} · vérifié {}",
-                    promotion
-                        .valid_until
-                        .get(..10)
-                        .unwrap_or(&promotion.valid_until),
-                    promotion
-                        .checked_at
-                        .get(..10)
-                        .unwrap_or(&promotion.checked_at)
-                ),
-                11.5,
-                W::Med,
-                TXT,
-                mw - 48,
-            );
-            // Promotion URLs are validated by the catalogue independently of
-            // optional store listings. Open the offer's own source URL directly.
-            p.hit_with(
-                mx + 12,
-                py - 4,
-                mw - 24,
-                52,
-                8,
-                Action::OpenCatalogDetailPromotion(index),
-                false,
-                Hover::Soft,
-            );
-        }
-        y += promotion_h + 18;
-    }
+    left_y += compare_stores_panel(p, mx, left_y, col_w, detail, locale) + 18;
 
-    // All validated store identities (maximum 64 per game) remain reachable.
-    let store_rows = detail.stores.len().min(64);
-    let store_panel_h = 70 + store_rows as i32 * 58;
-    panel(p, mx, y, mw, store_panel_h, 18);
-    p.text(mx + 24, y + 18, 24, "Disponible sur", 17.0, W::Semi, TXT);
-    if detail.stores.is_empty() {
-        p.text(
-            mx + 24,
-            y + 52,
-            20,
-            "Aucune boutique officielle n’est renseignée pour ce jeu.",
-            12.5,
-            W::Reg,
-            MUT,
-        );
-    } else {
-        for (index, store) in detail.stores.iter().take(store_rows).enumerate() {
-            let sy = y + 54 + index as i32 * 58;
-            if index > 0 {
-                p.fill(mx + 24, sy - 8, mw - 48, 1, LINE);
-            }
-            let label = store.name.as_deref().unwrap_or(&store.store);
-            p.text(mx + 24, sy, 20, label, 13.0, W::Semi, TXT);
-            p.text_fit(
-                mx + 24,
-                sy + 23,
-                18,
-                store.url.as_deref().unwrap_or("Lien officiel indisponible"),
-                11.5,
-                W::Reg,
-                if store.url.is_some() { VIO_HI } else { MUT },
-                mw - 48,
-            );
-            if store.url.is_some() {
-                p.hit_with(
-                    mx + 12,
-                    sy - 4,
-                    mw - 24,
-                    48,
-                    8,
-                    Action::OpenCatalogStore(index),
-                    false,
-                    Hover::Soft,
-                );
-            }
-        }
-    }
-    y += 88 + store_rows as i32 * 58;
+    let mut y = left_y.max(right_bottom + 18);
     let source_rows = detail.source_ids.len().min(6);
     let source_panel_h = 82 + source_rows as i32 * 24;
     panel(p, mx, y, mw, source_panel_h, 16);
@@ -3669,7 +4015,8 @@ pub fn store_product(
             );
         }
     }
-    y + source_panel_h + 20
+    y += source_panel_h + 20;
+    y
 }
 
 // ---------------------------------------------------------------- settings
@@ -3685,7 +4032,7 @@ struct SettingsCategory {
     icon: Icon,
 }
 
-const SETTINGS_CATEGORIES: [SettingsCategory; 4] = [
+const SETTINGS_CATEGORIES: [SettingsCategory; 5] = [
     SettingsCategory {
         title: "Général",
         nav_label: "Général",
@@ -3710,6 +4057,12 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 4] = [
         description: "Notifications non critiques du launcher.",
         icon: Icon::Bell,
     },
+    SettingsCategory {
+        title: "Langue et région",
+        nav_label: "Langue et région",
+        description: "Un seul choix : la langue du launcher et la devise des prix.",
+        icon: Icon::Bag,
+    },
 ];
 
 /// Number of settings categories, used to clamp the selected one.
@@ -3732,6 +4085,9 @@ pub struct SettingsView {
     pub custom_colors: [u32; 8],
     pub custom_color_count: usize,
     pub reduced_motion: bool,
+    /// Index into `crate::locale::LOCALES`.
+    pub locale: usize,
+    pub locale_menu_open: bool,
 }
 
 /// The control shown by one working preference.
@@ -3739,6 +4095,8 @@ enum SettingControl {
     Switch(bool, Action),
     Choice([(&'static str, Action); 2], usize),
     AccentPicker(u32, String, bool, [u32; 8], usize),
+    /// Locale selector: selected index, list expanded.
+    LocaleSelect(usize, bool),
 }
 
 struct SettingRow {
@@ -3819,7 +4177,98 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
                 Action::ToggleNotifications,
             ),
         }],
+        4 => vec![SettingRow {
+            title: "Langue et devise",
+            description: "Choisis ta langue et le pays où tu paies.",
+            control: SettingControl::LocaleSelect(view.locale, view.locale_menu_open),
+        }],
         _ => Vec::new(),
+    }
+}
+
+const LOCALE_SELECT_W: i32 = 300;
+const LOCALE_OPTION_H: i32 = 40;
+
+fn locale_list_height(open: bool) -> i32 {
+    if open {
+        crate::locale::LOCALES.len() as i32 * LOCALE_OPTION_H + 16
+    } else {
+        0
+    }
+}
+
+/// Closed selector box showing the current entry and a chevron, 40 high.
+fn locale_select_box(p: &mut Painter, x: i32, y: i32, w: i32, selected: usize, open: bool) {
+    p.rrect(x, y, w, 40, 12, SIDE);
+    p.rrect_line(
+        x,
+        y,
+        w,
+        40,
+        12,
+        if open { VIO } else { alpha(Color::WHITE, 22) },
+    );
+    let label = crate::locale::locale_display(selected);
+    p.text_fit(x + 14, y, 40, &label, 13.0, W::Semi, TXT, w - 48);
+    let (cx, cy) = ((x + w - 22) as f32, (y + 20) as f32);
+    let chevron = if open {
+        [(cx - 5.0, cy + 3.0), (cx + 5.0, cy + 3.0), (cx, cy - 3.0)]
+    } else {
+        [(cx - 5.0, cy - 3.0), (cx + 5.0, cy - 3.0), (cx, cy + 3.0)]
+    };
+    p.poly(&chevron, MUT);
+    p.hit_with(
+        x,
+        y,
+        w,
+        40,
+        12,
+        Action::ToggleLocaleMenu,
+        false,
+        Hover::Glow,
+    );
+}
+
+/// Expanded list of every locale, drawn under the selector row.
+fn locale_select_list(p: &mut Painter, x: i32, y: i32, w: i32, selected: usize) {
+    p.rrect(x, y, w, locale_list_height(true) - 8, 12, SIDE);
+    p.rrect_line(
+        x,
+        y,
+        w,
+        locale_list_height(true) - 8,
+        12,
+        alpha(Color::WHITE, 22),
+    );
+    for (index, _) in crate::locale::LOCALES.iter().enumerate() {
+        let oy = y + 4 + index as i32 * LOCALE_OPTION_H;
+        let on = index == selected;
+        if on {
+            p.rrect(x + 4, oy, w - 8, LOCALE_OPTION_H - 4, 9, ACT);
+        }
+        p.text_fit(
+            x + 16,
+            oy,
+            LOCALE_OPTION_H - 4,
+            &crate::locale::locale_display(index),
+            13.0,
+            if on { W::Semi } else { W::Med },
+            if on { TXT } else { SOFT },
+            w - 60,
+        );
+        if on {
+            p.icon(Icon::Check, x + w - 34, oy + 10, 16, VIO_HI, ACT);
+        }
+        p.hit_with(
+            x + 4,
+            oy,
+            w - 8,
+            LOCALE_OPTION_H - 4,
+            9,
+            Action::SetLocale(index),
+            false,
+            Hover::Soft,
+        );
     }
 }
 
@@ -3983,6 +4432,8 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     920
                 }
             }
+            (false, SettingControl::LocaleSelect(_, open)) => 76 + locale_list_height(*open),
+            (true, SettingControl::LocaleSelect(_, open)) => 140 + locale_list_height(*open),
             (false, _) => 76,
             (true, SettingControl::Switch(..)) => 124,
             (true, SettingControl::Choice(..)) => 140,
@@ -3999,6 +4450,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
             SettingControl::Switch(..) => 44,
             SettingControl::Choice(..) => 252.min(w - 36),
             SettingControl::AccentPicker(..) => 164.min(w - 36),
+            SettingControl::LocaleSelect(..) => LOCALE_SELECT_W.min(w - 36),
         };
         if stacked {
             p.text_fit(x + 18, ry + 12, 22, row.title, 14.0, W::Semi, TXT, w - 36);
@@ -4268,6 +4720,17 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     (x + w - 20 - control_w, ry + 18)
                 };
                 choice_control(p, cx, cy, control_w, options, active);
+            }
+            SettingControl::LocaleSelect(selected, open) => {
+                let (cx, cy) = if stacked {
+                    (x + 18, ry + 86)
+                } else {
+                    (x + w - 20 - control_w, ry + 18)
+                };
+                locale_select_box(p, cx, cy, control_w, selected, open);
+                if open {
+                    locale_select_list(p, cx, cy + 48, control_w, selected);
+                }
             }
         }
         ry += h;
@@ -4774,14 +5237,15 @@ mod tests {
 
     #[test]
     fn settings_exposes_only_active_compact_categories() {
-        assert_eq!(SETTINGS_CATEGORIES.len(), 4);
+        assert_eq!(SETTINGS_CATEGORIES.len(), 5);
         assert_eq!(SETTINGS_CATEGORIES[0].title, "Général");
         assert_eq!(SETTINGS_CATEGORIES[1].title, "Apparence");
         assert_eq!(SETTINGS_CATEGORIES[2].title, "Jeux & bibliothèque");
         assert_eq!(SETTINGS_CATEGORIES[3].title, "Notifications");
+        assert_eq!(SETTINGS_CATEGORIES[4].title, "Langue et région");
         assert_eq!(settings_category_index(0), 0);
         assert_eq!(settings_category_index(3), 3);
-        assert_eq!(settings_category_index(99), 3);
+        assert_eq!(settings_category_index(99), 4);
     }
 
     #[test]

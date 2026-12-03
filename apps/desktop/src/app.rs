@@ -368,6 +368,8 @@ struct DesktopSettings {
     custom_colors: [u32; 8],
     custom_color_count: usize,
     reduced_motion: bool,
+    /// Index into `crate::locale::LOCALES` (language + country + currency).
+    locale: usize,
 }
 
 impl Default for DesktopSettings {
@@ -381,6 +383,7 @@ impl Default for DesktopSettings {
             custom_colors: [0; 8],
             custom_color_count: 0,
             reduced_motion: false,
+            locale: crate::locale::DEFAULT_LOCALE,
         }
     }
 }
@@ -444,6 +447,9 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
                 settings.custom_color_count = index + 1;
             }
             settings.custom_colors = parsed;
+        } else if let Some(value) = line.strip_prefix("locale=") {
+            settings.locale =
+                crate::locale::locale_index(value).unwrap_or(crate::locale::DEFAULT_LOCALE);
         } else if let Some(value) = line.strip_prefix("reduced_motion=") {
             settings.reduced_motion = match value {
                 "true" => true,
@@ -452,7 +458,7 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
             };
         }
     }
-    if !matches!(schema, Some(1..=5))
+    if !matches!(schema, Some(1..=6))
         || settings.startup_page > 1
         || settings.accent_color > 0x00FF_FFFF
     {
@@ -469,7 +475,7 @@ fn save_desktop_settings(path: &std::path::Path, settings: DesktopSettings) -> s
         .collect::<Vec<_>>()
         .join(",");
     let contents = format!(
-        "schema=5\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={:06X}\ncustom_colors={}\nreduced_motion={}\n",
+        "schema=6\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={:06X}\ncustom_colors={}\nreduced_motion={}\nlocale={}\n",
         settings.startup_page.min(1),
         settings.close_after_launch,
         settings.confirm_before_remove,
@@ -477,6 +483,7 @@ fn save_desktop_settings(path: &std::path::Path, settings: DesktopSettings) -> s
         settings.accent_color & 0x00FF_FFFF,
         custom_colors,
         settings.reduced_motion,
+        crate::locale::locale(settings.locale).tag,
     );
     write_atomic_text_file(path, &contents)
 }
@@ -1013,6 +1020,8 @@ pub struct App {
     settings_category: usize,
     accent_hex_draft: String,
     accent_hex_focused: bool,
+    /// Whether the « Langue et devise » selector list is expanded.
+    locale_menu_open: bool,
     accent_picker_drag: Option<Action>,
     quit_requested: bool,
     keyboard_focus: Option<usize>,
@@ -1244,6 +1253,7 @@ impl App {
             desktop_settings,
             settings_category: 0,
             accent_hex_focused: false,
+            locale_menu_open: false,
             accent_picker_drag: None,
             quit_requested: false,
             keyboard_focus: None,
@@ -2158,6 +2168,7 @@ impl App {
                 self.store_detail.as_ref(),
                 self.store_loading,
                 self.store_error.as_deref(),
+                self.desktop_settings.locale,
             ),
             Page::Store => pages::store(
                 &mut p,
@@ -2181,6 +2192,7 @@ impl App {
                     offline: self.store_offline,
                     error: self.store_error.as_deref(),
                     detail: self.store_detail.as_ref(),
+                    locale: self.desktop_settings.locale,
                 },
             ),
             Page::Library => pages::library(
@@ -2248,6 +2260,8 @@ impl App {
                     custom_colors: self.desktop_settings.custom_colors,
                     custom_color_count: self.desktop_settings.custom_color_count,
                     reduced_motion: self.desktop_settings.reduced_motion,
+                    locale: self.desktop_settings.locale,
+                    locale_menu_open: self.locale_menu_open,
                 },
             ),
         };
@@ -2659,6 +2673,18 @@ impl App {
                         "Stockage des préférences indisponible : le filtre ne sera pas conservé.",
                     );
                 }
+                self.render(false);
+            }
+            Action::ToggleLocaleMenu => {
+                self.locale_menu_open = !self.locale_menu_open;
+                self.render(false);
+            }
+            Action::SetLocale(index) => {
+                if index < crate::locale::LOCALES.len() {
+                    self.desktop_settings.locale = index;
+                    self.persist_desktop_settings();
+                }
+                self.locale_menu_open = false;
                 self.render(false);
             }
             Action::SetStartupPage(page) => {
@@ -4581,6 +4607,7 @@ mod tests {
             custom_colors: [0; 8],
             custom_color_count: 0,
             reduced_motion: true,
+            locale: crate::locale::locale_index("en-US").expect("known locale"),
         };
         save_desktop_settings(&path, expected).expect("settings save");
         assert_eq!(load_desktop_settings(&path), expected);
@@ -4594,7 +4621,7 @@ mod tests {
 
         std::fs::write(
             &path,
-            "schema=6\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
+            "schema=7\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
         )
         .expect("unknown schema");
         assert_eq!(load_desktop_settings(&path), DesktopSettings::default());
