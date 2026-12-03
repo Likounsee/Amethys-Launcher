@@ -215,8 +215,7 @@ impl CatalogGameDetail {
             let Some(url) = identity.url.as_deref() else {
                 return false;
             };
-            !external_id.trim().is_empty()
-                && is_valid_promotion_url(url, &identity.store)
+            !external_id.trim().is_empty() && is_valid_promotion_url(url, &identity.store)
         })
     }
 }
