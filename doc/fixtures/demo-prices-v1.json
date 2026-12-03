@@ -28,5 +28,45 @@
     "current_minor": 0,
     "regular_minor": 1999,
     "valid_until": "2099-12-31T23:59:59Z"
+  },
+  {
+    "amethys_id": 0,
+    "store": "steam",
+    "country": "US",
+    "currency": "USD",
+    "minor_unit_exponent": 2,
+    "current_minor": 1999,
+    "regular_minor": 3999,
+    "valid_until": "2099-12-31T23:59:59Z"
+  },
+  {
+    "amethys_id": 0,
+    "store": "steam",
+    "country": "GB",
+    "currency": "GBP",
+    "minor_unit_exponent": 2,
+    "current_minor": 1599,
+    "regular_minor": 2999,
+    "valid_until": "2099-12-31T23:59:59Z"
+  },
+  {
+    "amethys_id": 0,
+    "store": "steam",
+    "country": "JP",
+    "currency": "JPY",
+    "minor_unit_exponent": 0,
+    "current_minor": 1200,
+    "regular_minor": 2400,
+    "valid_until": "2099-12-31T23:59:59Z"
+  },
+  {
+    "amethys_id": 0,
+    "store": "steam",
+    "country": "CL",
+    "currency": "CLP",
+    "minor_unit_exponent": 0,
+    "current_minor": 2500,
+    "regular_minor": 5000,
+    "valid_until": "2099-12-31T23:59:59Z"
   }
 ]
