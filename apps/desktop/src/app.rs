@@ -2317,7 +2317,8 @@ impl App {
         );
         let mut painter = Painter::from_framebuffer(old, self.fonts)
             .with_scale(self.lay.scale)
-            .with_accent(self.desktop_settings.accent_color);
+            .with_accent(self.desktop_settings.accent_color)
+            .with_locale(self.desktop_settings.locale);
         pages::redraw_store_search(
             &mut painter,
             &self.lay,
@@ -3388,7 +3389,9 @@ impl App {
         }
         let fw = fb.width() as usize;
         let (uw, uh) = (w as usize, h as usize);
-        let mut p = Painter::new(w as u32, h as u32, self.fonts).with_scale(scale);
+        let mut p = Painter::new(w as u32, h as u32, self.fonts)
+            .with_scale(scale)
+            .with_locale(self.desktop_settings.locale);
         for row in 0..uh {
             let s = (y as usize + row) * fw + x as usize;
             p.fb.pixels_mut()[row * uw..(row + 1) * uw].copy_from_slice(&fb.pixels()[s..s + uw]);
@@ -3712,7 +3715,7 @@ impl App {
         if opacity <= 0.0 {
             return;
         }
-        let mut probe = Painter::new(1, 1, self.fonts);
+        let mut probe = Painter::new(1, 1, self.fonts).with_locale(self.desktop_settings.locale);
         let scale = self.lay.scale;
         let logical_w = (self.win_w as f32 / scale).round() as i32;
         let max_w = (logical_w - self.lay.side_w - 32).clamp(120, 540);
