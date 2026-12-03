@@ -2644,18 +2644,20 @@ mod tests {
         });
         assert!(game.has_valid_storefront_identity());
 
-        game.stores.push(CatalogStoreIdentity {
+        let mut amazon_only = game.clone();
+        amazon_only.stores = vec![CatalogStoreIdentity {
             store: "amazon-games".into(),
             external_id: Some("amazon-product-1".into()),
             name: Some("Amazon game".into()),
             url: Some("https://gaming.amazon.com/".into()),
-        });
+        }];
         assert!(
-            !game.has_valid_storefront_identity(),
+            !amazon_only.has_valid_storefront_identity(),
             "a storefront root URL is not a product identity"
         );
-        game.stores[2].url = Some("https://gaming.amazon.com/game/example".into());
-        assert!(game.has_valid_storefront_identity());
+        amazon_only.stores[0].url =
+            Some("https://gaming.amazon.com/game/example".into());
+        assert!(amazon_only.has_valid_storefront_identity());
     }
 
     #[test]
