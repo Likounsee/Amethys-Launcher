@@ -1,72 +1,63 @@
 # Audit des paramètres — 0.3.5
 
-Date : 2 décembre 2026  
-Source : `apps/desktop/src/pages.rs` et `apps/desktop/src/app.rs` sur `main`.
+Date : 3 décembre 2026  
+Sources : `apps/desktop/src/pages.rs`, `apps/desktop/src/app.rs` et leurs tests sur `main`.
 
 ## État actuel
 
-La page Paramètres ne présente plus que les quatre catégories qui contiennent des réglages actifs : Général, Apparence, Jeux & bibliothèque et Notifications.
-
-Huit réglages/comportements sont actuellement présentés comme fonctionnels :
+La page Paramètres contient six catégories actives. Les réglages de langue, de devise et de pays de tarification ont été ajoutés depuis le premier audit ; l'ancien bilan à quatre catégories n'est plus à jour.
 
 | Catégorie | Réglage | État observé |
 |---|---|---|
 | Général | Page au démarrage (Bibliothèque / Boutique) | Fonctionnel, persisté |
 | Général | Fermer Amethys après le lancement d'un jeu | Fonctionnel, persisté |
 | Apparence | Couleur d'accentuation personnalisée | Fonctionnel, persisté |
-| Apparence | Palette de couleurs personnalisées (8 emplacements) | Fonctionnelle, persistée |
+| Apparence | Palette de couleurs personnalisées (8 emplacements) | Fonctionnelle, persistée ; sous-contrôle de l'accentuation |
 | Apparence | Réduction des animations | Fonctionnelle, persistée |
 | Jeux & bibliothèque | Tri par défaut (nom / plateforme) | Fonctionnel, persisté dans `launcher-preferences-v1` |
 | Jeux & bibliothèque | Confirmation avant retrait | Fonctionnelle, persistée |
 | Notifications | Notifications non critiques du launcher | Fonctionnelles, persistées ; les erreurs restent visibles |
+| Langue et devise | Langue de l'interface | Fonctionnelle, persistée |
+| Langue et devise | Devise préférée pour les prix | Fonctionnelle, persistée ; aucune conversion de devise n'est inventée |
+| Région des prix | Pays utilisé pour sélectionner les prix régionaux | Fonctionnel, persisté ; aucun prix régional n'est affiché sans observation vérifiée pour ce pays |
 
-La palette est un sous-contrôle du sélecteur d'accentuation et ne constitue pas un réglage indépendant. Le tri de bibliothèque est stocké séparément des sept champs de `DesktopSettings`.
+Cela représente dix réglages principaux et un sous-contrôle de palette.
 
-Les préférences desktop utilisent des fichiers dédiés (`launcher-settings-v1` et `launcher-preferences-v1`). Le format de `launcher-settings-v1` est versionné (schéma 5 au moment de l'audit), borné et écrit de façon atomique. Toute extension doit préserver les anciennes configurations.
+## Persistance et validation
 
-## Catégories et contrôles retirés de l'interface
+- `launcher-settings-v1` utilise le schéma 8.
+- `launcher-preferences-v1` conserve séparément les préférences de bibliothèque.
+- La langue est normalisée vers une locale prise en charge.
+- La devise est validée contre les devises proposées par l'application.
+- Le pays est validé contre la liste des régions de tarification prises en charge ; le défaut est `FR`.
+- Les anciens paramètres restent lisibles et les valeurs invalides reviennent à des valeurs sûres.
+- Les écritures sont atomiques.
+- Si la sauvegarde échoue, l'état en mémoire est restauré depuis la dernière configuration durable.
 
-Les catégories Boutique, Comptes, Sécurité et Stockage ont été retirées de la navigation Paramètres : elles ne contenaient aucun réglage actif. Les cartes « Bientôt disponible » ont été supprimées. Les capacités ci-dessous restent des pistes futures, pas des promesses visibles dans l'application.
+Le test `desktop_settings_round_trip_and_reject_invalid_values` couvre le chargement par défaut, la sauvegarde/restauration de la langue, de la devise et du pays, ainsi que le rejet de valeurs et de schémas invalides et la lecture d'une configuration historique.
 
-- Général : langue de l'interface, démarrage avec Windows, comportement à la fermeture/réduction dans la zone de notification.
-- Apparence : thème clair/synchronisation système, densité, taille du texte.
-- Jeux : détection automatique planifiée, gestion des dossiers de jeux, arguments/options de lancement par jeu.
-- Boutique : région/pays, devise, préférences de découverte.
-- Comptes : comptes connectés, connexion automatique, autorisations.
-- Notifications : alertes de bibliothèque séparées, mise à jour automatique, canal stable/bêta/dev.
-- Sécurité : données de diagnostic, proxy, protection des comptes/sessions.
-- Stockage : emplacement des caches, gestion de l'espace, journaux et diagnostics.
+## Catégories qui restent masquées
 
-## Vérifications à faire avant d'ajouter un réglage
+Les catégories vides Boutique, Comptes, Sécurité et Stockage ne doivent pas revenir comme des pages de réglages fictives. Les capacités suivantes restent à faire et ne sont pas promises comme actives :
 
-1. Identifier son propriétaire réel (desktop, Core, système ou plateforme tierce).
-2. Vérifier qu'une API et un effet réel existent sur Windows et Linux.
-3. Définir valeur par défaut, validation, migration et comportement en cas de configuration corrompue.
-4. Persister le choix et l'appliquer à tous les chemins concernés.
-5. Ajouter des tests de chargement, sauvegarde, migration, valeurs invalides et redémarrage.
-6. Si la dépendance n'existe pas, ne pas afficher le contrôle comme actif ; le reporter avec une raison explicite.
+- Général : démarrage avec Windows/Linux ; réduction dans la zone de notification et comportement de fermeture.
+- Apparence : thèmes clair/sombre/système, densité et taille du texte.
+- Jeux : détection automatique planifiée, dossiers et exclusions de détection, arguments par jeu.
+- Boutique : boutiques préférées, filtres de découverte et préférences de genres.
+- Comptes : connexions officielles, révocation, sessions et permissions.
+- Notifications : fin de scan/synchronisation, promotions suivies et mises à jour.
+- Sécurité : export de diagnostics expurgés et proxy si toutes les requêtes Core le prennent en charge.
+- Stockage : emplacement des caches, purge contrôlée et gestion de l'espace.
 
-## Priorités 0.3.5
+## Critères de validation 0.3.5
 
-- Vérifier et rendre persistants tous les réglages actuellement exposés.
-- Examiner les options immédiatement applicables sans nouveau service : mémorisation des préférences d'affichage déjà prises en charge, choix du comportement de lancement et réglages d'interface réellement supportés.
-- Enrichir les réglages de bibliothèque uniquement si le filtre/tri correspondant existe déjà et si son état peut être appliqué proprement.
-- Retirer les cartes « à venir » qui donnent l'impression que des réglages non disponibles sont déjà proposés.
-- Garder les réglages dépendant de comptes, d'intégrations système, de services réseau ou de données commerciales pour une version ultérieure.
+1. Vérifier les six catégories et les dix réglages principaux sur Windows et Linux.
+2. Modifier langue, devise et pays, redémarrer l'application et vérifier leur persistance.
+3. Vérifier que le pays sélectionné pilote le prix régional et que la devise n'est utilisée que lorsqu'une offre exacte existe.
+4. Vérifier qu'un prix absent, périmé ou non vérifié n'est pas remplacé par une conversion ou une estimation.
+5. Vérifier les valeurs invalides, les anciennes configurations et le comportement lors d'un échec d'écriture.
+6. Conserver les catégories sans dépendances hors de la navigation.
 
-Aucun réglage supplémentaire n'a été ajouté artificiellement : les options déjà disponibles couvrent les effets immédiatement pris en charge. Le filtre de disponibilité de la bibliothèque existe déjà dans la bibliothèque et est persisté dans `launcher-preferences-v1` ; il n'est pas dupliqué dans Paramètres. Les réglages nécessitant une intégration système, un service ou des données absentes restent reportés.
+## Conclusion
 
-## Mise à jour après nettoyage de l'interface
-
-- La navigation Paramètres contient désormais quatre catégories réellement actives.
-- Les catégories vides et leurs cartes « Bientôt disponible » ont été supprimées de l'interface.
-- Le tri de bibliothèque n'est modifié en mémoire qu'après la réussite de sa sauvegarde.
-- En cas d'échec d'écriture de `launcher-settings-v1`, l'état en mémoire est restauré depuis la dernière configuration durable (ou les valeurs par défaut si aucun fichier valide n'existe).
-- Validation CI du commit `f1ecb50103a0876e91c77a321f455a2b5c10c92d` réussie : 66 tests desktop, intégration desktop, packaging Linux avec smoke test, qualité Windows et Ubuntu.
-- Workflow Pages `46764413357` : build et déploiement réussis.
-- Run CI : [46764414512](https://github.com/Likounsee/Amethys-Launcher/actions/runs/46764414512).
-
-
-## Conclusion du lot (2 décembre 2026)
-
-Les quatre catégories visibles correspondent uniquement à des réglages actifs. La palette de couleurs est un sous-contrôle de l'accentuation ; les filtres de bibliothèque restent dans la bibliothèque et leurs préférences sont persistées. Aucun autre réglage n'a été ajouté, car les candidats identifiés dépendent d'API ou de comportements qui ne sont pas encore implémentés. Les changements de persistance et de navigation sont couverts par la CI Windows/Linux. Une validation interactive de la 0.3.5 sur machines physiques reste à effectuer avant une éventuelle publication.
+Le périmètre des paramètres de la 0.3.5 comprend désormais six catégories actives, dont les sélecteurs de langue, de devise et de région. La persistance et la validation de ces choix sont présentes dans le code. Il reste à effectuer la validation interactive Windows/Linux sur la version candidate. La release 0.3.5 reste par ailleurs bloquée par la synchronisation effective des prix régionaux avec le Launcher ; ce verrou est distinct du chantier des paramètres.
