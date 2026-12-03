@@ -2268,9 +2268,7 @@ mod tests {
             source: "steam-storefront-appdetails-experimental".into(),
             source_url: "https://store.steampowered.com/app/570/".into(),
         };
-        assert!(
-            validate_price_records(&[price("de", "DE"), price("fr", "FR")], &stores).is_ok()
-        );
+        assert!(validate_price_records(&[price("de", "DE"), price("fr", "FR")], &stores).is_ok());
         let mut invalid = price("bad", "de");
         assert!(validate_price_records(&[invalid.clone()], &stores).is_err());
         invalid.region_country = "DE".into();
