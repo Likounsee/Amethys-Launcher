@@ -34,6 +34,31 @@ fn same_catalogue_generation(
     left.catalog_version == right.catalog_version && left.generated_at == right.generated_at
 }
 
+/// A cached search index is reusable only when every field that defines its
+/// identity and validation contract still matches the remote manifest.
+/// Comparing only the path and hashes misses schema/count changes and
+/// malformed descriptor updates within an otherwise unchanged generation.
+fn cached_catalog_index_matches(
+    cached: &amethys_catalog::remote::CatalogManifest,
+    remote: &amethys_catalog::remote::CatalogManifest,
+) -> bool {
+    cached.manifest_schema_version == remote.manifest_schema_version
+        && cached.catalog_schema_version == remote.catalog_schema_version
+        && cached.catalog_version == remote.catalog_version
+        && cached.generated_at == remote.generated_at
+        && cached.game_count == remote.game_count
+        && cached.store_identity_count == remote.store_identity_count
+        && cached.store_product_count == remote.store_product_count
+        && cached.source_identity_count == remote.source_identity_count
+        && cached.price_count == remote.price_count
+        && cached.search_index.file == remote.search_index.file
+        && cached.search_index.compressed_size == remote.search_index.compressed_size
+        && cached.search_index.compressed_sha256 == remote.search_index.compressed_sha256
+        && cached.search_index.sha256 == remote.search_index.sha256
+        && cached.search_index.size == remote.search_index.size
+        && cached.search_index.format == remote.search_index.format
+}
+
 /// Selects the newest locally validated generation that differs from the
 /// failing remote manifest. The active cache can already point at that same
 /// generation after index sync, so detail recovery must also inspect the
@@ -118,15 +143,10 @@ async fn load_or_sync_catalog_index(
 ) -> Result<Vec<amethys_catalog::remote::CatalogSearchEntry>, String> {
     match client.fetch_manifest().await {
         Ok(remote_manifest) => {
-            let cache_is_current = client.load_cached_manifest().ok().is_some_and(|cached| {
-                cached.catalog_version == remote_manifest.catalog_version
-                    && cached.game_count == remote_manifest.game_count
-                    && cached.search_index.file == remote_manifest.search_index.file
-                    && cached.search_index.sha256 == remote_manifest.search_index.sha256
-                    && cached.search_index.compressed_sha256
-                        == remote_manifest.search_index.compressed_sha256
-                    && cached.search_index.size == remote_manifest.search_index.size
-            });
+            let cache_is_current = client
+                .load_cached_manifest()
+                .ok()
+                .is_some_and(|cached| cached_catalog_index_matches(&cached, &remote_manifest));
 
             if cache_is_current {
                 if let Ok(entries) = client.load_cached_index() {
@@ -1690,13 +1710,16 @@ mod tests {
         let manifest = |version: &str, generated_at: &str| {
             let value = serde_json::json!({
                 "manifest_schema_version": 5,
-                "catalog_schema_version": 1,
+                "catalog_schema_version": 6,
                 "catalog_version": version,
                 "generated_at": generated_at,
                 "source": "Amethys",
                 "platform": "windows-pc",
                 "game_count": 0,
                 "store_identity_count": 0,
+                "store_product_count": 0,
+                "source_identity_count": 0,
+                "price_count": 0,
                 "search_index": {
                     "file": "index/games-index.json.zst",
                     "compressed_size": 1,
@@ -1731,6 +1754,71 @@ mod tests {
             &newer_generation
         ));
         assert!(!super::same_catalogue_generation(&current, &newer_version));
+    }
+
+    #[test]
+    fn cached_catalog_index_requires_all_remote_manifest_index_fields_to_match() {
+        let manifest = || {
+            serde_json::from_value(serde_json::json!({
+                "manifest_schema_version": 5,
+                "catalog_schema_version": 6,
+                "catalog_version": "2026-12-03T10:00:00Z",
+                "generated_at": "2026-12-03T10:00:00Z",
+                "source": "Amethys",
+                "platform": "windows-pc",
+                "game_count": 100,
+                "store_identity_count": 80,
+                "store_product_count": 75,
+                "source_identity_count": 100,
+                "price_count": 12,
+                "search_index": {
+                    "file": "versions/20261203T100000Z/index/games-index.json.zst",
+                    "compressed_size": 1024,
+                    "compressed_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "size": 2048,
+                    "format": "json-array-zstd"
+                },
+                "shards": {
+                    "scheme": "amethys-id-range-v1",
+                    "bucket_size": 1000,
+                    "path_template": "versions/20261203T100000Z/shards/{bucket:06d}.json.zst",
+                    "game_count": 100,
+                    "files": []
+                },
+                "metadata": {
+                    "genres": {
+                        "file": "versions/20261203T100000Z/metadata/genres.json",
+                        "size": 1,
+                        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    }
+                }
+            }))
+            .expect("valid manifest fixture")
+        };
+
+        let cached = manifest();
+        assert!(super::cached_catalog_index_matches(&cached, &manifest()));
+
+        let mut changed = cached.clone();
+        changed.store_product_count = Some(74);
+        assert!(!super::cached_catalog_index_matches(&cached, &changed));
+
+        let mut changed = cached.clone();
+        changed.catalog_schema_version += 1;
+        assert!(!super::cached_catalog_index_matches(&cached, &changed));
+
+        let mut changed = cached.clone();
+        changed.search_index.compressed_size = Some(2048);
+        assert!(!super::cached_catalog_index_matches(&cached, &changed));
+
+        let mut changed = cached.clone();
+        changed.search_index.format = Some("json-array".into());
+        assert!(!super::cached_catalog_index_matches(&cached, &changed));
+
+        let mut changed = cached.clone();
+        changed.price_count += 1;
+        assert!(!super::cached_catalog_index_matches(&cached, &changed));
     }
 
     #[test]
