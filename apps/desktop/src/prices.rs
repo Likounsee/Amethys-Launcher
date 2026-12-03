@@ -285,6 +285,58 @@ mod tests {
         }
     }
 
+    fn regional_price(
+        store: &str,
+        country: &str,
+        amount: u64,
+        currency: &str,
+        exponent: u8,
+    ) -> IpcCatalogPrice {
+        IpcCatalogPrice {
+            price_id: format!("{store}-{country}-{currency}"),
+            store: store.into(),
+            external_id: "1".into(),
+            region_country: country.into(),
+            currency: currency.into(),
+            current_price_minor: amount,
+            regular_price_minor: Some(amount * 2),
+            minor_unit_exponent: exponent,
+            checked_at: "2026-01-02T00:00:00Z".into(),
+            source: "official-store".into(),
+            source_url: "https://store.example/game".into(),
+        }
+    }
+
+    #[test]
+    fn regional_prices_never_cross_country_boundaries_and_keep_source_precision() {
+        let prices = [
+            regional_price("steam", "FR", 5999, "EUR", 2),
+            regional_price("gog", "FR", 5499, "EUR", 2),
+            regional_price("steam", "US", 4999, "USD", 2),
+            regional_price("steam", "FR", 12345, "KWD", 3),
+        ];
+
+        let preferred = regional_best_price(&prices, "FR", "EUR");
+        assert_eq!(preferred.current_minor, Some(5499));
+        assert_eq!(preferred.region_country.as_deref(), Some("FR"));
+        assert_eq!(preferred.store.as_deref(), Some("gog"));
+
+        let local_currency_fallback = regional_best_price(&prices, "US", "EUR");
+        assert_eq!(local_currency_fallback.current_minor, Some(4999));
+        assert_eq!(local_currency_fallback.currency, "USD");
+        assert_eq!(local_currency_fallback.region_country.as_deref(), Some("US"));
+
+        let absent_region = regional_best_price(&prices, "GB", "GBP");
+        assert!(!absent_region.is_available());
+        assert_eq!(absent_region.region_country, None);
+
+        let store = regional_store_price(&prices, "steam", "FR", "EUR");
+        assert_eq!(store.current_minor, Some(5999));
+        assert_eq!(store.minor_unit_exponent, 2);
+        let kwd = regional_store_price(&prices, "steam", "FR", "KWD");
+        assert_eq!(kwd.minor_unit_exponent, 3);
+    }
+
     #[test]
     fn no_data_means_an_empty_slot_never_a_fake_price() {
         let slot = best_price(1, &[], "EUR", 0);
