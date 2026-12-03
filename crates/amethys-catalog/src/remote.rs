@@ -1635,11 +1635,7 @@ fn validate_promotion_records(
             || promotion.external_id.trim().is_empty()
             || promotion.external_id.len() > 512
             || promotion.regular_price_minor <= promotion.current_price_minor
-            || promotion.currency.len() != 3
-            || !promotion
-                .currency
-                .bytes()
-                .all(|byte| byte.is_ascii_uppercase())
+            || iso_currency_minor_unit_exponent(&promotion.currency).is_none()
             || !matches!(
                 promotion.store.as_str(),
                 "steam"
@@ -1676,16 +1672,17 @@ fn validate_promotion_records(
     Ok(())
 }
 
-/// Returns the ISO 4217 minor-unit scale used by the desktop and CLI
-/// formatters. Catalogue records must carry this exact exponent.
-fn iso_currency_minor_unit_exponent(currency: &str) -> u8 {
-    match currency {
-        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX"
-        | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
-        "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
-        "CLF" | "UYW" => 4,
-        _ => 2,
+/// Returns the minor-unit scale for an active ISO 4217 currency/funds code.
+///
+/// The data comes from the SIX-maintained ISO 4217 List One snapshot bundled
+/// by rust_iso4217. Historical, reserved, special and unknown codes must not
+/// silently inherit the two-decimal default used by ordinary currencies.
+fn iso_currency_minor_unit_exponent(currency: &str) -> Option<u8> {
+    let entry = rust_iso4217::from_code(currency)?;
+    if !rust_iso4217::ALL_ACTIVE_CODE.contains(&entry.code) || !(0..=4).contains(&entry.unit) {
+        return None;
     }
+    Some(entry.unit as u8)
 }
 
 fn validate_price_records(
@@ -1717,12 +1714,11 @@ fn validate_price_records(
                 .region_country
                 .bytes()
                 .all(|byte| byte.is_ascii_uppercase())
-            || price.currency.len() != 3
-            || !price.currency.bytes().all(|byte| byte.is_ascii_uppercase())
+            || iso_currency_minor_unit_exponent(&price.currency)
+                != Some(price.minor_unit_exponent)
             || price
                 .regular_price_minor
                 .is_some_and(|regular| regular < price.current_price_minor)
-            || price.minor_unit_exponent != iso_currency_minor_unit_exponent(&price.currency)
             || price.source.trim().is_empty()
             || price.source.len() > 128
             || !matches!(
@@ -2482,6 +2478,22 @@ mod tests {
         let recovered = client.load_previous_cached_manifest().unwrap();
         assert_eq!(recovered.catalog_version, previous.catalog_version);
         assert_eq!(recovered.generated_at, previous.generated_at);
+    }
+
+    #[test]
+    fn iso_currency_validation_rejects_unknown_historic_and_non_minor_unit_codes() {
+        assert_eq!(iso_currency_minor_unit_exponent("EUR"), Some(2));
+        assert_eq!(iso_currency_minor_unit_exponent("JPY"), Some(0));
+        assert_eq!(iso_currency_minor_unit_exponent("KWD"), Some(3));
+        assert_eq!(iso_currency_minor_unit_exponent("CLF"), Some(4));
+        assert_eq!(iso_currency_minor_unit_exponent("UYW"), Some(4));
+        assert_eq!(iso_currency_minor_unit_exponent("XCG"), Some(2));
+
+        assert_eq!(iso_currency_minor_unit_exponent("ZZZ"), None);
+        assert_eq!(iso_currency_minor_unit_exponent("BGN"), None);
+        assert_eq!(iso_currency_minor_unit_exponent("XAD"), None);
+        assert_eq!(iso_currency_minor_unit_exponent("XAU"), None);
+        assert_eq!(iso_currency_minor_unit_exponent("XTS"), None);
     }
 
     #[test]
