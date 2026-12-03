@@ -2937,6 +2937,7 @@ mod tests {
             }],
             stores: Vec::new(),
             promotions: Vec::new(),
+            prices: Vec::new(),
         };
         let report = build_catalog_game_detail_report(&game);
         assert_eq!(report["schema_version"], 1);
