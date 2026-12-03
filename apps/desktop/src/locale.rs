@@ -90,7 +90,11 @@ fn load_locales() -> Vec<LocaleOption> {
 
 fn parse_translation_file(path: &Path) -> Option<(String, HashMap<String, String>)> {
     let stem = path.file_stem()?.to_str()?.to_ascii_lowercase();
-    if stem.is_empty() || !stem.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') {
+    if stem.is_empty()
+        || !stem
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    {
         return None;
     }
     let source = std::fs::read_to_string(path).ok()?;
@@ -208,10 +212,16 @@ pub fn format_price(minor: u64, currency: &str, locale_index: usize) -> String {
         whole.to_string()
     } else {
         let separator = if entry.decimal_comma { ',' } else { '.' };
-        format!("{whole}{separator}{:0width$}", minor % divisor, width = decimals)
+        format!(
+            "{whole}{separator}{:0width$}",
+            minor % divisor,
+            width = decimals
+        )
     };
     let symbol = currency_symbol(currency);
-    let word_symbol = symbol.chars().all(|character| character.is_ascii_alphabetic());
+    let word_symbol = symbol
+        .chars()
+        .all(|character| character.is_ascii_alphabetic());
     match (entry.symbol_first, word_symbol) {
         (true, true) => format!("{symbol} {number}"),
         (true, false) => format!("{symbol}{number}"),
@@ -255,7 +265,10 @@ mod tests {
         assert_eq!(translate("Bibliothèque", en), "Library");
         assert_eq!(translate("Bibliothèque", es), "Biblioteca");
         assert_eq!(translate("Paramètres", de), "Einstellungen");
-        assert_eq!(translate("A key not in the catalogue", en), "A key not in the catalogue");
+        assert_eq!(
+            translate("A key not in the catalogue", en),
+            "A key not in the catalogue"
+        );
     }
 
     #[test]
