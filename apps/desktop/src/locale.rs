@@ -252,7 +252,10 @@ pub fn canonical_language_locale_index(locale_index: usize) -> usize {
 /// Currency choices are loaded independently from the locale list.
 #[must_use]
 pub fn currency_options() -> Vec<String> {
-    CURRENCIES.iter().map(|currency| currency.code.clone()).collect()
+    CURRENCIES
+        .iter()
+        .map(|currency| currency.code.clone())
+        .collect()
 }
 
 #[must_use]
