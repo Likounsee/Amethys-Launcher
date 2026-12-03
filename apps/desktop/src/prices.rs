@@ -9,6 +9,8 @@
 //! source. The current default provider never fabricates or converts a price.
 
 use amethys_ipc::{IpcCatalogPrice, IpcCatalogPromotion};
+use serde::Deserialize;
+use std::sync::OnceLock;
 
 use crate::locale::{locale, LocaleOption};
 
@@ -43,6 +45,8 @@ pub struct PriceSlot {
     pub checked_at: Option<String>,
     /// End of the promotion, when known (ISO-8601).
     pub valid_until: Option<String>,
+    /// True only for opt-in local preview fixtures; never a production quote.
+    pub simulated: bool,
 }
 
 impl PriceSlot {
@@ -59,6 +63,7 @@ impl PriceSlot {
             store: None,
             checked_at: None,
             valid_until: None,
+            simulated: false,
         }
     }
 
@@ -78,6 +83,7 @@ impl PriceSlot {
             store: Some(promotion.store.clone()),
             checked_at: Some(promotion.checked_at.clone()),
             valid_until: Some(promotion.valid_until.clone()),
+            simulated: false,
         }
     }
 
@@ -97,6 +103,7 @@ impl PriceSlot {
             store: Some(price.store.clone()),
             checked_at: Some(price.checked_at.clone()),
             valid_until: None,
+            simulated: false,
         }
     }
 
@@ -194,16 +201,18 @@ pub struct PriceRequest<'a> {
     /// Store identifier (`steam`, `epic-games`…) or `None` for the best price.
     pub store: Option<&'a str>,
     pub locale: &'a LocaleOption,
+    /// ISO-3166 country selected for price lookup.
+    pub country: &'a str,
     /// Currency selected independently from the interface language.
     pub preferred_currency: &'a str,
 }
 
-/// Source of regional prices. Not implemented yet: plug a real fetcher here.
+/// Common contract for real storefront adapters and the isolated preview provider.
 pub trait PriceProvider {
     fn price(&self, request: &PriceRequest<'_>) -> PriceSlot;
 }
 
-/// Default provider: never fetches anything, every slot stays empty.
+/// Production default: no live storefront adapter is authorized/connected yet.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoPriceProvider;
 
@@ -213,7 +222,78 @@ impl PriceProvider for NoPriceProvider {
     }
 }
 
-/// Provider used by the pages until a real one exists.
+#[derive(Debug, Deserialize)]
+struct DemoPrice {
+    amethys_id: u64,
+    store: String,
+    country: String,
+    currency: String,
+    minor_unit_exponent: u8,
+    current_minor: u64,
+    regular_minor: Option<u64>,
+    valid_until: Option<String>,
+}
+
+static DEMO_PRICES: OnceLock<Vec<DemoPrice>> = OnceLock::new();
+
+fn demo_prices() -> &'static [DemoPrice] {
+    DEMO_PRICES.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../../doc/fixtures/demo-prices-v1.json"))
+            .unwrap_or_default()
+    })
+}
+
+/// Fixture-backed provider used only when AMETHYS_PRICE_MODE=demo is explicitly set.
+/// Fixtures are compiled into the desktop binary and never enter the public catalogue.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DemoPriceProvider;
+
+impl PriceProvider for DemoPriceProvider {
+    fn price(&self, request: &PriceRequest<'_>) -> PriceSlot {
+        let selected = demo_prices()
+            .iter()
+            .filter(|entry| {
+                (entry.amethys_id == 0 || entry.amethys_id == request.amethys_id)
+                    && entry.country.eq_ignore_ascii_case(request.country)
+                    && entry.minor_unit_exponent
+                        == crate::locale::currency_minor_unit_exponent(&entry.currency)
+                    && request.store.is_none_or(|store| entry.store.eq_ignore_ascii_case(store))
+            })
+            .filter(|entry| entry.currency.eq_ignore_ascii_case(request.preferred_currency))
+            .min_by_key(|entry| entry.current_minor);
+
+        let Some(entry) = selected else {
+            return PriceSlot::unavailable(request.preferred_currency);
+        };
+        PriceSlot {
+            state: if entry.current_minor == 0 { PriceState::Free } else { PriceState::Available },
+            current_minor: Some(entry.current_minor),
+            regular_minor: entry.regular_minor,
+            currency: entry.currency.clone(),
+            minor_unit_exponent: entry.minor_unit_exponent,
+            region_country: Some(entry.country.clone()),
+            store: Some(entry.store.clone()),
+            checked_at: Some("SIMULATION — aucune vérification réelle".to_owned()),
+            valid_until: entry.valid_until.clone(),
+            simulated: true,
+        }
+    }
+}
+
+fn request_country(locale: &LocaleOption) -> &str {
+    locale.tag.rsplit('-').next().unwrap_or("FR")
+}
+
+/// Explicit opt-in; production remains unavailable unless a real provider is wired.
+fn preview_price(request: &PriceRequest<'_>) -> Option<PriceSlot> {
+    if std::env::var("AMETHYS_PRICE_MODE").as_deref() == Ok("demo") {
+        Some(DemoPriceProvider.price(request))
+    } else {
+        None
+    }
+}
+
+/// Provider used by production pages until an authorized live adapter exists.
 pub const ACTIVE_PROVIDER: NoPriceProvider = NoPriceProvider;
 
 /// Best price for a Store card: prefer a verified snapshot for the selected
@@ -227,6 +307,16 @@ pub fn best_price_with_regional(
     preferred_currency: &str,
     locale_index: usize,
 ) -> PriceSlot {
+    let request_locale = locale(locale_index);
+    if let Some(slot) = preview_price(&PriceRequest {
+        amethys_id,
+        store: None,
+        locale: request_locale,
+        country,
+        preferred_currency,
+    }) {
+        return slot;
+    }
     let regional = regional_best_price(prices, country, preferred_currency);
     if regional.is_available() {
         regional
@@ -244,6 +334,16 @@ pub fn best_price(
     preferred_currency: &str,
     locale_index: usize,
 ) -> PriceSlot {
+    let request_locale = locale(locale_index);
+    if let Some(slot) = preview_price(&PriceRequest {
+        amethys_id,
+        store: None,
+        locale: request_locale,
+        country: request_country(request_locale),
+        preferred_currency,
+    }) {
+        return slot;
+    }
     let preferred = promotions
         .iter()
         .filter(|p| p.currency.eq_ignore_ascii_case(preferred_currency))
@@ -262,6 +362,7 @@ pub fn best_price(
         amethys_id,
         store: None,
         locale: locale(locale_index),
+        country: request_country(locale(locale_index)),
         preferred_currency,
     })
 }
@@ -275,6 +376,16 @@ pub fn store_price(
     preferred_currency: &str,
     locale_index: usize,
 ) -> PriceSlot {
+    let request_locale = locale(locale_index);
+    if let Some(slot) = preview_price(&PriceRequest {
+        amethys_id,
+        store: Some(store),
+        locale: request_locale,
+        country: request_country(request_locale),
+        preferred_currency,
+    }) {
+        return slot;
+    }
     let entries = promotions
         .iter()
         .filter(|p| p.store.eq_ignore_ascii_case(store))
@@ -372,6 +483,7 @@ mod tests {
             store: Some("steam".into()),
             checked_at: None,
             valid_until: None,
+            simulated: false,
         };
         assert_eq!(slot.discount_percent(), Some(100));
     }
