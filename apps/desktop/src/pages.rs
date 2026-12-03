@@ -3343,7 +3343,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         };
         p.text_fit(tx, ty + 22, 18, &subtitle, 11.5, W::Reg, MUT, tw);
 
-        // Price slot: a verified promotion when Core has one, else empty.
+        // Prefer a verified regional price; fall back only to a verified promotion.
         let slot = crate::prices::best_price_with_regional(
             game.amethys_id,
             &game.prices,
@@ -3366,7 +3366,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         let tag = match (slot.discount_percent(), slot.region_country.as_deref()) {
             (Some(percent), _) => format!("-{percent} %"),
             (None, Some(country)) if slot.is_available() => format!("prix vérifié · {country}"),
-            (None, _) if slot.is_available() => "prix vérifié".to_owned(),
+            (None, _) if slot.is_available() => "offre vérifiée".to_owned(),
             (None, _) => "prix à venir".to_owned(),
         };
         let tag_w = p.width(&tag, 10.5, W::Med).round() as i32 + 14;
