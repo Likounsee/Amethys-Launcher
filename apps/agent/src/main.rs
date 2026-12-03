@@ -102,11 +102,22 @@ async fn load_or_sync_catalog_index(
             }
 
             // Download and atomically activate the new index only when its
-            // manifest differs or the existing cache fails validation.
-            client
-                .synchronize_index(&remote_manifest)
-                .await
-                .map_err(|error| error.to_string())
+            // manifest differs or the existing cache fails validation. The
+            // manifest is committed last by synchronize_index, so a failed
+            // download or integrity check leaves the previous verified
+            // manifest/index pair active and safe to serve.
+            match client.synchronize_index(&remote_manifest).await {
+                Ok(entries) => Ok(entries),
+                Err(sync_error) => client.load_cached_index().map_err(|cache_error| {
+                    format!(
+                        "La synchronisation du catalogue a échoué ({sync_error}) et le dernier cache vérifié est inutilisable ({cache_error})."
+                    )
+                }).or_else(|_| {
+                    Err(format!(
+                        "La synchronisation du catalogue a échoué ({sync_error}) et aucun index local vérifié n'est disponible."
+                    ))
+                }),
+            }
         }
         Err(remote_error) => {
             // Preserve offline operation, but never hide the remote failure if
