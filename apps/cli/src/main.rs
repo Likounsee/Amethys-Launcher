@@ -126,6 +126,9 @@ async fn request_core(command: IpcCommand) -> Result<amethys_ipc::IpcResponse, B
 
 /// Formats a price from an explicit minor-unit exponent without conversion.
 fn format_catalog_price_with_exponent(minor: u64, currency: &str, exponent: u8) -> String {
+    if minor == 0 {
+        return "Gratuit".to_owned();
+    }
     let decimals = exponent.min(4) as u32;
     let divisor = 10_u64.pow(decimals);
     let whole = minor / divisor;
