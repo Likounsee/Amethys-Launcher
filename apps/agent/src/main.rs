@@ -2548,6 +2548,7 @@ mod tests {
                 url: None,
             }],
             promotions: Vec::new(),
+            prices: Vec::new(),
         };
         assert!(super::catalogue_identity_matches("steam", "12345", &detail));
         assert!(!super::catalogue_identity_matches(
