@@ -112,3 +112,13 @@ La release peut être publiée sans prix live si les limites sont présentées h
 - Aucune intégration live Steam/Epic/EA/Ubisoft n'est déclarée active.
 
 Cette décision ne prétend donc pas qu'un connecteur partenaire existe déjà. Elle définit le chemin de développement démontrable sans inventer de prix ni contourner les règles des boutiques.
+
+
+## Activation du mode aperçu en développement
+
+Le mode aperçu est désactivé par défaut. Pour le lancer localement :
+
+- PowerShell : `$env:AMETHYS_PRICE_MODE = "demo"; cargo run --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher`
+- Bash : `AMETHYS_PRICE_MODE=demo cargo run --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher`
+
+Pour revenir au mode production, supprimer la variable d'environnement ou démarrer un nouveau terminal sans la définir. Les fixtures d'exemple ciblent la région FR/EUR et sont volontairement génériques ; elles servent à vérifier le rendu, pas à représenter les tarifs d'un jeu ou d'une boutique réelle.
