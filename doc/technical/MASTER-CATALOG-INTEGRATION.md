@@ -19,6 +19,8 @@ Les fiches détaillées peuvent fournir le titre, le résumé, les genres, le d�
 
 Le schéma catalogue 4 ajoute les crédits développeur/éditeur de façon additive. Le client accepte les versions catalogue 1 à 4 ; les champs développeur/éditeur sont facultatifs et les anciennes fiches restent désérialisables. Les versions futures non prises en charge sont refusées explicitement afin d'éviter une interprétation silencieusement incorrecte du contrat.
 
+Le compact search index transporte également les snapshots de prix régionaux vérifiés pour les jeux qui en possèdent. Les identités de boutique associées sont incluses avec ces lignes afin que le client valide l'association exacte boutique/ID/URL avant de mettre les prix en cache. Les lignes historiques sans prix restent compatibles. Le Core transmet ces prix par IPC dans les résultats de recherche ; la grille Boutique et le héros utilisent le même pays/devise que les fiches produit. Les prix de plus de 48 heures ou futurs sont retirés des résultats visibles à chaque lecture, y compris hors ligne.
+
 ## IPC et CLI
 
 Le Core expose :
