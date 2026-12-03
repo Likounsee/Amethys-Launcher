@@ -1660,6 +1660,18 @@ fn validate_promotion_records(
     Ok(())
 }
 
+/// Returns the ISO 4217 minor-unit scale used by the desktop and CLI
+/// formatters. Catalogue records must carry this exact exponent.
+fn iso_currency_minor_unit_exponent(currency: &str) -> u8 {
+    match currency {
+        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF"
+        | "UGX" | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
+        "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
+        "CLF" | "UYW" => 4,
+        _ => 2,
+    }
+}
+
 fn validate_price_records(
     prices: &[CatalogPrice],
     stores: &[CatalogStoreIdentity],
@@ -1694,7 +1706,7 @@ fn validate_price_records(
             || price
                 .regular_price_minor
                 .is_some_and(|regular| regular < price.current_price_minor)
-            || price.minor_unit_exponent > 4
+            || price.minor_unit_exponent != iso_currency_minor_unit_exponent(&price.currency)
             || price.source.trim().is_empty()
             || price.source.len() > 128
             || !matches!(
@@ -2489,6 +2501,9 @@ mod tests {
         invalid.regular_price_minor = Some(100);
         assert!(validate_price_records(&[invalid.clone()], &stores).is_err());
         invalid.regular_price_minor = Some(1999);
+        invalid.minor_unit_exponent = 3;
+        assert!(validate_price_records(&[invalid.clone()], &stores).is_err());
+        invalid.minor_unit_exponent = 2;
         invalid.source_url = "https://attacker.example/".into();
         assert!(validate_price_records(&[invalid], &stores).is_err());
     }
