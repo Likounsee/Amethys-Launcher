@@ -380,12 +380,7 @@ mod tests {
 
     #[test]
     fn promotion_slots_preserve_zero_two_three_and_four_decimal_precision() {
-        for (currency, exponent) in [
-            ("JPY", 0),
-            ("EUR", 2),
-            ("KWD", 3),
-            ("CLF", 4),
-        ] {
+        for (currency, exponent) in [("JPY", 0), ("EUR", 2), ("KWD", 3), ("CLF", 4)] {
             let promotion = promo("steam", 1234, 5678, currency);
             let slot = PriceSlot::from_promotion(&promotion);
             assert_eq!(slot.minor_unit_exponent, exponent, "{currency}");

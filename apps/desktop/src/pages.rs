@@ -2586,10 +2586,16 @@ fn render_promotions(p: &mut Painter, lay: &Layout, view: &StoreView<'_>, mut y:
                 MUT,
                 card_w - 28,
             );
-            let current =
-                format_promotion_price(promotion.current_price_minor, &promotion.currency, view.locale);
-            let regular =
-                format_promotion_price(promotion.regular_price_minor, &promotion.currency, view.locale);
+            let current = format_promotion_price(
+                promotion.current_price_minor,
+                &promotion.currency,
+                view.locale,
+            );
+            let regular = format_promotion_price(
+                promotion.regular_price_minor,
+                &promotion.currency,
+                view.locale,
+            );
             p.text_fit(
                 x + 14,
                 cy + art_h + 82,
