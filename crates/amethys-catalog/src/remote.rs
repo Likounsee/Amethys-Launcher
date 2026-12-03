@@ -1194,10 +1194,10 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             ));
         }
         let mut request = self.http.get(url.clone());
-        // The manifest is the mutable pointer to an immutable catalogue generation.
-        // Revalidate it on every request so a stale CDN response cannot keep clients
-        // pinned to paths removed by a newer publication.
-        if url.path().ends_with("/manifest.json") {
+        // Revalidate the mutable manifest and checksum-protected assets. This
+        // avoids accepting a stale intermediary response as if it belonged to
+        // the immutable generation named by the manifest.
+        if url.path().ends_with("/manifest.json") || expected_sha256.is_some() {
             request = request
                 .header(reqwest::header::CACHE_CONTROL, "no-cache")
                 .header(reqwest::header::PRAGMA, "no-cache");
@@ -1217,6 +1217,12 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         let mut response = response
             .error_for_status()
             .map_err(|error| RemoteCatalogError::Network(error.to_string()))?;
+        let content_encoding = response
+            .headers()
+            .get(reqwest::header::CONTENT_ENCODING)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("identity")
+            .to_owned();
         if !is_same_https_origin(url, response.url()) {
             return Err(RemoteCatalogError::InvalidUrl(
                 "catalogue redirects must remain on the configured HTTPS origin".into(),
@@ -1247,10 +1253,12 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             let actual = sha256_hex(&bytes);
             if !constant_time_eq(expected, &actual) {
                 return Err(RemoteCatalogError::InvalidData(format!(
-                    "catalogue SHA-256 mismatch for {} (expected {}, received {})",
+                    "catalogue SHA-256 mismatch for {} (expected {}, received {}, {} bytes, content-encoding: {})",
                     url.path(),
                     expected,
-                    actual
+                    actual,
+                    bytes.len(),
+                    content_encoding
                 )));
             }
         }
