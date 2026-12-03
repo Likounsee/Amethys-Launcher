@@ -155,10 +155,10 @@ pub struct CatalogSearchEntry {
     /// Verified, source-attributed offers currently attached to this game.
     #[serde(default)]
     pub promotions: Vec<CatalogPromotion>,
-    /// Fresh, source-attributed regional price snapshots carried by newer indexes.
+    /// Fresh, source-attributed regional price snapshots merged from the optional sidecar.
     #[serde(default)]
     pub prices: Vec<CatalogPrice>,
-    /// Official store identities used to validate the compact price records.
+    /// Official store identities used to validate the regional price sidecar.
     #[serde(default)]
     pub stores: Vec<CatalogStoreIdentity>,
 }
@@ -3398,12 +3398,8 @@ mod tests {
         promotion_manifest.manifest_schema_version = 3;
         validate_manifest(&promotion_manifest).unwrap();
 
-        let mut regional_price_index_manifest = manifest.clone();
-        regional_price_index_manifest.catalog_schema_version = 7;
-        validate_manifest(&regional_price_index_manifest).unwrap();
-
         let mut future_catalog_schema = manifest.clone();
-        future_catalog_schema.catalog_schema_version = 8;
+        future_catalog_schema.catalog_schema_version = 7;
         assert!(validate_manifest(&future_catalog_schema).is_err());
 
         let mut future_manifest = manifest.clone();
