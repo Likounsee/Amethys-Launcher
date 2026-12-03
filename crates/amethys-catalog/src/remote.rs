@@ -4707,14 +4707,14 @@ mod tests {
             url: Some(promotion.source_url.clone()),
         };
         assert!(
-            validate_promotion_records(std::slice::from_ref(&promotion), &[store.clone()]).is_ok()
+            validate_promotion_records(std::slice::from_ref(&promotion), std::slice::from_ref(&store)).is_ok()
         );
         let mut unknown_currency = promotion.clone();
         unknown_currency.currency = "ZZZ".into();
-        assert!(validate_promotion_records(&[unknown_currency], &[store.clone()]).is_err());
+        assert!(validate_promotion_records(&[unknown_currency], std::slice::from_ref(&store)).is_err());
         let mut lowercase_currency = promotion.clone();
         lowercase_currency.currency = "eur".into();
-        assert!(validate_promotion_records(&[lowercase_currency], &[store.clone()]).is_err());
+        assert!(validate_promotion_records(&[lowercase_currency], std::slice::from_ref(&store)).is_err());
         let mismatched = CatalogStoreIdentity {
             store: "steam".into(),
             external_id: Some("999".into()),
