@@ -211,7 +211,7 @@ mod tests {
         assert!(!slot.is_available());
         assert_eq!(slot.currency, "EUR");
         assert_eq!(slot.current_minor, None);
-        let cad = best_price(1, &[], "CAD", locale_index("en-US").unwrap());
+        let cad = best_price(1, &[], "CAD", crate::locale::locale_index("en-US").unwrap());
         assert_eq!(cad.currency, "CAD");
     }
 
