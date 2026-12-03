@@ -2,6 +2,20 @@
 
 > Version intermédiaire entre 0.3.0 et 0.4.0. Son objectif est de rendre les paramètres réellement utiles et de laisser un dépôt propre, cohérent et documenté avant le prochain cycle fonctionnel.
 
+## Condition non négociable de sortie
+
+La 0.3.5 n'est **pas terminée** et ne doit pas être taguée/publiée tant que les prix régionaux ne sont pas réellement synchronisés avec le Launcher.
+
+La sortie exige simultanément :
+- `price_count > 0` et `fresh_price_count > 0` dans le manifeste public ;
+- `regional_prices_index.records > 0`, avec fichier versionné et empreintes compressées/décompressées vérifiées ;
+- `latest_price_checked_at` et la génération du catalogue âgés de 48 heures maximum ;
+- récupération du sidecar par le Core, validation des identités boutique/produit/URL, fusion dans le cache et transport IPC ;
+- affichage du prix exact du pays/devise sélectionné dans la grille et les fiches du Launcher ;
+- tests interactifs Windows et Linux confirmant la persistance du pays/devise et l'absence de prix inventés.
+
+Le workflow Release bloque automatiquement toute publication si les données publiques ne satisfont pas ces conditions. Un feed vide, une observation expérimentale ou un prix périmé ne peut jamais être considéré comme une synchronisation réussie.
+
 ## 1. Objectifs
 
 1. Compléter les paramètres qui peuvent être appliqués immédiatement par le desktop et le Core existants.
