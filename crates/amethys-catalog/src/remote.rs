@@ -650,6 +650,11 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             // Do not let stable internal IDs dictate the first page of the Store.
             results.sort_by_cached_key(|entry| entry.name.to_lowercase());
             results.truncate(limit);
+            let now_seconds = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            filter_current_search_promotions(&mut results, now_seconds);
             return Ok(results);
         }
 
@@ -786,11 +791,17 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 .then_with(|| left.2.cmp(&right.2))
                 .then_with(|| left.3.cmp(&right.3))
         });
-        Ok(ranked
+        let mut results = ranked
             .into_iter()
             .take(limit)
             .map(|(_, _, _, _, entry)| entry.clone())
-            .collect())
+            .collect::<Vec<_>>();
+        let now_seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        filter_current_search_promotions(&mut results, now_seconds);
+        Ok(results)
     }
 
     /// Applies Store filters to the complete ranked result set before limiting it.
@@ -1036,11 +1047,19 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 entry.amethys_id,
             )
         });
-        Ok(ranked
+        let mut results = ranked
             .into_iter()
             .take(limit)
             .map(|(_, reasons, entry)| (entry.clone(), reasons))
-            .collect())
+            .collect::<Vec<_>>();
+        let now_seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        for (entry, _) in &mut results {
+            filter_current_search_promotions(std::slice::from_mut(entry), now_seconds);
+        }
+        Ok(results)
     }
 
     /// Downloads and caches a catalogue cover from the current IGDB image host.
