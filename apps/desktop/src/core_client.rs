@@ -645,11 +645,54 @@ fn build_development_agent(
     Ok(agent_path)
 }
 
-/// Connects to the running agent or starts the bundled/development agent automatically.
+/// Process started by this desktop session only; an already-running external Core is never owned.
+static OWNED_AGENT: std::sync::OnceLock<std::sync::Mutex<Option<std::process::Child>>> =
+    std::sync::OnceLock::new();
+static DESKTOP_SHUTTING_DOWN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn owned_agent() -> &'static std::sync::Mutex<Option<std::process::Child>> {
+    OWNED_AGENT.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Starts a fresh desktop session and permits its background Core startup.
+pub fn begin_desktop_session() {
+    DESKTOP_SHUTTING_DOWN.store(false, std::sync::atomic::Ordering::Release);
+}
+
+/// Stops only the agent process spawned by this desktop instance.
+pub fn stop_owned_agent() {
+    DESKTOP_SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::Release);
+    let child = owned_agent()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    if let Some(mut child) = child {
+        if matches!(child.try_wait(), Ok(None)) {
+            let _ = child.kill();
+        }
+        let _ = child.wait();
+    }
+}
+
+fn terminate_starting_agent(child: &mut std::process::Child) {
+    if matches!(child.try_wait(), Ok(None)) {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+}
+
+/// Connects to an existing Core or owns the child it starts until the desktop closes.
 pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
+    if DESKTOP_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
+        return Err("Fermeture d'Amethys en cours.".to_owned());
+    }
     match ping_core_with_timeout(std::time::Duration::from_secs(5)) {
         Ok(()) => list_games(),
         Err(initial_error) => {
+            if DESKTOP_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
+                return Err("Fermeture d'Amethys en cours.".to_owned());
+            }
             let executable = std::env::current_exe()
                 .map_err(|error| format!("Impossible de localiser le launcher : {error}"))?;
             let directory = executable
@@ -686,13 +729,12 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
             let mut last_error = initial_error.clone();
             while std::time::Instant::now() < deadline {
+                if DESKTOP_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
+                    terminate_starting_agent(&mut child);
+                    return Err("Fermeture d'Amethys en cours.".to_owned());
+                }
                 match child.try_wait() {
                     Ok(Some(status)) => {
-                        // Another launcher may have won the startup race and
-                        // bound the IPC endpoint first. If our child exits
-                        // because that endpoint is already owned, accept the
-                        // independently verified Core instead of reporting a
-                        // false startup failure.
                         if ping_core_with_timeout(std::time::Duration::from_secs(2)).is_ok() {
                             return list_games();
                         }
@@ -704,6 +746,7 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
                     }
                     Ok(None) => {}
                     Err(error) => {
+                        terminate_starting_agent(&mut child);
                         return Err(format!(
                             "Impossible de vérifier le processus Amethys Core : {error}"
                         ));
@@ -712,15 +755,22 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
 
                 match ping_core_with_timeout(std::time::Duration::from_secs(2)) {
                     Ok(()) => {
-                        // The transport is alive. Query SQLite separately so a
-                        // database stall is reported as such, not as an IPC startup failure.
-                        drop(child);
+                        let mut owned = owned_agent()
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        if DESKTOP_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
+                            drop(owned);
+                            terminate_starting_agent(&mut child);
+                            return Err("Fermeture d'Amethys en cours.".to_owned());
+                        }
+                        *owned = Some(child);
                         return list_games();
                     }
                     Err(error) => last_error = error,
                 }
                 std::thread::sleep(std::time::Duration::from_millis(250));
             }
+            terminate_starting_agent(&mut child);
             Err(format!(
                 "Amethys Core a démarré mais aucune réponse IPC valide n'a été reçue après 15 secondes. Dernière erreur IPC : {}",
                 last_error
