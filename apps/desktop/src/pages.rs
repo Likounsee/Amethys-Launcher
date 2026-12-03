@@ -3541,9 +3541,11 @@ fn best_price_card(
     preferences: PricePreferences<'_>,
 ) -> i32 {
     let regional = crate::prices::regional_best_price(
+        detail.amethys_id,
         &detail.prices,
         preferences.country,
         preferences.currency,
+        locale,
     );
     let slot = if regional.is_available() {
         regional
@@ -3819,10 +3821,12 @@ fn compare_stores_panel(
             )
         };
         let regional = crate::prices::regional_store_price(
+            detail.amethys_id,
             &detail.prices,
             &store_key,
             preferences.country,
             preferences.currency,
+            locale,
         );
         let slot = if regional.is_available() {
             regional
