@@ -2311,7 +2311,7 @@ mod tests {
     fn previous_manifest_is_preserved_before_a_new_generation_is_activated() {
         let directory = tempfile::tempdir().unwrap();
         let make_manifest = |version: &str, generated_at: &str| {
-            let version_path = version.replace('-', "").replace(':', "").replace('T', "T");
+            let version_path = version.replace(['-', ':'], "");
             serde_json::from_value::<CatalogManifest>(serde_json::json!({
                 "manifest_schema_version": 3,
                 "catalog_schema_version": 6,
