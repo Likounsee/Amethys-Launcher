@@ -89,7 +89,7 @@ pub struct CatalogManifest {
     pub game_count: u64,
     pub store_identity_count: u64,
     #[serde(default)]
-    pub store_product_count: u64,
+    pub store_product_count: Option<u64>,
     #[serde(default)]
     pub source_identity_count: u64,
     #[serde(default)]
@@ -1843,7 +1843,7 @@ fn image_extension(bytes: &[u8]) -> Option<&'static str> {
 
 fn search_index_expected_count(manifest: &CatalogManifest) -> u64 {
     if manifest.catalog_schema_version >= 6 {
-        manifest.store_product_count
+        manifest.store_product_count.unwrap_or_default()
     } else {
         manifest.game_count
     }
@@ -1884,7 +1884,7 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
         || manifest.shards.bucket_size == 0
         || manifest.shards.game_count != manifest.game_count
         || (manifest.catalog_schema_version >= 6
-            && manifest.store_product_count > manifest.game_count)
+            && manifest.store_product_count.is_none_or(|count| count > manifest.game_count))
         || manifest.shards.scheme != "amethys-id-range-v1"
         || manifest.shards.path_template != expected_template
     {
@@ -3001,12 +3001,12 @@ mod tests {
 
         let mut storefront_schema = manifest.clone();
         storefront_schema.catalog_schema_version = 6;
-        storefront_schema.store_product_count = 1;
+        storefront_schema.store_product_count = Some(1);
         assert!(validate_manifest(&storefront_schema).is_ok());
         assert_eq!(search_index_expected_count(&storefront_schema), 1);
 
         let mut invalid_storefront_count = storefront_schema.clone();
-        invalid_storefront_count.store_product_count = 3;
+        invalid_storefront_count.store_product_count = Some(3);
         assert!(validate_manifest(&invalid_storefront_count).is_err());
 
         let mut unsupported_schema = manifest.clone();
