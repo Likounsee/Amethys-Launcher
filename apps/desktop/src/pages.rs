@@ -3699,7 +3699,10 @@ fn compare_stores_panel(
                     .promotions
                     .iter()
                     .any(|promotion| promotion.store.eq_ignore_ascii_case(&store.store))
-                || detail.prices.iter().any(|price| price.store.eq_ignore_ascii_case(&store.store))
+                || detail
+                    .prices
+                    .iter()
+                    .any(|price| price.store.eq_ignore_ascii_case(&store.store))
         })
         .map(|(index, _)| index)
         .take(64)
@@ -4393,11 +4396,32 @@ fn pricing_region_select_list(p: &mut Painter, x: i32, y: i32, w: i32, selected:
     for (index, region) in options.iter().enumerate() {
         let oy = y + 4 + index as i32 * LOCALE_OPTION_H;
         let on = index == selected;
-        if on { p.rrect(x + 4, oy, w - 8, LOCALE_OPTION_H - 4, 9, ACT); }
-        p.text_fit(x + 16, oy, LOCALE_OPTION_H - 4, &crate::locale::pricing_region_display(&region.country),
-            13.0, if on { W::Semi } else { W::Med }, if on { TXT } else { SOFT }, w - 60);
-        if on { p.icon(Icon::Check, x + w - 34, oy + 10, 16, VIO_HI, ACT); }
-        p.hit_with(x + 4, oy, w - 8, LOCALE_OPTION_H - 4, 9, Action::SetPricingRegion(index), false, Hover::Soft);
+        if on {
+            p.rrect(x + 4, oy, w - 8, LOCALE_OPTION_H - 4, 9, ACT);
+        }
+        p.text_fit(
+            x + 16,
+            oy,
+            LOCALE_OPTION_H - 4,
+            &crate::locale::pricing_region_display(&region.country),
+            13.0,
+            if on { W::Semi } else { W::Med },
+            if on { TXT } else { SOFT },
+            w - 60,
+        );
+        if on {
+            p.icon(Icon::Check, x + w - 34, oy + 10, 16, VIO_HI, ACT);
+        }
+        p.hit_with(
+            x + 4,
+            oy,
+            w - 8,
+            LOCALE_OPTION_H - 4,
+            9,
+            Action::SetPricingRegion(index),
+            false,
+            Hover::Soft,
+        );
     }
 }
 
