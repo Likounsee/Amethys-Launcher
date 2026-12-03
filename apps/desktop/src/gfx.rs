@@ -1187,7 +1187,9 @@ impl<'a> Painter<'a> {
     /// Draws one line inside a line box of height `lh` starting at `y`.
     #[allow(clippy::too_many_arguments)] // Explicit drawing geometry is intentional in this low-level painter API.
     pub fn text(&mut self, x: i32, y: i32, lh: i32, s: &str, size: f32, w: W, c: Color) -> f32 {
-        let translated = crate::locale::translate(s, self.locale);\n        let s = translated.as_str();\n        let baseline = y as f32 + (lh as f32 - 1.21 * size) / 2.0 + 0.969 * size;
+        let translated = crate::locale::translate(s, self.locale);
+        let s = translated.as_str();
+        let baseline = y as f32 + (lh as f32 - 1.21 * size) / 2.0 + 0.969 * size;
         let (x, baseline, size) = (self.px(x), self.px(baseline.round() as i32), self.pf(size));
         let font = self.fonts.get(w);
         let c = self.themed_color(c);
