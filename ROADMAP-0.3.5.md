@@ -2,19 +2,21 @@
 
 > Version intermédiaire entre 0.3.0 et 0.4.0. Son objectif est de rendre les paramètres réellement utiles et de laisser un dépôt propre, cohérent et documenté avant le prochain cycle fonctionnel.
 
-## Condition non négociable de sortie
+## Condition de sortie — prix et mode aperçu
 
-La 0.3.5 n'est **pas terminée** et ne doit pas être taguée/publiée tant que les prix régionaux ne sont pas réellement synchronisés avec le Launcher.
+La 0.3.5 ne doit jamais présenter un prix fictif comme réel. La stratégie d'accès aux prix suit désormais [l'architecture mode aperçu / intégrations partenaires](doc/technical/PRICE-PREVIEW-AND-PROVIDER-ARCHITECTURE.md).
 
-La sortie exige simultanément :
-- `price_count > 0` et `fresh_price_count > 0` dans le manifeste public ;
-- `regional_prices_index.records > 0`, avec fichier versionné et empreintes compressées/décompressées vérifiées ;
-- `latest_price_checked_at` et la génération du catalogue âgés de 48 heures maximum ;
-- récupération du sidecar par le Core, validation des identités boutique/produit/URL, fusion dans le cache et transport IPC ;
-- affichage du prix exact du pays/devise sélectionné dans la grille et les fiches du Launcher ;
-- tests interactifs Windows et Linux confirmant la persistance du pays/devise et l'absence de prix inventés.
+La release doit valider :
+- le comportement par défaut sans source réelle : aucun montant inventé ;
+- le mode aperçu opt-in, alimenté par des fixtures structurées via le contrat commun de prix ;
+- une provenance « Simulation » clairement visible sur chaque prix fictif ;
+- l'absence de mélange entre les fixtures et les prix réels ;
+- l'impossibilité de publier les fixtures dans le catalogue de production ;
+- les contrats, validations monétaires, erreurs, délais d'attente et tests de non-régression.
 
-Le workflow Release bloque automatiquement toute publication si les données publiques ne satisfont pas ces conditions. Un feed vide, une observation expérimentale ou un prix périmé ne peut jamais être considéré comme une synchronisation réussie.
+Un sidecar de prix statique non vide n'est plus une condition générale de release. Les prix live ne sont activés que lorsqu'une boutique fournit une interface officiellement documentée ou un accès partenaire autorisé. Une intégration non disponible doit rester indisponible, jamais être simulée en production.
+
+Le workflow Release doit être révisé en conséquence après ajout des tests correspondants. Ne pas supprimer les protections de provenance, d'identité produit, de devise, de précision et de fraîcheur pour les véritables observations.
 
 ## 1. Objectifs
 
@@ -131,8 +133,19 @@ Ces éléments ne doivent pas apparaître comme des contrôles actifs tant qu'il
 
 ## 11. Compléments fonctionnels demandés le 2 décembre 2026
 
-Le document [0.3.5-FUNCTIONAL-FOLLOWUP.md](doc/technical/0.3.5-FUNCTIONAL-FOLLOWUP.md) suit les compléments fonctionnels : prix/promotions, synchronisation des prix régionaux, couverture du catalogue, intégrité SHA-256 et éligibilité des jeux à la Boutique. Les sélecteurs de langue, de devise et de région sont maintenant implémentés et persistés ; les prix réels restent le verrou de release.
+Le document [0.3.5-FUNCTIONAL-FOLLOWUP.md](doc/technical/0.3.5-FUNCTIONAL-FOLLOWUP.md) suit les compléments fonctionnels : prix/promotions, synchronisation des prix régionaux, couverture du catalogue, intégrité SHA-256 et éligibilité des jeux à la Boutique. Les sélecteurs de langue, de devise et de région sont maintenant implémentés et persistés. Le mode aperçu doit démontrer l'interface sans confondre simulation et prix réels ; les intégrations partenaires restent conditionnées aux accès autorisés.
 
 ## 10. Validation manuelle avant release
 
 La checklist détaillée à exécuter sur Windows et Linux est disponible dans [doc/releases/0.3.5-validation-checklist.md](doc/releases/0.3.5-validation-checklist.md). Les résultats, le commit testé et les anomalies doivent y être consignés avant toute création du tag `v0.3.5`.
+
+
+## 12. Décision prix du 3 décembre 2026
+
+- [x] Décision d'architecture enregistrée dans [PRICE-PREVIEW-AND-PROVIDER-ARCHITECTURE.md](doc/technical/PRICE-PREVIEW-AND-PROVIDER-ARCHITECTURE.md).
+- [ ] Ajouter une provenance typée aux prix et un fournisseur de démonstration alimenté par des fixtures structurées.
+- [ ] Exposer un mode aperçu explicitement activable et désactivé par défaut ; afficher « Simulation — prix fictifs » dans la Boutique et les fiches.
+- [ ] Garantir qu'en production sans connecteur autorisé, les prix restent indisponibles.
+- [ ] Séparer les adaptateurs par boutique ; aucun agrégateur payant ou scraper non autorisé.
+- [ ] Remplacer le gate de release fondé sur le sidecar de prix statique par les tests de contrat, de simulation et d'absence de prix réels.
+- [ ] Ajouter les intégrations live une par une après validation des APIs officielles et des autorisations nécessaires.
