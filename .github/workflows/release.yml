@@ -58,13 +58,15 @@ jobs:
           now = dt.datetime.now(dt.timezone.utc)
           price_count = int(manifest.get("price_count", 0))
           fresh_price_count = int(manifest.get("fresh_price_count", 0))
+          manifest_schema = int(manifest.get("manifest_schema_version", 0))
           catalog_schema = int(manifest.get("catalog_schema_version", 0))
           price_index = manifest.get("regional_prices_index")
           max_age = dt.timedelta(hours=48)
 
-          if catalog_schema < 6:
+          if manifest_schema != 3 or catalog_schema != 6:
               raise SystemExit(
-                  f"Release blocked: unsupported catalogue schema {catalog_schema}."
+                  "Release blocked: expected manifest schema 3 and catalogue schema 6; "
+                  f"received {manifest_schema}/{catalog_schema}."
               )
           if price_count <= 0 or fresh_price_count <= 0:
               raise SystemExit(
