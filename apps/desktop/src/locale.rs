@@ -320,7 +320,7 @@ pub fn currency_display(currency: &str) -> String {
     format!("{} ({})", currency, currency_symbol(currency))
 }
 
-fn currency_decimals(currency: &str) -> usize {
+pub fn currency_minor_unit_exponent(currency: &str) -> u8 {
     match currency {
         "JPY" | "KRW" | "CLP" | "ISK" | "VND" => 0,
         "BHD" | "KWD" | "OMR" | "JOD" | "TND" => 3,
@@ -331,8 +331,13 @@ fn currency_decimals(currency: &str) -> usize {
 /// Formats a price in its published currency, without performing conversion.
 #[must_use]
 pub fn format_price(minor: u64, currency: &str, locale_index: usize) -> String {
+    format_price_with_exponent(minor, currency, currency_minor_unit_exponent(currency), locale_index)
+}
+
+#[must_use]
+pub fn format_price_with_exponent(minor: u64, currency: &str, exponent: u8, locale_index: usize) -> String {
     let entry = locale(locale_index);
-    let decimals = currency_decimals(currency);
+    let decimals = usize::from(exponent.min(4));
     let divisor = 10_u64.pow(decimals as u32);
     let whole = minor / divisor;
     let number = if decimals == 0 {
