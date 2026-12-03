@@ -3491,22 +3491,28 @@ fn store_display_name(key: &str) -> String {
 
 /// Text shown in a price area: the formatted price, or an empty-slot dash.
 fn price_label(slot: &crate::prices::PriceSlot, locale: usize) -> String {
-    if slot.is_free() {
-        return "Gratuit".to_owned();
-    }
-    match slot.current_minor.filter(|_| slot.is_available()) {
-        Some(minor) => crate::locale::format_price_with_exponent(
-            minor,
-            &slot.currency,
-            slot.minor_unit_exponent,
-            locale,
-        ),
-        None => format!(
-            "— {}",
-            crate::locale::format_price(0, &slot.currency, locale)
-                .replace(['0', ',', '.'], "")
-                .trim()
-        ),
+    let value = if slot.is_free() {
+        "Gratuit".to_owned()
+    } else {
+        match slot.current_minor.filter(|_| slot.is_available()) {
+            Some(minor) => crate::locale::format_price_with_exponent(
+                minor,
+                &slot.currency,
+                slot.minor_unit_exponent,
+                locale,
+            ),
+            None => format!(
+                "— {}",
+                crate::locale::format_price(0, &slot.currency, locale)
+                    .replace(['0', ',', '.'], "")
+                    .trim()
+            ),
+        }
+    };
+    if slot.simulated {
+        format!("SIMULATION · {value}")
+    } else {
+        value
     }
 }
 
@@ -3833,7 +3839,7 @@ fn compare_stores_panel(
         p.icon(Icon::Bag, x + 29, ry + 17, 16, MUT, PANEL_HI);
         let name_w = w - 20 - 34 - 14 - price_w - 60;
         p.text_fit(x + 68, ry + 4, 22, &name, 13.5, W::Semi, TXT, name_w);
-        let sub = match (slot.discount_percent(), slot.region_country.is_some()) {
+        let mut sub = match (slot.discount_percent(), slot.region_country.is_some()) {
             (Some(percent), true) => format!("Promotion régionale vérifiée · -{percent} %"),
             (Some(percent), false) => {
                 format!("Promotion vérifiée · -{percent} % · non régionale")
@@ -3843,6 +3849,9 @@ fn compare_stores_panel(
             (None, false) if slot.is_available() => "Prix vérifié · non régional".to_owned(),
             (None, _) => "Prix bientôt disponible".to_owned(),
         };
+        if slot.simulated {
+            sub = format!("Simulation — prix fictifs · {sub}");
+        }
         p.text_fit(
             x + 68,
             ry + 26,
