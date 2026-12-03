@@ -136,10 +136,22 @@ impl PriceSlot {
 /// without conversion. Prices from other countries are never considered.
 #[must_use]
 pub fn regional_best_price(
+    amethys_id: u64,
     prices: &[IpcCatalogPrice],
     country: &str,
     preferred_currency: &str,
+    locale_index: usize,
 ) -> PriceSlot {
+    let request_locale = locale(locale_index);
+    if let Some(slot) = preview_price(&PriceRequest {
+        amethys_id,
+        store: None,
+        locale: request_locale,
+        country,
+        preferred_currency,
+    }) {
+        return slot;
+    }
     // IPC is a trust boundary: never display an amount with a precision that
     // contradicts its ISO currency, even if an upstream cache is malformed.
     let regional = prices.iter().filter(|price| {
@@ -166,11 +178,23 @@ pub fn regional_best_price(
 /// Selects a store-specific standard price from the requested country only.
 #[must_use]
 pub fn regional_store_price(
+    amethys_id: u64,
     prices: &[IpcCatalogPrice],
     store: &str,
     country: &str,
     preferred_currency: &str,
+    locale_index: usize,
 ) -> PriceSlot {
+    let request_locale = locale(locale_index);
+    if let Some(slot) = preview_price(&PriceRequest {
+        amethys_id,
+        store: Some(store),
+        locale: request_locale,
+        country,
+        preferred_currency,
+    }) {
+        return slot;
+    }
     // Apply the same currency/precision guard to store-specific rows.
     let regional = prices.iter().filter(|price| {
         price.store.eq_ignore_ascii_case(store)
@@ -317,7 +341,7 @@ pub fn best_price_with_regional(
     }) {
         return slot;
     }
-    let regional = regional_best_price(prices, country, preferred_currency);
+    let regional = regional_best_price(amethys_id, prices, country, preferred_currency, locale_index);
     if regional.is_available() {
         regional
     } else {
@@ -530,12 +554,12 @@ mod tests {
             regional_price("steam", "FR", 12345, "KWD", 3),
         ];
 
-        let preferred = regional_best_price(&prices, "FR", "EUR");
+        let preferred = regional_best_price(1, &prices, "FR", "EUR", 0);
         assert_eq!(preferred.current_minor, Some(5499));
         assert_eq!(preferred.region_country.as_deref(), Some("FR"));
         assert_eq!(preferred.store.as_deref(), Some("gog"));
 
-        let local_currency_fallback = regional_best_price(&prices, "US", "EUR");
+        let local_currency_fallback = regional_best_price(1, &prices, "US", "EUR", 0);
         assert_eq!(local_currency_fallback.current_minor, Some(4999));
         assert_eq!(local_currency_fallback.currency, "USD");
         assert_eq!(
@@ -543,14 +567,14 @@ mod tests {
             Some("US")
         );
 
-        let absent_region = regional_best_price(&prices, "GB", "GBP");
+        let absent_region = regional_best_price(1, &prices, "GB", "GBP", 0);
         assert!(!absent_region.is_available());
         assert_eq!(absent_region.region_country, None);
 
-        let store = regional_store_price(&prices, "steam", "FR", "EUR");
+        let store = regional_store_price(1, &prices, "steam", "FR", "EUR", 0);
         assert_eq!(store.current_minor, Some(5999));
         assert_eq!(store.minor_unit_exponent, 2);
-        let kwd = regional_store_price(&prices, "steam", "FR", "KWD");
+        let kwd = regional_store_price(1, &prices, "steam", "FR", "KWD", 0);
         assert_eq!(kwd.minor_unit_exponent, 3);
     }
 
@@ -562,12 +586,12 @@ mod tests {
             regional_price("epic", "FR", 700, "EUR", 3),
         ];
 
-        assert!(!regional_best_price(&invalid, "FR", "EUR").is_available());
-        assert!(!regional_store_price(&invalid, "steam", "FR", "JPY").is_available());
+        assert!(!regional_best_price(1, &invalid, "FR", "EUR", 0).is_available());
+        assert!(!regional_store_price(1, &invalid, "steam", "FR", "JPY", 0).is_available());
 
         let mut valid = invalid.to_vec();
         valid.push(regional_price("steam", "FR", 800, "JPY", 0));
-        let selected = regional_best_price(&valid, "FR", "JPY");
+        let selected = regional_best_price(1, &valid, "FR", "JPY", 0);
         assert_eq!(selected.current_minor, Some(800));
         assert_eq!(selected.minor_unit_exponent, 0);
     }
