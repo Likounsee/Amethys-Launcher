@@ -2159,6 +2159,36 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
         ));
     }
     validate_relative_path(&manifest.search_index.file)?;
+    if let Some(price_index) = manifest.regional_prices_index.as_ref() {
+        let descriptor = &price_index.file;
+        validate_relative_path(&descriptor.file)?;
+        if price_index.records == 0
+            || price_index.records > manifest.store_product_count.unwrap_or(manifest.game_count)
+            || descriptor.format.as_deref() != Some("json-array-zstd")
+            || descriptor.compressed_size.is_none_or(|size| {
+                size == 0 || size > MAX_COMPRESSED_FILE_BYTES as u64
+            })
+            || descriptor
+                .compressed_sha256
+                .as_deref()
+                .is_none_or(|hash| !valid_sha256(hash))
+            || descriptor
+                .size
+                .is_none_or(|size| size == 0 || size > MAX_DECOMPRESSED_FILE_BYTES as u64)
+            || descriptor.sha256.as_deref().is_none_or(|hash| !valid_sha256(hash))
+        {
+            return Err(RemoteCatalogError::InvalidData(
+                "regional price index descriptor is invalid".into(),
+            ));
+        }
+        if let Some(prefix) = &version_prefix {
+            if descriptor.file != format!("{prefix}/index/regional-prices-index.json.zst") {
+                return Err(RemoteCatalogError::InvalidData(
+                    "regional price index is outside its immutable generation".into(),
+                ));
+            }
+        }
+    }
     if let Some(prefix) = &version_prefix {
         if manifest.search_index.file != format!("{prefix}/index/games-index.json.zst") {
             return Err(RemoteCatalogError::InvalidData(
