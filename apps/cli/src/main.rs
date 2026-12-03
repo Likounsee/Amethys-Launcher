@@ -2341,6 +2341,7 @@ mod tests {
 
     #[test]
     fn catalog_price_format_uses_the_currency_minor_unit_precision() {
+        assert_eq!(format_catalog_price(0, "EUR"), "Gratuit");
         assert_eq!(format_catalog_price(1_234, "JPY"), "1234 JPY");
         assert_eq!(format_catalog_price(12_345, "EUR"), "123.45 EUR");
         assert_eq!(format_catalog_price(12_345, "KWD"), "12.345 KWD");
