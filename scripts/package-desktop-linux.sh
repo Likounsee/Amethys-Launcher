@@ -63,7 +63,7 @@ cargo build --locked --release -p amethys-cli --bin amethysctl
 cargo build --locked --release --manifest-path "$MANIFEST" --bin amethys-launcher
 
 rm -rf -- "$STAGE_DIR"
-mkdir -p "$STAGE_DIR/assets"
+mkdir -p "$STAGE_DIR/assets" "$STAGE_DIR/languages"
 for binary in amethys-agent amethysctl amethys-launcher; do
     install -m 0755 "$TARGET_DIR/release/$binary" "$STAGE_DIR/$binary"
 done
@@ -76,6 +76,12 @@ for asset_dir in fonts covers; do
     }
     cp -a -- "$source_dir" "$STAGE_DIR/assets/"
 done
+
+[[ -f "$REPO_ROOT/apps/desktop/languages/locales.json" ]] || {
+    echo "Language JSON files are missing from apps/desktop/languages." >&2
+    exit 1
+}
+cp -a -- "$REPO_ROOT/apps/desktop/languages/." "$STAGE_DIR/languages/"
 
 for required_file in README.md LICENSE doc/technical/RELEASES.md; do
     [[ -f "$REPO_ROOT/$required_file" ]] || {
@@ -91,7 +97,7 @@ Amethys Launcher — Linux x86_64 (development build)
 Run ./amethys-launcher to open the graphical launcher. It starts amethys-agent
 automatically when the agent is not already running.
 Use ./amethysctl --help for command-line tools.
-Keep the assets directory beside the executables.
+Keep the assets and languages directories beside the executables.\nLanguage files are editable JSON files in languages/.
 Your local Amethys database and configuration remain in your per-user data directory.
 This is a portable development package, not a system installer or production release.
 EOF
@@ -122,7 +128,7 @@ for binary in amethys-agent amethysctl amethys-launcher; do
         exit 1
     }
 done
-for required in README.md LICENSE RELEASES.md LIRE-MOI.txt assets/fonts assets/covers; do
+for required in README.md LICENSE RELEASES.md LIRE-MOI.txt assets/fonts assets/covers languages/locales.json languages/fr.json languages/en.json languages/es.json languages/de.json languages/it.json languages/pt.json; do
     [[ -e "$VERIFY_DIR/$required" ]] || {
         echo "Portable archive is missing $required" >&2
         exit 1
