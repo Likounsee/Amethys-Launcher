@@ -2103,12 +2103,12 @@ fn search_index_expected_count(manifest: &CatalogManifest) -> u64 {
 }
 
 fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
-    // Manifest schema 2 added source identities; catalogue schema 3 adds
-    // verified store promotions and schema 4 adds optional developer/publisher
-    // Schema 5 adds source-attributed regional price snapshots; schema 6 separates
-    // the full metadata catalogue from the storefront-eligible search index.
+    // Manifest schema 2 added source identities; schema 3 adds verified
+    // promotions. Catalogue schema 4 adds developer/publisher metadata, schema
+    // 5 adds regional prices to details, schema 6 separates master metadata
+    // from storefront-eligible products, and schema 7 adds prices to search rows.
     if !matches!(manifest.manifest_schema_version, 1..=3)
-        || !matches!(manifest.catalog_schema_version, 1..=6)
+        || !matches!(manifest.catalog_schema_version, 1..=7)
     {
         return Err(RemoteCatalogError::InvalidData(
             "unsupported catalogue manifest/schema version".into(),
@@ -3231,6 +3231,14 @@ mod tests {
         let mut promotion_manifest = manifest.clone();
         promotion_manifest.manifest_schema_version = 3;
         validate_manifest(&promotion_manifest).unwrap();
+
+        let mut regional_price_index_manifest = manifest.clone();
+        regional_price_index_manifest.catalog_schema_version = 7;
+        validate_manifest(&regional_price_index_manifest).unwrap();
+
+        let mut future_catalog_schema = manifest.clone();
+        future_catalog_schema.catalog_schema_version = 8;
+        assert!(validate_manifest(&future_catalog_schema).is_err());
 
         let mut future_manifest = manifest.clone();
         future_manifest.manifest_schema_version = 4;
