@@ -450,13 +450,18 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
 
     /// Loads the last validated manifest when the catalogue host is unavailable.
     pub fn load_cached_manifest(&self) -> RemoteCatalogResult<CatalogManifest> {
-        let path = self.cache_dir.join("manifest.json");
-        let bytes = read_bounded_cache(&path, MAX_MANIFEST_BYTES, "cached manifest")?;
-        let manifest: CatalogManifest = serde_json::from_slice(&bytes).map_err(|error| {
-            RemoteCatalogError::InvalidData(format!("cached manifest JSON: {error}"))
-        })?;
-        validate_manifest(&manifest)?;
-        Ok(manifest)
+        load_manifest_file(&self.cache_dir.join("manifest.json"), "cached manifest")
+    }
+
+    /// Loads the previous verified generation retained before the active
+    /// manifest was atomically advanced. This lets detail pages recover when
+    /// the new generation's index synced successfully but one of its shards
+    /// later fails an integrity check.
+    pub fn load_previous_cached_manifest(&self) -> RemoteCatalogResult<CatalogManifest> {
+        load_manifest_file(
+            &self.cache_dir.join("manifest.previous.json"),
+            "previous cached manifest",
+        )
     }
 
     /// Downloads and verifies the compact index, then persists its decoded JSON
@@ -488,6 +493,11 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         // manifest, so an interrupted sync always leaves a usable offline pair.
         let cache_path = cached_index_path(&self.cache_dir, manifest)?;
         atomic_write(&cache_path, &json)?;
+
+        // Preserve the currently active verified manifest before replacing
+        // it. The index may be fully valid while an individual detail shard in
+        // the new generation is unavailable or fails its checksum later.
+        preserve_previous_manifest(&self.cache_dir, manifest)?;
 
         // Publish the manifest last: it is the single atomic pointer to the
         // fully written and validated index generation.
@@ -1230,6 +1240,43 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         }
         Ok(bytes)
     }
+}
+
+fn load_manifest_file(path: &Path, label: &str) -> RemoteCatalogResult<CatalogManifest> {
+    let bytes = read_bounded_cache(path, MAX_MANIFEST_BYTES, label)?;
+    let manifest: CatalogManifest = serde_json::from_slice(&bytes).map_err(|error| {
+        RemoteCatalogError::InvalidData(format!("{label} JSON: {error}"))
+    })?;
+    validate_manifest(&manifest)?;
+    Ok(manifest)
+}
+
+/// Retains one previous, validated manifest before activating a new generation.
+/// A corrupt or absent current manifest is never promoted into the recovery slot.
+fn preserve_previous_manifest(
+    cache_dir: &Path,
+    next_manifest: &CatalogManifest,
+) -> RemoteCatalogResult<()> {
+    let current_path = cache_dir.join("manifest.json");
+    if !current_path.exists() {
+        return Ok(());
+    }
+
+    let current_bytes =
+        read_bounded_cache(&current_path, MAX_MANIFEST_BYTES, "cached manifest")?;
+    let Ok(current) = serde_json::from_slice::<CatalogManifest>(&current_bytes) else {
+        return Ok(());
+    };
+    if validate_manifest(&current).is_err()
+        || (current.catalog_version == next_manifest.catalog_version
+            && current.generated_at == next_manifest.generated_at)
+    {
+        return Ok(());
+    }
+
+    let previous_bytes = serde_json::to_vec(&current)
+        .map_err(|error| RemoteCatalogError::InvalidData(error.to_string()))?;
+    atomic_write(&cache_dir.join("manifest.previous.json"), &previous_bytes)
 }
 
 fn remove_invalid_cache_file(path: &Path) -> RemoteCatalogResult<()> {
@@ -2261,6 +2308,62 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> RemoteCatalogResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn previous_manifest_is_preserved_before_a_new_generation_is_activated() {
+        let directory = tempfile::tempdir().unwrap();
+        let make_manifest = |version: &str, generated_at: &str| {
+            serde_json::from_value::<CatalogManifest>(serde_json::json!({
+                "manifest_schema_version": 3,
+                "catalog_schema_version": 6,
+                "catalog_version": version,
+                "generated_at": generated_at,
+                "source": "Amethys",
+                "platform": "windows-pc",
+                "game_count": 1,
+                "store_identity_count": 1,
+                "store_product_count": 1,
+                "search_index": {
+                    "file": format!("versions/{version}/index/games-index.json.zst"),
+                    "compressed_size": 1,
+                    "compressed_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "format": "json-array-zstd"
+                },
+                "shards": {
+                    "scheme": "amethys-id-range-v1",
+                    "bucket_size": 1000,
+                    "path_template": format!("versions/{version}/shards/{{bucket:06d}}.json.zst"),
+                    "game_count": 1,
+                    "files": [{
+                        "file": format!("versions/{version}/shards/000000.json.zst"),
+                        "bucket": 0,
+                        "game_count": 1,
+                        "compressed_size": 1,
+                        "compressed_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    }]
+                },
+                "metadata": {
+                    "genres": {
+                        "file": format!("versions/{version}/metadata/genres.json"),
+                        "size": 1,
+                        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    }
+                }
+            })).unwrap()
+        };
+        let previous = make_manifest("20261202T100000Z", "2026-12-02T10:00:00Z");
+        let current = make_manifest("20261203T100000Z", "2026-12-03T10:00:00Z");
+        let current_bytes = serde_json::to_vec(&previous).unwrap();
+        std::fs::write(directory.path().join("manifest.json"), current_bytes).unwrap();
+
+        preserve_previous_manifest(directory.path(), &current).unwrap();
+
+        let provider = StaticCatalogProvider::new("https://example.com/catalog").unwrap();
+        let client = RemoteCatalogClient::new(provider, directory.path()).unwrap();
+        let recovered = client.load_previous_cached_manifest().unwrap();
+        assert_eq!(recovered.catalog_version, previous.catalog_version);
+        assert_eq!(recovered.generated_at, previous.generated_at);
+    }
 
     #[test]
     fn regional_price_validation_preserves_country_and_currency_identity() {
