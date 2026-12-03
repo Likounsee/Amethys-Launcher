@@ -454,6 +454,37 @@ mod tests {
     }
 
     #[test]
+    fn demo_provider_returns_only_fixture_data_and_marks_it_simulated() {
+        let request = PriceRequest {
+            amethys_id: 42,
+            store: Some("steam"),
+            locale: locale(0),
+            country: "FR",
+            preferred_currency: "EUR",
+        };
+        let slot = DemoPriceProvider.price(&request);
+        assert!(slot.is_available());
+        assert!(slot.simulated);
+        assert_eq!(slot.store.as_deref(), Some("steam"));
+        assert_eq!(slot.region_country.as_deref(), Some("FR"));
+        assert_eq!(slot.current_minor, Some(1_999));
+    }
+
+    #[test]
+    fn demo_provider_does_not_cross_country_or_currency_boundaries() {
+        let request = PriceRequest {
+            amethys_id: 42,
+            store: Some("steam"),
+            locale: locale(0),
+            country: "US",
+            preferred_currency: "USD",
+        };
+        let slot = DemoPriceProvider.price(&request);
+        assert!(!slot.is_available());
+        assert!(!slot.simulated);
+    }
+
+    #[test]
     fn best_price_prefers_selected_region_then_falls_back_to_verified_promotions() {
         let prices = [regional_price("steam", "FR", 5_999, "EUR", 2)];
         let promotions = [promo("gog", 1_999, 3_999, "EUR")];
