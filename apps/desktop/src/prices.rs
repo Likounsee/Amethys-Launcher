@@ -273,7 +273,7 @@ impl PriceProvider for DemoPriceProvider {
             minor_unit_exponent: entry.minor_unit_exponent,
             region_country: Some(entry.country.clone()),
             store: Some(entry.store.clone()),
-            checked_at: Some("SIMULATION — aucune vérification réelle".to_owned()),
+            checked_at: None,
             valid_until: entry.valid_until.clone(),
             simulated: true,
         }
