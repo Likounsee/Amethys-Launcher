@@ -3486,6 +3486,13 @@ fn struck_text(p: &mut Painter, x: i32, y: i32, lh: i32, label: &str, size: f32,
     w
 }
 
+/// Independent preferences used to select published regional prices.
+#[derive(Debug, Clone, Copy)]
+pub struct PricePreferences<'a> {
+    pub currency: &'a str,
+    pub country: &'a str,
+}
+
 /// Large « Meilleur prix » card of the product page. Returns its height.
 fn best_price_card(
     p: &mut Painter,
@@ -3494,18 +3501,20 @@ fn best_price_card(
     w: i32,
     detail: &IpcCatalogGameDetail,
     locale: usize,
-    preferred_currency: &str,
-    preferred_country: &str,
+    preferences: PricePreferences<'_>,
 ) -> i32 {
-    let regional =
-        crate::prices::regional_best_price(&detail.prices, preferred_country, preferred_currency);
+    let regional = crate::prices::regional_best_price(
+        &detail.prices,
+        preferences.country,
+        preferences.currency,
+    );
     let slot = if regional.is_available() {
         regional
     } else {
         crate::prices::best_price(
             detail.amethys_id,
             &detail.promotions,
-            preferred_currency,
+            preferences.currency,
             locale,
         )
     };
@@ -3522,7 +3531,7 @@ fn best_price_card(
     p.text(ix, y + 22, 18, price_heading, 11.0, W::Semi, MUT);
     let locale_label = match slot.region_country.as_deref() {
         Some(country) => format!("{country} · {}", slot.currency),
-        None => format!("{preferred_country} · offre non régionale"),
+        None => format!("{} · offre non régionale", preferences.country),
     };
     let chip_w = (p.width(&locale_label, 11.0, W::Med).round() as i32 + 22).min(iw - 130);
     p.rrect_line(x + w - 26 - chip_w, y + 18, chip_w, 26, 7, LINE);
@@ -3670,8 +3679,7 @@ fn compare_stores_panel(
     w: i32,
     detail: &IpcCatalogGameDetail,
     locale: usize,
-    preferred_currency: &str,
-    preferred_country: &str,
+    preferences: PricePreferences<'_>,
 ) -> i32 {
     // Promotions whose store has no listing still deserve a row.
     let orphan_promotions: Vec<usize> = detail
@@ -3776,8 +3784,8 @@ fn compare_stores_panel(
         let regional = crate::prices::regional_store_price(
             &detail.prices,
             &store_key,
-            preferred_country,
-            preferred_currency,
+            preferences.country,
+            preferences.currency,
         );
         let slot = if regional.is_available() {
             regional
@@ -3786,7 +3794,7 @@ fn compare_stores_panel(
                 detail.amethys_id,
                 &store_key,
                 &detail.promotions,
-                preferred_currency,
+                preferences.currency,
                 locale,
             )
         };
@@ -3839,8 +3847,7 @@ pub fn store_product(
     loading: bool,
     error: Option<&str>,
     locale: usize,
-    preferred_currency: &str,
-    preferred_country: &str,
+    preferences: PricePreferences<'_>,
 ) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
@@ -3993,8 +4000,7 @@ pub fn store_product(
             col_w,
             detail,
             locale,
-            preferred_currency,
-            preferred_country,
+            preferences,
         );
     } else {
         y += best_price_card(
@@ -4004,8 +4010,7 @@ pub fn store_product(
             mw,
             detail,
             locale,
-            preferred_currency,
-            preferred_country,
+            preferences,
         ) + 18;
     }
 
@@ -4040,8 +4045,7 @@ pub fn store_product(
         col_w,
         detail,
         locale,
-        preferred_currency,
-        preferred_country,
+        preferences,
     ) + 18;
 
     left_y.max(right_bottom + 18)
