@@ -7,8 +7,9 @@
 //! scrolling, toasts) is composited on top of that cached image, so animation
 //! stays cheap. The window is resizable: the layout follows the real size.
 //!
-//! Every value shown comes from Amethys Core, the local filesystem or the
-//! discovery service. Nothing is simulated.
+//! Every production value shown comes from Amethys Core, the local filesystem or
+//! the discovery service. The explicit price-preview mode is the sole exception:
+//! it uses local fixtures and visibly marks every displayed amount as simulated.
 
 use crate::covers::CoverStore;
 use crate::gfx::{
