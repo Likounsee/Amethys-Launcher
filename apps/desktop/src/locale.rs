@@ -1,67 +1,162 @@
-//! Launcher locale: one user choice combining language, country and currency.
-//!
-//! The user picks a single entry such as « Français (France) — EUR ». The
-//! language drives the interface, the country/currency drive price display.
-//! Nothing here converts currencies: a price is always shown in the currency
-//! it was published in, formatted with the conventions of the chosen locale.
+//! Locale metadata and translations loaded from editable JSON files.
 
-/// One selectable locale entry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, OnceLock, RwLock};
+
+/// One selectable locale entry loaded from `languages/locales.json`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct LocaleOption {
-    /// BCP-47 tag persisted in the settings file (`fr-FR`, `en-US`…).
-    pub tag: &'static str,
-    /// Label shown in the selector, in the locale's own language.
-    pub label: &'static str,
-    /// ISO-4217 currency used by this country.
-    pub currency: &'static str,
-    /// `59,99` (true) or `59.99` (false).
+    pub tag: String,
+    pub label: String,
+    pub currency: String,
     pub decimal_comma: bool,
-    /// `$59.99` (true) or `59,99 €` (false).
     pub symbol_first: bool,
 }
 
-const fn opt(
-    tag: &'static str,
-    label: &'static str,
-    currency: &'static str,
-    decimal_comma: bool,
-    symbol_first: bool,
-) -> LocaleOption {
-    LocaleOption {
-        tag,
-        label,
-        currency,
-        decimal_comma,
-        symbol_first,
-    }
-}
-
-/// Supported locales. Index 0 is the default.
-pub const LOCALES: [LocaleOption; 13] = [
-    opt("fr-FR", "Français (France)", "EUR", true, false),
-    opt("fr-BE", "Français (Belgique)", "EUR", true, false),
-    opt("fr-CH", "Français (Suisse)", "CHF", true, false),
-    opt("fr-CA", "Français (Canada)", "CAD", true, false),
-    opt("en-US", "English (United States)", "USD", false, true),
-    opt("en-GB", "English (United Kingdom)", "GBP", false, true),
-    opt("en-CA", "English (Canada)", "CAD", false, true),
-    opt("es-ES", "Español (España)", "EUR", true, false),
-    opt("es-MX", "Español (México)", "MXN", false, true),
-    opt("de-DE", "Deutsch (Deutschland)", "EUR", true, false),
-    opt("de-CH", "Deutsch (Schweiz)", "CHF", false, true),
-    opt("it-IT", "Italiano (Italia)", "EUR", true, false),
-    opt("pt-BR", "Português (Brasil)", "BRL", true, false),
-];
-
+/// JSON locale metadata. Keep the default locale first in locales.json.
+pub static LOCALES: LazyLock<Vec<LocaleOption>> = LazyLock::new(load_locales);
 pub const DEFAULT_LOCALE: usize = 0;
 
-/// Returns the locale at `index`, falling back to the default.
-#[must_use]
-pub fn locale(index: usize) -> &'static LocaleOption {
-    LOCALES.get(index).unwrap_or(&LOCALES[DEFAULT_LOCALE])
+type TranslationMap = HashMap<String, HashMap<String, String>>;
+static TRANSLATIONS: OnceLock<RwLock<TranslationMap>> = OnceLock::new();
+
+fn language_directories() -> Vec<PathBuf> {
+    let mut directories = Vec::new();
+    if let Some(path) = std::env::var_os("AMETHYS_LANGUAGE_DIR") {
+        directories.push(PathBuf::from(path));
+    }
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(parent) = executable.parent() {
+            directories.push(parent.join("languages"));
+        }
+    }
+    directories.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("languages"));
+
+    let mut unique = Vec::new();
+    for directory in directories {
+        if !unique.iter().any(|existing| existing == &directory) {
+            unique.push(directory);
+        }
+    }
+    unique
 }
 
-/// Finds a locale by its persisted tag (case-insensitive).
+fn read_language_file(name: &str) -> Option<String> {
+    language_directories()
+        .into_iter()
+        .map(|directory| directory.join(name))
+        .find_map(|path| std::fs::read_to_string(path).ok())
+}
+
+fn load_locales() -> Vec<LocaleOption> {
+    let source = read_language_file("locales.json")
+        .unwrap_or_else(|| include_str!("../languages/locales.json").to_owned());
+    let document: serde_json::Value = match serde_json::from_str(&source) {
+        Ok(document) => document,
+        Err(_) => {
+            let fallback: serde_json::Value =
+                serde_json::from_str(include_str!("../languages/locales.json"))
+                    .expect("embedded locale metadata must be valid JSON");
+            fallback
+        }
+    };
+    let mut locales = document
+        .get("locales")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| serde_json::from_value::<LocaleOption>(entry.clone()).ok())
+        .filter(|entry| {
+            !entry.tag.trim().is_empty()
+                && !entry.label.trim().is_empty()
+                && entry.currency.len() == 3
+        })
+        .collect::<Vec<_>>();
+
+    if locales.is_empty() {
+        let fallback: serde_json::Value =
+            serde_json::from_str(include_str!("../languages/locales.json"))
+                .expect("embedded locale metadata must be valid JSON");
+        locales = fallback["locales"]
+            .as_array()
+            .expect("embedded locales array")
+            .iter()
+            .filter_map(|entry| serde_json::from_value(entry.clone()).ok())
+            .collect();
+    }
+    locales
+}
+
+fn parse_translation_file(path: &Path) -> Option<(String, HashMap<String, String>)> {
+    let stem = path.file_stem()?.to_str()?.to_ascii_lowercase();
+    if stem.is_empty() || !stem.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') {
+        return None;
+    }
+    let source = std::fs::read_to_string(path).ok()?;
+    let document: serde_json::Value = serde_json::from_str(&source).ok()?;
+    if document.get("schema").and_then(serde_json::Value::as_u64) != Some(1) {
+        return None;
+    }
+    let declared_language = document.get("language")?.as_str()?.to_ascii_lowercase();
+    if declared_language != stem {
+        return None;
+    }
+    let translations = document.get("translations")?.as_object()?;
+    let entries = translations
+        .iter()
+        .filter_map(|(key, value)| {
+            value
+                .as_str()
+                .filter(|translation| !key.is_empty())
+                .map(|translation| (key.clone(), translation.to_owned()))
+        })
+        .collect();
+    Some((stem, entries))
+}
+
+fn load_translation_catalog() -> TranslationMap {
+    let mut catalog = HashMap::new();
+    for directory in language_directories() {
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|extension| extension.to_str()) != Some("json") {
+                continue;
+            }
+            if let Some((language, translations)) = parse_translation_file(&path) {
+                catalog.entry(language).or_insert(translations);
+            }
+        }
+    }
+    catalog
+}
+
+fn translation_catalog() -> &'static RwLock<TranslationMap> {
+    TRANSLATIONS.get_or_init(|| RwLock::new(load_translation_catalog()))
+}
+
+/// Reloads language JSON files. Called when the user changes the UI language;
+/// edited files are also picked up automatically on the next launcher start.
+pub fn reload_translations() {
+    let mut current = translation_catalog()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *current = load_translation_catalog();
+}
+
+/// Returns the locale at `index`, falling back to the first configured locale.
+#[must_use]
+pub fn locale(index: usize) -> &'static LocaleOption {
+    LOCALES
+        .get(index)
+        .or_else(|| LOCALES.first())
+        .expect("at least one locale must be configured")
+}
+
+/// Finds a locale by its persisted BCP-47 tag (case-insensitive).
 #[must_use]
 pub fn locale_index(tag: &str) -> Option<usize> {
     LOCALES
@@ -79,7 +174,7 @@ pub fn locale_display(index: usize) -> String {
 /// Interface language code (`fr`, `en`…) of a locale.
 #[must_use]
 pub fn language(index: usize) -> &'static str {
-    let tag = locale(index).tag;
+    let tag = locale(index).tag.as_str();
     tag.split('-').next().unwrap_or(tag)
 }
 
@@ -102,8 +197,7 @@ fn currency_decimals(currency: &str) -> usize {
     }
 }
 
-/// Formats an amount expressed in the currency's minor unit with the
-/// conventions of the chosen locale. The currency itself is never converted.
+/// Formats a price in its published currency, without performing conversion.
 #[must_use]
 pub fn format_price(minor: u64, currency: &str, locale_index: usize) -> String {
     let entry = locale(locale_index);
@@ -113,11 +207,11 @@ pub fn format_price(minor: u64, currency: &str, locale_index: usize) -> String {
     let number = if decimals == 0 {
         whole.to_string()
     } else {
-        let sep = if entry.decimal_comma { ',' } else { '.' };
-        format!("{whole}{sep}{:0width$}", minor % divisor, width = decimals)
+        let separator = if entry.decimal_comma { ',' } else { '.' };
+        format!("{whole}{separator}{:0width$}", minor % divisor, width = decimals)
     };
     let symbol = currency_symbol(currency);
-    let word_symbol = symbol.chars().all(|c| c.is_ascii_alphabetic());
+    let word_symbol = symbol.chars().all(|character| character.is_ascii_alphabetic());
     match (entry.symbol_first, word_symbol) {
         (true, true) => format!("{symbol} {number}"),
         (true, false) => format!("{symbol}{number}"),
@@ -125,451 +219,19 @@ pub fn format_price(minor: u64, currency: &str, locale_index: usize) -> String {
     }
 }
 
-
-/// Translates launcher-owned interface copy. Game names, store names, metadata,
-/// paths and server-provided descriptions are deliberately left untouched.
+/// Translates launcher-owned UI copy using the selected language JSON file.
+/// Unknown keys deliberately fall back to their French source string.
 #[must_use]
 pub fn translate(source: &str, locale_index: usize) -> String {
-    let lang = language(locale_index);
-    let translated = match lang {
-        "en" => match source {
-            "NAVIGATION" => "NAVIGATION",
-            "Bibliothèque" => "Library",
-            "Boutique" => "Store",
-            "Paramètres" => "Settings",
-            "Actualiser" => "Refresh",
-            "Annuler" => "Cancel",
-            "Détecter les jeux" => "Detect games",
-            "Rechercher un jeu…" => "Search for a game…",
-            "Nom" => "Name",
-            "Plateforme" => "Platform",
-            "Trier par" => "Sort by",
-            "Afficher plus" => "Show more",
-            "Afficher plus de jeux" => "Show more games",
-            "Installations détectées" => "Detected installations",
-            "Tout importer" => "Import all",
-            "Importer" => "Import",
-            "En cours…" => "In progress…",
-            "Aucune nouvelle installation à importer." => "No new installations to import.",
-            "Votre bibliothèque est vide" => "Your library is empty",
-            "Lancez la détection pour retrouver les jeux déjà installés sur vos plateformes prises en charge. Rien n'est modifié sur votre disque." => "Scan to find games already installed on supported platforms. Nothing on your disk will be changed.",
-            "Aucun résultat" => "No results",
-            "Aucun jeu ne correspond à l'ensemble de vos critères. Réinitialisez la recherche et les filtres pour retrouver toute votre bibliothèque." => "No games match your criteria. Reset search and filters to see your full library.",
-            "Aucun jeu pour ce filtre" => "No games for this filter",
-            "Aucun jeu enregistré ne correspond à cette sélection." => "No saved games match this selection.",
-            "Tous" => "All",
-            "Core indisponible" => "Core unavailable",
-            "Réessayer" => "Retry",
-            "Connexion à Amethys Core impossible" => "Unable to connect to Amethys Core",
-            "Chargement de la bibliothèque" => "Loading library",
-            "Connexion au service local et récupération de vos jeux. Cette opération ne bloque pas l'ouverture du launcher." => "Connecting to the local service and retrieving your games. This will not block the launcher from opening.",
-            "Lancer" => "Play",
-            "Lancer indisponible" => "Launch unavailable",
-            "Exécutable" => "Executable",
-            "Ouvrir le dossier" => "Open folder",
-            "Jaquette" => "Cover",
-            "Par défaut" => "Default",
-            "Retirer" => "Remove",
-            "Enregistrer" => "Save",
-            "Prêt à lancer" => "Ready to launch",
-            "À configurer" => "Needs setup",
-            "Exécutable invalide" => "Invalid executable",
-            "Dossier indisponible" => "Folder unavailable",
-            "Installation" => "Installation",
-            "Dossier d'installation" => "Installation folder",
-            "État du dossier" => "Folder status",
-            "Disponibilité" => "Availability",
-            "Autres installations détectées" => "Other detected installations",
-            "À propos" => "About",
-            "Détails techniques" => "Technical details",
-            "Retour à la bibliothèque" => "Back to library",
-            "Retour à la boutique" => "Back to store",
-            "Fiche produit indisponible" => "Product page unavailable",
-            "Chargement de la fiche produit…" => "Loading product page…",
-            "Aucun jeu sélectionné" => "No game selected",
-            "Choisir l'installation à lancer" => "Choose installation to launch",
-            "Sélectionnée" => "Selected",
-            "Utiliser" => "Use",
-            "Définir principale" => "Set as primary",
-            "Dossier absent" => "Folder missing",
-            "Développeur" => "Developer",
-            "Éditeur" => "Publisher",
-            "Date de sortie" => "Release date",
-            "Boutiques officielles où ce jeu est proposé, d'après le catalogue." => "Official stores listing this game, according to the catalogue.",
-            "Aucune boutique officielle ne propose ce jeu dans le catalogue." => "No official store lists this game in the catalogue.",
-            "Offres vérifiées" => "Verified offers",
-            "Prix bientôt disponible" => "Price coming soon",
-            "Gratuit" => "Free",
-            "Voir l'offre" => "View offer",
-            "Afficher plus de jeux" => "Show more games",
-            "Boutique" => "Store",
-            "Catalogue" => "Catalogue",
-            "Promotions" => "Deals",
-            "Résultats de recherche" => "Search results",
-            "Pertinence" => "Relevance",
-            "Effacer" => "Clear",
-            "Tous les jeux" => "All games",
-            "Catalogue indisponible" => "Catalogue unavailable",
-            "Charger plus de jeux" => "Load more games",
-            "Retrouver le jeu" => "Find game",
-            "Aucun lien officiel disponible" => "No official link available",
-            "Aucune boutique référencée" => "No stores listed",
-            "MEILLEUR PRIX" => "BEST PRICE",
-            "Vérifié le" => "Verified on",
-            "Fin de promo" => "Deal ends",
-            "Voir l'offre sur la boutique" => "View offer in store",
-            "Retrouver le jeu sur la boutique" => "Find game in store",
-            "Comparer les boutiques" => "Compare stores",
-            "Général" => "General",
-            "Apparence" => "Appearance",
-            "Jeux & bibliothèque" => "Games & library",
-            "Notifications" => "Notifications",
-            "Langue et région" => "Language & region",
-            "Langue et devise" => "Language & currency",
-            "Page au démarrage" => "Startup page",
-            "Choisis la page ouverte au lancement d'Amethys." => "Choose which page opens when Amethys starts.",
-            "Après le lancement d'un jeu" => "After launching a game",
-            "Fermer automatiquement Amethys lorsque le jeu démarre." => "Automatically close Amethys when the game starts.",
-            "Couleur d'accentuation" => "Accent colour",
-            "Animations" => "Animations",
-            "Désactiver les transitions et effets animés de survol." => "Disable transitions and animated hover effects.",
-            "Tri par défaut" => "Default sorting",
-            "Ordre utilisé dans la bibliothèque." => "Order used in the library.",
-            "Confirmation avant retrait" => "Confirm before removal",
-            "Demander une confirmation avant de retirer un jeu." => "Ask for confirmation before removing a game.",
-            "Notifications dans le launcher" => "Launcher notifications",
-            "Afficher les confirmations. Les erreurs restent toujours visibles." => "Show confirmations. Errors are always visible.",
-            "Choisis ta langue et le pays où tu paies." => "Choose your language and the country where you pay.",
-            "Configure Amethys selon tes préférences" => "Configure Amethys to your preferences",
-            "Retirer de la bibliothèque ?" => "Remove from library?",
-            "Seule l'entrée Amethys est retirée. Les fichiers du jeu sur le disque ne sont pas supprimés." => "Only the Amethys entry is removed. Game files on disk are not deleted.",
-            "Retirer cette installation ?" => "Remove this installation?",
-            "Seul cet emplacement secondaire sera retiré de la bibliothèque. Les fichiers du jeu resteront sur le disque." => "Only this secondary location will be removed from the library. Game files will remain on disk.",
-            _ => source,
-        },
-        "es" => match source {
-            "NAVIGATION" => "NAVEGACIÓN",
-            "Bibliothèque" => "Biblioteca",
-            "Boutique" => "Tienda",
-            "Paramètres" => "Ajustes",
-            "Actualiser" => "Actualizar",
-            "Annuler" => "Cancelar",
-            "Détecter les jeux" => "Detectar juegos",
-            "Rechercher un jeu…" => "Buscar un juego…",
-            "Nom" => "Nombre",
-            "Plateforme" => "Plataforma",
-            "Trier par" => "Ordenar por",
-            "Afficher plus" => "Mostrar más",
-            "Installations détectées" => "Instalaciones detectadas",
-            "Tout importer" => "Importar todo",
-            "Importer" => "Importar",
-            "En cours…" => "En curso…",
-            "Aucune nouvelle installation à importer." => "No hay nuevas instalaciones que importar.",
-            "Votre bibliothèque est vide" => "Tu biblioteca está vacía",
-            "Aucun résultat" => "Sin resultados",
-            "Aucun jeu pour ce filtre" => "No hay juegos para este filtro",
-            "Tous" => "Todos",
-            "Core indisponible" => "Core no disponible",
-            "Réessayer" => "Reintentar",
-            "Connexion à Amethys Core impossible" => "No se puede conectar con Amethys Core",
-            "Chargement de la bibliothèque" => "Cargando biblioteca",
-            "Lancer" => "Jugar",
-            "Lancer indisponible" => "Inicio no disponible",
-            "Exécutable" => "Ejecutable",
-            "Ouvrir le dossier" => "Abrir carpeta",
-            "Jaquette" => "Carátula",
-            "Par défaut" => "Predeterminado",
-            "Retirer" => "Quitar",
-            "Enregistrer" => "Guardar",
-            "Prêt à lancer" => "Listo para jugar",
-            "À configurer" => "Pendiente de configurar",
-            "Exécutable invalide" => "Ejecutable no válido",
-            "Dossier indisponible" => "Carpeta no disponible",
-            "Installation" => "Instalación",
-            "Dossier d'installation" => "Carpeta de instalación",
-            "Disponibilité" => "Disponibilidad",
-            "À propos" => "Acerca de",
-            "Détails techniques" => "Detalles técnicos",
-            "Retour à la bibliothèque" => "Volver a la biblioteca",
-            "Retour à la boutique" => "Volver a la tienda",
-            "Fiche produit indisponible" => "Ficha del producto no disponible",
-            "Chargement de la fiche produit…" => "Cargando ficha del producto…",
-            "Aucun jeu sélectionné" => "Ningún juego seleccionado",
-            "Choisir l'installation à lancer" => "Elegir la instalación para iniciar",
-            "Sélectionnée" => "Seleccionada",
-            "Utiliser" => "Usar",
-            "Définir principale" => "Establecer como principal",
-            "Dossier absent" => "Carpeta ausente",
-            "Développeur" => "Desarrollador",
-            "Éditeur" => "Editor",
-            "Date de sortie" => "Fecha de lanzamiento",
-            "Offres vérifiées" => "Ofertas verificadas",
-            "Prix bientôt disponible" => "Precio próximamente",
-            "Gratuit" => "Gratis",
-            "Voir l'offre" => "Ver oferta",
-            "Catalogue" => "Catálogo",
-            "Promotions" => "Ofertas",
-            "Résultats de recherche" => "Resultados de búsqueda",
-            "Pertinence" => "Relevancia",
-            "Effacer" => "Borrar",
-            "Tous les jeux" => "Todos los juegos",
-            "Catalogue indisponible" => "Catálogo no disponible",
-            "Charger plus de jeux" => "Cargar más juegos",
-            "Retrouver le jeu" => "Encontrar juego",
-            "Aucun lien officiel disponible" => "No hay enlace oficial disponible",
-            "Aucune boutique référencée" => "No hay tiendas registradas",
-            "MEILLEUR PRIX" => "MEJOR PRECIO",
-            "Vérifié le" => "Verificado el",
-            "Fin de promo" => "Fin de la oferta",
-            "Comparer les boutiques" => "Comparar tiendas",
-            "Général" => "General",
-            "Apparence" => "Apariencia",
-            "Jeux & bibliothèque" => "Juegos y biblioteca",
-            "Notifications" => "Notificaciones",
-            "Langue et région" => "Idioma y región",
-            "Langue et devise" => "Idioma y moneda",
-            "Page au démarrage" => "Página de inicio",
-            "Après le lancement d'un jeu" => "Después de iniciar un juego",
-            "Couleur d'accentuation" => "Color de acento",
-            "Animations" => "Animaciones",
-            "Tri par défaut" => "Orden predeterminado",
-            "Confirmation avant retrait" => "Confirmar antes de quitar",
-            "Notifications dans le launcher" => "Notificaciones del launcher",
-            "Configure Amethys selon tes préférences" => "Configura Amethys según tus preferencias",
-            "Retirer de la bibliothèque ?" => "¿Quitar de la biblioteca?",
-            "Retirer cette installation ?" => "¿Quitar esta instalación?",
-            _ => source,
-        },
-        "de" => match source {
-            "NAVIGATION" => "NAVIGATION",
-            "Bibliothèque" => "Bibliothek",
-            "Boutique" => "Store",
-            "Paramètres" => "Einstellungen",
-            "Actualiser" => "Aktualisieren",
-            "Annuler" => "Abbrechen",
-            "Détecter les jeux" => "Spiele erkennen",
-            "Rechercher un jeu…" => "Spiel suchen…",
-            "Nom" => "Name",
-            "Plateforme" => "Plattform",
-            "Trier par" => "Sortieren nach",
-            "Afficher plus" => "Mehr anzeigen",
-            "Installations détectées" => "Erkannte Installationen",
-            "Tout importer" => "Alle importieren",
-            "Importer" => "Importieren",
-            "En cours…" => "Wird ausgeführt…",
-            "Aucune nouvelle installation à importer." => "Keine neuen Installationen zum Importieren.",
-            "Votre bibliothèque est vide" => "Deine Bibliothek ist leer",
-            "Aucun résultat" => "Keine Ergebnisse",
-            "Aucun jeu pour ce filtre" => "Keine Spiele für diesen Filter",
-            "Tous" => "Alle",
-            "Core indisponible" => "Core nicht verfügbar",
-            "Réessayer" => "Erneut versuchen",
-            "Connexion à Amethys Core impossible" => "Verbindung mit Amethys Core nicht möglich",
-            "Chargement de la bibliothèque" => "Bibliothek wird geladen",
-            "Lancer" => "Starten",
-            "Lancer indisponible" => "Start nicht verfügbar",
-            "Exécutable" => "Ausführbare Datei",
-            "Ouvrir le dossier" => "Ordner öffnen",
-            "Jaquette" => "Cover",
-            "Par défaut" => "Standard",
-            "Retirer" => "Entfernen",
-            "Enregistrer" => "Speichern",
-            "Prêt à lancer" => "Startbereit",
-            "À configurer" => "Einrichtung erforderlich",
-            "Exécutable invalide" => "Ungültige ausführbare Datei",
-            "Dossier indisponible" => "Ordner nicht verfügbar",
-            "Installation" => "Installation",
-            "Dossier d'installation" => "Installationsordner",
-            "Disponibilité" => "Verfügbarkeit",
-            "À propos" => "Über",
-            "Détails techniques" => "Technische Details",
-            "Retour à la bibliothèque" => "Zurück zur Bibliothek",
-            "Retour à la boutique" => "Zurück zum Store",
-            "Fiche produit indisponible" => "Produktseite nicht verfügbar",
-            "Chargement de la fiche produit…" => "Produktseite wird geladen…",
-            "Aucun jeu sélectionné" => "Kein Spiel ausgewählt",
-            "Choisir l'installation à lancer" => "Installation zum Starten auswählen",
-            "Sélectionnée" => "Ausgewählt",
-            "Utiliser" => "Verwenden",
-            "Définir principale" => "Als primär festlegen",
-            "Dossier absent" => "Ordner fehlt",
-            "Développeur" => "Entwickler",
-            "Éditeur" => "Publisher",
-            "Date de sortie" => "Veröffentlichungsdatum",
-            "Offres vérifiées" => "Geprüfte Angebote",
-            "Prix bientôt disponible" => "Preis bald verfügbar",
-            "Gratuit" => "Kostenlos",
-            "Voir l'offre" => "Angebot ansehen",
-            "Catalogue" => "Katalog",
-            "Promotions" => "Angebote",
-            "Résultats de recherche" => "Suchergebnisse",
-            "Pertinence" => "Relevanz",
-            "Effacer" => "Löschen",
-            "Tous les jeux" => "Alle Spiele",
-            "Catalogue indisponible" => "Katalog nicht verfügbar",
-            "Charger plus de jeux" => "Weitere Spiele laden",
-            "Retrouver le jeu" => "Spiel finden",
-            "Aucun lien officiel disponible" => "Kein offizieller Link verfügbar",
-            "Aucune boutique référencée" => "Keine Stores aufgeführt",
-            "MEILLEUR PRIX" => "BESTER PREIS",
-            "Vérifié le" => "Geprüft am",
-            "Fin de promo" => "Angebot endet",
-            "Comparer les boutiques" => "Stores vergleichen",
-            "Général" => "Allgemein",
-            "Apparence" => "Erscheinungsbild",
-            "Jeux & bibliothèque" => "Spiele & Bibliothek",
-            "Notifications" => "Benachrichtigungen",
-            "Langue et région" => "Sprache & Region",
-            "Langue et devise" => "Sprache & Währung",
-            "Page au démarrage" => "Startseite",
-            "Après le lancement d'un jeu" => "Nach dem Start eines Spiels",
-            "Couleur d'accentuation" => "Akzentfarbe",
-            "Animations" => "Animationen",
-            "Tri par défaut" => "Standardsortierung",
-            "Confirmation avant retrait" => "Vor dem Entfernen bestätigen",
-            "Notifications dans le launcher" => "Launcher-Benachrichtigungen",
-            "Configure Amethys selon tes préférences" => "Passe Amethys an deine Vorlieben an",
-            "Retirer de la bibliothèque ?" => "Aus Bibliothek entfernen?",
-            "Retirer cette installation ?" => "Diese Installation entfernen?",
-            _ => source,
-        },
-        "it" => match source {
-            "Bibliothèque" => "Libreria",
-            "Boutique" => "Negozio",
-            "Paramètres" => "Impostazioni",
-            "Actualiser" => "Aggiorna",
-            "Annuler" => "Annulla",
-            "Détecter les jeux" => "Rileva giochi",
-            "Rechercher un jeu…" => "Cerca un gioco…",
-            "Nom" => "Nome",
-            "Plateforme" => "Piattaforma",
-            "Trier par" => "Ordina per",
-            "Afficher plus" => "Mostra altro",
-            "Importer" => "Importa",
-            "En cours…" => "In corso…",
-            "Votre bibliothèque est vide" => "La tua libreria è vuota",
-            "Aucun résultat" => "Nessun risultato",
-            "Tous" => "Tutti",
-            "Réessayer" => "Riprova",
-            "Lancer" => "Avvia",
-            "Exécutable" => "Eseguibile",
-            "Ouvrir le dossier" => "Apri cartella",
-            "Jaquette" => "Copertina",
-            "Par défaut" => "Predefinito",
-            "Retirer" => "Rimuovi",
-            "Enregistrer" => "Salva",
-            "Prêt à lancer" => "Pronto per l'avvio",
-            "À configurer" => "Da configurare",
-            "Exécutable invalide" => "Eseguibile non valido",
-            "Dossier indisponible" => "Cartella non disponibile",
-            "Installation" => "Installazione",
-            "À propos" => "Informazioni",
-            "Détails techniques" => "Dettagli tecnici",
-            "Retour à la bibliothèque" => "Torna alla libreria",
-            "Retour à la boutique" => "Torna al negozio",
-            "Fiche produit indisponible" => "Scheda prodotto non disponibile",
-            "Chargement de la fiche produit…" => "Caricamento della scheda prodotto…",
-            "Aucun jeu sélectionné" => "Nessun gioco selezionato",
-            "Choisir l'installation à lancer" => "Scegli l'installazione da avviare",
-            "Sélectionnée" => "Selezionata",
-            "Utiliser" => "Usa",
-            "Définir principale" => "Imposta come principale",
-            "Dossier absent" => "Cartella assente",
-            "Développeur" => "Sviluppatore",
-            "Éditeur" => "Editore",
-            "Date de sortie" => "Data di uscita",
-            "Offres vérifiées" => "Offerte verificate",
-            "Prix bientôt disponible" => "Prezzo disponibile a breve",
-            "Gratuit" => "Gratis",
-            "Voir l'offre" => "Vedi offerta",
-            "Catalogue" => "Catalogo",
-            "Promotions" => "Promozioni",
-            "Résultats de recherche" => "Risultati di ricerca",
-            "Effacer" => "Cancella",
-            "Tous les jeux" => "Tutti i giochi",
-            "Catalogue indisponible" => "Catalogo non disponibile",
-            "Général" => "Generale",
-            "Apparence" => "Aspetto",
-            "Jeux & bibliothèque" => "Giochi e libreria",
-            "Notifications" => "Notifiche",
-            "Langue et région" => "Lingua e regione",
-            "Langue et devise" => "Lingua e valuta",
-            "Page au démarrage" => "Pagina iniziale",
-            "Animations" => "Animazioni",
-            "Tri par défaut" => "Ordinamento predefinito",
-            "Retirer de la bibliothèque ?" => "Rimuovere dalla libreria?",
-            _ => source,
-        },
-        "pt" => match source {
-            "Bibliothèque" => "Biblioteca",
-            "Boutique" => "Loja",
-            "Paramètres" => "Configurações",
-            "Actualiser" => "Atualizar",
-            "Annuler" => "Cancelar",
-            "Détecter les jeux" => "Detectar jogos",
-            "Rechercher un jeu…" => "Buscar um jogo…",
-            "Nom" => "Nome",
-            "Plateforme" => "Plataforma",
-            "Trier par" => "Ordenar por",
-            "Afficher plus" => "Mostrar mais",
-            "Importer" => "Importar",
-            "En cours…" => "Em andamento…",
-            "Votre bibliothèque est vide" => "Sua biblioteca está vazia",
-            "Aucun résultat" => "Nenhum resultado",
-            "Tous" => "Todos",
-            "Réessayer" => "Tentar novamente",
-            "Lancer" => "Iniciar",
-            "Exécutable" => "Executável",
-            "Ouvrir le dossier" => "Abrir pasta",
-            "Jaquette" => "Capa",
-            "Par défaut" => "Padrão",
-            "Retirer" => "Remover",
-            "Enregistrer" => "Salvar",
-            "Prêt à lancer" => "Pronto para iniciar",
-            "À configurer" => "Precisa configurar",
-            "Exécutable invalide" => "Executável inválido",
-            "Dossier indisponible" => "Pasta indisponível",
-            "Installation" => "Instalação",
-            "À propos" => "Sobre",
-            "Détails techniques" => "Detalhes técnicos",
-            "Retour à la bibliothèque" => "Voltar à biblioteca",
-            "Retour à la boutique" => "Voltar à loja",
-            "Fiche produit indisponible" => "Página do produto indisponível",
-            "Chargement de la fiche produit…" => "Carregando página do produto…",
-            "Aucun jeu sélectionné" => "Nenhum jogo selecionado",
-            "Choisir l'installation à lancer" => "Escolher instalação para iniciar",
-            "Sélectionnée" => "Selecionada",
-            "Utiliser" => "Usar",
-            "Définir principale" => "Definir como principal",
-            "Dossier absent" => "Pasta ausente",
-            "Développeur" => "Desenvolvedor",
-            "Éditeur" => "Editora",
-            "Date de sortie" => "Data de lançamento",
-            "Offres vérifiées" => "Ofertas verificadas",
-            "Prix bientôt disponible" => "Preço em breve",
-            "Gratuit" => "Grátis",
-            "Voir l'offre" => "Ver oferta",
-            "Catalogue" => "Catálogo",
-            "Promotions" => "Promoções",
-            "Résultats de recherche" => "Resultados da pesquisa",
-            "Effacer" => "Limpar",
-            "Tous les jeux" => "Todos os jogos",
-            "Catalogue indisponible" => "Catálogo indisponível",
-            "Général" => "Geral",
-            "Apparence" => "Aparência",
-            "Jeux & bibliothèque" => "Jogos e biblioteca",
-            "Notifications" => "Notificações",
-            "Langue et région" => "Idioma e região",
-            "Langue et devise" => "Idioma e moeda",
-            "Page au démarrage" => "Página inicial",
-            "Animations" => "Animações",
-            "Tri par défaut" => "Ordenação padrão",
-            "Retirer de la bibliothèque ?" => "Remover da biblioteca?",
-            _ => source,
-        },
-        _ => source,
-    };
-    translated.to_owned()
+    let language = language(locale_index);
+    let catalog = translation_catalog()
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    catalog
+        .get(language)
+        .and_then(|translations| translations.get(source))
+        .cloned()
+        .unwrap_or_else(|| source.to_owned())
 }
 
 #[cfg(test)]
@@ -577,12 +239,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_tag_round_trips() {
-        for (index, entry) in LOCALES.iter().enumerate() {
-            assert_eq!(locale_index(entry.tag), Some(index));
-        }
+    fn locale_metadata_is_loaded_from_json() {
+        assert_eq!(locale(0).tag, "fr-FR");
+        assert_eq!(locale_index("en-US"), Some(4));
         assert_eq!(locale_index("xx-YY"), None);
-        assert_eq!(locale(999).tag, "fr-FR");
+        assert_eq!(locale(usize::MAX).tag, "fr-FR");
+        assert!(LOCALES.len() >= 13);
+    }
+
+    #[test]
+    fn translation_files_are_loaded_and_unknown_keys_fall_back() {
+        let en = locale_index("en-US").unwrap();
+        let es = locale_index("es-ES").unwrap();
+        let de = locale_index("de-DE").unwrap();
+        assert_eq!(translate("Bibliothèque", en), "Library");
+        assert_eq!(translate("Bibliothèque", es), "Biblioteca");
+        assert_eq!(translate("Paramètres", de), "Einstellungen");
+        assert_eq!(translate("A key not in the catalogue", en), "A key not in the catalogue");
     }
 
     #[test]
@@ -595,11 +268,5 @@ mod tests {
         assert_eq!(format_price(5999, "CHF", ch), "CHF 59.99");
         assert_eq!(format_price(5980, "JPY", us), "¥5980");
         assert_eq!(locale_display(fr), "Français (France) — EUR");
-        assert_eq!(translate("Bibliothèque", us), "Library");
-        assert_eq!(
-            translate("Bibliothèque", locale_index("es-ES").unwrap()),
-            "Biblioteca"
-        );
-        assert_eq!(translate("Paramètres", locale_index("de-DE").unwrap()), "Einstellungen");
     }
 }
