@@ -4736,7 +4736,7 @@ mod tests {
 
         std::fs::write(
             &path,
-            "schema=8\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
+            "schema=9\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
         )
         .expect("unknown schema");
         assert_eq!(load_desktop_settings(&path), DesktopSettings::default());
