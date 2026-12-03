@@ -2408,6 +2408,9 @@ fn promotion_discount_label(current: u64, regular: u64) -> String {
 }
 
 fn format_promotion_price(minor: u64, currency: &str, locale: usize) -> String {
+    if minor == 0 {
+        return crate::locale::translate("Gratuit", locale);
+    }
     crate::locale::format_price_with_exponent(
         minor,
         currency,
@@ -5558,6 +5561,7 @@ mod tests {
 
     #[test]
     fn promotion_prices_format_zero_two_three_and_four_decimal_currencies() {
+        assert_eq!(format_promotion_price(0, "EUR", 0), "Gratuit");
         assert_eq!(format_promotion_price(1_234, "EUR", 0), "12,34 €");
         assert_eq!(format_promotion_price(1_234, "JPY", 0), "1234 ¥");
         assert_eq!(format_promotion_price(1_234, "UYI", 0), "1234 UYI");
