@@ -372,6 +372,7 @@ pub struct Painter<'a> {
     scratch: Framebuffer,
     scale: f32,
     accent: u32,
+    locale: usize,
 }
 
 impl<'a> Painter<'a> {
@@ -385,6 +386,7 @@ impl<'a> Painter<'a> {
             scratch: Framebuffer::new(1, 1, BG).expect("scratch"),
             scale: 1.0,
             accent: 0xB59BFF,
+            locale: crate::locale::DEFAULT_LOCALE,
         }
     }
 
@@ -406,7 +408,7 @@ impl<'a> Painter<'a> {
         self
     }
 
-    /// Selected accent colour in RGB form.
+    /// Sets the language used for launcher-owned interface copy.\n    pub fn with_locale(mut self, locale: usize) -> Self {\n        self.locale = locale;\n        self\n    }\n\n    /// Selected accent colour in RGB form.
     pub fn accent_color(&self) -> Color {
         let value = self.accent;
         Color::rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
@@ -1178,7 +1180,7 @@ impl<'a> Painter<'a> {
     /// Draws one line inside a line box of height `lh` starting at `y`.
     #[allow(clippy::too_many_arguments)] // Explicit drawing geometry is intentional in this low-level painter API.
     pub fn text(&mut self, x: i32, y: i32, lh: i32, s: &str, size: f32, w: W, c: Color) -> f32 {
-        let baseline = y as f32 + (lh as f32 - 1.21 * size) / 2.0 + 0.969 * size;
+        let translated = crate::locale::translate(s, self.locale);\n        let s = translated.as_str();\n        let baseline = y as f32 + (lh as f32 - 1.21 * size) / 2.0 + 0.969 * size;
         let (x, baseline, size) = (self.px(x), self.px(baseline.round() as i32), self.pf(size));
         let font = self.fonts.get(w);
         let c = self.themed_color(c);
