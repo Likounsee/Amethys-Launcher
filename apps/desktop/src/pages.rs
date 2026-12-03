@@ -3683,6 +3683,7 @@ fn compare_stores_panel(
                     .promotions
                     .iter()
                     .any(|promotion| promotion.store.eq_ignore_ascii_case(&store.store))
+                || detail.prices.iter().any(|price| price.store.eq_ignore_ascii_case(&store.store))
         })
         .map(|(index, _)| index)
         .take(64)
@@ -4038,7 +4039,7 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 5] = [
         title: "Région des prix",
         nav_label: "Région des prix",
         description: "Pays utilisé pour sélectionner les tarifs réellement publiés.",
-        icon: Icon::Globe,
+        icon: Icon::Database,
     },
 ];
 
