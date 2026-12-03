@@ -92,7 +92,7 @@ impl PriceSlot {
             current_minor: Some(price.current_price_minor),
             regular_minor: price.regular_price_minor,
             currency: price.currency.clone(),
-            minor_unit_exponent: price.minor_unit_exponent.min(4),
+            minor_unit_exponent: price.minor_unit_exponent,
             region_country: Some(price.region_country.clone()),
             store: Some(price.store.clone()),
             checked_at: Some(price.checked_at.clone()),
@@ -133,9 +133,13 @@ pub fn regional_best_price(
     country: &str,
     preferred_currency: &str,
 ) -> PriceSlot {
-    let regional = prices
-        .iter()
-        .filter(|price| price.region_country.eq_ignore_ascii_case(country));
+    // IPC is a trust boundary: never display an amount with a precision that
+    // contradicts its ISO currency, even if an upstream cache is malformed.
+    let regional = prices.iter().filter(|price| {
+        price.region_country.eq_ignore_ascii_case(country)
+            && price.minor_unit_exponent
+                == crate::locale::currency_minor_unit_exponent(&price.currency)
+    });
     let selected = regional
         .clone()
         .filter(|price| price.currency.eq_ignore_ascii_case(preferred_currency))
@@ -160,9 +164,12 @@ pub fn regional_store_price(
     country: &str,
     preferred_currency: &str,
 ) -> PriceSlot {
+    // Apply the same currency/precision guard to store-specific rows.
     let regional = prices.iter().filter(|price| {
         price.store.eq_ignore_ascii_case(store)
             && price.region_country.eq_ignore_ascii_case(country)
+            && price.minor_unit_exponent
+                == crate::locale::currency_minor_unit_exponent(&price.currency)
     });
     let selected = regional
         .clone()
@@ -362,6 +369,24 @@ mod tests {
         assert_eq!(store.minor_unit_exponent, 2);
         let kwd = regional_store_price(&prices, "steam", "FR", "KWD");
         assert_eq!(kwd.minor_unit_exponent, 3);
+    }
+
+    #[test]
+    fn regional_price_selection_rejects_currency_precision_mismatches() {
+        let invalid = [
+            regional_price("steam", "FR", 500, "JPY", 2),
+            regional_price("gog", "FR", 600, "KWD", 2),
+            regional_price("epic", "FR", 700, "EUR", 3),
+        ];
+
+        assert!(!regional_best_price(&invalid, "FR", "EUR").is_available());
+        assert!(!regional_store_price(&invalid, "steam", "FR", "JPY").is_available());
+
+        let mut valid = invalid.to_vec();
+        valid.push(regional_price("steam", "FR", 800, "JPY", 0));
+        let selected = regional_best_price(&valid, "FR", "JPY");
+        assert_eq!(selected.current_minor, Some(800));
+        assert_eq!(selected.minor_unit_exponent, 0);
     }
 
     #[test]
