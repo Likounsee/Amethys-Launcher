@@ -3952,71 +3952,7 @@ pub fn store_product(
     }
     left_y += compare_stores_panel(p, mx, left_y, col_w, detail, locale) + 18;
 
-    let mut y = left_y.max(right_bottom + 18);
-    let source_rows = detail.source_ids.len().min(6);
-    let source_panel_h = 82 + source_rows as i32 * 24;
-    panel(p, mx, y, mw, source_panel_h, 16);
-    p.text(
-        mx + 22,
-        y + 14,
-        20,
-        "Identités du catalogue",
-        13.0,
-        W::Semi,
-        TXT,
-    );
-    p.text(
-        mx + 22,
-        y + 40,
-        18,
-        &format!("Amethys ID · {}", detail.amethys_id),
-        11.5,
-        W::Semi,
-        VIO_HI,
-    );
-    if source_rows == 0 {
-        p.text(
-            mx + 22,
-            y + 60,
-            18,
-            "Aucun identifiant externe renseigné.",
-            11.5,
-            W::Reg,
-            MUT,
-        );
-    } else {
-        for (index, identity) in detail.source_ids.iter().take(source_rows).enumerate() {
-            let row_y = y + 62 + index as i32 * 24;
-            let source = p.ellipsize(&identity.source, 11.5, W::Semi, (mw / 3).max(80));
-            p.text(mx + 22, row_y, 18, &source, 11.5, W::Semi, SOFT);
-            p.text_fit(
-                mx + 22 + (mw / 3).max(80),
-                row_y,
-                18,
-                &identity.external_id,
-                11.5,
-                W::Reg,
-                MUT,
-                mw - (mw / 3).max(80) - 44,
-            );
-        }
-        if detail.source_ids.len() > source_rows {
-            p.text(
-                mx + 22,
-                y + source_panel_h - 20,
-                16,
-                &format!(
-                    "+ {} autres identités",
-                    detail.source_ids.len() - source_rows
-                ),
-                10.5,
-                W::Reg,
-                MUT,
-            );
-        }
-    }
-    y += source_panel_h + 20;
-    y
+    left_y.max(right_bottom + 18)
 }
 
 // ---------------------------------------------------------------- settings
