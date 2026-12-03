@@ -9,7 +9,7 @@
 //! price fetcher keyed on the preferred currency and interface locale) and pass
 //! it where [`NoPriceProvider`] is used today. The pages need no change.
 
-use amethys_ipc::IpcCatalogPromotion;
+use amethys_ipc::{IpcCatalogPrice, IpcCatalogPromotion};
 
 use crate::locale::{locale, LocaleOption};
 
@@ -34,6 +34,10 @@ pub struct PriceSlot {
     pub regular_minor: Option<u64>,
     /// ISO-4217 currency of the amounts (requested currency when unavailable).
     pub currency: String,
+    /// Decimal precision declared by the source for this amount.
+    pub minor_unit_exponent: u8,
+    /// Present only for standard regional prices; promotions may not carry country metadata.
+    pub region_country: Option<String>,
     /// Store that publishes the price.
     pub store: Option<String>,
     /// Date the price was last verified (ISO-8601).
@@ -51,6 +55,8 @@ impl PriceSlot {
             current_minor: None,
             regular_minor: None,
             currency: currency.to_owned(),
+            minor_unit_exponent: crate::locale::currency_minor_unit_exponent(currency),
+            region_country: None,
             store: None,
             checked_at: None,
             valid_until: None,
@@ -64,9 +70,26 @@ impl PriceSlot {
             current_minor: Some(promotion.current_price_minor),
             regular_minor: Some(promotion.regular_price_minor),
             currency: promotion.currency.clone(),
+            minor_unit_exponent: crate::locale::currency_minor_unit_exponent(&promotion.currency),
+            region_country: None,
             store: Some(promotion.store.clone()),
             checked_at: Some(promotion.checked_at.clone()),
             valid_until: Some(promotion.valid_until.clone()),
+        }
+    }
+
+    #[must_use]
+    pub fn from_catalog_price(price: &IpcCatalogPrice) -> Self {
+        Self {
+            state: PriceState::Available,
+            current_minor: Some(price.current_price_minor),
+            regular_minor: price.regular_price_minor,
+            currency: price.currency.clone(),
+            minor_unit_exponent: price.minor_unit_exponent.min(4),
+            region_country: Some(price.region_country.clone()),
+            store: Some(price.store.clone()),
+            checked_at: Some(price.checked_at.clone()),
+            valid_until: None,
         }
     }
 
@@ -90,6 +113,49 @@ impl PriceSlot {
             _ => None,
         }
     }
+}
+
+
+/// Selects a standard price published for the requested country. A preferred
+/// currency match wins; otherwise the country's published currency is used
+/// without conversion. Prices from other countries are never considered.
+#[must_use]
+pub fn regional_best_price(
+    prices: &[IpcCatalogPrice],
+    country: &str,
+    preferred_currency: &str,
+) -> PriceSlot {
+    let regional = prices.iter().filter(|price|
+        price.region_country.eq_ignore_ascii_case(country));
+    let selected = regional.clone()
+        .filter(|price| price.currency.eq_ignore_ascii_case(preferred_currency))
+        .min_by_key(|price| price.current_price_minor)
+        .or_else(|| regional.min_by(|a, b|
+            a.currency.cmp(&b.currency)
+                .then_with(|| a.current_price_minor.cmp(&b.current_price_minor))));
+    selected.map(PriceSlot::from_catalog_price)
+        .unwrap_or_else(|| PriceSlot::unavailable(preferred_currency))
+}
+
+/// Selects a store-specific standard price from the requested country only.
+#[must_use]
+pub fn regional_store_price(
+    prices: &[IpcCatalogPrice],
+    store: &str,
+    country: &str,
+    preferred_currency: &str,
+) -> PriceSlot {
+    let regional = prices.iter().filter(|price|
+        price.store.eq_ignore_ascii_case(store)
+            && price.region_country.eq_ignore_ascii_case(country));
+    let selected = regional.clone()
+        .filter(|price| price.currency.eq_ignore_ascii_case(preferred_currency))
+        .min_by_key(|price| price.current_price_minor)
+        .or_else(|| regional.min_by(|a, b|
+            a.currency.cmp(&b.currency)
+                .then_with(|| a.current_price_minor.cmp(&b.current_price_minor))));
+    selected.map(PriceSlot::from_catalog_price)
+        .unwrap_or_else(|| PriceSlot::unavailable(preferred_currency))
 }
 
 /// What a provider is asked for.
