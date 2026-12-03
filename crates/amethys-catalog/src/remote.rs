@@ -215,7 +215,7 @@ impl CatalogGameDetail {
             let Some(url) = identity.url.as_deref() else {
                 return false;
             };
-            !external_id.trim().is_empty() && is_valid_promotion_url(url, &identity.store)
+            !external_id.trim().is_empty() && is_valid_storefront_url(url, &identity.store)
         })
     }
 }
@@ -1555,7 +1555,7 @@ fn validate_detail_shard(
                 || store
                     .url
                     .as_deref()
-                    .is_some_and(|value| !is_valid_store_url(value))
+                    .is_some_and(|value| !is_valid_storefront_url(value, &store.store))
             {
                 return Err(RemoteCatalogError::InvalidData(
                     "detail shard contains invalid store identity metadata".into(),
@@ -1810,7 +1810,7 @@ fn is_utc_timestamp(value: &str) -> bool {
     day >= 1 && day <= days_in_month && hour <= 23 && minute <= 59 && second <= 59
 }
 
-fn is_valid_promotion_url(value: &str, store: &str) -> bool {
+fn is_valid_storefront_url(value: &str, store: &str) -> bool {
     if !is_valid_store_url(value) {
         return false;
     }
@@ -1821,7 +1821,7 @@ fn is_valid_promotion_url(value: &str, store: &str) -> bool {
         .host_str()
         .unwrap_or_default()
         .trim_start_matches("www.");
-    let allowed = match store {
+    match store {
         "steam" => host == "steampowered.com" || host.ends_with(".steampowered.com"),
         "gog" => host == "gog.com" || host.ends_with(".gog.com"),
         "epic" => host == "epicgames.com" || host.ends_with(".epicgames.com"),
@@ -1836,8 +1836,12 @@ fn is_valid_promotion_url(value: &str, store: &str) -> bool {
         "amazon-games" => host == "amazon.com" || host.ends_with(".amazon.com"),
         "humble" => host == "humblebundle.com" || host.ends_with(".humblebundle.com"),
         _ => false,
-    };
-    allowed && url.path() != "/"
+    }
+}
+
+fn is_valid_promotion_url(value: &str, store: &str) -> bool {
+    is_valid_storefront_url(value, store)
+        && Url::parse(value).is_ok_and(|url| url.path() != "/")
 }
 
 fn utc_timestamp_at(seconds: u64) -> String {
