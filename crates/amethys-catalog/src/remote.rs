@@ -1636,7 +1636,10 @@ fn validate_promotion_records(
             || promotion.external_id.len() > 512
             || promotion.regular_price_minor <= promotion.current_price_minor
             || promotion.currency.len() != 3
-            || !promotion.currency.bytes().all(|byte| byte.is_ascii_uppercase())
+            || !promotion
+                .currency
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase())
             || iso_currency_minor_unit_exponent(&promotion.currency).is_none()
             || !matches!(
                 promotion.store.as_str(),
@@ -1718,8 +1721,7 @@ fn validate_price_records(
                 .all(|byte| byte.is_ascii_uppercase())
             || price.currency.len() != 3
             || !price.currency.bytes().all(|byte| byte.is_ascii_uppercase())
-            || iso_currency_minor_unit_exponent(&price.currency)
-                != Some(price.minor_unit_exponent)
+            || iso_currency_minor_unit_exponent(&price.currency) != Some(price.minor_unit_exponent)
             || price
                 .regular_price_minor
                 .is_some_and(|regular| regular < price.current_price_minor)
@@ -4704,7 +4706,9 @@ mod tests {
             name: Some("Example".into()),
             url: Some(promotion.source_url.clone()),
         };
-        assert!(validate_promotion_records(std::slice::from_ref(&promotion), &[store.clone()]).is_ok());
+        assert!(
+            validate_promotion_records(std::slice::from_ref(&promotion), &[store.clone()]).is_ok()
+        );
         let mut unknown_currency = promotion.clone();
         unknown_currency.currency = "ZZZ".into();
         assert!(validate_promotion_records(&[unknown_currency], &[store.clone()]).is_err());
