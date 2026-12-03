@@ -216,6 +216,25 @@ impl PriceProvider for NoPriceProvider {
 /// Provider used by the pages until a real one exists.
 pub const ACTIVE_PROVIDER: NoPriceProvider = NoPriceProvider;
 
+/// Best price for a Store card: prefer a verified snapshot for the selected
+/// country, then fall back to the same verified promotion policy as details.
+#[must_use]
+pub fn best_price_with_regional(
+    amethys_id: u64,
+    prices: &[IpcCatalogPrice],
+    promotions: &[IpcCatalogPromotion],
+    country: &str,
+    preferred_currency: &str,
+    locale_index: usize,
+) -> PriceSlot {
+    let regional = regional_best_price(prices, country, preferred_currency);
+    if regional.is_available() {
+        regional
+    } else {
+        best_price(amethys_id, promotions, preferred_currency, locale_index)
+    }
+}
+
 /// Best known price for a game: the cheapest verified promotion in the
 /// preferred currency, or a clearly labelled original-currency offer.
 #[must_use]
@@ -320,6 +339,25 @@ mod tests {
             source: "official-store".into(),
             source_url: "https://store.example/game".into(),
         }
+    }
+
+    #[test]
+    fn best_price_prefers_selected_region_then_falls_back_to_verified_promotions() {
+        let prices = [regional_price("steam", "FR", 5_999, "EUR", 2)];
+        let promotions = [promo("gog", 1_999, 3_999, "EUR")];
+
+        let regional = best_price_with_regional(1, &prices, &promotions, "FR", "EUR", 0);
+        assert_eq!(regional.current_minor, Some(5_999));
+        assert_eq!(regional.region_country.as_deref(), Some("FR"));
+        assert_eq!(regional.store.as_deref(), Some("steam"));
+
+        let fallback = best_price_with_regional(1, &prices, &promotions, "DE", "EUR", 0);
+        assert_eq!(fallback.current_minor, Some(1_999));
+        assert_eq!(fallback.store.as_deref(), Some("gog"));
+        assert_eq!(fallback.region_country, None);
+
+        let unavailable = best_price_with_regional(1, &[], &[], "DE", "EUR", 0);
+        assert!(!unavailable.is_available());
     }
 
     #[test]
