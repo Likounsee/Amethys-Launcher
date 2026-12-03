@@ -2982,8 +2982,12 @@ mod tests {
         current_schema.catalog_schema_version = 4;
         assert!(validate_manifest(&current_schema).is_ok());
 
+        let mut schema_with_prices = manifest.clone();
+        schema_with_prices.catalog_schema_version = 5;
+        assert!(validate_manifest(&schema_with_prices).is_ok());
+
         let mut unsupported_schema = manifest.clone();
-        unsupported_schema.catalog_schema_version = 5;
+        unsupported_schema.catalog_schema_version = 6;
         assert!(validate_manifest(&unsupported_schema).is_err());
 
         let mut wrong_total = manifest.clone();
