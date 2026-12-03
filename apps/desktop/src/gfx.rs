@@ -76,6 +76,8 @@ pub enum Action {
     SetLanguage(usize),
     ToggleCurrencyMenu,
     SetCurrency(usize),
+    TogglePricingRegionMenu,
+    SetPricingRegion(usize),
     RefreshLibrary,
     ScanGames,
     CancelScan,
