@@ -2685,6 +2685,7 @@ impl App {
                 self.render(false);
             }
             Action::SetLocale(index) => {
+                crate::locale::reload_translations();
                 if index < crate::locale::LOCALES.len() {
                     self.desktop_settings.locale = index;
                     self.persist_desktop_settings();
