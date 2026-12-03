@@ -2242,6 +2242,7 @@ impl App {
                     detail: self.store_detail.as_ref(),
                     locale: self.desktop_settings.locale,
                     currency: &self.desktop_settings.currency,
+                    country: &self.desktop_settings.pricing_country,
                 },
             ),
             Page::Library => pages::library(
