@@ -162,10 +162,10 @@ pub struct CatalogSearchEntry {
     #[serde(default)]
     pub promotions: Vec<CatalogPromotion>,
     /// Fresh, source-attributed regional price snapshots merged from the optional sidecar.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prices: Vec<CatalogPrice>,
     /// Official store identities used to validate the regional price sidecar.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stores: Vec<CatalogStoreIdentity>,
 }
 
