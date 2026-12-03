@@ -125,22 +125,22 @@ pub const ACTIVE_PROVIDER: NoPriceProvider = NoPriceProvider;
 pub fn best_price(
     amethys_id: u64,
     promotions: &[IpcCatalogPromotion],
+    preferred_currency: &str,
     locale_index: usize,
 ) -> PriceSlot {
-    let entry = locale(locale_index);
-    let cheapest = |same_currency: bool| {
-        promotions
-            .iter()
-            .filter(|promotion| !same_currency || promotion.currency == entry.currency)
-            .min_by_key(|promotion| promotion.current_price_minor)
-    };
-    if let Some(promotion) = cheapest(true).or_else(|| cheapest(false)) {
+    let preferred = promotions.iter()
+        .filter(|p| p.currency.eq_ignore_ascii_case(preferred_currency))
+        .min_by_key(|p| p.current_price_minor);
+    // Never compare nominal amounts across different currencies.
+    let fallback = promotions.iter().min_by(|a, b| {
+        a.currency.cmp(&b.currency).then_with(|| a.store.cmp(&b.store))
+            .then_with(|| a.current_price_minor.cmp(&b.current_price_minor))
+    });
+    if let Some(promotion) = preferred.or(fallback) {
         return PriceSlot::from_promotion(promotion);
     }
     ACTIVE_PROVIDER.price(&PriceRequest {
-        amethys_id,
-        store: None,
-        locale: entry,
+        amethys_id, store: None, locale: locale(locale_index),
     })
 }
 
@@ -150,19 +150,22 @@ pub fn store_price(
     amethys_id: u64,
     store: &str,
     promotions: &[IpcCatalogPromotion],
+    preferred_currency: &str,
     locale_index: usize,
 ) -> PriceSlot {
-    if let Some(promotion) = promotions
-        .iter()
-        .filter(|promotion| promotion.store.eq_ignore_ascii_case(store))
-        .min_by_key(|promotion| promotion.current_price_minor)
-    {
+    let entries = promotions.iter()
+        .filter(|p| p.store.eq_ignore_ascii_case(store)).collect::<Vec<_>>();
+    let preferred = entries.iter().copied()
+        .filter(|p| p.currency.eq_ignore_ascii_case(preferred_currency))
+        .min_by_key(|p| p.current_price_minor);
+    let fallback = entries.into_iter().min_by(|a, b| {
+        a.currency.cmp(&b.currency).then_with(|| a.current_price_minor.cmp(&b.current_price_minor))
+    });
+    if let Some(promotion) = preferred.or(fallback) {
         return PriceSlot::from_promotion(promotion);
     }
     ACTIVE_PROVIDER.price(&PriceRequest {
-        amethys_id,
-        store: Some(store),
-        locale: locale(locale_index),
+        amethys_id, store: Some(store), locale: locale(locale_index),
     })
 }
 
@@ -194,15 +197,22 @@ mod tests {
     }
 
     #[test]
-    fn best_price_prefers_the_locale_currency_then_the_cheapest() {
+    fn best_price_uses_exact_currency_and_never_compares_nominal_amounts() {
         let promotions = [
             promo("steam", 1999, 3999, "USD"),
             promo("gog", 2499, 3999, "EUR"),
             promo("epic", 2199, 3999, "EUR"),
         ];
-        let slot = best_price(1, &promotions, 0);
-        assert_eq!(slot.store.as_deref(), Some("epic"));
-        assert_eq!(slot.discount_percent(), Some(45));
-        assert!(!store_price(1, "missing", &promotions, 0).is_available());
+        assert_eq!(best_price(1, &promotions, "EUR", 0).store.as_deref(), Some("epic"));
+        assert_eq!(best_price(1, &promotions, "USD", 0).currency, "USD");
+        assert_eq!(best_price(1, &promotions, "GBP", 0).currency, "EUR");
+        assert!(!store_price(1, "missing", &promotions, "EUR", 0).is_available());
+    }
+
+    #[test]
+    fn store_price_falls_back_to_the_official_original_currency() {
+        let promotions = [promo("steam", 1999, 3999, "USD"), promo("steam", 2499, 3999, "EUR")];
+        assert_eq!(store_price(1, "steam", &promotions, "EUR", 0).currency, "EUR");
+        assert_eq!(store_price(1, "steam", &promotions, "GBP", 0).currency, "EUR");
     }
 }

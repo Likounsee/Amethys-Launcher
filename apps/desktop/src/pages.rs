@@ -2260,8 +2260,10 @@ pub struct StoreView<'a> {
     pub offline: bool,
     pub error: Option<&'a str>,
     pub detail: Option<&'a IpcCatalogGameDetail>,
-    /// Index into `crate::locale::LOCALES`, used to format prices.
+    /// Interface language's formatting locale.
     pub locale: usize,
+    /// Preferred ISO-4217 currency, independent from interface language.
+    pub currency: &'a str,
 }
 
 fn store_empty_state_labels(
@@ -2943,8 +2945,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
 
             let cta_label = if compact { "Découvrir" } else { "Voir le jeu" };
             let cta_width = button_width(p, cta_label, Some(Icon::Search));
-            let slot =
-                crate::prices::best_price(featured.amethys_id, &featured.promotions, view.locale);
+            let slot = crate::prices::best_price(featured.amethys_id, &featured.promotions, view.currency, view.locale);
             let price_text = if slot.is_available() {
                 price_label(&slot, view.locale)
             } else {
@@ -3335,7 +3336,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         p.text_fit(tx, ty + 22, 18, &subtitle, 11.5, W::Reg, MUT, tw);
 
         // Price slot: a verified promotion when Core has one, else empty.
-        let slot = crate::prices::best_price(game.amethys_id, &game.promotions, view.locale);
+        let slot = crate::prices::best_price(game.amethys_id, &game.promotions, view.currency, view.locale);
         let price = price_label(&slot, view.locale);
         let row_y = ty + 46;
         p.text(
@@ -3478,15 +3479,16 @@ fn best_price_card(
     w: i32,
     detail: &IpcCatalogGameDetail,
     locale: usize,
+    preferred_currency: &str,
 ) -> i32 {
-    let slot = crate::prices::best_price(detail.amethys_id, &detail.promotions, locale);
+    let slot = crate::prices::best_price(detail.amethys_id, &detail.promotions, preferred_currency, locale);
     let available = slot.is_available();
     let h = if available { 300 } else { 340 };
     panel(p, x, y, w, h, 20);
     let ix = x + 26;
     let iw = w - 52;
     p.text(ix, y + 22, 18, "MEILLEUR PRIX", 11.0, W::Semi, MUT);
-    let locale_label = crate::locale::locale_display(locale);
+    let locale_label = format!("Devise préférée : {}", preferred_currency);
     let chip_w = (p.width(&locale_label, 11.0, W::Med).round() as i32 + 22).min(iw - 130);
     p.rrect_line(x + w - 26 - chip_w, y + 18, chip_w, 26, 7, LINE);
     p.text_fit(
@@ -3628,6 +3630,7 @@ fn compare_stores_panel(
     w: i32,
     detail: &IpcCatalogGameDetail,
     locale: usize,
+    preferred_currency: &str,
 ) -> i32 {
     // Promotions whose store has no listing still deserve a row.
     let orphan_promotions: Vec<usize> = detail
@@ -3725,8 +3728,7 @@ fn compare_stores_panel(
                 Some(Action::OpenCatalogDetailPromotion(index)),
             )
         };
-        let slot =
-            crate::prices::store_price(detail.amethys_id, &store_key, &detail.promotions, locale);
+        let slot = crate::prices::store_price(detail.amethys_id, &store_key, &detail.promotions, preferred_currency, locale);
         p.rrect(x + 20, ry + 8, 34, 34, 9, PANEL_HI);
         p.icon(Icon::Bag, x + 29, ry + 17, 16, MUT, PANEL_HI);
         let name_w = w - 20 - 34 - 14 - price_w - 60;
@@ -3776,6 +3778,7 @@ pub fn store_product(
     loading: bool,
     error: Option<&str>,
     locale: usize,
+    preferred_currency: &str,
 ) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
@@ -3921,9 +3924,9 @@ pub fn store_product(
 
     let mut right_bottom = y;
     if two_columns {
-        right_bottom = y + best_price_card(p, right_x, y, col_w, detail, locale);
+        right_bottom = y + best_price_card(p, right_x, y, col_w, detail, locale, preferred_currency);
     } else {
-        y += best_price_card(p, mx, y, mw, detail, locale) + 18;
+        y += best_price_card(p, mx, y, mw, detail, locale, preferred_currency) + 18;
     }
 
     let mut left_y = y;
@@ -3950,7 +3953,7 @@ pub fn store_product(
         );
         left_y += desc_h + 18;
     }
-    left_y += compare_stores_panel(p, mx, left_y, col_w, detail, locale) + 18;
+    left_y += compare_stores_panel(p, mx, left_y, col_w, detail, locale, preferred_currency) + 18;
 
     left_y.max(right_bottom + 18)
 }
@@ -4021,9 +4024,10 @@ pub struct SettingsView {
     pub custom_colors: [u32; 8],
     pub custom_color_count: usize,
     pub reduced_motion: bool,
-    /// Index into `crate::locale::LOCALES`.
-    pub locale: usize,
-    pub locale_menu_open: bool,
+    pub language_locale: usize,
+    pub currency_index: usize,
+    pub language_menu_open: bool,
+    pub currency_menu_open: bool,
 }
 
 /// The control shown by one working preference.
@@ -4031,8 +4035,8 @@ enum SettingControl {
     Switch(bool, Action),
     Choice([(&'static str, Action); 2], usize),
     AccentPicker(u32, String, bool, [u32; 8], usize),
-    /// Locale selector: selected index, list expanded.
-    LocaleSelect(usize, bool),
+    LanguageSelect(usize, bool),
+    CurrencySelect(usize, bool),
 }
 
 struct SettingRow {
@@ -4113,11 +4117,18 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
                 Action::ToggleNotifications,
             ),
         }],
-        4 => vec![SettingRow {
-            title: "Langue et devise",
-            description: "Choisis ta langue et le pays où tu paies.",
-            control: SettingControl::LocaleSelect(view.locale, view.locale_menu_open),
-        }],
+        4 => vec![
+            SettingRow {
+                title: "Langue de l'interface",
+                description: "Modifie la langue des menus et des textes d'Amethys.",
+                control: SettingControl::LanguageSelect(view.language_locale, view.language_menu_open),
+            },
+            SettingRow {
+                title: "Devise des prix",
+                description: "Affiche en priorité les prix réellement publiés dans cette devise.",
+                control: SettingControl::CurrencySelect(view.currency_index, view.currency_menu_open),
+            },
+        ],
         _ => Vec::new(),
     }
 }
@@ -4125,86 +4136,51 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
 const LOCALE_SELECT_W: i32 = 300;
 const LOCALE_OPTION_H: i32 = 40;
 
-fn locale_list_height(open: bool) -> i32 {
-    if open {
-        crate::locale::LOCALES.len() as i32 * LOCALE_OPTION_H + 16
-    } else {
-        0
+fn option_list_height(count: usize, open: bool) -> i32 {
+    if open { count as i32 * LOCALE_OPTION_H + 16 } else { 0 }
+}
+fn language_list_height(open: bool) -> i32 {
+    option_list_height(crate::locale::language_options().len(), open)
+}
+fn currency_list_height(open: bool) -> i32 {
+    option_list_height(crate::locale::currency_options().len(), open)
+}
+fn option_select_box(p: &mut Painter, x: i32, y: i32, w: i32, label: &str, open: bool, action: Action) {
+    p.rrect(x, y, w, 40, 12, SIDE);
+    p.rrect_line(x, y, w, 40, 12, if open { VIO } else { alpha(Color::WHITE, 22) });
+    p.text_fit(x + 14, y, 40, label, 13.0, W::Semi, TXT, w - 48);
+    let (cx, cy) = ((x + w - 22) as f32, (y + 20) as f32);
+    let points = if open { [(cx-5.0,cy+3.0),(cx+5.0,cy+3.0),(cx,cy-3.0)] }
+        else { [(cx-5.0,cy-3.0),(cx+5.0,cy-3.0),(cx,cy+3.0)] };
+    p.poly(&points, MUT);
+    p.hit_with(x, y, w, 40, 12, action, false, Hover::Glow);
+}
+fn language_select_list(p: &mut Painter, x: i32, y: i32, w: i32, selected: usize) {
+    let options = crate::locale::language_options();
+    p.rrect(x, y, w, option_list_height(options.len(), true)-8, 12, SIDE);
+    p.rrect_line(x, y, w, option_list_height(options.len(), true)-8, 12, alpha(Color::WHITE,22));
+    for (n, (locale_index, label)) in options.into_iter().enumerate() {
+        let oy = y + 4 + n as i32 * LOCALE_OPTION_H;
+        let on = locale_index == selected;
+        if on { p.rrect(x+4,oy,w-8,LOCALE_OPTION_H-4,9,ACT); }
+        p.text_fit(x+16,oy,LOCALE_OPTION_H-4,&label,13.0,
+            if on {W::Semi}else{W::Med},if on{TXT}else{SOFT},w-60);
+        if on { p.icon(Icon::Check,x+w-34,oy+10,16,VIO_HI,ACT); }
+        p.hit_with(x+4,oy,w-8,LOCALE_OPTION_H-4,9,Action::SetLanguage(locale_index),false,Hover::Soft);
     }
 }
-
-/// Closed selector box showing the current entry and a chevron, 40 high.
-fn locale_select_box(p: &mut Painter, x: i32, y: i32, w: i32, selected: usize, open: bool) {
-    p.rrect(x, y, w, 40, 12, SIDE);
-    p.rrect_line(
-        x,
-        y,
-        w,
-        40,
-        12,
-        if open { VIO } else { alpha(Color::WHITE, 22) },
-    );
-    let label = crate::locale::locale_display(selected);
-    p.text_fit(x + 14, y, 40, &label, 13.0, W::Semi, TXT, w - 48);
-    let (cx, cy) = ((x + w - 22) as f32, (y + 20) as f32);
-    let chevron = if open {
-        [(cx - 5.0, cy + 3.0), (cx + 5.0, cy + 3.0), (cx, cy - 3.0)]
-    } else {
-        [(cx - 5.0, cy - 3.0), (cx + 5.0, cy - 3.0), (cx, cy + 3.0)]
-    };
-    p.poly(&chevron, MUT);
-    p.hit_with(
-        x,
-        y,
-        w,
-        40,
-        12,
-        Action::ToggleLocaleMenu,
-        false,
-        Hover::Glow,
-    );
-}
-
-/// Expanded list of every locale, drawn under the selector row.
-fn locale_select_list(p: &mut Painter, x: i32, y: i32, w: i32, selected: usize) {
-    p.rrect(x, y, w, locale_list_height(true) - 8, 12, SIDE);
-    p.rrect_line(
-        x,
-        y,
-        w,
-        locale_list_height(true) - 8,
-        12,
-        alpha(Color::WHITE, 22),
-    );
-    for (index, _) in crate::locale::LOCALES.iter().enumerate() {
-        let oy = y + 4 + index as i32 * LOCALE_OPTION_H;
-        let on = index == selected;
-        if on {
-            p.rrect(x + 4, oy, w - 8, LOCALE_OPTION_H - 4, 9, ACT);
-        }
-        p.text_fit(
-            x + 16,
-            oy,
-            LOCALE_OPTION_H - 4,
-            &crate::locale::locale_display(index),
-            13.0,
-            if on { W::Semi } else { W::Med },
-            if on { TXT } else { SOFT },
-            w - 60,
-        );
-        if on {
-            p.icon(Icon::Check, x + w - 34, oy + 10, 16, VIO_HI, ACT);
-        }
-        p.hit_with(
-            x + 4,
-            oy,
-            w - 8,
-            LOCALE_OPTION_H - 4,
-            9,
-            Action::SetLocale(index),
-            false,
-            Hover::Soft,
-        );
+fn currency_select_list(p: &mut Painter, x: i32, y: i32, w: i32, selected: usize) {
+    let options = crate::locale::currency_options();
+    p.rrect(x,y,w,option_list_height(options.len(),true)-8,12,SIDE);
+    p.rrect_line(x,y,w,option_list_height(options.len(),true)-8,12,alpha(Color::WHITE,22));
+    for (index,currency) in options.iter().enumerate() {
+        let oy = y+4+index as i32*LOCALE_OPTION_H;
+        let on = index==selected;
+        if on { p.rrect(x+4,oy,w-8,LOCALE_OPTION_H-4,9,ACT); }
+        p.text_fit(x+16,oy,LOCALE_OPTION_H-4,&crate::locale::currency_display(currency),13.0,
+            if on{W::Semi}else{W::Med},if on{TXT}else{SOFT},w-60);
+        if on { p.icon(Icon::Check,x+w-34,oy+10,16,VIO_HI,ACT); }
+        p.hit_with(x+4,oy,w-8,LOCALE_OPTION_H-4,9,Action::SetCurrency(index),false,Hover::Soft);
     }
 }
 
@@ -4368,8 +4344,10 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     920
                 }
             }
-            (false, SettingControl::LocaleSelect(_, open)) => 76 + locale_list_height(*open),
-            (true, SettingControl::LocaleSelect(_, open)) => 140 + locale_list_height(*open),
+            (false, SettingControl::LanguageSelect(_, open)) => 76 + language_list_height(*open),
+            (true, SettingControl::LanguageSelect(_, open)) => 140 + language_list_height(*open),
+            (false, SettingControl::CurrencySelect(_, open)) => 76 + currency_list_height(*open),
+            (true, SettingControl::CurrencySelect(_, open)) => 140 + currency_list_height(*open),
             (false, _) => 76,
             (true, SettingControl::Switch(..)) => 124,
             (true, SettingControl::Choice(..)) => 140,
@@ -4386,7 +4364,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
             SettingControl::Switch(..) => 44,
             SettingControl::Choice(..) => 252.min(w - 36),
             SettingControl::AccentPicker(..) => 164.min(w - 36),
-            SettingControl::LocaleSelect(..) => LOCALE_SELECT_W.min(w - 36),
+            SettingControl::LanguageSelect(..) | SettingControl::CurrencySelect(..) => LOCALE_SELECT_W.min(w - 36),
         };
         if stacked {
             p.text_fit(x + 18, ry + 12, 22, row.title, 14.0, W::Semi, TXT, w - 36);
@@ -4657,16 +4635,19 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                 };
                 choice_control(p, cx, cy, control_w, options, active);
             }
-            SettingControl::LocaleSelect(selected, open) => {
-                let (cx, cy) = if stacked {
-                    (x + 18, ry + 86)
-                } else {
-                    (x + w - 20 - control_w, ry + 18)
-                };
-                locale_select_box(p, cx, cy, control_w, selected, open);
-                if open {
-                    locale_select_list(p, cx, cy + 48, control_w, selected);
-                }
+            SettingControl::LanguageSelect(selected, open) => {
+                let (cx, cy) = if stacked { (x + 18, ry + 86) } else { (x + w - 20 - control_w, ry + 18) };
+                let label = crate::locale::language_options().into_iter()
+                    .find(|(index, _)| *index == selected).map(|(_, label)| label)
+                    .unwrap_or_else(|| "Français".to_owned());
+                option_select_box(p,cx,cy,control_w,&label,open,Action::ToggleLanguageMenu);
+                if open { language_select_list(p,cx,cy+48,control_w,selected); }
+            }
+            SettingControl::CurrencySelect(selected, open) => {
+                let (cx, cy) = if stacked { (x + 18, ry + 86) } else { (x + w - 20 - control_w, ry + 18) };
+                let currency = crate::locale::currency_options().get(selected).cloned().unwrap_or_else(|| "EUR".to_owned());
+                option_select_box(p,cx,cy,control_w,&crate::locale::currency_display(&currency),open,Action::ToggleCurrencyMenu);
+                if open { currency_select_list(p,cx,cy+48,control_w,selected); }
             }
         }
         ry += h;

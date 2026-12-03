@@ -168,11 +168,30 @@ pub fn locale_index(tag: &str) -> Option<usize> {
         .position(|entry| entry.tag.eq_ignore_ascii_case(tag.trim()))
 }
 
-/// Selector label, e.g. `Français (France) — EUR`.
+/// One selector entry per available interface language.
 #[must_use]
-pub fn locale_display(index: usize) -> String {
-    let entry = locale(index);
-    format!("{} — {}", entry.label, entry.currency)
+pub fn language_options() -> Vec<(usize, String)> {
+    let mut seen = std::collections::HashSet::new();
+    LOCALES.iter().enumerate().filter_map(|(index, entry)| {
+        let code = entry.tag.split('-').next().unwrap_or(&entry.tag).to_ascii_lowercase();
+        if !seen.insert(code) { return None; }
+        Some((index, entry.label.split(" (").next().unwrap_or(&entry.label).to_owned()))
+    }).collect()
+}
+
+/// One entry per currency supported by configured store regions.
+#[must_use]
+pub fn currency_options() -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    LOCALES.iter().filter_map(|entry| {
+        let code = entry.currency.to_ascii_uppercase();
+        seen.insert(code.clone()).then_some(code)
+    }).collect()
+}
+
+#[must_use]
+pub fn currency_option_index(currency: &str) -> Option<usize> {
+    currency_options().iter().position(|code| code.eq_ignore_ascii_case(currency.trim()))
 }
 
 /// Interface language code (`fr`, `en`…) of a locale.
@@ -191,6 +210,12 @@ fn currency_symbol(currency: &str) -> &str {
         "JPY" => "¥",
         other => other,
     }
+}
+
+/// Human-readable selector label with an unambiguous ISO code.
+#[must_use]
+pub fn currency_display(currency: &str) -> String {
+    format!("{} ({})", currency, currency_symbol(currency))
 }
 
 fn currency_decimals(currency: &str) -> usize {
@@ -255,6 +280,10 @@ mod tests {
         assert_eq!(locale_index("xx-YY"), None);
         assert_eq!(locale(usize::MAX).tag, "fr-FR");
         assert!(LOCALES.len() >= 13);
+        assert!(language_options().iter().any(|(_, label)| label == "Français"));
+        assert!(language_options().iter().any(|(_, label)| label == "English"));
+        assert_eq!(currency_option_index("USD"), Some(4));
+        assert_eq!(currency_option_index("EUR"), Some(0));
     }
 
     #[test]
