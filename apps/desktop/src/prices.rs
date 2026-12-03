@@ -1,13 +1,12 @@
 //! Price slots ("emplacements de prix") shown by the store and product pages.
 //!
-//! Every price area of the UI reads a [`PriceSlot`]. Today slots are filled
-//! only from source-verified catalogue promotions already delivered by Core;
-//! everything else is [`PriceState::Unavailable`] and the UI shows
-//! « Prix bientôt disponible ». No price is ever invented.
+//! Every price area of the UI reads a [`PriceSlot`]. Slots prefer source-verified
+//! regional catalogue snapshots for the selected country, then verified offers
+//! in the preferred currency, and finally a clearly labelled original currency.
+//! Everything else is [`PriceState::Unavailable`]; no price is invented.
 //!
-//! Integration point: implement [`PriceProvider`] (for instance a regional
-//! price fetcher keyed on the preferred currency and interface locale) and pass
-//! it where [`NoPriceProvider`] is used today. The pages need no change.
+//! [`PriceProvider`] remains the integration point for a future live price
+//! source. The current default provider never fabricates or converts a price.
 
 use amethys_ipc::{IpcCatalogPrice, IpcCatalogPromotion};
 
@@ -108,7 +107,9 @@ impl PriceSlot {
     pub fn discount_percent(&self) -> Option<u64> {
         match (self.current_minor, self.regular_minor) {
             (Some(current), Some(regular)) if regular > current && regular > 0 => {
-                Some(((regular - current) * 100 + regular / 2) / regular)
+                let discount = (u128::from(regular - current) * 100 + u128::from(regular) / 2)
+                    / u128::from(regular);
+                Some(discount.min(100) as u64)
             }
             _ => None,
         }
@@ -304,6 +305,22 @@ mod tests {
             source: "official-store".into(),
             source_url: "https://store.example/game".into(),
         }
+    }
+
+    #[test]
+    fn discount_percent_does_not_overflow_for_large_valid_prices() {
+        let slot = PriceSlot {
+            state: PriceState::Available,
+            current_minor: Some(1),
+            regular_minor: Some(u64::MAX),
+            currency: "EUR".into(),
+            minor_unit_exponent: 2,
+            region_country: Some("FR".into()),
+            store: Some("steam".into()),
+            checked_at: None,
+            valid_until: None,
+        };
+        assert_eq!(slot.discount_percent(), Some(100));
     }
 
     #[test]
