@@ -4033,6 +4033,12 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 5] = [
         description: "Préférences indépendantes pour l'interface et les prix.",
         icon: Icon::Bag,
     },
+    SettingsCategory {
+        title: "Région des prix",
+        nav_label: "Région des prix",
+        description: "Pays utilisé pour sélectionner les tarifs réellement publiés.",
+        icon: Icon::Globe,
+    },
 ];
 
 /// Number of settings categories, used to clamp the selected one.
@@ -4057,8 +4063,10 @@ pub struct SettingsView {
     pub reduced_motion: bool,
     pub language_locale: usize,
     pub currency_index: usize,
+    pub pricing_region_index: usize,
     pub language_menu_open: bool,
     pub currency_menu_open: bool,
+    pub pricing_region_menu_open: bool,
 }
 
 /// The control shown by one working preference.
@@ -4068,6 +4076,7 @@ enum SettingControl {
     AccentPicker(u32, String, bool, [u32; 8], usize),
     LanguageSelect(usize, bool),
     CurrencySelect(usize, bool),
+    PricingRegionSelect(usize, bool),
 }
 
 struct SettingRow {
@@ -4166,6 +4175,11 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
                 ),
             },
         ],
+        5 => vec![SettingRow {
+            title: "Pays de tarification",
+            description: "Les prix ne sont affichés comme régionaux que si le catalogue possède un tarif vérifié pour ce pays.",
+            control: SettingControl::PricingRegionSelect(view.pricing_region_index, view.pricing_region_menu_open),
+        }],
         _ => Vec::new(),
     }
 }
@@ -4185,6 +4199,9 @@ fn language_list_height(open: bool) -> i32 {
 }
 fn currency_list_height(open: bool) -> i32 {
     option_list_height(crate::locale::currency_options().len(), open)
+}
+fn pricing_region_list_height(open: bool) -> i32 {
+    option_list_height(crate::locale::pricing_regions().len(), open)
 }
 fn option_select_box(
     p: &mut Painter,
@@ -4310,6 +4327,22 @@ fn currency_select_list(p: &mut Painter, x: i32, y: i32, w: i32, selected: usize
             false,
             Hover::Soft,
         );
+    }
+}
+
+fn pricing_region_select_list(p: &mut Painter, x: i32, y: i32, w: i32, selected: usize) {
+    let options = crate::locale::pricing_regions();
+    let height = option_list_height(options.len(), true) - 8;
+    p.rrect(x, y, w, height, 12, SIDE);
+    p.rrect_line(x, y, w, height, 12, alpha(Color::WHITE, 22));
+    for (index, region) in options.iter().enumerate() {
+        let oy = y + 4 + index as i32 * LOCALE_OPTION_H;
+        let on = index == selected;
+        if on { p.rrect(x + 4, oy, w - 8, LOCALE_OPTION_H - 4, 9, ACT); }
+        p.text_fit(x + 16, oy, LOCALE_OPTION_H - 4, &crate::locale::pricing_region_display(&region.country),
+            13.0, if on { W::Semi } else { W::Med }, if on { TXT } else { SOFT }, w - 60);
+        if on { p.icon(Icon::Check, x + w - 34, oy + 10, 16, VIO_HI, ACT); }
+        p.hit_with(x + 4, oy, w - 8, LOCALE_OPTION_H - 4, 9, Action::SetPricingRegion(index), false, Hover::Soft);
     }
 }
 
@@ -4477,6 +4510,8 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
             (true, SettingControl::LanguageSelect(_, open)) => 140 + language_list_height(*open),
             (false, SettingControl::CurrencySelect(_, open)) => 76 + currency_list_height(*open),
             (true, SettingControl::CurrencySelect(_, open)) => 140 + currency_list_height(*open),
+            (false, SettingControl::PricingRegionSelect(_, open)) => 76 + pricing_region_list_height(*open),
+            (true, SettingControl::PricingRegionSelect(_, open)) => 140 + pricing_region_list_height(*open),
             (false, _) => 76,
             (true, SettingControl::Switch(..)) => 124,
             (true, SettingControl::Choice(..)) => 140,
@@ -4493,9 +4528,9 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
             SettingControl::Switch(..) => 44,
             SettingControl::Choice(..) => 252.min(w - 36),
             SettingControl::AccentPicker(..) => 164.min(w - 36),
-            SettingControl::LanguageSelect(..) | SettingControl::CurrencySelect(..) => {
-                LOCALE_SELECT_W.min(w - 36)
-            }
+            SettingControl::LanguageSelect(..)
+            | SettingControl::CurrencySelect(..)
+            | SettingControl::PricingRegionSelect(..) => LOCALE_SELECT_W.min(w - 36)
         };
         if stacked {
             p.text_fit(x + 18, ry + 12, 22, row.title, 14.0, W::Semi, TXT, w - 36);
@@ -4791,27 +4826,16 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                 }
             }
             SettingControl::CurrencySelect(selected, open) => {
-                let (cx, cy) = if stacked {
-                    (x + 18, ry + 86)
-                } else {
-                    (x + w - 20 - control_w, ry + 18)
-                };
-                let currency = crate::locale::currency_options()
-                    .get(selected)
-                    .cloned()
-                    .unwrap_or_else(|| "EUR".to_owned());
-                option_select_box(
-                    p,
-                    cx,
-                    cy,
-                    control_w,
-                    &crate::locale::currency_display(&currency),
-                    open,
-                    Action::ToggleCurrencyMenu,
-                );
-                if open {
-                    currency_select_list(p, cx, cy + 48, control_w, selected);
-                }
+                let (cx, cy) = if stacked { (x + 18, ry + 86) } else { (x + w - 20 - control_w, ry + 18) };
+                let currency = crate::locale::currency_options().get(selected).cloned().unwrap_or_else(|| "EUR".to_owned());
+                option_select_box(p, cx, cy, control_w, &crate::locale::currency_display(&currency), open, Action::ToggleCurrencyMenu);
+                if open { currency_select_list(p, cx, cy + 48, control_w, selected); }
+            }
+            SettingControl::PricingRegionSelect(selected, open) => {
+                let (cx, cy) = if stacked { (x + 18, ry + 86) } else { (x + w - 20 - control_w, ry + 18) };
+                let country = crate::locale::pricing_regions().get(selected).map(|r| r.country.as_str()).unwrap_or(crate::locale::DEFAULT_PRICING_COUNTRY);
+                option_select_box(p, cx, cy, control_w, &crate::locale::pricing_region_display(country), open, Action::TogglePricingRegionMenu);
+                if open { pricing_region_select_list(p, cx, cy + 48, control_w, selected); }
             }
         }
         ry += h;
