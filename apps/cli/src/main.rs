@@ -2634,6 +2634,7 @@ mod tests {
                 checked_at: "2026-11-27T00:00:00Z".into(),
                 source_url: "https://store.steampowered.com/app/570/".into(),
             }],
+            prices: Vec::new(),
         };
 
         let report = build_catalog_promotions_report(std::slice::from_ref(&game));
@@ -2840,6 +2841,7 @@ mod tests {
             cover_url: None,
             cover_cache_path: None,
             promotions: Vec::new(),
+            prices: Vec::new(),
         };
         let results = filter_catalog_search_results(
             vec![
@@ -3048,6 +3050,7 @@ mod tests {
             cover_url: Some("https://catalog.example/covers/1001.jpg".into()),
             cover_cache_path: None,
             promotions: Vec::new(),
+            prices: Vec::new(),
         };
 
         let report = build_catalog_search_report(
