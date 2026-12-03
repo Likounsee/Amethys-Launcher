@@ -3832,6 +3832,7 @@ fn compare_stores_panel(
                 &store_key,
                 &detail.promotions,
                 preferences.currency,
+                preferences.country,
                 locale,
             )
         };
