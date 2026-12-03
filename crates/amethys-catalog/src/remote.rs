@@ -567,16 +567,14 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             verify_uncompressed_descriptor(price_descriptor, &decoded_prices).map_err(|error| {
                 with_catalog_file_context(error, &manifest.catalog_version, &price_descriptor.file)
             })?;
-            let price_rows =
-                parse_regional_price_index_rows(&decoded_prices, price_index.records).map_err(
-                    |error| {
-                        with_catalog_file_context(
-                            error,
-                            &manifest.catalog_version,
-                            &price_descriptor.file,
-                        )
-                    },
-                )?;
+            let price_rows = parse_regional_price_index_rows(&decoded_prices, price_index.records)
+                .map_err(|error| {
+                    with_catalog_file_context(
+                        error,
+                        &manifest.catalog_version,
+                        &price_descriptor.file,
+                    )
+                })?;
             merge_regional_price_rows(&mut entries, price_rows)?;
             validate_cached_search_entries(&entries)?;
         }
@@ -3435,25 +3433,27 @@ mod tests {
         regional_price_manifest.price_count = 2;
         regional_price_manifest.fresh_price_count = 1;
         regional_price_manifest.price_freshness_window_seconds = Some(48 * 60 * 60);
-        regional_price_manifest.latest_price_checked_at =
-            Some("2026-11-24T12:00:00Z".into());
-        regional_price_manifest.regional_prices_index =
-            Some(CatalogPriceIndexDescriptor {
-                file: CatalogFileDescriptor {
-                    file: format!("{version_prefix}/index/regional-prices-index.json.zst"),
-                    compressed_size: Some(10),
-                    compressed_sha256: Some("a".repeat(64)),
-                    sha256: Some("b".repeat(64)),
-                    size: Some(20),
-                    format: Some("json-array-zstd".into()),
-                },
-                records: 1,
-            });
+        regional_price_manifest.latest_price_checked_at = Some("2026-11-24T12:00:00Z".into());
+        regional_price_manifest.regional_prices_index = Some(CatalogPriceIndexDescriptor {
+            file: CatalogFileDescriptor {
+                file: format!("{version_prefix}/index/regional-prices-index.json.zst"),
+                compressed_size: Some(10),
+                compressed_sha256: Some("a".repeat(64)),
+                sha256: Some("b".repeat(64)),
+                size: Some(20),
+                format: Some("json-array-zstd".into()),
+            },
+            records: 1,
+        });
         validate_manifest(&regional_price_manifest).unwrap();
 
         let mut invalid_price_index = regional_price_manifest.clone();
-        invalid_price_index.regional_prices_index.as_mut().unwrap().file.file =
-            format!("{version_prefix}/index/unexpected.json.zst");
+        invalid_price_index
+            .regional_prices_index
+            .as_mut()
+            .unwrap()
+            .file
+            .file = format!("{version_prefix}/index/unexpected.json.zst");
         assert!(validate_manifest(&invalid_price_index).is_err());
 
         let mut missing_freshness = regional_price_manifest.clone();
