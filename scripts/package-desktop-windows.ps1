@@ -51,6 +51,7 @@ try {
     }
     New-Item -ItemType Directory -Force $StageDir | Out-Null
     New-Item -ItemType Directory -Force (Join-Path $StageDir "assets") | Out-Null
+    New-Item -ItemType Directory -Force (Join-Path $StageDir "languages") | Out-Null
 
     Copy-Item (Join-Path $TargetDir "release/amethys-agent.exe") $StageDir
     Copy-Item (Join-Path $TargetDir "release/amethysctl.exe") $StageDir
@@ -64,6 +65,11 @@ try {
     }
     Copy-Item $FontSource (Join-Path $StageDir "assets") -Recurse
     Copy-Item $CoverSource (Join-Path $StageDir "assets") -Recurse
+    $LanguageSource = Join-Path $RepoRoot "apps/desktop/languages"
+    if (-not (Test-Path (Join-Path $LanguageSource "locales.json") -PathType Leaf)) {
+        throw "Language JSON files are missing: $LanguageSource"
+    }
+    Copy-Item (Join-Path $LanguageSource "*") (Join-Path $StageDir "languages")
     Copy-Item (Join-Path $RepoRoot "README.md") $StageDir
     Copy-Item (Join-Path $RepoRoot "LICENSE") $StageDir
     Copy-Item (Join-Path $RepoRoot "doc/technical/RELEASES.md") $StageDir
@@ -74,7 +80,7 @@ Amethys Launcher — Windows x64 (development build)
 Run amethys-launcher.exe. It starts amethys-agent.exe automatically when the agent is not already running.
 Use amethysctl.exe from PowerShell to import and manage games (run amethysctl.exe --help for commands).
 Your local Amethys database and configuration remain in the normal per-user Amethys data directory.
-This is a portable development package, not an MSI installer or a production release.
+Language files are editable JSON files in the languages directory beside the executables.\nThis is a portable development package, not an MSI installer or a production release.
 '@ | Set-Content -Encoding UTF8 (Join-Path $StageDir "LIRE-MOI.txt")
 
     $ManifestLines = Get-ChildItem -LiteralPath $StageDir -File -Recurse |
