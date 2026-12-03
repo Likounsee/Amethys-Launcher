@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "default": "FR",
+  "regions": [
+    {
+      "country": "FR",
+      "label": "France"
+    },
+    {
+      "country": "US",
+      "label": "United States"
+    },
+    {
+      "country": "GB",
+      "label": "United Kingdom"
+    },
+    {
+      "country": "CA",
+      "label": "Canada"
+    },
+    {
+      "country": "DE",
+      "label": "Germany"
+    },
+    {
+      "country": "BE",
+      "label": "Belgium"
+    },
+    {
+      "country": "ES",
+      "label": "Spain"
+    },
+    {
+      "country": "IT",
+      "label": "Italy"
+    },
+    {
+      "country": "NL",
+      "label": "Netherlands"
+    },
+    {
+      "country": "CH",
+      "label": "Switzerland"
+    },
+    {
+      "country": "AU",
+      "label": "Australia"
+    },
+    {
+      "country": "NZ",
+      "label": "New Zealand"
+    },
+    {
+      "country": "BR",
+      "label": "Brazil"
+    },
+    {
+      "country": "MX",
+      "label": "Mexico"
+    },
+    {
+      "country": "JP",
+      "label": "Japan"
+    },
+    {
+      "country": "KR",
+      "label": "South Korea"
+    },
+    {
+      "country": "PL",
+      "label": "Poland"
+    },
+    {
+      "country": "TR",
+      "label": "Türkiye"
+    },
+    {
+      "country": "AR",
+      "label": "Argentina"
+    },
+    {
+      "country": "CL",
+      "label": "Chile"
+    },
+    {
+      "country": "CO",
+      "label": "Colombia"
+    },
+    {
+      "country": "SG",
+      "label": "Singapore"
+    },
+    {
+      "country": "HK",
+      "label": "Hong Kong"
+    },
+    {
+      "country": "TW",
+      "label": "Taiwan"
+    },
+    {
+      "country": "TH",
+      "label": "Thailand"
+    },
+    {
+      "country": "ID",
+      "label": "Indonesia"
+    },
+    {
+      "country": "MY",
+      "label": "Malaysia"
+    },
+    {
+      "country": "PH",
+      "label": "Philippines"
+    },
+    {
+      "country": "VN",
+      "label": "Vietnam"
+    },
+    {
+      "country": "IN",
+      "label": "India"
+    },
+    {
+      "country": "AE",
+      "label": "United Arab Emirates"
+    },
+    {
+      "country": "SA",
+      "label": "Saudi Arabia"
+    },
+    {
+      "country": "IL",
+      "label": "Israel"
+    },
+    {
+      "country": "ZA",
+      "label": "South Africa"
+    },
+    {
+      "country": "IS",
+      "label": "Iceland"
+    }
+  ]
+}
