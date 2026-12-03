@@ -2125,7 +2125,7 @@ fn parse_search_index_rows(
         let fields = row.as_array().ok_or_else(|| {
             RemoteCatalogError::InvalidData("search index rows must be arrays".into())
         })?;
-        if !(3..=6).contains(&fields.len()) && fields.len() != 8 {
+        if !(3..=6).contains(&fields.len()) {
             return Err(RemoteCatalogError::InvalidData(
                 "search index row has an unsupported field count".into(),
             ));
@@ -2190,26 +2190,9 @@ fn parse_search_index_rows(
                 })?
             }
         };
-        let (prices, stores) = if fields.len() == 8 {
-            let prices = serde_json::from_value::<Vec<CatalogPrice>>(fields[6].clone()).map_err(
-                |error| {
-                    RemoteCatalogError::InvalidData(format!(
-                        "search index regional prices are invalid: {error}"
-                    ))
-                },
-            )?;
-            let stores = serde_json::from_value::<Vec<CatalogStoreIdentity>>(fields[7].clone())
-                .map_err(|error| {
-                    RemoteCatalogError::InvalidData(format!(
-                        "search index store identities are invalid: {error}"
-                    ))
-                })?;
-            (prices, stores)
-        } else {
-            (Vec::new(), Vec::new())
-        };
         validate_promotion_records(&promotions, &[])?;
-        validate_price_records(&prices, &stores)?;
+        let prices = Vec::new();
+        let stores = Vec::new();
         if id == 0 || id <= previous_id || name.trim().is_empty() || name.len() > 512 {
             return Err(RemoteCatalogError::InvalidData(
                 "search index IDs must be unique, ascending and nonzero; names must be valid"
@@ -4286,7 +4269,7 @@ mod tests {
     }
 
     #[test]
-    fn search_index_parser_accepts_only_prices_linked_to_their_exact_store_identity() {
+    fn regional_price_index_parser_requires_exact_store_identity_and_known_game() {
         let price = CatalogPrice {
             price_id: "steam-570-fr".into(),
             store: "steam".into(),
@@ -4306,25 +4289,33 @@ mod tests {
             name: Some("Dota 2".into()),
             url: Some("https://store.steampowered.com/app/570/".into()),
         };
-        let row = serde_json::json!([
-            1001,
-            "Dota 2",
-            "dota-2",
-            ["MOBA"],
-            null,
-            [],
-            [price],
-            [store]
-        ]);
+        let row = serde_json::json!([1001, [price], [store]]);
         let bytes = serde_json::to_vec(&vec![row.clone()]).unwrap();
-        let parsed = parse_search_index_rows(&bytes, 1).unwrap();
-        assert_eq!(parsed[0].prices.len(), 1);
-        assert_eq!(parsed[0].prices[0].region_country, "FR");
+        let parsed = parse_regional_price_index_rows(&bytes, 1).unwrap();
+        assert_eq!(parsed[0].0, 1001);
+        assert_eq!(parsed[0].1[0].region_country, "FR");
 
         let mut invalid = row;
-        invalid[7][0]["external_id"] = serde_json::json!("999");
+        invalid[2][0]["external_id"] = serde_json::json!("999");
         let bytes = serde_json::to_vec(&vec![invalid]).unwrap();
-        assert!(parse_search_index_rows(&bytes, 1).is_err());
+        assert!(parse_regional_price_index_rows(&bytes, 1).is_err());
+
+        let mut entries = vec![CatalogSearchEntry {
+            amethys_id: 1001,
+            name: "Dota 2".into(),
+            slug: Some("dota-2".into()),
+            genres: vec!["MOBA".into()],
+            cover_url: None,
+            promotions: Vec::new(),
+            prices: Vec::new(),
+            stores: Vec::new(),
+        }];
+        merge_regional_price_rows(&mut entries, parsed).unwrap();
+        assert_eq!(entries[0].prices.len(), 1);
+        assert_eq!(entries[0].stores.len(), 1);
+
+        let unknown = vec![(9999, entries[0].prices.clone(), entries[0].stores.clone())];
+        assert!(merge_regional_price_rows(&mut entries, unknown).is_err());
     }
 
     #[test]
