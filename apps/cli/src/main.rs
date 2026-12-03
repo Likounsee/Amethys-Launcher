@@ -2903,6 +2903,7 @@ mod tests {
                 url: Some("https://store.steampowered.com/app/570/".into()),
             }],
             promotions: Vec::new(),
+            prices: Vec::new(),
         };
 
         let text = build_catalog_game_detail_text(&game);

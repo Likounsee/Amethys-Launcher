@@ -1,6 +1,6 @@
 use amethys_events::EventBus;
 use amethys_ipc::{
-    IpcCatalogGameDetail, IpcCatalogPromotion, IpcCatalogSearchEntry, IpcCatalogSourceIdentity,
+    IpcCatalogGameDetail, IpcCatalogPrice, IpcCatalogPromotion, IpcCatalogSearchEntry, IpcCatalogSourceIdentity,
     IpcCatalogStoreIdentity, IpcCommand, IpcCoreStatus, IpcEnvelope, IpcGameEntry,
     IpcOwnedGameEntry, IpcRemoteError, IpcRequest, IpcResponse, IpcResponsePayload, read_envelope,
     transport::IpcListener, write_message,
@@ -396,6 +396,23 @@ async fn get_master_catalog_game(amethys_id: u64) -> Result<IpcResponsePayload, 
                     external_id: store.external_id,
                     name: store.name,
                     url: store.url,
+                })
+                .collect(),
+            prices: game
+                .prices
+                .into_iter()
+                .map(|price| IpcCatalogPrice {
+                    price_id: price.price_id,
+                    store: price.store,
+                    external_id: price.external_id,
+                    region_country: price.region_country,
+                    currency: price.currency,
+                    current_price_minor: price.current_price_minor,
+                    regular_price_minor: price.regular_price_minor,
+                    minor_unit_exponent: price.minor_unit_exponent,
+                    checked_at: price.checked_at,
+                    source: price.source,
+                    source_url: price.source_url,
                 })
                 .collect(),
             promotions: game

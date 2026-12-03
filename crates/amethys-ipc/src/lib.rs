@@ -261,6 +261,23 @@ pub struct IpcCatalogGameDetail {
     pub stores: Vec<IpcCatalogStoreIdentity>,
     #[serde(default)]
     pub promotions: Vec<IpcCatalogPromotion>,
+    #[serde(default)]
+    pub prices: Vec<IpcCatalogPrice>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IpcCatalogPrice {
+    pub price_id: String,
+    pub store: String,
+    pub external_id: String,
+    pub region_country: String,
+    pub currency: String,
+    pub current_price_minor: u64,
+    pub regular_price_minor: Option<u64>,
+    pub minor_unit_exponent: u8,
+    pub checked_at: String,
+    pub source: String,
+    pub source_url: String,
 }
 
 /// External store identity attached to a master-catalogue game.
