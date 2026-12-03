@@ -4060,7 +4060,7 @@ struct SettingsCategory {
     icon: Icon,
 }
 
-const SETTINGS_CATEGORIES: [SettingsCategory; 5] = [
+const SETTINGS_CATEGORIES: [SettingsCategory; 6] = [
     SettingsCategory {
         title: "Général",
         nav_label: "Général",
