@@ -1869,7 +1869,7 @@ fn is_valid_storefront_url(value: &str, store: &str) -> bool {
         .host_str()
         .unwrap_or_default()
         .trim_start_matches("www.");
-    match store {
+    let allowed = match store {
         "steam" => host == "steampowered.com" || host.ends_with(".steampowered.com"),
         "gog" => host == "gog.com" || host.ends_with(".gog.com"),
         "epic" => host == "epicgames.com" || host.ends_with(".epicgames.com"),
@@ -1884,11 +1884,12 @@ fn is_valid_storefront_url(value: &str, store: &str) -> bool {
         "amazon-games" => host == "amazon.com" || host.ends_with(".amazon.com"),
         "humble" => host == "humblebundle.com" || host.ends_with(".humblebundle.com"),
         _ => false,
-    }
+    };
+    allowed && url.path() != "/"
 }
 
 fn is_valid_promotion_url(value: &str, store: &str) -> bool {
-    is_valid_storefront_url(value, store) && Url::parse(value).is_ok_and(|url| url.path() != "/")
+    is_valid_storefront_url(value, store)
 }
 
 fn utc_timestamp_at(seconds: u64) -> String {
@@ -2650,9 +2651,11 @@ mod tests {
             url: Some("https://gaming.amazon.com/".into()),
         });
         assert!(
-            game.has_valid_storefront_identity(),
-            "official storefront root URLs are valid identities even without a product path"
+            !game.has_valid_storefront_identity(),
+            "a storefront root URL is not a product identity"
         );
+        game.stores[2].url = Some("https://gaming.amazon.com/game/example".into());
+        assert!(game.has_valid_storefront_identity());
     }
 
     #[test]
