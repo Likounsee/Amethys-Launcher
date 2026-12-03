@@ -4710,7 +4710,10 @@ mod tests {
         )
         .expect("preference schema before independent currency");
         let migrated = load_desktop_settings(&path);
-        assert_eq!(migrated.locale, crate::locale::locale_index("en-US").unwrap());
+        assert_eq!(
+            migrated.locale,
+            crate::locale::locale_index("en-US").unwrap()
+        );
         assert_eq!(migrated.currency, "USD");
 
         std::fs::write(
