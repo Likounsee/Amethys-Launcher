@@ -25,8 +25,12 @@ pub struct CurrencyOption {
 }
 pub static CURRENCIES: LazyLock<Vec<CurrencyOption>> = LazyLock::new(load_currencies);
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
-pub struct PricingRegionOption { pub country: String, pub label: String }
-pub static PRICING_REGIONS: LazyLock<Vec<PricingRegionOption>> = LazyLock::new(load_pricing_regions);
+pub struct PricingRegionOption {
+    pub country: String,
+    pub label: String,
+}
+pub static PRICING_REGIONS: LazyLock<Vec<PricingRegionOption>> =
+    LazyLock::new(load_pricing_regions);
 pub const DEFAULT_LOCALE: usize = 0;
 pub const DEFAULT_PRICING_COUNTRY: &str = "FR";
 
@@ -135,29 +139,46 @@ fn load_pricing_regions() -> Vec<PricingRegionOption> {
         .unwrap_or_else(|| include_str!("../languages/pricing-regions.json").to_owned());
     let parse = |source: &str| -> Option<Vec<PricingRegionOption>> {
         let doc: serde_json::Value = serde_json::from_str(source).ok()?;
-        if doc.get("schema").and_then(serde_json::Value::as_u64) != Some(1) { return None; }
+        if doc.get("schema").and_then(serde_json::Value::as_u64) != Some(1) {
+            return None;
+        }
         let mut seen = std::collections::HashSet::new();
-        let regions = doc.get("regions")?.as_array()?.iter()
+        let regions = doc
+            .get("regions")?
+            .as_array()?
+            .iter()
             .filter_map(|v| serde_json::from_value::<PricingRegionOption>(v.clone()).ok())
-            .filter(|r| r.country.len() == 2 && r.country.is_ascii()
-                && r.country.bytes().all(|b| b.is_ascii_uppercase())
-                && !r.label.trim().is_empty() && seen.insert(r.country.clone()))
+            .filter(|r| {
+                r.country.len() == 2
+                    && r.country.is_ascii()
+                    && r.country.bytes().all(|b| b.is_ascii_uppercase())
+                    && !r.label.trim().is_empty()
+                    && seen.insert(r.country.clone())
+            })
             .collect::<Vec<_>>();
         (!regions.is_empty()).then_some(regions)
     };
-    parse(&source).or_else(|| parse(include_str!("../languages/pricing-regions.json")))
+    parse(&source)
+        .or_else(|| parse(include_str!("../languages/pricing-regions.json")))
         .expect("embedded pricing-region catalogue must be valid JSON")
 }
 #[must_use]
-pub fn pricing_regions() -> &'static [PricingRegionOption] { &PRICING_REGIONS }
+pub fn pricing_regions() -> &'static [PricingRegionOption] {
+    &PRICING_REGIONS
+}
 #[must_use]
 pub fn pricing_region_index(country: &str) -> Option<usize> {
-    PRICING_REGIONS.iter().position(|r| r.country.eq_ignore_ascii_case(country.trim()))
+    PRICING_REGIONS
+        .iter()
+        .position(|r| r.country.eq_ignore_ascii_case(country.trim()))
 }
 #[must_use]
 pub fn pricing_region_display(country: &str) -> String {
-    PRICING_REGIONS.iter().find(|r| r.country.eq_ignore_ascii_case(country))
-        .map(|r| format!("{} ({})", r.label, r.country)).unwrap_or_else(|| country.to_owned())
+    PRICING_REGIONS
+        .iter()
+        .find(|r| r.country.eq_ignore_ascii_case(country))
+        .map(|r| format!("{} ({})", r.label, r.country))
+        .unwrap_or_else(|| country.to_owned())
 }
 
 fn parse_translation_file(path: &Path) -> Option<(String, HashMap<String, String>)> {
@@ -331,11 +352,21 @@ pub fn currency_minor_unit_exponent(currency: &str) -> u8 {
 /// Formats a price in its published currency, without performing conversion.
 #[must_use]
 pub fn format_price(minor: u64, currency: &str, locale_index: usize) -> String {
-    format_price_with_exponent(minor, currency, currency_minor_unit_exponent(currency), locale_index)
+    format_price_with_exponent(
+        minor,
+        currency,
+        currency_minor_unit_exponent(currency),
+        locale_index,
+    )
 }
 
 #[must_use]
-pub fn format_price_with_exponent(minor: u64, currency: &str, exponent: u8, locale_index: usize) -> String {
+pub fn format_price_with_exponent(
+    minor: u64,
+    currency: &str,
+    exponent: u8,
+    locale_index: usize,
+) -> String {
     let entry = locale(locale_index);
     let decimals = usize::from(exponent.min(4));
     let divisor = 10_u64.pow(decimals as u32);
