@@ -108,7 +108,7 @@ fn parse_translation_file(path: &Path) -> Option<(String, HashMap<String, String
         .filter_map(|(key, value)| {
             value
                 .as_str()
-                .filter(|translation| !key.is_empty())
+                .filter(|_| !key.is_empty())
                 .map(|translation| (key.clone(), translation.to_owned()))
         })
         .collect();
