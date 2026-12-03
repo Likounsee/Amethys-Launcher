@@ -7,7 +7,7 @@
 
 use crate::gfx::*;
 use crate::status::{GameStatus, StatusKind};
-use amethys_ipc::{IpcCatalogGameDetail, IpcCatalogSearchEntry, IpcGameEntry};
+use amethys_ipc::{IpcCatalogGameDetail, IpcCatalogSearchEntry, IpcCatalogStoreIdentity, IpcGameEntry};
 use ghostengine::Color;
 
 pub const SIDE_W: i32 = 240;
@@ -3440,6 +3440,20 @@ fn product_store_cta_label(has_store_records: bool, has_valid_url: bool) -> &'st
 
 /// Readable store name when the catalogue gives none: the catalogue's own
 /// identifier, de-slugged (`epic-games` → `Epic Games`). No store list here.
+/// Resolve a product CTA without ever sending a user to a different
+/// retailer than the one whose verified price is displayed.
+fn store_action_index(
+    stores: &[IpcCatalogStoreIdentity],
+    selected_store: Option<&str>,
+) -> Option<usize> {
+    match selected_store {
+        Some(selected) => stores.iter().position(|store| {
+            store.store.eq_ignore_ascii_case(selected) && store.url.is_some()
+        }),
+        None => stores.iter().position(|store| store.url.is_some()),
+    }
+}
+
 fn store_display_name(key: &str) -> String {
     key.split(['-', '_'])
         .filter(|part| !part.is_empty())
@@ -3636,16 +3650,8 @@ fn best_price_card(
     // When a verified price is selected, the CTA must open that same
     // store. Falling back to the first URL could send users to a different
     // retailer than the price displayed in the card.
-    let store_action = slot
-        .store
-        .as_deref()
-        .and_then(|selected_store| {
-            detail.stores.iter().position(|store| {
-                store.store.eq_ignore_ascii_case(selected_store) && store.url.is_some()
-            })
-        })
-        .or_else(|| detail.stores.iter().position(|store| store.url.is_some()))
-        .map(Action::OpenCatalogStore);
+    let store_action =
+        store_action_index(&detail.stores, slot.store.as_deref()).map(Action::OpenCatalogStore);
     let (label, action) = match (promotion_index, store_action) {
         (Some(index), _) => (
             "Voir l'offre sur la boutique",
@@ -5763,6 +5769,37 @@ mod tests {
         let exact = visible_games(&view(&games, &statuses, 0, 0, "game 4095"));
         assert_eq!(exact.len(), 1);
         assert_eq!(games[exact[0]].name, "Game 4095");
+    }
+
+    fn store_identity(store: &str, url: Option<&str>) -> IpcCatalogStoreIdentity {
+        IpcCatalogStoreIdentity {
+            store: store.to_owned(),
+            external_id: Some("42".to_owned()),
+            name: Some(store.to_owned()),
+            url: url.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn product_cta_never_falls_back_to_another_store_than_the_selected_price() {
+        let stores = [
+            store_identity("steam", Some("https://store.steampowered.com/app/42/")),
+            store_identity("gog", Some("https://www.gog.com/game/example")),
+        ];
+        assert_eq!(store_action_index(&stores, Some("GOG")), Some(1));
+        assert_eq!(store_action_index(&stores, Some("missing")), None);
+        assert_eq!(store_action_index(&stores, None), Some(0));
+
+        let selected_without_url = [
+            store_identity("steam", None),
+            store_identity("gog", Some("https://www.gog.com/game/example")),
+        ];
+        assert_eq!(
+            store_action_index(&selected_without_url, Some("steam")),
+            None,
+            "a Steam price must not link to GOG just because Steam has no URL",
+        );
+        assert_eq!(store_action_index(&selected_without_url, None), Some(1));
     }
 
     #[test]
