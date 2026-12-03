@@ -2016,6 +2016,93 @@ fn validate_cached_search_entries(entries: &[CatalogSearchEntry]) -> RemoteCatal
     Ok(())
 }
 
+fn parse_regional_price_index_rows(
+    bytes: &[u8],
+    expected_count: u64,
+) -> RemoteCatalogResult<Vec<(u64, Vec<CatalogPrice>, Vec<CatalogStoreIdentity>)>> {
+    let rows: Vec<serde_json::Value> = serde_json::from_slice(bytes).map_err(|error| {
+        RemoteCatalogError::InvalidData(format!("regional price index JSON: {error}"))
+    })?;
+    if rows.len() as u64 != expected_count {
+        return Err(RemoteCatalogError::InvalidData(format!(
+            "regional price index has {} rows; manifest declares {}",
+            rows.len(),
+            expected_count
+        )));
+    }
+
+    let mut previous_id = 0;
+    let mut parsed = Vec::with_capacity(rows.len());
+    for row in rows {
+        let fields = row.as_array().ok_or_else(|| {
+            RemoteCatalogError::InvalidData(
+                "regional price index entry is not an array".into(),
+            )
+        })?;
+        if fields.len() != 3 {
+            return Err(RemoteCatalogError::InvalidData(
+                "regional price index entry must contain three fields".into(),
+            ));
+        }
+        let amethys_id = fields[0].as_u64().ok_or_else(|| {
+            RemoteCatalogError::InvalidData(
+                "regional price index contains an invalid Amethys ID".into(),
+            )
+        })?;
+        if amethys_id == 0 || amethys_id <= previous_id {
+            return Err(RemoteCatalogError::InvalidData(
+                "regional price index IDs are not strictly increasing".into(),
+            ));
+        }
+        let prices = serde_json::from_value::<Vec<CatalogPrice>>(fields[1].clone()).map_err(
+            |error| {
+                RemoteCatalogError::InvalidData(format!(
+                    "regional price index snapshots are invalid: {error}"
+                ))
+            },
+        )?;
+        let stores = serde_json::from_value::<Vec<CatalogStoreIdentity>>(fields[2].clone())
+            .map_err(|error| {
+                RemoteCatalogError::InvalidData(format!(
+                    "regional price index store identities are invalid: {error}"
+                ))
+            })?;
+        if prices.is_empty() || stores.is_empty() {
+            return Err(RemoteCatalogError::InvalidData(
+                "regional price index contains an empty price/store row".into(),
+            ));
+        }
+        validate_price_records(&prices, &stores)?;
+        previous_id = amethys_id;
+        parsed.push((amethys_id, prices, stores));
+    }
+    Ok(parsed)
+}
+
+fn merge_regional_price_rows(
+    entries: &mut [CatalogSearchEntry],
+    price_rows: Vec<(u64, Vec<CatalogPrice>, Vec<CatalogStoreIdentity>)>,
+) -> RemoteCatalogResult<()> {
+    for (amethys_id, prices, stores) in price_rows {
+        let index = entries
+            .binary_search_by_key(&amethys_id, |entry| entry.amethys_id)
+            .map_err(|_| {
+                RemoteCatalogError::InvalidData(format!(
+                    "regional price index references unknown Amethys ID {amethys_id}"
+                ))
+            })?;
+        let entry = &mut entries[index];
+        if !entry.prices.is_empty() || !entry.stores.is_empty() {
+            return Err(RemoteCatalogError::InvalidData(format!(
+                "regional price index duplicates price data for Amethys ID {amethys_id}"
+            )));
+        }
+        entry.prices = prices;
+        entry.stores = stores;
+    }
+    Ok(())
+}
+
 fn parse_search_index_rows(
     bytes: &[u8],
     expected_count: u64,
