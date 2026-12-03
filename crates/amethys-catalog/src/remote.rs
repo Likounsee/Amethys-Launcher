@@ -1884,7 +1884,9 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
         || manifest.shards.bucket_size == 0
         || manifest.shards.game_count != manifest.game_count
         || (manifest.catalog_schema_version >= 6
-            && manifest.store_product_count.is_none_or(|count| count > manifest.game_count))
+            && manifest
+                .store_product_count
+                .is_none_or(|count| count > manifest.game_count))
         || manifest.shards.scheme != "amethys-id-range-v1"
         || manifest.shards.path_template != expected_template
     {
