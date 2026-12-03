@@ -472,9 +472,11 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
     {
         DesktopSettings::default()
     } else {
+        let legacy_region_currency = crate::locale::locale(settings.locale).currency.clone();
+        settings.locale = crate::locale::canonical_language_locale_index(settings.locale);
         settings.currency = stored_currency
             .filter(|currency| crate::locale::currency_option_index(currency).is_some())
-            .unwrap_or_else(|| crate::locale::locale(settings.locale).currency.clone());
+            .unwrap_or(legacy_region_currency);
         settings
     }
 }
@@ -4706,7 +4708,7 @@ mod tests {
 
         std::fs::write(
             &path,
-            "schema=6\nstartup_page=0\nclose_after_launch=false\nconfirm_before_remove=true\nnotifications_enabled=true\nlocale=en-US\n",
+            "schema=6\nstartup_page=0\nclose_after_launch=false\nconfirm_before_remove=true\nnotifications_enabled=true\nlocale=en-CA\n",
         )
         .expect("preference schema before independent currency");
         let migrated = load_desktop_settings(&path);
@@ -4714,7 +4716,7 @@ mod tests {
             migrated.locale,
             crate::locale::locale_index("en-US").unwrap()
         );
-        assert_eq!(migrated.currency, "USD");
+        assert_eq!(migrated.currency, "CAD");
 
         std::fs::write(
             &path,

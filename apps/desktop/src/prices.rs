@@ -32,7 +32,7 @@ pub struct PriceSlot {
     pub current_minor: Option<u64>,
     /// Regular price when `current_minor` is discounted.
     pub regular_minor: Option<u64>,
-    /// ISO-4217 currency of the amounts (expected currency when unavailable).
+    /// ISO-4217 currency of the amounts (requested currency when unavailable).
     pub currency: String,
     /// Store that publishes the price.
     pub store: Option<String>,
@@ -43,14 +43,14 @@ pub struct PriceSlot {
 }
 
 impl PriceSlot {
-    /// Empty slot expecting the locale's currency.
+    /// Empty slot expecting the requested currency.
     #[must_use]
-    pub fn unavailable(locale: &LocaleOption) -> Self {
+    pub fn unavailable(currency: &str) -> Self {
         Self {
             state: PriceState::Unavailable,
             current_minor: None,
             regular_minor: None,
-            currency: locale.currency.to_owned(),
+            currency: currency.to_owned(),
             store: None,
             checked_at: None,
             valid_until: None,
@@ -99,6 +99,8 @@ pub struct PriceRequest<'a> {
     /// Store identifier (`steam`, `epic-games`…) or `None` for the best price.
     pub store: Option<&'a str>,
     pub locale: &'a LocaleOption,
+    /// Currency selected independently from the interface language.
+    pub preferred_currency: &'a str,
 }
 
 /// Source of regional prices. Not implemented yet: plug a real fetcher here.
@@ -112,7 +114,7 @@ pub struct NoPriceProvider;
 
 impl PriceProvider for NoPriceProvider {
     fn price(&self, request: &PriceRequest<'_>) -> PriceSlot {
-        PriceSlot::unavailable(request.locale)
+        PriceSlot::unavailable(request.preferred_currency)
     }
 }
 
@@ -120,7 +122,7 @@ impl PriceProvider for NoPriceProvider {
 pub const ACTIVE_PROVIDER: NoPriceProvider = NoPriceProvider;
 
 /// Best known price for a game: the cheapest verified promotion in the
-/// locale's currency (else in any currency), otherwise the provider's answer.
+/// preferred currency, or a clearly labelled original-currency offer.
 #[must_use]
 pub fn best_price(
     amethys_id: u64,
@@ -146,6 +148,7 @@ pub fn best_price(
         amethys_id,
         store: None,
         locale: locale(locale_index),
+        preferred_currency,
     })
 }
 
@@ -179,6 +182,7 @@ pub fn store_price(
         amethys_id,
         store: Some(store),
         locale: locale(locale_index),
+        preferred_currency,
     })
 }
 

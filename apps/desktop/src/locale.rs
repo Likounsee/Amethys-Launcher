@@ -198,6 +198,19 @@ pub fn language_options() -> Vec<(usize, String)> {
         .collect()
 }
 
+/// Canonical locale index for a selected interface language. Older settings
+/// may contain a regional locale such as `en-CA`; the language selector uses
+/// the first configured representative locale for `en`.
+#[must_use]
+pub fn canonical_language_locale_index(locale_index: usize) -> usize {
+    let selected_language = language(locale_index);
+    language_options()
+        .into_iter()
+        .find(|(index, _)| language(*index).eq_ignore_ascii_case(selected_language))
+        .map(|(index, _)| index)
+        .unwrap_or(DEFAULT_LOCALE)
+}
+
 /// One entry per currency supported by configured store regions.
 #[must_use]
 pub fn currency_options() -> Vec<String> {
@@ -310,6 +323,10 @@ mod tests {
         assert!(language_options()
             .iter()
             .any(|(_, label)| label == "English"));
+        assert_eq!(
+            canonical_language_locale_index(locale_index("en-CA").unwrap()),
+            locale_index("en-US").unwrap()
+        );
         assert_eq!(currency_option_index("USD"), Some(3));
         assert_eq!(currency_option_index("EUR"), Some(0));
     }
