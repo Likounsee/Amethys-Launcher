@@ -108,8 +108,12 @@ La release peut être publiée sans prix live si les limites sont présentées h
 - `apps/desktop/src/prices.rs` expose déjà `PriceProvider`, mais le fournisseur actif est `NoPriceProvider`.
 - Le modèle UI sait déjà représenter un prix indisponible, un prix gratuit et des montants avec précision monétaire explicite.
 - Le dépôt `Amethys-Catalog` n'a actuellement aucune source de prix de production autorisée et son feed régional est vide.
-- Le workflow Release du Launcher exige encore un sidecar régional non vide et frais ; cette exigence est incompatible avec la décision ci-dessus et doit être révisée après les tests de non-régression.
+- Le workflow Release du Launcher accepte désormais un catalogue sans prix live ; lorsqu'un feed réel existe, il conserve les contrôles de schéma, d'identité et de fraîcheur de 48 heures.
+- Le fournisseur de démonstration lit `doc/fixtures/demo-prices-v1.json` et s'active uniquement avec `AMETHYS_PRICE_MODE=demo`.
+- Les libellés de prix affichent explicitement `SIMULATION` et les sous-libellés de fiche précisent « Simulation — prix fictifs ».
+- Les sélecteurs régionaux et par boutique passent par le fournisseur de démonstration en mode aperçu afin d'éviter le mélange avec les observations du catalogue.
 - Aucune intégration live Steam/Epic/EA/Ubisoft n'est déclarée active.
+- La CI déclenchée par le dernier commit est encore en attente ; les validations ne sont pas déclarées réussies.
 
 Cette décision ne prétend donc pas qu'un connecteur partenaire existe déjà. Elle définit le chemin de développement démontrable sans inventer de prix ni contourner les règles des boutiques.
 
