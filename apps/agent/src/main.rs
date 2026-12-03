@@ -312,14 +312,11 @@ async fn get_master_catalog_game(amethys_id: u64) -> Result<IpcResponsePayload, 
             // A stale manifest can still reference a flat shard path after the
             // catalogue has moved to immutable generation paths. Re-fetch the
             // mutable manifest (with cache revalidation) and retry once.
-            let refreshed_manifest = client
-                .fetch_manifest()
-                .await
-                .map_err(|error| {
-                    format!(
-                        "Shard absent (HTTP 404) et impossible d'actualiser le catalogue ({error})."
-                    )
-                })?;
+            let refreshed_manifest = client.fetch_manifest().await.map_err(|error| {
+                format!(
+                    "Shard absent (HTTP 404) et impossible d'actualiser le catalogue ({error})."
+                )
+            })?;
             if refreshed_manifest.catalog_version == manifest.catalog_version {
                 return Err(
                     "Le shard référencé par le manifeste courant est introuvable (HTTP 404)."
