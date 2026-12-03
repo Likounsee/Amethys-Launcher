@@ -27,6 +27,22 @@ const STATE_STOPPED: u8 = 3;
 
 const DEFAULT_MASTER_CATALOG_URL: &str = "https://likounsee.github.io/Amethys-Catalog/";
 
+fn ipc_catalog_price(price: amethys_catalog::remote::CatalogPrice) -> IpcCatalogPrice {
+    IpcCatalogPrice {
+        price_id: price.price_id,
+        store: price.store,
+        external_id: price.external_id,
+        region_country: price.region_country,
+        currency: price.currency,
+        current_price_minor: price.current_price_minor,
+        regular_price_minor: price.regular_price_minor,
+        minor_unit_exponent: price.minor_unit_exponent,
+        checked_at: price.checked_at,
+        source: price.source,
+        source_url: price.source_url,
+    }
+}
+
 fn same_catalogue_generation(
     left: &amethys_catalog::remote::CatalogManifest,
     right: &amethys_catalog::remote::CatalogManifest,
@@ -232,6 +248,7 @@ async fn search_promotions_catalog(limit: usize) -> Result<IpcResponsePayload, S
             genres: entry.genres,
             cover_url: entry.cover_url,
             cover_cache_path: cover_paths.get(index).cloned().flatten(),
+            prices: entry.prices.into_iter().map(ipc_catalog_price).collect(),
             promotions: entry
                 .promotions
                 .into_iter()
@@ -288,6 +305,7 @@ async fn search_master_catalog(
             genres: entry.genres,
             cover_url: entry.cover_url,
             cover_cache_path,
+            prices: entry.prices.into_iter().map(ipc_catalog_price).collect(),
             promotions: entry
                 .promotions
                 .into_iter()
@@ -344,6 +362,7 @@ async fn recommend_master_catalog(
             genres: matched_genres,
             cover_url: entry.cover_url,
             cover_cache_path,
+            prices: entry.prices.into_iter().map(ipc_catalog_price).collect(),
             promotions: Vec::new(),
         });
     }
