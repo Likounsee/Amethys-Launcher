@@ -73,8 +73,12 @@ jobs:
               )
           if fresh_price_count > price_count:
               raise SystemExit("Release blocked: fresh_price_count exceeds price_count.")
+          if manifest.get("price_freshness_window_seconds") != 48 * 60 * 60:
+              raise SystemExit("Release blocked: price freshness window must be exactly 48 hours.")
           if not isinstance(price_index, dict) or int(price_index.get("records", 0)) <= 0:
               raise SystemExit("Release blocked: regional price sidecar is missing or empty.")
+          if price_index.get("record_fields") != ["amethys_id", "prices", "stores"]:
+              raise SystemExit("Release blocked: regional price sidecar schema is invalid.")
 
           generated_at = parse_utc(manifest.get("generated_at"), "catalogue generated_at")
           latest_price = parse_utc(
