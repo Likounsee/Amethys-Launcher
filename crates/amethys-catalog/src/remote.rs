@@ -2999,6 +2999,10 @@ mod tests {
         schema_with_prices.catalog_schema_version = 5;
         assert!(validate_manifest(&schema_with_prices).is_ok());
 
+        let mut missing_storefront_count = manifest.clone();
+        missing_storefront_count.catalog_schema_version = 6;
+        assert!(validate_manifest(&missing_storefront_count).is_err());
+
         let mut storefront_schema = manifest.clone();
         storefront_schema.catalog_schema_version = 6;
         storefront_schema.store_product_count = Some(1);
