@@ -525,10 +525,65 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         verify_uncompressed_descriptor(descriptor, &decoded).map_err(|error| {
             with_catalog_file_context(error, &manifest.catalog_version, &descriptor.file)
         })?;
-        let entries = parse_search_index_rows(&decoded, search_index_expected_count(manifest))
+        let mut entries = parse_search_index_rows(&decoded, search_index_expected_count(manifest))
             .map_err(|error| {
                 with_catalog_file_context(error, &manifest.catalog_version, &descriptor.file)
             })?;
+        if let Some(price_index) = manifest.regional_prices_index.as_ref() {
+            let price_descriptor = &price_index.file;
+            let price_url = self.file_url(&price_descriptor.file)?;
+            let compressed_prices = self
+                .fetch_bytes(
+                    &price_url,
+                    MAX_COMPRESSED_FILE_BYTES,
+                    price_descriptor.compressed_sha256.as_deref(),
+                )
+                .await
+                .map_err(|error| {
+                    with_catalog_file_context(
+                        error,
+                        &manifest.catalog_version,
+                        &price_descriptor.file,
+                    )
+                })?;
+            verify_size(price_descriptor.compressed_size, compressed_prices.len()).map_err(
+                |error| {
+                    with_catalog_file_context(
+                        error,
+                        &manifest.catalog_version,
+                        &price_descriptor.file,
+                    )
+                },
+            )?;
+            let decoded_prices = decompress_bounded(&compressed_prices).map_err(|error| {
+                with_catalog_file_context(
+                    error,
+                    &manifest.catalog_version,
+                    &price_descriptor.file,
+                )
+            })?;
+            verify_uncompressed_descriptor(price_descriptor, &decoded_prices).map_err(
+                |error| {
+                    with_catalog_file_context(
+                        error,
+                        &manifest.catalog_version,
+                        &price_descriptor.file,
+                    )
+                },
+            )?;
+            let price_rows =
+                parse_regional_price_index_rows(&decoded_prices, price_index.records).map_err(
+                    |error| {
+                        with_catalog_file_context(
+                            error,
+                            &manifest.catalog_version,
+                            &price_descriptor.file,
+                        )
+                    },
+                )?;
+            merge_regional_price_rows(&mut entries, price_rows)?;
+            validate_cached_search_entries(&entries)?;
+        }
         let json = serde_json::to_vec(&entries)
             .map_err(|error| RemoteCatalogError::InvalidData(error.to_string()))?;
         let manifest_json = serde_json::to_vec(manifest)
