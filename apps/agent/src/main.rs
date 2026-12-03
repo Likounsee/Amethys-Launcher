@@ -420,6 +420,17 @@ async fn get_master_catalog_game(amethys_id: u64) -> Result<IpcResponsePayload, 
                 })?
         }
     };
+    // This IPC endpoint feeds the commercial Store product page. Keep
+    // master-catalogue-only records available to internal metadata workflows,
+    // but never expose them as purchasable products without a verified store ID
+    // and an HTTPS URL on that store's official domain.
+    if !game.has_valid_storefront_identity() {
+        return Err(format!(
+            "Le jeu « {} » existe dans le catalogue maître, mais aucune identité de boutique officielle valide n'est publiée.",
+            game.name
+        ));
+    }
+
     let cover_cache_path = match game.cover_url.as_deref() {
         Some(url) => tokio::time::timeout(
             std::time::Duration::from_secs(3),
