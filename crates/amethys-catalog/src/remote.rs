@@ -1684,7 +1684,11 @@ fn validate_promotion_records(
 /// silently inherit the two-decimal default used by ordinary currencies.
 fn iso_currency_minor_unit_exponent(currency: &str) -> Option<u8> {
     let entry = rust_iso4217::from_code(currency)?;
-    if !rust_iso4217::ALL_ACTIVE_CODE.contains(&entry.code) || !(0..=4).contains(&entry.unit) {
+    // ISO List One includes monetary funds codes as well as active currencies.
+    // XAD is a List Two code and must not be accepted for storefront prices.
+    let is_list_one_code = rust_iso4217::ALL_ACTIVE_CODE.contains(&entry.code)
+        || (entry.code != "XAD" && rust_iso4217::ALL_FUNDS_CODE.contains(&entry.code));
+    if !is_list_one_code || !(0..=4).contains(&entry.unit) {
         return None;
     }
     Some(entry.unit as u8)
