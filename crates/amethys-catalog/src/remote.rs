@@ -1524,12 +1524,19 @@ fn validate_price_records(
     stores: &[CatalogStoreIdentity],
 ) -> RemoteCatalogResult<()> {
     if prices.len() > 128 {
-        return Err(RemoteCatalogError::InvalidData("too many regional prices for one game".into()));
+        return Err(RemoteCatalogError::InvalidData(
+            "too many regional prices for one game".into(),
+        ));
     }
     let mut ids = std::collections::HashSet::new();
     let mut regions = std::collections::HashSet::new();
     for price in prices {
-        let identity = (price.store.as_str(), price.external_id.as_str(), price.region_country.as_str(), price.currency.as_str());
+        let identity = (
+            price.store.as_str(),
+            price.external_id.as_str(),
+            price.region_country.as_str(),
+            price.currency.as_str(),
+        );
         if price.price_id.trim().is_empty()
             || price.price_id.len() > 160
             || !ids.insert(price.price_id.as_str())
@@ -1537,26 +1544,45 @@ fn validate_price_records(
             || price.external_id.len() > 512
             || !price.region_country.is_ascii()
             || price.region_country.len() != 2
-            || !price.region_country.bytes().all(|byte| byte.is_ascii_uppercase())
+            || !price
+                .region_country
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase())
             || price.currency.len() != 3
             || !price.currency.bytes().all(|byte| byte.is_ascii_uppercase())
-            || price.regular_price_minor.is_some_and(|regular| regular < price.current_price_minor)
+            || price
+                .regular_price_minor
+                .is_some_and(|regular| regular < price.current_price_minor)
             || price.minor_unit_exponent > 4
             || price.source.trim().is_empty()
             || price.source.len() > 128
-            || !matches!(price.store.as_str(), "steam" | "gog" | "epic" | "ea" | "ubisoft" | "battle-net" | "amazon-games" | "humble")
+            || !matches!(
+                price.store.as_str(),
+                "steam"
+                    | "gog"
+                    | "epic"
+                    | "ea"
+                    | "ubisoft"
+                    | "battle-net"
+                    | "amazon-games"
+                    | "humble"
+            )
             || !is_valid_promotion_url(&price.source_url, &price.store)
             || !is_utc_timestamp(&price.checked_at)
             || !regions.insert(identity)
         {
-            return Err(RemoteCatalogError::InvalidData("catalogue contains an invalid or duplicated regional price record".into()));
+            return Err(RemoteCatalogError::InvalidData(
+                "catalogue contains an invalid or duplicated regional price record".into(),
+            ));
         }
         if !stores.iter().any(|store| {
             store.store == price.store
                 && store.external_id.as_deref() == Some(price.external_id.as_str())
                 && store.url.as_deref() == Some(price.source_url.as_str())
         }) {
-            return Err(RemoteCatalogError::InvalidData("price does not match a known official store identity".into()));
+            return Err(RemoteCatalogError::InvalidData(
+                "price does not match a known official store identity".into(),
+            ));
         }
     }
     Ok(())
@@ -2224,18 +2250,27 @@ mod tests {
     #[test]
     fn regional_price_validation_preserves_country_and_currency_identity() {
         let stores = vec![CatalogStoreIdentity {
-            store: "steam".into(), external_id: Some("570".into()), name: Some("Dota 2".into()),
+            store: "steam".into(),
+            external_id: Some("570".into()),
+            name: Some("Dota 2".into()),
             url: Some("https://store.steampowered.com/app/570/".into()),
         }];
         let price = |id: &str, region: &str| CatalogPrice {
-            price_id: id.into(), store: "steam".into(), external_id: "570".into(),
-            region_country: region.into(), currency: "EUR".into(), current_price_minor: 1299,
-            regular_price_minor: Some(1999), minor_unit_exponent: 2,
+            price_id: id.into(),
+            store: "steam".into(),
+            external_id: "570".into(),
+            region_country: region.into(),
+            currency: "EUR".into(),
+            current_price_minor: 1299,
+            regular_price_minor: Some(1999),
+            minor_unit_exponent: 2,
             checked_at: "2026-12-03T10:00:00Z".into(),
             source: "steam-storefront-appdetails-experimental".into(),
             source_url: "https://store.steampowered.com/app/570/".into(),
         };
-        assert!(validate_price_records(&[price("de", "DE"), price("fr", "FR")], &stores).is_ok());
+        assert!(
+            validate_price_records(&[price("de", "DE"), price("fr", "FR")], &stores).is_ok()
+        );
         let mut invalid = price("bad", "de");
         assert!(validate_price_records(&[invalid.clone()], &stores).is_err());
         invalid.region_country = "DE".into();
@@ -2252,16 +2287,23 @@ mod tests {
     #[test]
     fn regional_price_requires_an_exact_official_store_identity() {
         let price = CatalogPrice {
-            price_id: "steam-570-us".into(), store: "steam".into(), external_id: "570".into(),
-            region_country: "US".into(), currency: "USD".into(), current_price_minor: 999,
-            regular_price_minor: None, minor_unit_exponent: 2,
+            price_id: "steam-570-us".into(),
+            store: "steam".into(),
+            external_id: "570".into(),
+            region_country: "US".into(),
+            currency: "USD".into(),
+            current_price_minor: 999,
+            regular_price_minor: None,
+            minor_unit_exponent: 2,
             checked_at: "2026-12-03T10:00:00Z".into(),
             source: "steam-storefront-appdetails-experimental".into(),
             source_url: "https://store.steampowered.com/app/570/".into(),
         };
         let mismatched = CatalogStoreIdentity {
-            store: "steam".into(), external_id: Some("730".into()),
-            name: Some("Counter-Strike 2".into()), url: Some(price.source_url.clone()),
+            store: "steam".into(),
+            external_id: Some("730".into()),
+            name: Some("Counter-Strike 2".into()),
+            url: Some(price.source_url.clone()),
         };
         assert!(validate_price_records(&[price], &[mismatched]).is_err());
     }
