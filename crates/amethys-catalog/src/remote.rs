@@ -2039,14 +2039,19 @@ fn parse_search_index_rows(
             }
         };
         let (prices, stores) = if fields.len() == 8 {
-            let prices = serde_json::from_value::<Vec<CatalogPrice>>(fields[6].clone())
-                .map_err(|error| RemoteCatalogError::InvalidData(format!(
-                    "search index regional prices are invalid: {error}"
-                )))?;
+            let prices = serde_json::from_value::<Vec<CatalogPrice>>(fields[6].clone()).map_err(
+                |error| {
+                    RemoteCatalogError::InvalidData(format!(
+                        "search index regional prices are invalid: {error}"
+                    ))
+                },
+            )?;
             let stores = serde_json::from_value::<Vec<CatalogStoreIdentity>>(fields[7].clone())
-                .map_err(|error| RemoteCatalogError::InvalidData(format!(
-                    "search index store identities are invalid: {error}"
-                )))?;
+                .map_err(|error| {
+                    RemoteCatalogError::InvalidData(format!(
+                        "search index store identities are invalid: {error}"
+                    ))
+                })?;
             (prices, stores)
         } else {
             (Vec::new(), Vec::new())
@@ -4111,7 +4116,14 @@ mod tests {
             url: Some("https://store.steampowered.com/app/570/".into()),
         };
         let row = serde_json::json!([
-            1001, "Dota 2", "dota-2", ["MOBA"], null, [], [price], [store]
+            1001,
+            "Dota 2",
+            "dota-2",
+            ["MOBA"],
+            null,
+            [],
+            [price],
+            [store]
         ]);
         let bytes = serde_json::to_vec(&vec![row.clone()]).unwrap();
         let parsed = parse_search_index_rows(&bytes, 1).unwrap();
