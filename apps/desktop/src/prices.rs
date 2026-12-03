@@ -238,7 +238,7 @@ static DEMO_PRICES: OnceLock<Vec<DemoPrice>> = OnceLock::new();
 
 fn demo_prices() -> &'static [DemoPrice] {
     DEMO_PRICES.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../../doc/fixtures/demo-prices-v1.json"))
+        serde_json::from_str(include_str!("../../../doc/fixtures/demo-prices-v1.json"))
             .unwrap_or_default()
     })
 }
