@@ -1172,11 +1172,12 @@ impl<'a> Painter<'a> {
 
     // ---- text ---------------------------------------------------------
     pub fn width(&mut self, s: &str, size: f32, w: W) -> f32 {
+        let translated = crate::locale::translate(s, self.locale);
         let font = self.fonts.get(w);
         draw_text(
             &mut self.scratch,
             font,
-            s,
+            &translated,
             Point::new(0, 0),
             size,
             Color::WHITE,
@@ -1221,10 +1222,11 @@ impl<'a> Painter<'a> {
 
     /// Shortens `s` with an ellipsis so it fits in `max_w` pixels.
     pub fn ellipsize(&mut self, s: &str, size: f32, w: W, max_w: i32) -> String {
-        if self.width(s, size, w) <= max_w as f32 {
-            return s.to_owned();
+        let translated = crate::locale::translate(s, self.locale);
+        if self.width(&translated, size, w) <= max_w as f32 {
+            return translated;
         }
-        let chars: Vec<char> = s.chars().collect();
+        let chars: Vec<char> = translated.chars().collect();
         let (mut lo, mut hi) = (0usize, chars.len());
         while lo < hi {
             let mid = (lo + hi).div_ceil(2);
@@ -1279,9 +1281,10 @@ impl<'a> Painter<'a> {
     }
 
     pub fn wrap(&mut self, s: &str, size: f32, w: W, max_w: i32) -> Vec<String> {
+        let translated = crate::locale::translate(s, self.locale);
         let mut lines = Vec::new();
         let mut cur = String::new();
-        for word in s.split_whitespace() {
+        for word in translated.split_whitespace() {
             let trial = if cur.is_empty() {
                 word.to_string()
             } else {
