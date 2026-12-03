@@ -3993,25 +3993,9 @@ pub fn store_product(
 
     let mut right_bottom = y;
     if two_columns {
-        right_bottom = y + best_price_card(
-            p,
-            right_x,
-            y,
-            col_w,
-            detail,
-            locale,
-            preferences,
-        );
+        right_bottom = y + best_price_card(p, right_x, y, col_w, detail, locale, preferences);
     } else {
-        y += best_price_card(
-            p,
-            mx,
-            y,
-            mw,
-            detail,
-            locale,
-            preferences,
-        ) + 18;
+        y += best_price_card(p, mx, y, mw, detail, locale, preferences) + 18;
     }
 
     let mut left_y = y;
@@ -4038,15 +4022,7 @@ pub fn store_product(
         );
         left_y += desc_h + 18;
     }
-    left_y += compare_stores_panel(
-        p,
-        mx,
-        left_y,
-        col_w,
-        detail,
-        locale,
-        preferences,
-    ) + 18;
+    left_y += compare_stores_panel(p, mx, left_y, col_w, detail, locale, preferences) + 18;
 
     left_y.max(right_bottom + 18)
 }
