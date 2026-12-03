@@ -20,7 +20,7 @@ members = [
 exclude = ["vendor/ghostengine"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.5"
 edition = "2024"
 license = "LicenseRef-Proprietary"
 rust-version = "1.85"
