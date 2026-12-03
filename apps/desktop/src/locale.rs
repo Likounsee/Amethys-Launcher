@@ -452,6 +452,19 @@ mod tests {
     }
 
     #[test]
+    fn catalogue_price_precision_overrides_currency_defaults() {
+        let us = locale_index("en-US").unwrap();
+        assert_eq!(
+            format_price_with_exponent(12345, "KWD", 3, us),
+            "KWD 12.345"
+        );
+        assert_eq!(
+            format_price_with_exponent(12345, "USD", 0, us),
+            "US$12345"
+        );
+    }
+
+    #[test]
     fn prices_follow_locale_conventions_without_conversion() {
         let fr = locale_index("fr-FR").unwrap();
         let us = locale_index("en-US").unwrap();
