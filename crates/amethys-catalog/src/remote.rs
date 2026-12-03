@@ -4781,11 +4781,7 @@ mod tests {
             format: Some("json-array-zstd".into()),
         };
         let error = verify_uncompressed_descriptor(&descriptor, b"test").unwrap_err();
-        let error = with_catalog_file_context(
-            error,
-            "2026-12-03T00:00:00Z",
-            &descriptor.file,
-        );
+        let error = with_catalog_file_context(error, "2026-12-03T00:00:00Z", &descriptor.file);
         let message = error.to_string();
 
         assert!(message.contains(&"b".repeat(64)));
@@ -4794,5 +4790,4 @@ mod tests {
         assert!(message.contains("2026-12-03T00:00:00Z"));
         assert!(message.contains(&descriptor.file));
     }
-
 }
