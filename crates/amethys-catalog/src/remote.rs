@@ -145,6 +145,12 @@ pub struct CatalogSearchEntry {
     /// Verified, source-attributed offers currently attached to this game.
     #[serde(default)]
     pub promotions: Vec<CatalogPromotion>,
+    /// Fresh, source-attributed regional price snapshots carried by newer indexes.
+    #[serde(default)]
+    pub prices: Vec<CatalogPrice>,
+    /// Official store identities used to validate the compact price records.
+    #[serde(default)]
+    pub stores: Vec<CatalogStoreIdentity>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -1641,7 +1647,7 @@ fn filter_current_promotions(promotions: &mut Vec<CatalogPromotion>, now_seconds
 /// view is filtered, so offline reads cannot resurrect expired offers.
 fn filter_current_search_promotions(entries: &mut [CatalogSearchEntry], now_seconds: u64) {
     for entry in entries {
-        filter_current_promotions(&mut entry.promotions, now_seconds);
+        filter_current_catalog_offers(&mut entry.promotions, &mut entry.prices, now_seconds);
     }
 }
 
@@ -1934,6 +1940,7 @@ fn validate_cached_search_entries(entries: &[CatalogSearchEntry]) -> RemoteCatal
                 .as_deref()
                 .is_some_and(|url| !is_valid_cover_url(url))
             || validate_promotion_records(&entry.promotions, &[]).is_err()
+            || validate_price_records(&entry.prices, &entry.stores).is_err()
         {
             return Err(RemoteCatalogError::InvalidData(
                 "cached search index contains an invalid game entry".into(),
@@ -1966,7 +1973,7 @@ fn parse_search_index_rows(
         let fields = row.as_array().ok_or_else(|| {
             RemoteCatalogError::InvalidData("search index rows must be arrays".into())
         })?;
-        if !(3..=6).contains(&fields.len()) {
+        if !(3..=6).contains(&fields.len()) && fields.len() != 8 {
             return Err(RemoteCatalogError::InvalidData(
                 "search index row has an unsupported field count".into(),
             ));
@@ -2031,7 +2038,21 @@ fn parse_search_index_rows(
                 })?
             }
         };
+        let (prices, stores) = if fields.len() == 8 {
+            let prices = serde_json::from_value::<Vec<CatalogPrice>>(fields[6].clone())
+                .map_err(|error| RemoteCatalogError::InvalidData(format!(
+                    "search index regional prices are invalid: {error}"
+                )))?;
+            let stores = serde_json::from_value::<Vec<CatalogStoreIdentity>>(fields[7].clone())
+                .map_err(|error| RemoteCatalogError::InvalidData(format!(
+                    "search index store identities are invalid: {error}"
+                )))?;
+            (prices, stores)
+        } else {
+            (Vec::new(), Vec::new())
+        };
         validate_promotion_records(&promotions, &[])?;
+        validate_price_records(&prices, &stores)?;
         if id == 0 || id <= previous_id || name.trim().is_empty() || name.len() > 512 {
             return Err(RemoteCatalogError::InvalidData(
                 "search index IDs must be unique, ascending and nonzero; names must be valid"
@@ -2046,7 +2067,9 @@ fn parse_search_index_rows(
             genres,
             cover_url,
             promotions,
-        });
+            prices,
+            stores,
+});
     }
     // Apply the same field limits to freshly downloaded data and offline
     // cache entries. Otherwise a malformed but correctly compressed index
@@ -2817,7 +2840,10 @@ mod tests {
                     utc_timestamp_at(now_seconds + 60),
                 ),
             ],
-        }];
+        
+            prices: Vec::new(),
+            stores: Vec::new(),
+}];
 
         filter_current_search_promotions(&mut entries, now_seconds);
 
@@ -2865,7 +2891,10 @@ mod tests {
                     utc_timestamp_at(now_seconds + 60),
                 ),
             ],
-        }];
+        
+            prices: Vec::new(),
+            stores: Vec::new(),
+}];
         let client = RemoteCatalogClient::new(
             StaticCatalogProvider::new("https://example.com/catalog").unwrap(),
             std::env::temp_dir().join("amethys-search-promotion-freshness-test"),
@@ -3064,7 +3093,10 @@ mod tests {
             genres: vec!["Action".to_owned()],
             cover_url: None,
             promotions: Vec::new(),
-        };
+        
+            prices: Vec::new(),
+            stores: Vec::new(),
+};
         let entries = vec![
             entry(1, "Grand Theft Auto V", "grand-theft-auto-v"),
             entry(
@@ -3113,7 +3145,10 @@ mod tests {
             genres: genres.iter().map(|genre| (*genre).to_owned()).collect(),
             cover_url: None,
             promotions: Vec::new(),
-        };
+        
+            prices: Vec::new(),
+            stores: Vec::new(),
+};
         let entries = vec![
             entry(9, "zeta", &["Action"]),
             entry(7, "alpha", &["Puzzle"]),
@@ -3624,7 +3659,10 @@ mod tests {
                 genres: vec!["RPG".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 20,
                 name: "Clair Obscur: Expedition 33".into(),
@@ -3632,7 +3670,10 @@ mod tests {
                 genres: vec!["Adventure".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 10,
                 name: "Another Title".into(),
@@ -3640,7 +3681,10 @@ mod tests {
                 genres: vec!["Action RPG".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
         ];
 
         let title_results = client.search_cached(&entries, "clair obscur", 10).unwrap();
@@ -3712,7 +3756,10 @@ mod tests {
                 genres: vec!["Adventure".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 42,
                 name: "The Artful Escape".into(),
@@ -3720,7 +3767,10 @@ mod tests {
                 genres: vec!["Adventure".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
         ];
 
         let results = client.search_cached(&entries, "art", 10).unwrap();
@@ -3754,7 +3804,10 @@ mod tests {
             genres: vec!["RPG".into()],
             cover_url: None,
             promotions: Vec::new(),
-        }];
+        
+            prices: Vec::new(),
+            stores: Vec::new(),
+}];
 
         let results = client
             .search_cached(&entries, "cliar obscur expedition 33", 10)
@@ -4089,7 +4142,10 @@ mod tests {
                 genres: vec!["Action".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 2,
                 name: "Puzzle".into(),
@@ -4097,7 +4153,10 @@ mod tests {
                 genres: vec!["Puzzle".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 3,
                 name: "Action Adventure".into(),
@@ -4105,7 +4164,10 @@ mod tests {
                 genres: vec!["Action".into(), "Adventure".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
         ];
         let results = client
             .recommend_cached(
@@ -4139,7 +4201,10 @@ mod tests {
             genres: genres.iter().map(|genre| (*genre).to_owned()).collect(),
             cover_url: None,
             promotions: Vec::new(),
-        };
+        
+            prices: Vec::new(),
+            stores: Vec::new(),
+};
         let entries = vec![
             entry(1, "Owned", &["Action"]),
             entry(2, "Aardvark Adventure", &["Adventure"]),
@@ -4184,7 +4249,10 @@ mod tests {
                 ],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 2,
                 name: "Alpha Adventure".into(),
@@ -4192,7 +4260,10 @@ mod tests {
                 genres: vec!["Adventure".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 3,
                 name: "Zulu RPG".into(),
@@ -4200,7 +4271,10 @@ mod tests {
                 genres: vec!["RPG".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
         ];
 
         let results = client
@@ -4232,7 +4306,10 @@ mod tests {
                 genres: vec!["RPG".into(), "Adventure".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 2,
                 name: "Adventure Quest".into(),
@@ -4240,7 +4317,10 @@ mod tests {
                 genres: vec!["Adventure".into(), "Strategy".into(), " adventure ".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 3,
                 name: "RPG Tactics".into(),
@@ -4248,7 +4328,10 @@ mod tests {
                 genres: vec!["RPG".into(), "Strategy".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
         ];
 
         let results = client
@@ -4281,7 +4364,10 @@ mod tests {
                 genres: vec!["Sci-Fi".into(), "sci fi".into(), "Action RPG".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 2,
                 name: "Alpha Space".into(),
@@ -4289,7 +4375,10 @@ mod tests {
                 genres: vec!["SCI FI".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 3,
                 name: "Beta Tactics".into(),
@@ -4297,7 +4386,10 @@ mod tests {
                 genres: vec!["Action-RPG".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
         ];
 
         let results = client
@@ -4331,7 +4423,10 @@ mod tests {
                 genres: vec!["Puzzle".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 2,
                 name: "Unrelated RPG".into(),
@@ -4339,7 +4434,10 @@ mod tests {
                 genres: vec!["RPG".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
         ];
 
         let results = client
@@ -4364,7 +4462,10 @@ mod tests {
                 genres: vec!["RPG".into(), "Adventure".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 11,
                 name: "Another RPG".into(),
@@ -4372,7 +4473,10 @@ mod tests {
                 genres: vec!["RPG".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 12,
                 name: "Puzzle World".into(),
@@ -4380,7 +4484,10 @@ mod tests {
                 genres: vec!["Puzzle".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
         ];
         let results = client
             .recommend_cached(
@@ -4425,7 +4532,10 @@ mod tests {
                 genres: vec!["RPG".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 21,
                 name: "Another RPG".into(),
@@ -4433,7 +4543,10 @@ mod tests {
                 genres: vec!["RPG".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
         ];
 
         let results = client
@@ -4463,7 +4576,10 @@ mod tests {
                 genres: vec!["RPG".into(), "Adventure".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 2,
                 name: "The Witcher 3: Complete Edition".into(),
@@ -4471,7 +4587,10 @@ mod tests {
                 genres: vec!["RPG".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 3,
                 name: "Star Wars Jedi: Survivor".into(),
@@ -4479,7 +4598,10 @@ mod tests {
                 genres: vec!["Action".into(), "Adventure".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
         ];
 
         let results = client
@@ -4587,7 +4709,10 @@ mod tests {
                 genres: vec!["RPG".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 30,
                 name: "A Game".into(),
@@ -4595,7 +4720,10 @@ mod tests {
                 genres: vec!["Adventure".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 40,
                 name: "Another Game".into(),
@@ -4603,7 +4731,10 @@ mod tests {
                 genres: vec!["Expedition 33".into()],
                 cover_url: None,
                 promotions: Vec::new(),
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
         ];
 
         let results = client.search_cached(&entries, "33 expedition", 10).unwrap();
@@ -4632,7 +4763,10 @@ mod tests {
             genres: Vec::new(),
             cover_url: None,
             promotions: Vec::new(),
-        }];
+        
+            prices: Vec::new(),
+            stores: Vec::new(),
+}];
 
         let results = client
             .search_cached(&entries, "EXPEDITION: 33", 10)
@@ -4662,7 +4796,10 @@ mod tests {
                 },
                 cover_url: None,
                 promotions: Vec::new(),
-            })
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+})
             .collect::<Vec<_>>();
 
         // The matching Action game sorts after the first 500 unfiltered rows.
@@ -4779,7 +4916,10 @@ mod tests {
                 genres: Vec::new(),
                 cover_url: None,
                 promotions: vec![active],
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 2,
                 name: "Expired offer".into(),
@@ -4787,7 +4927,10 @@ mod tests {
                 genres: Vec::new(),
                 cover_url: None,
                 promotions: vec![expired],
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
             CatalogSearchEntry {
                 amethys_id: 3,
                 name: "Stale offer".into(),
@@ -4795,7 +4938,10 @@ mod tests {
                 genres: Vec::new(),
                 cover_url: None,
                 promotions: vec![stale],
-            },
+            
+            prices: Vec::new(),
+            stores: Vec::new(),
+},
         ];
         let results = client
             .search_promotions_cached_at(&entries, 20, now_seconds)
@@ -4837,7 +4983,10 @@ mod tests {
             genres: Vec::new(),
             cover_url: None,
             promotions,
-        };
+        
+            prices: Vec::new(),
+            stores: Vec::new(),
+};
         let entries = vec![
             entry(
                 1,
@@ -4980,7 +5129,10 @@ mod tests {
             genres: Vec::new(),
             cover_url: None,
             promotions: vec![promotion],
-        })
+        
+            prices: Vec::new(),
+            stores: Vec::new(),
+})
         .collect::<Vec<_>>();
 
         let results = client
