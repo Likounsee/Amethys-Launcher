@@ -407,6 +407,7 @@ pub fn store_price(
         amethys_id,
         store: Some(store),
         locale: locale(locale_index),
+        country: request_country(locale(locale_index)),
         preferred_currency,
     })
 }
