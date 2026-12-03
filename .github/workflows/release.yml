@@ -88,6 +88,7 @@ jobs:
                   raise SystemExit("Release blocked: regional price sidecar is missing or empty.")
               if price_index.get("record_fields") != ["amethys_id", "prices", "stores"]:
                   raise SystemExit("Release blocked: regional price sidecar schema is invalid.")
+              max_age = dt.timedelta(hours=48)
               latest_price = parse_utc(
                   manifest.get("latest_price_checked_at"),
                   "latest_price_checked_at",
