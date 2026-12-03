@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "default": "fr-FR",
+  "locales": [
+    {
+      "tag": "fr-FR",
+      "label": "Français (France)",
+      "currency": "EUR",
+      "decimal_comma": true,
+      "symbol_first": false
+    },
+    {
+      "tag": "fr-BE",
+      "label": "Français (Belgique)",
+      "currency": "EUR",
+      "decimal_comma": true,
+      "symbol_first": false
+    },
+    {
+      "tag": "fr-CH",
+      "label": "Français (Suisse)",
+      "currency": "CHF",
+      "decimal_comma": true,
+      "symbol_first": false
+    },
+    {
+      "tag": "fr-CA",
+      "label": "Français (Canada)",
+      "currency": "CAD",
+      "decimal_comma": true,
+      "symbol_first": false
+    },
+    {
+      "tag": "en-US",
+      "label": "English (United States)",
+      "currency": "USD",
+      "decimal_comma": false,
+      "symbol_first": true
+    },
+    {
+      "tag": "en-GB",
+      "label": "English (United Kingdom)",
+      "currency": "GBP",
+      "decimal_comma": false,
+      "symbol_first": true
+    },
+    {
+      "tag": "en-CA",
+      "label": "English (Canada)",
+      "currency": "CAD",
+      "decimal_comma": false,
+      "symbol_first": true
+    },
+    {
+      "tag": "es-ES",
+      "label": "Español (España)",
+      "currency": "EUR",
+      "decimal_comma": true,
+      "symbol_first": false
+    },
+    {
+      "tag": "es-MX",
+      "label": "Español (México)",
+      "currency": "MXN",
+      "decimal_comma": false,
+      "symbol_first": true
+    },
+    {
+      "tag": "de-DE",
+      "label": "Deutsch (Deutschland)",
+      "currency": "EUR",
+      "decimal_comma": true,
+      "symbol_first": false
+    },
+    {
+      "tag": "de-CH",
+      "label": "Deutsch (Schweiz)",
+      "currency": "CHF",
+      "decimal_comma": false,
+      "symbol_first": true
+    },
+    {
+      "tag": "it-IT",
+      "label": "Italiano (Italia)",
+      "currency": "EUR",
+      "decimal_comma": true,
+      "symbol_first": false
+    },
+    {
+      "tag": "pt-BR",
+      "label": "Português (Brasil)",
+      "currency": "BRL",
+      "decimal_comma": true,
+      "symbol_first": false
+    }
+  ]
+}
