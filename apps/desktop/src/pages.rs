@@ -1,9 +1,9 @@
 //! The Amethys Launcher pages, drawn with GhostEngine primitives only.
 //!
-//! Every page adapts to the real window width through [`Layout`]. All text
-//! shown here comes from Amethys Core, the local filesystem or the discovery
-//! service: nothing is invented. Features that do not exist yet are shown as
-//! unavailable instead of being simulated.
+//! Every page adapts to the real window width through [`Layout`]. Production
+//! data comes from Amethys Core, the local filesystem or the discovery service.
+//! The explicit price-preview mode uses local fixtures and visibly labels them
+//! as simulated; other unavailable features remain unavailable.
 
 use crate::gfx::*;
 use crate::status::{GameStatus, StatusKind};
