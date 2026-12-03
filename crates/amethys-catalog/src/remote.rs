@@ -1324,7 +1324,10 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 "only HTTPS catalogue files are accepted".into(),
             ));
         }
-        let mut request = self.http.get(url.clone());
+        let mut request = self
+            .http
+            .get(url.clone())
+            .header(reqwest::header::ACCEPT_ENCODING, "identity");
         // Revalidate the mutable manifest and checksum-protected assets. This
         // avoids accepting a stale intermediary response as if it belonged to
         // the immutable generation named by the manifest.
@@ -1354,6 +1357,11 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             .and_then(|value| value.to_str().ok())
             .unwrap_or("identity")
             .to_owned();
+        if !is_identity_content_encoding(&content_encoding) {
+            return Err(RemoteCatalogError::InvalidData(format!(
+                "unexpected HTTP content-encoding {content_encoding}; checksum-protected catalogue files require identity encoding"
+            )));
+        }
         if !is_same_https_origin(url, response.url()) {
             return Err(RemoteCatalogError::InvalidUrl(
                 "catalogue redirects must remain on the configured HTTPS origin".into(),
@@ -1395,6 +1403,10 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         }
         Ok(bytes)
     }
+}
+
+fn is_identity_content_encoding(value: &str) -> bool {
+    value.trim().is_empty() || value.trim().eq_ignore_ascii_case("identity")
 }
 
 fn with_catalog_file_context(
@@ -3384,6 +3396,15 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![3, 7, 5]
         );
+    }
+
+    #[test]
+    fn checksum_protected_catalogue_requires_identity_http_encoding() {
+        assert!(is_identity_content_encoding("identity"));
+        assert!(is_identity_content_encoding("IDENTITY"));
+        assert!(is_identity_content_encoding(""));
+        assert!(!is_identity_content_encoding("gzip"));
+        assert!(!is_identity_content_encoding("br"));
     }
 
     #[test]
