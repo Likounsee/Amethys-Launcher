@@ -81,7 +81,7 @@
     "Jeux & bibliothèque": "Spiele & Bibliothek",
     "Notifications": "Benachrichtigungen",
     "Langue et région": "Sprache & Region",
-    "Langue et devise": "Sprache & Währung",
+    "Langue et devise": "Sprache und Währung",
     "Page au démarrage": "Startseite",
     "Après le lancement d'un jeu": "Nach dem Start eines Spiels",
     "Couleur d'accentuation": "Akzentfarbe",
@@ -91,6 +91,13 @@
     "Notifications dans le launcher": "Launcher-Benachrichtigungen",
     "Configure Amethys selon tes préférences": "Passe Amethys an deine Vorlieben an",
     "Retirer de la bibliothèque ?": "Aus Bibliothek entfernen?",
-    "Retirer cette installation ?": "Diese Installation entfernen?"
+    "Retirer cette installation ?": "Diese Installation entfernen?",
+    "Préférences indépendantes pour l'interface et les prix.": "Unabhängige Einstellungen für Oberfläche und Preise.",
+    "Langue de l'interface": "Oberflächensprache",
+    "Modifie la langue des menus et des textes d'Amethys.": "Ändert die Sprache der Amethys-Menüs und -Texte.",
+    "Devise des prix": "Preiswährung",
+    "Affiche en priorité les prix réellement publiés dans cette devise.": "Bevorzugt offiziell in dieser Währung veröffentlichte Preise.",
+    "Devise préférée": "Bevorzugte Währung",
+    "PRIX DISPONIBLE": "VERFÜGBARER PREIS"
   }
 }

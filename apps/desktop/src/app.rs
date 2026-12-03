@@ -2718,7 +2718,11 @@ impl App {
                 {
                     self.desktop_settings.locale = index;
                     crate::locale::reload_translations();
-                    self.persist_desktop_settings();
+                    if !self.persist_desktop_settings() {
+                        // A failed save restores the previous durable settings.
+                        // Reload its language too, so rendered copy matches state.
+                        crate::locale::reload_translations();
+                    }
                 }
                 self.language_menu_open = false;
                 self.render(false);

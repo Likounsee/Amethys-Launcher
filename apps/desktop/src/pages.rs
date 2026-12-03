@@ -3508,7 +3508,11 @@ fn best_price_card(
         "PRIX DISPONIBLE"
     };
     p.text(ix, y + 22, 18, price_heading, 11.0, W::Semi, MUT);
-    let locale_label = format!("Devise préférée : {}", preferred_currency);
+    let locale_label = format!(
+        "{} : {}",
+        crate::locale::translate("Devise préférée", locale),
+        preferred_currency
+    );
     let chip_w = (p.width(&locale_label, 11.0, W::Med).round() as i32 + 22).min(iw - 130);
     p.rrect_line(x + w - 26 - chip_w, y + 18, chip_w, 26, 7, LINE);
     p.text_fit(

@@ -92,7 +92,7 @@
     "Jeux & bibliothèque": "Games & library",
     "Notifications": "Notifications",
     "Langue et région": "Language & region",
-    "Langue et devise": "Language & currency",
+    "Langue et devise": "Language and currency",
     "Page au démarrage": "Startup page",
     "Choisis la page ouverte au lancement d'Amethys.": "Choose which page opens when Amethys starts.",
     "Après le lancement d'un jeu": "After launching a game",
@@ -111,6 +111,13 @@
     "Retirer de la bibliothèque ?": "Remove from library?",
     "Seule l'entrée Amethys est retirée. Les fichiers du jeu sur le disque ne sont pas supprimés.": "Only the Amethys entry is removed. Game files on disk are not deleted.",
     "Retirer cette installation ?": "Remove this installation?",
-    "Seul cet emplacement secondaire sera retiré de la bibliothèque. Les fichiers du jeu resteront sur le disque.": "Only this secondary location will be removed from the library. Game files will remain on disk."
+    "Seul cet emplacement secondaire sera retiré de la bibliothèque. Les fichiers du jeu resteront sur le disque.": "Only this secondary location will be removed from the library. Game files will remain on disk.",
+    "Préférences indépendantes pour l'interface et les prix.": "Independent preferences for the interface and prices.",
+    "Langue de l'interface": "Interface language",
+    "Modifie la langue des menus et des textes d'Amethys.": "Change the language of Amethys menus and text.",
+    "Devise des prix": "Price currency",
+    "Affiche en priorité les prix réellement publiés dans cette devise.": "Prioritize prices officially listed in this currency.",
+    "Devise préférée": "Preferred currency",
+    "PRIX DISPONIBLE": "AVAILABLE PRICE"
   }
 }

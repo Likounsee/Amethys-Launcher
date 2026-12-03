@@ -65,6 +65,13 @@
     "Page au démarrage": "Página inicial",
     "Animations": "Animações",
     "Tri par défaut": "Ordenação padrão",
-    "Retirer de la bibliothèque ?": "Remover da biblioteca?"
+    "Retirer de la bibliothèque ?": "Remover da biblioteca?",
+    "Préférences indépendantes pour l'interface et les prix.": "Preferências independentes para a interface e os preços.",
+    "Langue de l'interface": "Idioma da interface",
+    "Modifie la langue des menus et des textes d'Amethys.": "Altera o idioma dos menus e textos do Amethys.",
+    "Devise des prix": "Moeda dos preços",
+    "Affiche en priorité les prix réellement publiés dans cette devise.": "Prioriza preços publicados oficialmente nesta moeda.",
+    "Devise préférée": "Moeda preferida",
+    "PRIX DISPONIBLE": "PREÇO DISPONÍVEL"
   }
 }

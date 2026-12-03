@@ -91,6 +91,13 @@
     "Notifications dans le launcher": "Notificaciones del launcher",
     "Configure Amethys selon tes préférences": "Configura Amethys según tus preferencias",
     "Retirer de la bibliothèque ?": "¿Quitar de la biblioteca?",
-    "Retirer cette installation ?": "¿Quitar esta instalación?"
+    "Retirer cette installation ?": "¿Quitar esta instalación?",
+    "Préférences indépendantes pour l'interface et les prix.": "Preferencias independientes para la interfaz y los precios.",
+    "Langue de l'interface": "Idioma de la interfaz",
+    "Modifie la langue des menus et des textes d'Amethys.": "Cambia el idioma de los menús y textos de Amethys.",
+    "Devise des prix": "Moneda de los precios",
+    "Affiche en priorité les prix réellement publiés dans cette devise.": "Prioriza los precios publicados oficialmente en esta moneda.",
+    "Devise préférée": "Moneda preferida",
+    "PRIX DISPONIBLE": "PRECIO DISPONIBLE"
   }
 }
