@@ -479,8 +479,13 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 MAX_COMPRESSED_FILE_BYTES,
                 descriptor.compressed_sha256.as_deref(),
             )
-            .await?;
-        verify_size(descriptor.compressed_size, compressed.len())?;
+            .await
+            .map_err(|error| {
+                with_catalog_file_context(error, &manifest.catalog_version, &descriptor.file)
+            })?;
+        verify_size(descriptor.compressed_size, compressed.len()).map_err(|error| {
+            with_catalog_file_context(error, &manifest.catalog_version, &descriptor.file)
+        })?;
         let decoded = decompress_bounded(&compressed)?;
         verify_uncompressed_descriptor(descriptor, &decoded)?;
         let entries = parse_search_index_rows(&decoded, search_index_expected_count(manifest))?;
@@ -1124,8 +1129,13 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                     MAX_COMPRESSED_FILE_BYTES,
                     Some(&descriptor.compressed_sha256),
                 )
-                .await?;
-            verify_size(Some(descriptor.compressed_size), compressed.len())?;
+                .await
+                .map_err(|error| {
+                    with_catalog_file_context(error, &manifest.catalog_version, &descriptor.file)
+                })?;
+            verify_size(Some(descriptor.compressed_size), compressed.len()).map_err(|error| {
+                with_catalog_file_context(error, &manifest.catalog_version, &descriptor.file)
+            })?;
             let decoded = decompress_bounded(&compressed)?;
             let records: Vec<CatalogGameDetail> =
                 serde_json::from_slice(&decoded).map_err(|error| {
@@ -1148,14 +1158,20 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
                 .map_err(|error| RemoteCatalogError::InvalidData(error.to_string()))?;
             atomic_write(&cache_path, &json)?;
         }
-        records
+        let mut game = records
             .into_iter()
             .find(|game| game.amethys_id == amethys_id)
             .ok_or_else(|| {
                 RemoteCatalogError::InvalidData(format!(
                     "game {amethys_id} is absent from its shard"
                 ))
-            })
+            })?;
+        let now_seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        filter_current_catalog_offers(&mut game.promotions, &mut game.prices, now_seconds);
+        Ok(game)
     }
 
     fn file_url(&self, relative: &str) -> RemoteCatalogResult<Url> {
@@ -1239,6 +1255,29 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
             }
         }
         Ok(bytes)
+    }
+}
+
+fn with_catalog_file_context(
+    error: RemoteCatalogError,
+    generation: &str,
+    relative_path: &str,
+) -> RemoteCatalogError {
+    let context = format!("catalogue generation {generation}, file {relative_path}");
+    match error {
+        RemoteCatalogError::InvalidData(message) => {
+            RemoteCatalogError::InvalidData(format!("{message} ({context})"))
+        }
+        RemoteCatalogError::Network(message) => {
+            RemoteCatalogError::Network(format!("{message} ({context})"))
+        }
+        RemoteCatalogError::HttpStatus(status) => RemoteCatalogError::HttpStatus(status),
+        RemoteCatalogError::InvalidUrl(message) => {
+            RemoteCatalogError::InvalidUrl(format!("{message} ({context})"))
+        }
+        RemoteCatalogError::Cache(message) => {
+            RemoteCatalogError::Cache(format!("{message} ({context})"))
+        }
     }
 }
 
@@ -1487,15 +1526,45 @@ fn validate_detail_shard(
     Ok(())
 }
 
+/// Canonicalizes the two UTC spellings accepted by the wire validator.
+fn canonical_utc_timestamp(value: &str) -> String {
+    value
+        .strip_suffix("+00:00")
+        .map_or_else(|| value.to_owned(), |prefix| format!("{prefix}Z"))
+}
+
 /// Compares promotions by relative discount, independent of currency and price scale.
 fn promotion_is_current(promotion: &CatalogPromotion, now: &str, fresh_after: &str) -> bool {
-    promotion.valid_from.as_str() <= now
-        && promotion.valid_until.as_str() > now
+    let valid_from = canonical_utc_timestamp(&promotion.valid_from);
+    let valid_until = canonical_utc_timestamp(&promotion.valid_until);
+    let checked_at = canonical_utc_timestamp(&promotion.checked_at);
+    valid_from.as_str() <= now
+        && valid_until.as_str() > now
         // A pre-sale price check cannot verify the price once the offer starts.
         // Require a source check at or after the start of the active window.
-        && promotion.checked_at.as_str() >= promotion.valid_from.as_str()
-        && promotion.checked_at.as_str() >= fresh_after
-        && promotion.checked_at.as_str() <= now
+        && checked_at.as_str() >= valid_from.as_str()
+        && checked_at.as_str() >= fresh_after
+        && checked_at.as_str() <= now
+}
+
+/// A standard price is only a trustworthy snapshot for 48 hours. Future-dated
+/// checks are rejected rather than being treated as fresh.
+fn price_is_current(price: &CatalogPrice, now: &str, fresh_after: &str) -> bool {
+    let checked_at = canonical_utc_timestamp(&price.checked_at);
+    checked_at.as_str() >= fresh_after && checked_at.as_str() <= now
+}
+
+/// Applies the same freshness policy to product details used by the desktop UI
+/// and CLI. Cached raw shards remain intact; only the returned view is filtered.
+fn filter_current_catalog_offers(
+    promotions: &mut Vec<CatalogPromotion>,
+    prices: &mut Vec<CatalogPrice>,
+    now_seconds: u64,
+) {
+    let now = utc_timestamp_at(now_seconds);
+    let fresh_after = utc_timestamp_at(now_seconds.saturating_sub(48 * 60 * 60));
+    promotions.retain(|promotion| promotion_is_current(promotion, &now, &fresh_after));
+    prices.retain(|price| price_is_current(price, &now, &fresh_after));
 }
 
 fn promotion_discount_basis_points(promotion: &CatalogPromotion) -> u128 {
@@ -2443,6 +2512,72 @@ mod tests {
         let error = client.load_cached_index().unwrap_err();
         assert!(matches!(error, RemoteCatalogError::InvalidData(message)
             if message.contains("not initialized")));
+    }
+
+    #[test]
+    fn product_details_hide_expired_stale_and_future_offers_consistently() {
+        let now_seconds = 1_798_900_000;
+        let now = utc_timestamp_at(now_seconds);
+        let fresh_after = utc_timestamp_at(now_seconds - 48 * 60 * 60);
+        let make_promotion = |id: &str, checked_at: String, valid_until: String| CatalogPromotion {
+            promotion_id: id.into(),
+            store: "steam".into(),
+            external_id: "570".into(),
+            current_price_minor: 500,
+            regular_price_minor: 1_000,
+            currency: "EUR".into(),
+            valid_from: utc_timestamp_at(now_seconds - 60),
+            valid_until,
+            checked_at,
+            source_url: "https://store.steampowered.com/app/570/".into(),
+        };
+        let make_price = |id: &str, checked_at: String| CatalogPrice {
+            price_id: id.into(),
+            store: "steam".into(),
+            external_id: "570".into(),
+            region_country: "FR".into(),
+            currency: "EUR".into(),
+            current_price_minor: 500,
+            regular_price_minor: Some(1_000),
+            minor_unit_exponent: 2,
+            checked_at,
+            source: "official-store".into(),
+            source_url: "https://store.steampowered.com/app/570/".into(),
+        };
+        let mut promotions = vec![
+            make_promotion("active", now.clone(), utc_timestamp_at(now_seconds + 60)),
+            make_promotion("expired", now.clone(), utc_timestamp_at(now_seconds - 1)),
+            make_promotion(
+                "stale",
+                utc_timestamp_at(now_seconds - 48 * 60 * 60 - 1),
+                utc_timestamp_at(now_seconds + 60),
+            ),
+            make_promotion("future-check", utc_timestamp_at(now_seconds + 1), utc_timestamp_at(now_seconds + 60)),
+        ];
+        let mut prices = vec![
+            make_price("fresh", now.clone()),
+            make_price("boundary", fresh_after.clone()),
+            make_price("stale", utc_timestamp_at(now_seconds - 48 * 60 * 60 - 1)),
+            make_price("future", utc_timestamp_at(now_seconds + 1)),
+        ];
+
+        filter_current_catalog_offers(&mut promotions, &mut prices, now_seconds);
+
+        assert_eq!(
+            promotions.iter().map(|item| item.promotion_id.as_str()).collect::<Vec<_>>(),
+            vec!["active"]
+        );
+        assert_eq!(
+            prices.iter().map(|item| item.price_id.as_str()).collect::<Vec<_>>(),
+            vec!["fresh", "boundary"]
+        );
+
+        let zero_offset = make_promotion(
+            "zero-offset",
+            format!("{}+00:00", &now[..19]),
+            format!("{}+00:00", &utc_timestamp_at(now_seconds + 60)[..19]),
+        );
+        assert!(promotion_is_current(&zero_offset, &now, &fresh_after));
     }
 
     #[test]
