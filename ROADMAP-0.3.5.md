@@ -16,7 +16,7 @@ La release doit valider :
 
 Un sidecar de prix statique non vide n'est plus une condition générale de release. Les prix live ne sont activés que lorsqu'une boutique fournit une interface officiellement documentée ou un accès partenaire autorisé. Une intégration non disponible doit rester indisponible, jamais être simulée en production.
 
-Le workflow Release doit être révisé en conséquence après ajout des tests correspondants. Ne pas supprimer les protections de provenance, d'identité produit, de devise, de précision et de fraîcheur pour les véritables observations.
+Le workflow Release a été adapté : un catalogue sans prix live ne bloque plus la release ; lorsqu'un feed réel contient des prix, ses contrôles d'identité, de schéma et de fraîcheur restent actifs. Ne pas supprimer les protections de provenance, d'identité produit, de devise, de précision et de fraîcheur pour les véritables observations.
 
 ## 1. Objectifs
 
