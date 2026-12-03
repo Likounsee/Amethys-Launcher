@@ -34,6 +34,32 @@ fn same_catalogue_generation(
     left.catalog_version == right.catalog_version && left.generated_at == right.generated_at
 }
 
+/// Selects the newest locally validated generation that differs from the
+/// failing remote manifest. The active cache can already point at that same
+/// generation after index sync, so detail recovery must also inspect the
+/// separately retained previous manifest.
+fn last_distinct_cached_manifest(
+    client: &amethys_catalog::remote::RemoteCatalogClient<
+        amethys_catalog::remote::StaticCatalogProvider,
+    >,
+    requested: &amethys_catalog::remote::CatalogManifest,
+) -> Result<amethys_catalog::remote::CatalogManifest, String> {
+    let cached = client
+        .load_cached_manifest()
+        .map_err(|error| format!("manifest cache unavailable: {error}"))?;
+    if !same_catalogue_generation(&cached, requested) {
+        return Ok(cached);
+    }
+
+    let previous = client
+        .load_previous_cached_manifest()
+        .map_err(|error| format!("previous verified manifest unavailable: {error}"))?;
+    if same_catalogue_generation(&previous, requested) {
+        return Err("no distinct verified catalogue generation is cached".into());
+    }
+    Ok(previous)
+}
+
 async fn cache_visible_covers(
     client: &amethys_catalog::remote::RemoteCatalogClient<
         amethys_catalog::remote::StaticCatalogProvider,
@@ -349,38 +375,33 @@ async fn get_master_catalog_game(amethys_id: u64) -> Result<IpcResponsePayload, 
         }
         Err(amethys_catalog::remote::RemoteCatalogError::Network(remote_error)) => {
             // A newer manifest may be reachable while its detail shard is not.
-            // Keep the last fully synchronized catalogue usable instead of
-            // failing a detail page that can still be served from the old cache.
-            let cached_manifest = client.load_cached_manifest().map_err(|cache_error| {
-                format!(
-                    "Fiche distante indisponible ({remote_error}) et manifeste local inutilisable ({cache_error})."
-                )
-            })?;
-            if same_catalogue_generation(&cached_manifest, &manifest) {
-                return Err(remote_error.to_string());
-            }
+            // The active cache may already reference that same generation, so
+            // fall back to the separately retained previous verified manifest.
+            let cached_manifest = last_distinct_cached_manifest(&client, &manifest)
+                .map_err(|cache_error| {
+                    format!(
+                        "Fiche distante indisponible ({remote_error}) et aucune génération locale antérieure exploitable ({cache_error})."
+                    )
+                })?;
             client
                 .fetch_game(&cached_manifest, amethys_id)
                 .await
                 .map_err(|cache_error| {
                     format!(
-                        "Fiche indisponible dans le catalogue courant ({remote_error}) et dans le dernier catalogue synchronisé ({cache_error})."
+                        "Fiche indisponible dans le catalogue courant ({remote_error}) et dans la dernière génération vérifiée ({cache_error})."
                     )
                 })?
         }
         Err(remote_error) => {
-            // Integrity errors (including SHA-256 mismatches) must not disable
-            // a previously verified generation. Retry only when the cached
-            // manifest identifies a genuinely older generation; never hide
-            // an error from the same generation.
-            let cached_manifest = client.load_cached_manifest().map_err(|cache_error| {
-                format!(
-                    "Fiche du catalogue courant indisponible ({remote_error}) et manifeste local inutilisable ({cache_error})."
-                )
-            })?;
-            if same_catalogue_generation(&cached_manifest, &manifest) {
-                return Err(remote_error.to_string());
-            }
+            // Integrity failures must never be bypassed for the requested
+            // bytes. Retry only against a distinct, previously verified
+            // generation; never silently accept the mismatching shard.
+            let cached_manifest = last_distinct_cached_manifest(&client, &manifest)
+                .map_err(|cache_error| {
+                    format!(
+                        "Fiche du catalogue courant invalide ({remote_error}) et aucune génération locale antérieure exploitable ({cache_error})."
+                    )
+                })?;
             client
                 .fetch_game(&cached_manifest, amethys_id)
                 .await
