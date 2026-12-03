@@ -203,6 +203,24 @@ pub struct CatalogGameDetail {
     pub prices: Vec<CatalogPrice>,
 }
 
+impl CatalogGameDetail {
+    /// Returns true only when at least one supported storefront identity has
+    /// a non-empty external product ID and an HTTPS product URL on that
+    /// storefront's official domain. Source IDs and display names never count.
+    pub fn has_valid_storefront_identity(&self) -> bool {
+        self.stores.iter().any(|identity| {
+            let Some(external_id) = identity.external_id.as_deref() else {
+                return false;
+            };
+            let Some(url) = identity.url.as_deref() else {
+                return false;
+            };
+            !external_id.trim().is_empty()
+                && is_valid_promotion_url(url, &identity.store)
+        })
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct CatalogPrice {
     pub price_id: String,
@@ -2474,6 +2492,53 @@ mod tests {
         invalid.regular_price_minor = Some(1999);
         invalid.source_url = "https://attacker.example/".into();
         assert!(validate_price_records(&[invalid], &stores).is_err());
+    }
+
+    #[test]
+    fn storefront_eligibility_requires_supported_store_id_and_official_product_url() {
+        let mut game = CatalogGameDetail {
+            amethys_id: 1,
+            igdb_id: None,
+            name: "Example".into(),
+            developer: None,
+            publisher: None,
+            slug: None,
+            summary: None,
+            release_date: None,
+            cover_url: None,
+            genres: Vec::new(),
+            source_ids: Vec::new(),
+            stores: Vec::new(),
+            promotions: Vec::new(),
+            prices: Vec::new(),
+        };
+        assert!(!game.has_valid_storefront_identity());
+
+        game.stores.push(CatalogStoreIdentity {
+            store: "steam".into(),
+            external_id: Some("570".into()),
+            name: Some("Dota 2".into()),
+            url: Some("https://store.steampowered.com/app/570/".into()),
+        });
+        assert!(game.has_valid_storefront_identity());
+
+        game.stores[0].external_id = Some("  ".into());
+        assert!(!game.has_valid_storefront_identity());
+        game.stores[0].external_id = Some("570".into());
+        game.stores[0].url = Some("https://store.steampowered.com.evil.example/app/570/".into());
+        assert!(!game.has_valid_storefront_identity());
+
+        game.stores[0].store = "unknown-store".into();
+        game.stores[0].url = Some("https://unknown.example/products/570".into());
+        assert!(!game.has_valid_storefront_identity());
+
+        game.stores.push(CatalogStoreIdentity {
+            store: "gog".into(),
+            external_id: Some("1207658921".into()),
+            name: Some("GOG game".into()),
+            url: Some("https://www.gog.com/en/game/example".into()),
+        });
+        assert!(game.has_valid_storefront_identity());
     }
 
     #[test]
