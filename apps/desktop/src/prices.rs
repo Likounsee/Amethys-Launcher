@@ -512,6 +512,30 @@ mod tests {
     }
 
     #[test]
+    fn demo_provider_covers_multiple_regions_and_currency_precisions() {
+        for (country, currency, exponent, amount) in [
+            ("FR", "EUR", 2, 1_999),
+            ("US", "USD", 2, 1_999),
+            ("GB", "GBP", 2, 1_599),
+            ("JP", "JPY", 0, 1_200),
+            ("CL", "CLP", 0, 2_500),
+        ] {
+            let request = PriceRequest {
+                amethys_id: 42,
+                store: Some("steam"),
+                locale: locale(0),
+                country,
+                preferred_currency: currency,
+            };
+            let slot = DemoPriceProvider.price(&request);
+            assert!(slot.is_available(), "{country}/{currency}");
+            assert!(slot.simulated, "{country}/{currency}");
+            assert_eq!(slot.minor_unit_exponent, exponent, "{currency}");
+            assert_eq!(slot.current_minor, Some(amount), "{country}/{currency}");
+        }
+    }
+
+    #[test]
     fn demo_provider_does_not_cross_country_or_currency_boundaries() {
         let request = PriceRequest {
             amethys_id: 42,
