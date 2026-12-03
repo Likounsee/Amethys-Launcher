@@ -1840,8 +1840,7 @@ fn is_valid_storefront_url(value: &str, store: &str) -> bool {
 }
 
 fn is_valid_promotion_url(value: &str, store: &str) -> bool {
-    is_valid_storefront_url(value, store)
-        && Url::parse(value).is_ok_and(|url| url.path() != "/")
+    is_valid_storefront_url(value, store) && Url::parse(value).is_ok_and(|url| url.path() != "/")
 }
 
 fn utc_timestamp_at(seconds: u64) -> String {
@@ -3242,8 +3241,7 @@ mod tests {
         assert!(validate_detail_shard(&[invalid_source], 1, 1000, 1).is_err());
 
         let mut invalid_store_domain = valid.clone();
-        invalid_store_domain.stores[0].url =
-            Some("https://attacker.example/game".into());
+        invalid_store_domain.stores[0].url = Some("https://attacker.example/game".into());
         assert!(validate_detail_shard(&[invalid_store_domain], 1, 1000, 1).is_err());
 
         let mut invalid_store_url = valid;
