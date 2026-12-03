@@ -1,0 +1,32 @@
+[
+  {
+    "amethys_id": 0,
+    "store": "steam",
+    "country": "FR",
+    "currency": "EUR",
+    "minor_unit_exponent": 2,
+    "current_minor": 1999,
+    "regular_minor": 3999,
+    "valid_until": "2099-12-31T23:59:59Z"
+  },
+  {
+    "amethys_id": 0,
+    "store": "epic-games",
+    "country": "FR",
+    "currency": "EUR",
+    "minor_unit_exponent": 2,
+    "current_minor": 2499,
+    "regular_minor": 4999,
+    "valid_until": "2099-12-31T23:59:59Z"
+  },
+  {
+    "amethys_id": 0,
+    "store": "gog",
+    "country": "FR",
+    "currency": "EUR",
+    "minor_unit_exponent": 2,
+    "current_minor": 0,
+    "regular_minor": 1999,
+    "valid_until": "2099-12-31T23:59:59Z"
+  }
+]
