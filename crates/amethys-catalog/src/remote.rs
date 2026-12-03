@@ -1244,9 +1244,8 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
 
 fn load_manifest_file(path: &Path, label: &str) -> RemoteCatalogResult<CatalogManifest> {
     let bytes = read_bounded_cache(path, MAX_MANIFEST_BYTES, label)?;
-    let manifest: CatalogManifest = serde_json::from_slice(&bytes).map_err(|error| {
-        RemoteCatalogError::InvalidData(format!("{label} JSON: {error}"))
-    })?;
+    let manifest: CatalogManifest = serde_json::from_slice(&bytes)
+        .map_err(|error| RemoteCatalogError::InvalidData(format!("{label} JSON: {error}")))?;
     validate_manifest(&manifest)?;
     Ok(manifest)
 }
@@ -1262,8 +1261,7 @@ fn preserve_previous_manifest(
         return Ok(());
     }
 
-    let current_bytes =
-        read_bounded_cache(&current_path, MAX_MANIFEST_BYTES, "cached manifest")?;
+    let current_bytes = read_bounded_cache(&current_path, MAX_MANIFEST_BYTES, "cached manifest")?;
     let Ok(current) = serde_json::from_slice::<CatalogManifest>(&current_bytes) else {
         return Ok(());
     };
