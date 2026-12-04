@@ -22,7 +22,7 @@ image-decoding = ["dep:image"]
 
 [dependencies]
 fontdue = "0.9"
-rustybuzz = "0.20"
+harfrust = "0.16.2"
 unicode-bidi = "0.3.18"
 unicode-segmentation = "1.12"
 wide = { version = "=0.7.33", optional = true }
