@@ -8,6 +8,20 @@ use amethys_ipc::{
 
 const MAX_DEBUG_LOG_MESSAGE_CHARS: usize = 4096;
 
+fn is_link_or_reparse_point(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        metadata.file_type().is_symlink()
+            || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.file_type().is_symlink()
+    }
+}
+
 fn sanitize_debug_log_message(message: &str) -> String {
     message
         .chars()
@@ -31,29 +45,49 @@ pub(crate) fn store_debug_log(message: &str) {
     let Ok(metadata) = std::fs::symlink_metadata(&directory) else {
         return;
     };
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+    if is_link_or_reparse_point(&metadata) || !metadata.is_dir() {
         return;
     }
 
     let path = directory.join("store-debug.log");
     if let Ok(metadata) = std::fs::symlink_metadata(&path) {
-        if metadata.file_type().is_symlink() || !metadata.is_file() {
+        if is_link_or_reparse_point(&metadata) || !metadata.is_file() {
             return;
         }
     }
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(windows)]
     {
-        use std::io::Write;
-        let timestamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|duration| duration.as_secs())
-            .unwrap_or_default();
-        let message = sanitize_debug_log_message(message);
-        let _ = writeln!(file, "[{timestamp}] {message}");
+        use std::os::windows::fs::OpenOptionsExt;
+        // Open the reparse point itself so a junction/symlink cannot redirect
+        // the append outside the validated per-user log directory.
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NOFOLLOW prevents a symlink swap between the metadata check and open.
+        const O_NOFOLLOW: i32 = 0o400000;
+        options.custom_flags(O_NOFOLLOW);
+    }
+    let Ok(mut file) = options.open(path) else {
+        return;
+    };
+    let Ok(metadata) = file.metadata() else {
+        return;
+    };
+    if is_link_or_reparse_point(&metadata) || !metadata.is_file() {
+        return;
+    }
+    use std::io::Write;
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or_default();
+    let message = sanitize_debug_log_message(message);
+    let _ = writeln!(file, "[{timestamp}] {message}");
 }
 /// Reads the real local library through the same IPC protocol used by Amethys clients.
 pub fn list_games() -> Result<Vec<IpcGameEntry>, String> {
