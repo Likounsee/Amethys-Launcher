@@ -594,85 +594,24 @@ fn development_workspace_root(
 ) -> Option<std::path::PathBuf> {
     let manifest_directory = manifest_directory.canonicalize().ok()?;
     let launcher_executable = launcher_executable.canonicalize().ok()?;
-    if !launcher_executable.starts_with(manifest_directory.join("target")) {
-        return None;
-    }
 
     // The desktop preview is a nested Cargo project (apps/desktop), while
-    // the agent belongs to the repository workspace. Walk upward instead of
-    // assuming the desktop manifest's direct parent is the workspace root.
-    manifest_directory.ancestors().find_map(|candidate| {
+    // the agent belongs to the repository workspace. Recognize both the
+    // nested target directory and the shared workspace target directory.
+    let workspace_root = manifest_directory.ancestors().find_map(|candidate| {
         (candidate.join("Cargo.toml").is_file()
             && candidate.join("apps/agent/Cargo.toml").is_file())
         .then(|| candidate.to_path_buf())
-    })
-}
-
-/// Builds the missing Core executable for a Cargo-launched development checkout.
-fn build_development_agent(
-    launcher_executable: &std::path::Path,
-    profile: &str,
-) -> Result<std::path::PathBuf, String> {
-    let manifest_directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let workspace_root = development_workspace_root(launcher_executable, manifest_directory)
-        .ok_or_else(|| {
-            "amethys-agent est introuvable. Cette installation ne semble pas être une exécution de développement Cargo ; réinstallez le package complet.".to_owned()
-        })?;
-
-    let mut command = std::process::Command::new("cargo");
-    command
-        .current_dir(&workspace_root)
-        .arg("build")
-        .arg("--package")
-        .arg("amethys-agent");
-    if profile == "release" {
-        command.arg("--release");
-    }
-
-    let output = command.output().map_err(|error| {
-        format!(
-            "Impossible de compiler automatiquement Amethys Core : Cargo est introuvable ou ne peut pas être lancé ({error})."
-        )
     })?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let details = if stderr.trim().is_empty() {
-            stdout.trim()
-        } else {
-            stderr.trim()
-        };
-        return Err(format!(
-            "La compilation automatique d'Amethys Core a échoué ({}). {}",
-            output.status,
-            if details.is_empty() {
-                "Aucun détail fourni par Cargo."
-            } else {
-                details
-            }
-        ));
-    }
-
-    let target_root = workspace_root
-        .join("target")
-        .canonicalize()
-        .map_err(|error| format!("Dossier target du workspace invalide : {error}"))?;
-    let agent_path = target_root
-        .join(profile)
-        .join(if cfg!(windows) {
-            "amethys-agent.exe"
-        } else {
-            "amethys-agent"
-        })
-        .canonicalize()
-        .map_err(|error| format!("Exécutable Core absent ou inaccessible : {error}"))?;
-    if !agent_path.is_file() || !agent_path.starts_with(&target_root) {
-        return Err(format!(
-            "Cargo a terminé sans erreur, mais l'exécutable Core attendu n'est pas un fichier sûr du workspace : {}",
-            agent_path.display()
-        ));
-    }
-    Ok(agent_path)
+    let target_roots = [
+        manifest_directory.join("target"),
+        workspace_root.join("target"),
+    ];
+    target_roots
+        .iter()
+        .filter_map(|target| target.canonicalize().ok())
+        .any(|target| launcher_executable.starts_with(target))
+        .then_some(workspace_root)
 }
 
 /// Process started by this desktop session only; an already-running external Core is never owned.
@@ -725,36 +664,25 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
             }
             let executable = std::env::current_exe()
                 .map_err(|error| format!("Impossible de localiser le launcher : {error}"))?;
-            let directory = executable
-                .parent()
-                .ok_or_else(|| "Impossible de localiser le dossier du launcher.".to_owned())?;
-            let profile = directory
-                .file_name()
-                .and_then(std::ffi::OsStr::to_str)
-                .filter(|name| *name == "debug" || *name == "release")
-                .unwrap_or("debug");
-            // In a Cargo development checkout, always build/select the Core
-            // agent from the repository workspace. The nested desktop target
-            // directory can contain an older copied agent; preferring it over
-            // the workspace binary silently runs stale catalogue/IPC code.
-            let agent_path = if development_workspace_root(
+            let is_development_workspace = development_workspace_root(
                 &executable,
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
             )
-            .is_some()
-            {
-                build_development_agent(&executable, profile).map_err(|error| {
+            .is_some();
+            // The launcher never invokes Cargo or another build tool at runtime.
+            // It starts only a canonical agent binary inside the packaged
+            // directory or a verified Amethys workspace target directory.
+            let agent_path = find_agent_executable(&executable).ok_or_else(|| {
+                if is_development_workspace {
                     format!(
-                        "Amethys Core est inaccessible ({initial_error}) et sa reconstruction a échoué. {error}"
+                        "Amethys Core est absent du workspace de développement ({initial_error}). Exécutez `cargo build --package amethys-agent` depuis la racine du dépôt, puis relancez le launcher."
                     )
-                })?
-            } else {
-                find_agent_executable(&executable).ok_or_else(|| {
+                } else {
                     format!(
                         "Amethys Core est inaccessible ({initial_error}) et amethys-agent est introuvable. Réinstallez le package complet."
                     )
-                })?
-            };
+                }
+            })?;
 
             let mut command = std::process::Command::new(&agent_path);
             #[cfg(windows)]
@@ -1255,6 +1183,14 @@ mod tests {
 
         assert_eq!(
             development_workspace_root(&target_launcher, &manifest),
+            Some(root.canonicalize().unwrap())
+        );
+
+        let shared_target_launcher = root.join("target/release/amethys-launcher");
+        std::fs::create_dir_all(shared_target_launcher.parent().unwrap()).unwrap();
+        std::fs::write(&shared_target_launcher, b"launcher").unwrap();
+        assert_eq!(
+            development_workspace_root(&shared_target_launcher, &manifest),
             Some(root.canonicalize().unwrap())
         );
 
