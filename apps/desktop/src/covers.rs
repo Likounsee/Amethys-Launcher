@@ -13,6 +13,8 @@ const MAX_COVER_DECODER_ALLOCATION: u64 = 4 * 1024 * 1024;
 /// Mipmap chains are retained separately from TextureCache, so they need their
 /// own aggregate budget rather than relying on the texture cache's LRU limit.
 const MAX_MIPMAP_STORAGE_BYTES: usize = 256 * 1024 * 1024;
+/// Total encoded image data read into one cover store during a load generation.
+const MAX_TOTAL_COVER_SOURCE_BYTES: usize = 256 * 1024 * 1024;
 const MAX_COVER_DIRECTORY_ENTRIES: usize = 4096;
 
 fn decode_cover_texture(bytes: &[u8]) -> Result<ghostengine::Texture, String> {
@@ -35,6 +37,23 @@ fn mipmap_chain_bytes(chain: &MipmapChain) -> Option<usize> {
 
 fn projected_mipmap_bytes(current: usize, replaced: usize, incoming: usize) -> Option<usize> {
     current.saturating_sub(replaced).checked_add(incoming)
+}
+
+fn projected_source_bytes(current: usize, replaced: usize, incoming: usize) -> Option<usize> {
+    current.saturating_sub(replaced).checked_add(incoming)
+}
+
+fn cover_source_size(path: &Path) -> Result<usize, String> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("le fichier image doit être un fichier normal, pas un lien".to_owned());
+    }
+    let size = usize::try_from(metadata.len())
+        .map_err(|_| "taille de fichier image non représentable".to_owned())?;
+    if size > MAX_COVER_FILE_BYTES as usize {
+        return Err("image trop volumineuse (limite : 32 Mio)".to_owned());
+    }
+    Ok(size)
 }
 
 /// Returns the deterministic gradient palette used by generated placeholder covers.
@@ -96,6 +115,8 @@ pub struct CoverStore {
     cache: TextureCache,
     mips: HashMap<String, MipmapChain>,
     mipmap_bytes: usize,
+    source_bytes: usize,
+    source_bytes_by_name: HashMap<String, usize>,
     pub decode_ms: f64,
     pub files: usize,
     pub failed: Vec<String>,
@@ -107,6 +128,8 @@ impl CoverStore {
             cache: TextureCache::new(256 * 1024 * 1024),
             mips: HashMap::new(),
             mipmap_bytes: 0,
+            source_bytes: 0,
+            source_bytes_by_name: HashMap::new(),
             decode_ms: 0.0,
             files: 0,
             failed: Vec::new(),
@@ -237,6 +260,9 @@ impl CoverStore {
                     .mipmap_bytes
                     .saturating_sub(mipmap_chain_bytes(&removed).unwrap_or_default());
             }
+            if let Some(removed_bytes) = self.source_bytes_by_name.remove(game_id) {
+                self.source_bytes = self.source_bytes.saturating_sub(removed_bytes);
+            }
             self.files = self.files.saturating_sub(1);
             if std::fs::read_dir(&game_dir)
                 .map(|mut entries| entries.next().is_none())
@@ -257,7 +283,27 @@ impl CoverStore {
         if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bmp") {
             return Err("unsupported image extension".to_owned());
         }
+        let previous_source_bytes = self
+            .source_bytes_by_name
+            .get(name)
+            .copied()
+            .unwrap_or_default();
+        let declared_source_bytes = cover_source_size(path)?;
+        let projected_declared_bytes =
+            projected_source_bytes(self.source_bytes, previous_source_bytes, declared_source_bytes)
+                .ok_or_else(|| "cover source storage size overflow".to_owned())?;
+        if projected_declared_bytes > MAX_TOTAL_COVER_SOURCE_BYTES {
+            return Err("cover source budget reached (256 MiB of image files)".to_owned());
+        }
+
         let bytes = read_cover_bytes(path)?;
+        let actual_source_bytes = bytes.len();
+        let projected_source_bytes =
+            projected_source_bytes(self.source_bytes, previous_source_bytes, actual_source_bytes)
+                .ok_or_else(|| "cover source storage size overflow".to_owned())?;
+        if projected_source_bytes > MAX_TOTAL_COVER_SOURCE_BYTES {
+            return Err("cover source budget reached (256 MiB of image files)".to_owned());
+        }
         let texture = decode_cover_texture(&bytes)?;
         let mips = MipmapChain::new(&texture).map_err(|error| format!("{error:?}"))?;
         let chain_bytes =
@@ -281,6 +327,9 @@ impl CoverStore {
             self.files += 1;
         }
         self.mipmap_bytes = projected_bytes;
+        self.source_bytes = projected_source_bytes;
+        self.source_bytes_by_name
+            .insert(name.to_owned(), actual_source_bytes);
         Ok(())
     }
 
@@ -308,7 +357,8 @@ impl CoverStore {
 #[cfg(test)]
 mod tests {
     use super::{
-        mipmap_chain_bytes, projected_mipmap_bytes, slug, CoverStore, MAX_COVER_FILE_BYTES,
+        mipmap_chain_bytes, projected_mipmap_bytes, projected_source_bytes, slug, CoverStore,
+        MAX_COVER_FILE_BYTES,
     };
     use std::{
         fs,
@@ -390,6 +440,9 @@ mod tests {
         assert_eq!(projected_mipmap_bytes(100, 40, 20), Some(80));
         assert_eq!(projected_mipmap_bytes(100, 0, 20), Some(120));
         assert_eq!(projected_mipmap_bytes(usize::MAX, 0, 1), None);
+        assert_eq!(projected_source_bytes(100, 40, 20), Some(80));
+        assert_eq!(projected_source_bytes(100, 0, 20), Some(120));
+        assert_eq!(projected_source_bytes(usize::MAX, 0, 1), None);
     }
 
     #[test]
