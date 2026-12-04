@@ -125,13 +125,25 @@ fn main() {
             if std::fs::create_dir_all(directory).is_ok() {
                 let location = panic_info
                     .location()
-                    .map(|location| format!(" at {}:{}:{}", location.file(), location.line(), location.column()))
+                    .map(|location| {
+                        format!(
+                            " at {}:{}:{}",
+                            location.file(),
+                            location.line(),
+                            location.column()
+                        )
+                    })
                     .unwrap_or_default();
                 let payload = panic_info
                     .payload()
                     .downcast_ref::<&str>()
                     .copied()
-                    .or_else(|| panic_info.payload().downcast_ref::<String>().map(String::as_str))
+                    .or_else(|| {
+                        panic_info
+                            .payload()
+                            .downcast_ref::<String>()
+                            .map(String::as_str)
+                    })
                     .unwrap_or("non-string panic payload");
                 let _ = std::fs::write(
                     directory.join("snapshot-error.txt"),
