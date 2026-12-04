@@ -12,9 +12,9 @@ serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
 thiserror.workspace = true
-url = "2"
+url = "2.5.9"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
-zstd = "0.13"
+zstd = "0.14.4"
 rust_iso4217 = "0.1.4"
 
 [dev-dependencies]
