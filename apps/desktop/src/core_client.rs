@@ -280,7 +280,9 @@ fn resolve_system_executable(
         .canonicalize()
         .map_err(|error| format!("Exécutable système indisponible : {error}"))?;
     if !executable.starts_with(&root) || !is_executable_file(&executable)? {
-        return Err("L'exécutable système ne se trouve pas dans un dossier de confiance.".to_owned());
+        return Err(
+            "L'exécutable système ne se trouve pas dans un dossier de confiance.".to_owned(),
+        );
     }
     Ok(executable)
 }
@@ -302,10 +304,7 @@ fn launch_via_steam(app_id: u32) -> Result<(), String> {
             .map(std::path::PathBuf::from)
             .ok_or_else(|| "Le dossier système Windows est introuvable.".to_owned())?;
         let system32 = system_root.join("System32");
-        let explorer = resolve_system_executable(
-            &system32.join("explorer.exe"),
-            &system32,
-        )?;
+        let explorer = resolve_system_executable(&system32.join("explorer.exe"), &system32)?;
         std::process::Command::new(explorer).arg(&uri).spawn()
     };
 
@@ -314,10 +313,7 @@ fn launch_via_steam(app_id: u32) -> Result<(), String> {
         // /bin is commonly a symlink to /usr/bin; canonicalize the trusted root
         // and executable before starting either desktop URI handler.
         let trusted_root = std::path::Path::new("/usr/bin");
-        let xdg_open = resolve_system_executable(
-            &trusted_root.join("xdg-open"),
-            trusted_root,
-        );
+        let xdg_open = resolve_system_executable(&trusted_root.join("xdg-open"), trusted_root);
         let gio = resolve_system_executable(&trusted_root.join("gio"), trusted_root);
         match xdg_open {
             Ok(program) => match std::process::Command::new(program)
