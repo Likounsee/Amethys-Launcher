@@ -4097,7 +4097,7 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 5] = [
     SettingsCategory {
         title: "Langue et devise",
         nav_label: "Langue et devise",
-        description: "Préférences indépendantes pour l'interface et les prix.",
+        description: "La région des prix est déterminée automatiquement selon la langue et la devise choisies.",
         icon: Icon::Bag,
     },
 ];
