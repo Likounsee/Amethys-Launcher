@@ -35,13 +35,16 @@ The blue/purple visual treatment has been restored while retaining the current p
 
 ## Validation
 
-- Latest code commit covered by the current validation: `87f6200a07d8e7fb91df53e41f9598c923d1b3c2`.
-- Pages deployment for that source: run `47292834039`, succeeded.
-- CI run `47292835161`: Ubuntu quality checks completed formatting, Clippy, workspace tests, release build and CLI/IPC/package smoke tests successfully. Desktop library and filesystem-safety tests also succeeded. Windows quality tests, desktop integration and Linux packaging were still running at the last poll.
-- Linux desktop package run `47292835232` was still running; Windows desktop run `47292835230` was queued.
-- Two intermediate failures were corrected: a test-only `uuid` reference not present in the desktop crate was replaced with a standard-library nonce, then rustfmt's import ordering was applied to the CLI tests. Neither failed run is counted as a passing validation.
-- Aikido's later screenshot reports a new Critical path-traversal finding in both desktop `app.rs` copies and a High command-injection finding in `core_client.rs`; these are explicitly tracked above. Both settings writers reject symlink ancestors before and after directory creation, with regression tests in both copies.\n- Follow-up cover hardening is in `apps/desktop/src/covers.rs`: bounded dimensions, decoder allocation, directory iteration and aggregate mipmap storage.\n- Steam URI handler launches now use canonical executables from fixed system directories rather than PATH lookup. The game executable remains separately constrained to the selected installation root.
-- CI for earlier commit `d2cac52f3b9a0940d43c3512f0d8693f3725b191` failed only at `cargo fmt --check`; its reported formatting differences were corrected in later commits. Current CI must be checked on the latest `main` commit before claiming validation.
+- Latest repository code commit: `cafe18a6a3aa2146b625845ed5f06207c08e01fe`.
+- Pages deployment for the previous source commit `91821ef` succeeded (run `47428770313`). The latest source deployment is queued/running and must be checked separately.
+- Linux packaging on commit `a9ee168` failed before compilation because `cargo fmt --check` reported two formatting differences in the newly added `amethys-config` symlink-ancestor test. Those exact formatting changes were applied in `aacbc1f`.
+- The next Linux package run on `aacbc1f` again stopped at `cargo fmt --check`, this time on two line-wrap differences in the aggregate cover-source budget calculation. Those exact formatting changes were applied in `cafe18a`.
+- On commit `91821ef`, the desktop library tests (129 tests), Windows quality checks and Ubuntu quality checks succeeded, and Linux package build/smoke test succeeded. The Windows desktop integration job failed only when the packaged app exited with code 1 during its headless `--snapshot` launch. The new workflow diagnostic printing did not reveal a `snapshot-error.txt`, indicating the failure occurs before the replay error handler writes that file.
+- To expose startup failures, `window_main.rs` now wraps application startup and writes any returned error to the requested snapshot directory's `snapshot-error.txt` before exiting. This is diagnostic instrumentation, not a fix for the underlying startup failure. It is included in `6562e0a`; latest CI on `cafe18a` must be checked to retrieve the resulting diagnostic.
+- The previous CI run `47428154214` is not a full pass: its Ubuntu quality checks, Windows quality checks, desktop library tests and Linux package job succeeded, but Windows desktop integration failed. Do not count it as a successful release validation.
+- Aikido's later screenshot reports Critical path traversal and High command injection in `core_client.rs`. Both settings writers and media/config roots now reject symbolic links and Windows reparse points in checked ancestors; cover loading also rejects reparse-point files/directories and has per-file and aggregate source-byte limits. These changes remain pending a fresh Aikido scan and passing CI.
+- Steam URI handler launches resolve executables from fixed system directories rather than searching the user-controlled PATH. Game executables remain constrained to the selected canonical installation root.
+- No fresh Aikido scan has been observed. The catalogue manifest remains unsigned; SHA-256 checks provide integrity relative to the manifest, not authenticity.
 
 ## Closure rule
 
