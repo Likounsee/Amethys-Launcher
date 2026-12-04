@@ -266,9 +266,31 @@ impl MediaStore {
     }
 }
 
+/// Rejects symlinked or non-directory ancestors before recursive creation.
+fn reject_symlink_ancestors(path: &Path) -> Result<(), MediaPathError> {
+    for ancestor in path
+        .ancestors()
+        .filter(|ancestor| !ancestor.as_os_str().is_empty())
+    {
+        match fs::symlink_metadata(ancestor) {
+            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+                return Err(MediaPathError::InvalidProvider);
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
+}
+
 fn ensure_media_root(root: &Path) -> Result<(), MediaPathError> {
     if let Some(parent) = root.parent() {
+        // Validate the entire existing ancestry before and after recursive creation.
+        // Checking only the final media directory would allow an earlier symlink to redirect it.
+        reject_symlink_ancestors(parent)?;
         fs::create_dir_all(parent)?;
+        reject_symlink_ancestors(parent)?;
     }
     ensure_real_directory(root)
 }
@@ -664,6 +686,37 @@ mod tests {
             "a symlinked game directory must be rejected"
         );
         assert!(!outside.join("cover.png").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn media_root_creation_rejects_symlinked_ancestor() {
+        use std::{
+            fs,
+            os::unix::fs::symlink,
+            time::{SystemTime, UNIX_EPOCH},
+        };
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-media-root-symlink-{}-{nonce}",
+            std::process::id()
+        ));
+        let data = root.join("data");
+        let outside = root.join("outside");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, &data).unwrap();
+
+        let store = MediaStore::new(&data);
+        let destination = store.library_asset("3000", MediaKind::Cover, "png").unwrap();
+        assert!(store.prepare_asset_path(&destination).is_err());
+        assert!(
+            !outside.join("media").exists(),
+            "recursive creation must not escape through a symlink ancestor"
+        );
+
         fs::remove_dir_all(root).unwrap();
     }
 
