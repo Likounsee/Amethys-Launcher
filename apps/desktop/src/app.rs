@@ -711,7 +711,40 @@ fn restore_backup_if_missing(path: &std::path::Path) {
 fn write_atomic_text_file(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
     use std::io::Write as _;
 
-    let parent = path
+    // Settings are only written as direct children of the application's media
+    // directory. Reject caller-supplied traversal before creating or touching
+    // anything, and never accept a path-like filename.
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|component| component == std::path::Component::ParentDir)
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "settings path must be absolute and must not contain parent-directory components",
+        ));
+    }
+
+    let file_name = path
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .filter(|name| {
+            !name.is_empty()
+                && *name != "."
+                && *name != ".."
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        })
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "settings filename must be a single safe filename component",
+            )
+        })?
+        .to_owned();
+
+    let requested_parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .ok_or_else(|| {
@@ -720,7 +753,27 @@ fn write_atomic_text_file(path: &std::path::Path, contents: &str) -> std::io::Re
                 "settings path has no parent directory",
             )
         })?;
-    std::fs::create_dir_all(parent)?;
+    std::fs::create_dir_all(requested_parent)?;
+
+    // Refuse a symlink as the destination directory. Canonicalizing the
+    // validated directory also ensures all subsequent temp/backup/rename
+    // operations use one normalized absolute parent path.
+    let metadata = std::fs::symlink_metadata(requested_parent)?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "settings parent must be a real directory, not a symlink",
+        ));
+    }
+    let parent = std::fs::canonicalize(requested_parent)?;
+    let parent_metadata = std::fs::symlink_metadata(&parent)?;
+    if parent_metadata.file_type().is_symlink() || !parent_metadata.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "canonical settings parent must be a real directory",
+        ));
+    }
+    let path = parent.join(file_name);
 
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -741,7 +794,7 @@ fn write_atomic_text_file(path: &std::path::Path, contents: &str) -> std::io::Re
     }
     drop(file);
 
-    if let Err(first_error) = std::fs::rename(&temporary, path) {
+    if let Err(first_error) = std::fs::rename(&temporary, &path) {
         if !path.exists() {
             let _ = std::fs::remove_file(&temporary);
             return Err(first_error);
@@ -754,12 +807,12 @@ fn write_atomic_text_file(path: &std::path::Path, contents: &str) -> std::io::Re
                 return Err(error);
             }
         }
-        if let Err(error) = std::fs::rename(path, &backup) {
+        if let Err(error) = std::fs::rename(&path, &backup) {
             let _ = std::fs::remove_file(&temporary);
             return Err(error);
         }
-        if let Err(replace_error) = std::fs::rename(&temporary, path) {
-            let restore_result = std::fs::rename(&backup, path);
+        if let Err(replace_error) = std::fs::rename(&temporary, &path) {
+            let restore_result = std::fs::rename(&backup, &path);
             let _ = std::fs::remove_file(&temporary);
             return match restore_result {
                 Ok(()) => Err(replace_error),
@@ -778,7 +831,7 @@ fn write_atomic_text_file(path: &std::path::Path, contents: &str) -> std::io::Re
     }
 
     #[cfg(unix)]
-    std::fs::File::open(parent)?.sync_all()?;
+    std::fs::File::open(&parent)?.sync_all()?;
     Ok(())
 }
 
@@ -5627,5 +5680,52 @@ mod tests {
             normalized_install_path(Path::new(r"c:/jeux/été/")),
             "Unicode case variants must not create duplicate Windows installations",
         );
+    }
+    #[test]
+    fn atomic_settings_writer_rejects_parent_directory_traversal() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-atomic-path-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("test directory");
+        let target = root.join("nested").join("..").join("settings");
+
+        let error = write_atomic_text_file(&target, "untrusted").expect_err("traversal rejected");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(!root.join("settings").exists());
+
+        std::fs::remove_dir_all(root).expect("remove test directory");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_settings_writer_rejects_symlink_parent_directory() {
+        use std::os::unix::fs::symlink;
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-atomic-symlink-{}-{nonce}",
+            std::process::id()
+        ));
+        let outside = root.with_extension("outside");
+        std::fs::create_dir_all(&root).expect("test directory");
+        std::fs::create_dir_all(&outside).expect("outside directory");
+        let linked_parent = root.join("linked");
+        symlink(&outside, &linked_parent).expect("create symlink");
+        let target = linked_parent.join("settings");
+
+        let error = write_atomic_text_file(&target, "untrusted").expect_err("symlink rejected");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(!outside.join("settings").exists());
+
+        std::fs::remove_dir_all(root).expect("remove test directory");
+        std::fs::remove_dir_all(outside).expect("remove outside directory");
     }
 }
