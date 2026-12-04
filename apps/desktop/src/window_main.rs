@@ -108,7 +108,23 @@ fn resolve_size(args: &[String]) -> Result<(u32, u32), String> {
     })
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() {
+    if let Err(error) = run() {
+        let args = std::env::args().skip(1).collect::<Vec<_>>();
+        if let Ok(Some(directory)) = resolve_snapshot_dir(&args) {
+            if std::fs::create_dir_all(&directory).is_ok() {
+                let _ = std::fs::write(
+                    directory.join("snapshot-error.txt"),
+                    format!("{error:#}"),
+                );
+            }
+        }
+        eprintln!("Amethys Launcher failed to start: {error:#}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let snapshot = resolve_snapshot_dir(&args)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
