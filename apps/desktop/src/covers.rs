@@ -415,7 +415,9 @@ mod tests {
         let store = CoverStore::load(&covers_dir);
 
         assert!(
-            store.get_for_game("valorant", "valorant", "VALORANT").is_some(),
+            store
+                .get_for_game("valorant", "valorant", "VALORANT")
+                .is_some(),
             "the bundled Valorant cover must be available through every normal lookup key"
         );
     }
