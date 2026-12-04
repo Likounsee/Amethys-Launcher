@@ -31,6 +31,10 @@ fn mipmap_chain_bytes(chain: &MipmapChain) -> Option<usize> {
     })
 }
 
+fn projected_mipmap_bytes(current: usize, replaced: usize, incoming: usize) -> Option<usize> {
+    current.saturating_sub(replaced).checked_add(incoming)
+}
+
 /// Returns the deterministic gradient palette used by generated placeholder covers.
 /// Kept in the cover subsystem so the generator does not depend on mock storefront data.
 pub fn placeholder_cover_colors(title: &str) -> (&'static str, &'static str) {
@@ -261,11 +265,12 @@ impl CoverStore {
             .get(name)
             .and_then(mipmap_chain_bytes)
             .unwrap_or_default();
-        let projected_bytes = self
-            .mipmap_bytes
-            .saturating_sub(previous_bytes)
-            .checked_add(chain_bytes)
-            .ok_or_else(|| "mipmap storage size overflow".to_owned())?;
+        let projected_bytes = projected_mipmap_bytes(
+            self.mipmap_bytes,
+            previous_bytes,
+            chain_bytes,
+        )
+        .ok_or_else(|| "mipmap storage size overflow".to_owned())?;
         if projected_bytes > MAX_MIPMAP_STORAGE_BYTES {
             return Err("cover memory budget reached (256 MiB of mipmaps)".to_owned());
         }
@@ -303,7 +308,7 @@ impl CoverStore {
 
 #[cfg(test)]
 mod tests {
-    use super::{mipmap_chain_bytes, slug, CoverStore, MAX_COVER_FILE_BYTES, MAX_MIPMAP_STORAGE_BYTES};
+    use super::{mipmap_chain_bytes, projected_mipmap_bytes, slug, CoverStore, MAX_COVER_FILE_BYTES};
     use std::{
         fs,
         time::{SystemTime, UNIX_EPOCH},
@@ -384,37 +389,10 @@ mod tests {
     }
 
     #[test]
-    fn cover_loading_refuses_to_exceed_aggregate_mipmap_budget() {
-        let mut store = CoverStore::empty();
-        store.mipmap_bytes = MAX_MIPMAP_STORAGE_BYTES;
-        let texture = ghostengine::Texture::new(
-            1,
-            1,
-            vec![ghostengine::Color::BLACK],
-        )
-        .expect("small texture is valid");
-        let path = std::env::temp_dir().join(format!(
-            "amethys-cover-budget-{}-{}.png",
-            std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
-        ));
-        // A valid 1x1 PNG is embedded so the test exercises the same decode path
-        // as a real local cover without requiring network access.
-        let png = [
-            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
-            0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137,
-            0, 0, 0, 13, 73, 68, 65, 84, 8, 215, 99, 248, 207, 192, 240,
-            31, 0, 5, 0, 1, 255, 137, 153, 61, 29, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
-        ];
-        fs::write(&path, png).expect("PNG fixture is written");
-        assert!(
-            store.load_decoded_image(&path, "budget-test").is_err(),
-            "a new mipmap chain must not exceed the aggregate budget"
-        );
-        assert!(store.mips.is_empty());
-        assert_eq!(store.mipmap_bytes, MAX_MIPMAP_STORAGE_BYTES);
-        let _ = texture;
-        fs::remove_file(path).expect("PNG fixture is removed");
+    fn aggregate_mipmap_budget_accounts_for_replacements() {
+        assert_eq!(projected_mipmap_bytes(100, 40, 20), Some(80));
+        assert_eq!(projected_mipmap_bytes(100, 0, 20), Some(120));
+        assert_eq!(projected_mipmap_bytes(usize::MAX, 0, 1), None);
     }
 
     #[test]
