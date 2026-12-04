@@ -407,6 +407,53 @@ pub fn best_price(
     })
 }
 
+/// Select the preview fixture before any published regional observation.
+/// This keeps a demo screen isolated from real catalogue prices.
+fn preview_or_regional(preview: Option<PriceSlot>, regional: PriceSlot) -> Option<PriceSlot> {
+    preview.or_else(|| regional.is_available().then_some(regional))
+}
+
+/// Price slot of one store row, preferring the selected region and respecting
+/// the same preview-over-production isolation as the main price card.
+#[must_use]
+pub fn store_price_with_regional(
+    amethys_id: u64,
+    prices: &[IpcCatalogPrice],
+    store: &str,
+    promotions: &[IpcCatalogPromotion],
+    preferred_currency: &str,
+    country: &str,
+    locale_index: usize,
+) -> PriceSlot {
+    let request_locale = locale(locale_index);
+    let preview = preview_price(&PriceRequest {
+        amethys_id,
+        store: Some(store),
+        locale: request_locale,
+        country,
+        preferred_currency,
+    });
+    let regional = regional_store_price(
+        amethys_id,
+        prices,
+        store,
+        country,
+        preferred_currency,
+        locale_index,
+    );
+    if let Some(slot) = preview_or_regional(preview, regional) {
+        return slot;
+    }
+    store_price(
+        amethys_id,
+        store,
+        promotions,
+        preferred_currency,
+        country,
+        locale_index,
+    )
+}
+
 /// Price slot of one store row on the product page.
 #[must_use]
 pub fn store_price(
@@ -554,6 +601,22 @@ mod tests {
             );
             assert_eq!(slot.simulated, expected_available);
         }
+    }
+
+    #[test]
+    fn demo_preview_takes_precedence_over_a_real_regional_store_price() {
+        let real = PriceSlot::from_catalog_price(&regional_price("steam", "FR", 5_999, "EUR", 2));
+        let demo = DemoPriceProvider.price(&PriceRequest {
+            amethys_id: 42,
+            store: Some("steam"),
+            locale: locale(0),
+            country: "FR",
+            preferred_currency: "EUR",
+        });
+
+        let selected = preview_or_regional(Some(demo), real).expect("demo price is available");
+        assert!(selected.simulated);
+        assert_eq!(selected.current_minor, Some(1_999));
     }
 
     #[test]
