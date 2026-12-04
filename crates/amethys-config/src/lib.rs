@@ -499,6 +499,33 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn symlinked_data_directory_ancestor_is_rejected_before_creation() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-parent-symlink-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let outside = root.join("outside");
+        let linked_parent = root.join("linked-parent");
+        std::fs::create_dir_all(&outside).expect("outside directory is created");
+        std::os::unix::fs::symlink(&outside, &linked_parent)
+            .expect("parent symlink is created");
+
+        let redirected = linked_parent.join("new-data");
+        let error = super::create_private_data_directory(&redirected)
+            .expect_err("symlinked parent must be rejected");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(
+            !outside.join("new-data").exists(),
+            "creation must not follow a symlinked ancestor"
+        );
+
+        std::fs::remove_file(linked_parent).expect("parent symlink is removed");
+        std::fs::remove_dir(outside).expect("outside directory is removed");
+        std::fs::remove_dir(root).expect("fixture root is removed");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn symlink_data_directory_is_rejected() {
         let root = std::env::temp_dir().join(format!("amethys-symlink-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).expect("fixture root is created");
