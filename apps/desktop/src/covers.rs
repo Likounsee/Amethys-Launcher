@@ -185,15 +185,12 @@ impl CoverStore {
                 // Older versions could leave more than one extension behind.
                 // Try each regular file until one actually decodes, rather than
                 // letting a stale/corrupt PNG hide a valid JPEG or BMP.
-                let mut loaded = false;
                 for extension in ["png", "jpg", "jpeg", "bmp"] {
                     let asset = path.join(format!("cover.{extension}"));
                     if is_regular_file(&asset) && self.load_image(&asset, game_id.clone()) {
-                        loaded = true;
                         break;
                     }
                 }
-                let _ = loaded;
             } else {
                 let name = path
                     .file_stem()
@@ -453,6 +450,70 @@ mod tests {
             "a symlinked cover must be skipped instead of opened"
         );
         assert_eq!(store.files, 0, "no cover is loaded from the symlink");
+
+        fs::remove_dir_all(root).expect("temporary cover files are cleaned up");
+    }
+
+    fn write_test_png(path: &Path, width: u32, height: u32) {
+        let file = fs::File::create(path).expect("PNG file is created");
+        let mut encoder = png::Encoder::new(file, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().expect("PNG header is written");
+        let pixels = vec![0_u8; width as usize * height as usize * 4];
+        writer
+            .write_image_data(&pixels)
+            .expect("PNG pixels are written");
+    }
+
+    #[test]
+    fn library_cover_loader_skips_a_broken_extension_and_uses_a_valid_fallback() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-cover-fallback-{}-{nonce}",
+            std::process::id()
+        ));
+        let library = root.join("library");
+        let game = library.join("game-1");
+        fs::create_dir_all(&game).expect("game media directory is created");
+        fs::write(game.join("cover.png"), b"broken image")
+            .expect("stale PNG is written");
+        // The decoder detects the image from its content, so this valid PNG
+        // exercises the fallback path for a different supported extension.
+        write_test_png(&game.join("cover.jpg"), 8, 8);
+
+        let store = CoverStore::load_with_library(&root.join("catalogue"), Some(&library));
+        assert_eq!(store.files, 1, "the valid fallback cover must be loaded");
+        assert!(
+            store.get_for_game("game-1", "game-1", "Unknown").is_some(),
+            "a broken first extension must not hide a valid later image"
+        );
+
+        fs::remove_dir_all(root).expect("temporary cover files are cleaned up");
+    }
+
+    #[test]
+    fn cover_validation_accepts_normal_high_resolution_box_art() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-cover-high-res-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).expect("temporary directory is created");
+        let path = root.join("cover.png");
+        write_test_png(&path, 1200, 1800);
+
+        let store = CoverStore::empty();
+        assert!(
+            store.validate_image(&path).is_ok(),
+            "standard high-resolution game artwork must be accepted"
+        );
 
         fs::remove_dir_all(root).expect("temporary cover files are cleaned up");
     }
