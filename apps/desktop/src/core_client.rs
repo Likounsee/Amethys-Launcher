@@ -6,18 +6,41 @@ use amethys_ipc::{
     IpcRequest, IpcResponsePayload,
 };
 
-/// Appends storefront diagnostics to a file because the Windows GUI binary has no console.
+const MAX_DEBUG_LOG_MESSAGE_CHARS: usize = 4096;
+
+fn sanitize_debug_log_message(message: &str) -> String {
+    message
+        .chars()
+        .filter(|character| !character.is_control() || *character == '\\t')
+        .map(|character| if character == '\\t' { ' ' } else { character })
+        .take(MAX_DEBUG_LOG_MESSAGE_CHARS)
+        .collect()
+}
+
+/// Appends bounded storefront diagnostics beneath the validated per-user data directory.
 pub(crate) fn store_debug_log(message: &str) {
-    let Some(app_data) = std::env::var_os("APPDATA") else {
+    let Ok(data_directory) = amethys_config::prepare_data_directory() else {
         return;
     };
-    let directory = std::path::PathBuf::from(app_data)
-        .join("Amethys")
-        .join("logs");
-    if std::fs::create_dir_all(&directory).is_err() {
+    let directory = data_directory.join("logs");
+    match std::fs::create_dir(&directory) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(_) => return,
+    }
+    let Ok(metadata) = std::fs::symlink_metadata(&directory) else {
+        return;
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
         return;
     }
+
     let path = directory.join("store-debug.log");
+    if let Ok(metadata) = std::fs::symlink_metadata(&path) {
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return;
+        }
+    }
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -28,6 +51,7 @@ pub(crate) fn store_debug_log(message: &str) {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_secs())
             .unwrap_or_default();
+        let message = sanitize_debug_log_message(message);
         let _ = writeln!(file, "[{timestamp}] {message}");
     }
 }
@@ -1365,6 +1389,17 @@ mod tests {
         assert_eq!(steam_launch_app_id(&game), None);
 
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn debug_log_messages_are_bounded_and_cannot_forge_lines() {
+        let sanitized = sanitize_debug_log_message("safe\\nforged\\r\\tline");
+        assert_eq!(sanitized, "safeforged line");
+        let oversized = "x".repeat(MAX_DEBUG_LOG_MESSAGE_CHARS + 100);
+        assert_eq!(
+            sanitize_debug_log_message(&oversized).len(),
+            MAX_DEBUG_LOG_MESSAGE_CHARS
+        );
     }
 
     #[test]
