@@ -267,13 +267,29 @@ impl MediaStore {
 }
 
 /// Rejects symlinked or non-directory ancestors before recursive creation.
+fn is_link_or_reparse_point(metadata: &std::fs::Metadata) -> bool {
+    if metadata.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 fn reject_symlink_ancestors(path: &Path) -> Result<(), MediaPathError> {
     for ancestor in path
         .ancestors()
         .filter(|ancestor| !ancestor.as_os_str().is_empty())
     {
         match fs::symlink_metadata(ancestor) {
-            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            Ok(metadata) if is_link_or_reparse_point(&metadata) || !metadata.is_dir() => {
                 return Err(MediaPathError::InvalidProvider);
             }
             Ok(_) => {}
