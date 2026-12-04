@@ -2238,7 +2238,7 @@ impl App {
     }
 
     fn start_page_fade(&mut self) {
-        self.page_fade = Some(Instant::now);
+        self.page_fade = Some(Instant::now());
     }
 
     // ------------------------------------------------------------------ render
