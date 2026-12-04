@@ -119,8 +119,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The window closure must be 'static: leak the fonts for the process lifetime.
     let assets_dir = std::env::current_exe()
         .ok()
-        .and_then(|path| path.parent().map(|parent| parent.join("assets")))
-        .filter(|path| path.is_dir())
+        .and_then(|path| path.canonicalize().ok())
+        .and_then(|path| {
+            let parent = path.parent()?;
+            let assets = parent.join("assets").canonicalize().ok()?;
+            (assets.is_dir() && assets.starts_with(parent)).then_some(assets)
+        })
         .unwrap_or_else(|| PathBuf::from(ASSETS));
     let fonts_dir = font_dir.unwrap_or_else(|| assets_dir.join("fonts"));
     let fonts_path = fonts_dir.to_string_lossy().into_owned();
