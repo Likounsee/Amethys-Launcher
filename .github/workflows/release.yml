@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   verify-catalog-price-sync:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     name: Validate catalogue manifest and price metadata
     runs-on: ubuntu-latest
     steps:
@@ -104,6 +105,7 @@ jobs:
           PY
 
   build:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     needs: verify-catalog-price-sync
     name: Build (${{ matrix.target }})
     outputs:
@@ -378,6 +380,7 @@ jobs:
           retention-days: 14
 
   publish:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     name: Publish draft GitHub release
     needs: build
     runs-on: ubuntu-latest
