@@ -276,9 +276,11 @@ pub struct Fonts {
 impl Fonts {
     pub fn load(dir: &str) -> Result<Self, String> {
         let load = |name: &str| -> Result<FontFace, String> {
-            let path = format!("{dir}/{name}");
-            let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
-            FontFace::from_bytes(&bytes).map_err(|e| format!("{path}: {e}"))
+            // Path::join preserves Windows extended-length paths and separators.
+            let path = std::path::Path::new(dir).join(name);
+            let display_path = path.display();
+            let bytes = std::fs::read(&path).map_err(|e| format!("{display_path}: {e}"))?;
+            FontFace::from_bytes(&bytes).map_err(|e| format!("{display_path}: {e}"))
         };
         Ok(Self {
             reg: load("Inter-Regular.otf")?,
