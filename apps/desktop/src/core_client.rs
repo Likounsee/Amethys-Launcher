@@ -264,30 +264,83 @@ fn steam_launch_app_id(game: &IpcGameEntry) -> Option<u32> {
         .filter(|app_id| *app_id != 0)
 }
 
+/// Resolves a system executable only from an explicitly trusted system directory.
+fn resolve_system_executable(
+    candidate: &std::path::Path,
+    trusted_root: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    if !candidate.is_absolute() || !trusted_root.is_absolute() {
+        return Err("Chemin système non absolu.".to_owned());
+    }
+    let root = trusted_root
+        .canonicalize()
+        .map_err(|error| format!("Dossier système indisponible : {error}"))?;
+    let executable = candidate
+        .canonicalize()
+        .map_err(|error| format!("Exécutable système indisponible : {error}"))?;
+    if !executable.starts_with(&root) || !is_executable_file(&executable)? {
+        return Err("L'exécutable système ne se trouve pas dans un dossier de confiance.".to_owned());
+    }
+    Ok(executable)
+}
+
 /// Starts a Steam game through the registered official URI handler.
 ///
 /// The AppID is numeric and comes from Steam's app manifest discovery, so it cannot
-/// inject shell arguments. No DRM, licence, account or anti-cheat checks are bypassed.
+/// inject shell arguments. System URI handlers are resolved from fixed OS directories,
+/// never through the caller-controlled PATH. No DRM, licence, account or anti-cheat checks are bypassed.
 #[cfg(any(windows, target_os = "linux"))]
 fn launch_via_steam(app_id: u32) -> Result<(), String> {
     let uri = format!("steam://run/{app_id}");
 
     #[cfg(windows)]
     let spawn_result = {
-        // Explorer delegates the URI to the registered Steam protocol handler.
-        std::process::Command::new("explorer.exe").arg(&uri).spawn()
+        // Do not search PATH for Explorer: resolve it beneath Windows System32.
+        let system_root = std::env::var_os("SystemRoot")
+            .or_else(|| std::env::var_os("WINDIR"))
+            .map(std::path::PathBuf::from)
+            .ok_or_else(|| "Le dossier système Windows est introuvable.".to_owned())?;
+        let system32 = system_root.join("System32");
+        let explorer = resolve_system_executable(
+            &system32.join("explorer.exe"),
+            &system32,
+        )?;
+        std::process::Command::new(explorer).arg(&uri).spawn()
     };
 
     #[cfg(target_os = "linux")]
     let spawn_result = {
-        match std::process::Command::new("xdg-open").arg(&uri).spawn() {
-            Ok(child) => Ok(child),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                std::process::Command::new("gio")
+        // /bin is commonly a symlink to /usr/bin; canonicalize the trusted root
+        // and executable before starting either desktop URI handler.
+        let trusted_root = std::path::Path::new("/usr/bin");
+        let xdg_open = resolve_system_executable(
+            &trusted_root.join("xdg-open"),
+            trusted_root,
+        );
+        let gio = resolve_system_executable(&trusted_root.join("gio"), trusted_root);
+        match xdg_open {
+            Ok(program) => match std::process::Command::new(program)
+                .arg(&uri)
+                .env("PATH", "/usr/bin:/bin")
+                .spawn()
+            {
+                Ok(child) => Ok(child),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    let program = gio?;
+                    std::process::Command::new(program)
+                        .args(["open", &uri])
+                        .env("PATH", "/usr/bin:/bin")
+                        .spawn()
+                }
+                Err(error) => Err(error),
+            },
+            Err(_) => {
+                let program = gio?;
+                std::process::Command::new(program)
                     .args(["open", &uri])
+                    .env("PATH", "/usr/bin:/bin")
                     .spawn()
             }
-            Err(error) => Err(error),
         }
     };
 
@@ -1295,6 +1348,25 @@ mod tests {
             find_agent_executable(&launcher),
             Some(agent.canonicalize().unwrap())
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn steam_app_id_rejects_non_numeric_or_zero_values() {
+        let (root, mut game) = fixture();
+        game.platform = "steam".to_owned();
+        game.install_locations.clear();
+
+        game.platform_id = Some("12345".to_owned());
+        assert_eq!(steam_launch_app_id(&game), Some(12345));
+
+        game.platform_id = Some("12345;whoami".to_owned());
+        assert_eq!(steam_launch_app_id(&game), None);
+
+        game.platform_id = Some("0".to_owned());
+        assert_eq!(steam_launch_app_id(&game), None);
+
         std::fs::remove_dir_all(root).unwrap();
     }
 
