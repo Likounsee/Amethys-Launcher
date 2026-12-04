@@ -667,13 +667,29 @@ fn restore_backup_if_missing(path: &std::path::Path) {
     }
 }
 
+fn is_link_or_reparse_point(metadata: &std::fs::Metadata) -> bool {
+    if metadata.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// Rejects symlinks in every existing ancestor, not only the final parent.
 /// This must run both before and after create_dir_all: otherwise a symlink in an
 /// earlier component can redirect directory creation outside the intended tree.
 fn reject_symlink_ancestors(path: &std::path::Path) -> std::io::Result<()> {
     for ancestor in path.ancestors().filter(|ancestor| !ancestor.as_os_str().is_empty()) {
         match std::fs::symlink_metadata(ancestor) {
-            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            Ok(metadata) if is_link_or_reparse_point(&metadata) || !metadata.is_dir() => {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
                     "settings directory ancestry must contain only real directories",
