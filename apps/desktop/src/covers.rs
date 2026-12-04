@@ -390,6 +390,7 @@ mod tests {
     };
     use std::{
         fs,
+        path::Path,
         time::{SystemTime, UNIX_EPOCH},
     };
 
