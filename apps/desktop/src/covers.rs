@@ -1,6 +1,8 @@
 //! Cover art loaded from generated placeholders and user-owned local files.
 
-use ghostengine::{decode_texture_with_options, ImageDecodeOptions, MipmapChain, TextureCache, TextureCacheStats};
+use ghostengine::{
+    decode_texture_with_options, ImageDecodeOptions, MipmapChain, TextureCache, TextureCacheStats,
+};
 use std::{collections::HashMap, io::Read, path::Path, time::Instant};
 
 const MAX_COVER_FILE_BYTES: u64 = 32 * 1024 * 1024;
@@ -308,7 +310,9 @@ impl CoverStore {
 
 #[cfg(test)]
 mod tests {
-    use super::{mipmap_chain_bytes, projected_mipmap_bytes, slug, CoverStore, MAX_COVER_FILE_BYTES};
+    use super::{
+        mipmap_chain_bytes, projected_mipmap_bytes, slug, CoverStore, MAX_COVER_FILE_BYTES,
+    };
     use std::{
         fs,
         time::{SystemTime, UNIX_EPOCH},
@@ -377,12 +381,9 @@ mod tests {
 
     #[test]
     fn mipmap_storage_accounting_includes_every_level() {
-        let texture = ghostengine::Texture::new(
-            2,
-            2,
-            vec![ghostengine::Color::BLACK; 4],
-        )
-        .expect("small texture is valid");
+        let texture =
+            ghostengine::Texture::new(2, 2, vec![ghostengine::Color::BLACK; 4])
+                .expect("small texture is valid");
         let chain = ghostengine::MipmapChain::new(&texture).expect("mipmap chain is valid");
         let expected = 5 * std::mem::size_of::<ghostengine::Color>();
         assert_eq!(mipmap_chain_bytes(&chain), Some(expected));
@@ -422,8 +423,10 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root =
-            std::env::temp_dir().join(format!("amethys-cover-file-{}-{nonce}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "amethys-cover-file-{}-{nonce}",
+            std::process::id()
+        ));
         fs::create_dir_all(&root).unwrap();
         let game_path = root.join("3000");
         fs::write(&game_path, b"not a directory").unwrap();
