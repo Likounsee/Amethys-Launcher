@@ -537,16 +537,23 @@ mod tests {
 
     #[test]
     fn demo_provider_does_not_cross_country_or_currency_boundaries() {
-        let request = PriceRequest {
-            amethys_id: 42,
-            store: Some("steam"),
-            locale: locale(0),
-            country: "US",
-            preferred_currency: "USD",
-        };
-        let slot = DemoPriceProvider.price(&request);
-        assert!(!slot.is_available());
-        assert!(!slot.simulated);
+        for (country, currency) in [("DE", "EUR"), ("US", "EUR"), ("US", "USD")] {
+            let request = PriceRequest {
+                amethys_id: 42,
+                store: Some("steam"),
+                locale: locale(0),
+                country,
+                preferred_currency: currency,
+            };
+            let slot = DemoPriceProvider.price(&request);
+            let expected_available = country == "US" && currency == "USD";
+            assert_eq!(
+                slot.is_available(),
+                expected_available,
+                "unexpected availability for {country}/{currency}"
+            );
+            assert_eq!(slot.simulated, expected_available);
+        }
     }
 
     #[test]
