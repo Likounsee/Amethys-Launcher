@@ -42,10 +42,16 @@ fn language_directories() -> Vec<PathBuf> {
     if let Some(path) = std::env::var_os("AMETHYS_LANGUAGE_DIR") {
         directories.push(PathBuf::from(path));
     }
-    if let Ok(executable) = std::env::current_exe() {
-        if let Some(parent) = executable.parent() {
-            directories.push(parent.join("languages"));
-        }
+    if let Some(directory) = std::env::current_exe()
+        .ok()
+        .and_then(|executable| executable.canonicalize().ok())
+        .and_then(|executable| {
+            let parent = executable.parent()?;
+            let directory = parent.join("languages").canonicalize().ok()?;
+            (directory.is_dir() && directory.starts_with(parent)).then_some(directory)
+        })
+    {
+        directories.push(directory);
     }
     directories.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("languages"));
 
