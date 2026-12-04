@@ -107,7 +107,7 @@ impl OpenTypeShaper {
     /// The font bytes are retained so shaping can be repeated without requiring
     /// callers to keep their original buffer alive.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, ShapingError> {
-        if rustybuzz::Face::from_slice(bytes, 0).is_none() {
+        if harfrust::Font::new(bytes.to_vec(), 0).is_none() {
             return Err(ShapingError::InvalidFont);
         }
         Ok(Self {
@@ -142,9 +142,9 @@ impl OpenTypeShaper {
             return Ok(ShapedText::default());
         }
 
-        let face =
-            rustybuzz::Face::from_slice(&self.font_data, 0).ok_or(ShapingError::InvalidFont)?;
-        let units_per_em = face.units_per_em() as f32;
+        let font = harfrust::Font::new(self.font_data.to_vec(), 0)
+            .ok_or(ShapingError::InvalidFont)?;
+        let units_per_em = font.units_per_em() as f32;
         if !units_per_em.is_finite() || units_per_em <= 0.0 {
             return Err(ShapingError::InvalidFont);
         }
@@ -153,17 +153,22 @@ impl OpenTypeShaper {
             return Err(ShapingError::InvalidPixelSize);
         }
 
-        let mut buffer = rustybuzz::UnicodeBuffer::new();
+        let shaper_font = harfrust::ShaperFont::new(&font);
+        let mut buffer = harfrust::Buffer::new();
         buffer.push_str(text);
         buffer.guess_segment_properties();
         buffer.set_direction(match direction {
-            TextDirection::LeftToRight => rustybuzz::Direction::LeftToRight,
-            TextDirection::RightToLeft => rustybuzz::Direction::RightToLeft,
+            TextDirection::LeftToRight => harfrust::Direction::LeftToRight,
+            TextDirection::RightToLeft => harfrust::Direction::RightToLeft,
         });
-        let shaped = rustybuzz::shape(&face, &[], buffer);
+        harfrust::shape(&shaper_font, &mut buffer, harfrust::ShapeOptions::new())
+            .map_err(|_| ShapingError::InvalidFont)?;
+        if !buffer.allocation_successful() {
+            return Err(ShapingError::AllocationFailed);
+        }
 
-        let infos = shaped.glyph_infos();
-        let positions = shaped.glyph_positions();
+        let infos = buffer.glyph_infos();
+        let positions = buffer.glyph_positions();
         let mut glyphs = Vec::new();
         glyphs
             .try_reserve_exact(infos.len())
