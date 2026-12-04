@@ -1082,6 +1082,31 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[cfg(unix)]
+    #[test]
+    fn debug_log_path_guard_rejects_symbolic_links() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-debug-log-symlink-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let target = root.join("target.log");
+        let link = root.join("store-debug.log");
+        std::fs::write(&target, b"target").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let metadata = std::fs::symlink_metadata(&link).unwrap();
+        assert!(is_link_or_reparse_point(&metadata));
+
+        std::fs::remove_file(link).unwrap();
+        std::fs::remove_file(target).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
+
+    #[cfg(unix)]
     fn mark_executable(path: &std::path::Path) {
         use std::os::unix::fs::PermissionsExt;
         let mut permissions = std::fs::metadata(path).unwrap().permissions();
