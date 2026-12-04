@@ -150,3 +150,12 @@ La checklist détaillée à exécuter sur Windows et Linux est disponible dans [
 - [x] Retirer l'obligation de sidecar non vide du gate de release ; garder les contrôles si des prix réels sont publiés.
 - [ ] Ajouter les intégrations live une par une après validation des APIs officielles et des autorisations nécessaires.
 - [ ] Vérifier les workflows CI Windows/Linux du commit final avant de déclarer ce lot validé.
+
+## 13. Validation de finalisation — 4 décembre 2026
+
+- Le run CI `47431761377` a validé les contrôles qualité Ubuntu/Windows, les tests de bibliothèque desktop et le packaging Linux. Le smoke-test du paquet Windows a échoué au démarrage headless du launcher.
+- Le journal a isolé la cause : le chemin des polices était converti de `PathBuf`NaN`\\\\?\\`. Le correctif conserve désormais le chemin natif de bout en bout et adapte aussi le générateur de jaquettes.
+- Correctifs poussés sur `main` : `360322c` (`gfx.rs`), `1cf5e35` (`window_main.rs`), `d9dd005` (`gen_covers.rs`).
+- Runs de validation du commit `d9dd005` : [CI](https://github.com/Likounsee/Amethys-Launcher/actions/runs/47435712527), [Windows desktop](https://github.com/Likounsee/Amethys-Launcher/actions/runs/47435712539), [Linux desktop](https://github.com/Likounsee/Amethys-Launcher/actions/runs/47435712646). Ils sont encore en attente au dernier contrôle ; aucune réussite n'est revendiquée.
+- La signature du catalogue Amethys provisoire est délibérément différée : le catalogue est réservé au développement/démonstration. Ce point reste documenté comme non résolu et devra être traité avant toute exposition de ce catalogue comme source de production ; il ne constitue pas un chantier de la 0.3.5.
+- Restent obligatoires : CI complète sur le commit final, smoke-test Windows, vérification interactive Windows par le propriétaire, puis validation Linux si une machine Linux est disponible. La release ne doit pas être taguée avant ces contrôles.
