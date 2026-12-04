@@ -124,6 +124,22 @@ pub fn prepare_data_directory() -> io::Result<PathBuf> {
     Ok(path)
 }
 
+fn is_link_or_reparse_point(metadata: &std::fs::Metadata) -> bool {
+    if metadata.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 fn create_private_data_directory(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -138,7 +154,7 @@ fn create_private_data_directory(path: &Path) -> io::Result<()> {
         }
 
         let metadata = std::fs::symlink_metadata(path)?;
-        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        if is_link_or_reparse_point(&metadata) || !metadata.is_dir() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "Amethys data directory must be a real directory, not a symlink or file",
@@ -160,7 +176,7 @@ fn create_private_data_directory(path: &Path) -> io::Result<()> {
             Err(error) => return Err(error),
         }
         let metadata = std::fs::symlink_metadata(path)?;
-        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        if is_link_or_reparse_point(&metadata) || !metadata.is_dir() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "Amethys data directory must be a real directory, not a symlink or file",
