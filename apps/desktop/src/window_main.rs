@@ -108,14 +108,42 @@ fn resolve_size(args: &[String]) -> Result<(u32, u32), String> {
     })
 }
 
+fn write_snapshot_error(args: &[String], message: &str) {
+    if let Ok(Some(directory)) = resolve_snapshot_dir(args) {
+        if std::fs::create_dir_all(&directory).is_ok() {
+            let _ = std::fs::write(directory.join("snapshot-error.txt"), message);
+        }
+    }
+}
+
 fn main() {
-    if let Err(error) = run() {
-        let args = std::env::args().skip(1).collect::<Vec<_>>();
-        if let Ok(Some(directory)) = resolve_snapshot_dir(&args) {
-            if std::fs::create_dir_all(&directory).is_ok() {
-                let _ = std::fs::write(directory.join("snapshot-error.txt"), format!("{error:#}"));
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let snapshot_directory = resolve_snapshot_dir(&args).ok().flatten();
+    let previous_panic_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic_info| {
+        if let Some(directory) = snapshot_directory.as_ref() {
+            if std::fs::create_dir_all(directory).is_ok() {
+                let location = panic_info
+                    .location()
+                    .map(|location| format!(" at {}:{}:{}", location.file(), location.line(), location.column()))
+                    .unwrap_or_default();
+                let payload = panic_info
+                    .payload()
+                    .downcast_ref::<&str>()
+                    .copied()
+                    .or_else(|| panic_info.payload().downcast_ref::<String>().map(String::as_str))
+                    .unwrap_or("non-string panic payload");
+                let _ = std::fs::write(
+                    directory.join("snapshot-error.txt"),
+                    format!("panic{location}: {payload}"),
+                );
             }
         }
+        previous_panic_hook(panic_info);
+    }));
+
+    if let Err(error) = run() {
+        write_snapshot_error(&args, &format!("{error:#}"));
         eprintln!("Amethys Launcher failed to start: {error:#}");
         std::process::exit(1);
     }
