@@ -13,6 +13,7 @@ concurrency:
 jobs:
   build:
     name: Prepare website
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -20,6 +21,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: main
           persist-credentials: false
       - name: Assemble static website
         run: |
@@ -34,6 +36,7 @@ jobs:
   deploy:
     name: Deploy website
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       pages: write
