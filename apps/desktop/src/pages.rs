@@ -3811,26 +3811,15 @@ fn compare_stores_panel(
                 Some(Action::OpenCatalogDetailPromotion(index)),
             )
         };
-        let regional = crate::prices::regional_store_price(
+        let slot = crate::prices::store_price_with_regional(
             detail.amethys_id,
             &detail.prices,
             &store_key,
-            preferences.country,
+            &detail.promotions,
             preferences.currency,
+            preferences.country,
             locale,
         );
-        let slot = if regional.is_available() {
-            regional
-        } else {
-            crate::prices::store_price(
-                detail.amethys_id,
-                &store_key,
-                &detail.promotions,
-                preferences.currency,
-                preferences.country,
-                locale,
-            )
-        };
         p.rrect(x + 20, ry + 8, 34, 34, 9, PANEL_HI);
         p.icon(Icon::Bag, x + 29, ry + 17, 16, MUT, PANEL_HI);
         let name_w = w - 20 - 34 - 14 - price_w - 60;
