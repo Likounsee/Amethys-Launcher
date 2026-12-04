@@ -308,7 +308,9 @@ pub fn launch_game(game: &IpcGameEntry) -> Result<LaunchOutcome, String> {
     }
 
     let (root, executable) = resolve_launch_executable(game)?;
-    std::process::Command::new(&executable)
+    // Command receives the validated executable path directly. No shell is
+    // involved and no user-controlled text is interpolated into a command line.
+    std::process::Command::new(executable.as_os_str())
         .current_dir(&root)
         .spawn()
         .map(|child| LaunchOutcome::Executable {
@@ -533,6 +535,17 @@ pub fn set_game_executable(id: &str, executable: &str) -> Result<IpcGameEntry, S
     })
 }
 
+/// Resolves an executable location only after replacing the OS-provided path
+/// with its canonical target and confirming that target is a regular file.
+fn canonical_executable_path(candidate: &std::path::Path) -> Option<std::path::PathBuf> {
+    let resolved = candidate.canonicalize().ok()?;
+    std::fs::symlink_metadata(&resolved)
+        .ok()?
+        .file_type()
+        .is_file()
+        .then_some(resolved)
+}
+
 /// Accepts only a regular executable physically contained by a trusted root.
 fn validated_agent_executable(
     candidate: &std::path::Path,
@@ -664,6 +677,9 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
             }
             let executable = std::env::current_exe()
                 .map_err(|error| format!("Impossible de localiser le launcher : {error}"))?;
+            let executable = canonical_executable_path(&executable).ok_or_else(|| {
+                "Le chemin du launcher ne désigne pas un exécutable réel et canonique.".to_owned()
+            })?;
             let is_development_workspace = development_workspace_root(
                 &executable,
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
@@ -1147,6 +1163,23 @@ mod tests {
             secondary.join("bin/game.exe").canonicalize().unwrap()
         );
         std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn canonical_executable_path_accepts_only_real_files() {
+        let root = std::env::temp_dir().join(format!(
+            "amethys-canonical-executable-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let executable = root.join(if cfg!(windows) { "agent.exe" } else { "agent" });
+        std::fs::write(&executable, b"agent").unwrap();
+        assert_eq!(
+            canonical_executable_path(&executable),
+            Some(executable.canonicalize().unwrap())
+        );
+        assert_eq!(canonical_executable_path(&root), None);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(unix)]
