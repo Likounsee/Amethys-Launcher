@@ -368,7 +368,6 @@ struct DesktopSettings {
     accent_color: u32,
     custom_colors: [u32; 8],
     custom_color_count: usize,
-    reduced_motion: bool,
     /// Interface language and its number-format conventions.
     locale: usize,
     /// Preferred ISO-4217 price currency, independent from interface language.
@@ -386,7 +385,6 @@ impl Default for DesktopSettings {
             accent_color: 0xB59BFF,
             custom_colors: [0; 8],
             custom_color_count: 0,
-            reduced_motion: false,
             locale: crate::locale::DEFAULT_LOCALE,
             currency: crate::locale::locale(crate::locale::DEFAULT_LOCALE)
                 .currency
@@ -403,7 +401,6 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
     };
     let mut schema = None;
     let mut stored_currency = None;
-    let mut stored_pricing_country = None;
     let mut settings = DesktopSettings::default();
     for line in contents.lines() {
         if let Some(value) = line.strip_prefix("schema=") {
@@ -462,14 +459,6 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
                 crate::locale::locale_index(value).unwrap_or(crate::locale::DEFAULT_LOCALE);
         } else if let Some(value) = line.strip_prefix("currency=") {
             stored_currency = Some(value.trim().to_ascii_uppercase());
-        } else if let Some(value) = line.strip_prefix("pricing_country=") {
-            stored_pricing_country = Some(value.trim().to_ascii_uppercase());
-        } else if let Some(value) = line.strip_prefix("reduced_motion=") {
-            settings.reduced_motion = match value {
-                "true" => true,
-                "false" => false,
-                _ => return DesktopSettings::default(),
-            };
         }
     }
     if !matches!(schema, Some(1..=8))
@@ -480,22 +469,12 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
     } else {
         let legacy_locale = crate::locale::locale(settings.locale);
         let legacy_region_currency = legacy_locale.currency.clone();
-        let legacy_country = legacy_locale
-            .tag
-            .split('-')
-            .nth(1)
-            .unwrap_or(crate::locale::DEFAULT_PRICING_COUNTRY)
-            .to_ascii_uppercase();
         settings.locale = crate::locale::canonical_language_locale_index(settings.locale);
         settings.currency = stored_currency
             .filter(|currency| crate::locale::currency_option_index(currency).is_some())
             .unwrap_or(legacy_region_currency);
-        settings.pricing_country = stored_pricing_country
-            .filter(|country| crate::locale::pricing_region_index(country).is_some())
-            .unwrap_or(legacy_country);
-        if crate::locale::pricing_region_index(&settings.pricing_country).is_none() {
-            settings.pricing_country = crate::locale::DEFAULT_PRICING_COUNTRY.to_owned();
-        }
+        settings.pricing_country =
+            crate::locale::pricing_country_for_preferences(settings.locale, &settings.currency);
         settings
     }
 }
@@ -510,14 +489,13 @@ fn save_desktop_settings(
         .collect::<Vec<_>>()
         .join(",");
     let contents = format!(
-        "schema=8\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={:06X}\ncustom_colors={}\nreduced_motion={}\nlocale={}\ncurrency={}\npricing_country={}\n",
+        "schema=8\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={:06X}\ncustom_colors={}\nlocale={}\ncurrency={}\npricing_country={}\n",
         settings.startup_page.min(1),
         settings.close_after_launch,
         settings.confirm_before_remove,
         settings.notifications_enabled,
         settings.accent_color & 0x00FF_FFFF,
         custom_colors,
-        settings.reduced_motion,
         crate::locale::locale(settings.locale).tag,
         settings.currency,
         settings.pricing_country,
@@ -1146,7 +1124,6 @@ pub struct App {
     /// Independent dropdown state for language and currency.
     language_menu_open: bool,
     currency_menu_open: bool,
-    pricing_region_menu_open: bool,
     accent_picker_drag: Option<Action>,
     quit_requested: bool,
     keyboard_focus: Option<usize>,
@@ -1382,7 +1359,6 @@ impl App {
             accent_hex_focused: false,
             language_menu_open: false,
             currency_menu_open: false,
-            pricing_region_menu_open: false,
             accent_picker_drag: None,
             quit_requested: false,
             keyboard_focus: None,
@@ -2262,7 +2238,7 @@ impl App {
     }
 
     fn start_page_fade(&mut self) {
-        self.page_fade = (!self.desktop_settings.reduced_motion).then(Instant::now);
+        self.page_fade = Some(Instant::now);
     }
 
     // ------------------------------------------------------------------ render
@@ -2396,19 +2372,13 @@ impl App {
                     accent_hex_focused: self.accent_hex_focused,
                     custom_colors: self.desktop_settings.custom_colors,
                     custom_color_count: self.desktop_settings.custom_color_count,
-                    reduced_motion: self.desktop_settings.reduced_motion,
                     language_locale: self.desktop_settings.locale,
                     currency_index: crate::locale::currency_option_index(
                         &self.desktop_settings.currency,
                     )
                     .unwrap_or(0),
-                    pricing_region_index: crate::locale::pricing_region_index(
-                        &self.desktop_settings.pricing_country,
-                    )
-                    .unwrap_or(0),
                     language_menu_open: self.language_menu_open,
                     currency_menu_open: self.currency_menu_open,
-                    pricing_region_menu_open: self.pricing_region_menu_open,
                 },
             ),
         };
@@ -2836,6 +2806,11 @@ impl App {
                     .any(|(locale_index, _)| *locale_index == index)
                 {
                     self.desktop_settings.locale = index;
+                    self.desktop_settings.pricing_country =
+                        crate::locale::pricing_country_for_preferences(
+                            self.desktop_settings.locale,
+                            &self.desktop_settings.currency,
+                        );
                     crate::locale::reload_translations();
                     if !self.persist_desktop_settings() {
                         // A failed save restores the previous durable settings.
@@ -2856,25 +2831,14 @@ impl App {
             Action::SetCurrency(index) => {
                 if let Some(currency) = crate::locale::currency_options().get(index) {
                     self.desktop_settings.currency = currency.clone();
+                    self.desktop_settings.pricing_country =
+                        crate::locale::pricing_country_for_preferences(
+                            self.desktop_settings.locale,
+                            &self.desktop_settings.currency,
+                        );
                     self.persist_desktop_settings();
                 }
                 self.currency_menu_open = false;
-                self.render(false);
-            }
-            Action::TogglePricingRegionMenu => {
-                self.pricing_region_menu_open = !self.pricing_region_menu_open;
-                if self.pricing_region_menu_open {
-                    self.language_menu_open = false;
-                    self.currency_menu_open = false;
-                }
-                self.render(false);
-            }
-            Action::SetPricingRegion(index) => {
-                if let Some(region) = crate::locale::pricing_regions().get(index) {
-                    self.desktop_settings.pricing_country = region.country.clone();
-                    self.persist_desktop_settings();
-                }
-                self.pricing_region_menu_open = false;
                 self.render(false);
             }
             Action::SetStartupPage(page) => {
@@ -2962,15 +2926,6 @@ impl App {
                 self.store_search_focused = false;
                 self.executable_focused = false;
                 self.keyboard_focus = focus_index_for_action(&self.hits, Action::FocusAccentHex);
-                self.render(false);
-            }
-            Action::ToggleReducedMotion => {
-                self.desktop_settings.reduced_motion = !self.desktop_settings.reduced_motion;
-                if self.desktop_settings.reduced_motion {
-                    self.page_fade = None;
-                    self.fades.clear();
-                }
-                self.persist_desktop_settings();
                 self.render(false);
             }
             Action::SetLibrarySort(i) => {
@@ -3615,11 +3570,7 @@ impl App {
             } else {
                 (0.0, HOVER_OUT_S)
             };
-            fade.level = if self.desktop_settings.reduced_motion {
-                target
-            } else {
-                step_level(fade.level, target, dt, seconds)
-            };
+            fade.level = step_level(fade.level, target, dt, seconds);
         }
         if let (Some((action, rect)), Some(i)) = (current, self.inter.hovered()) {
             if !self
@@ -3739,9 +3690,6 @@ impl App {
     }
 
     fn page_fade_alpha(&self) -> Option<u8> {
-        if self.desktop_settings.reduced_motion {
-            return None;
-        }
         let started = self.page_fade?;
         let t = started.elapsed().as_secs_f32() / PAGE_FADE_S;
         (t < 1.0).then(|| ((1.0 - ease_out(t)) * 235.0).round() as u8)
@@ -4807,7 +4755,6 @@ mod tests {
             accent_color: 0x3366CC,
             custom_colors: [0; 8],
             custom_color_count: 0,
-            reduced_motion: true,
             locale: crate::locale::locale_index("en-US").expect("known locale"),
             currency: "CAD".to_owned(),
             pricing_country: "CA".to_owned(),
@@ -4838,7 +4785,6 @@ mod tests {
         assert_eq!(migrated.startup_page, 1);
         assert_eq!(migrated.accent_color, 0xB59BFF);
         assert_eq!(migrated.currency, "EUR");
-        assert!(!migrated.reduced_motion);
 
         std::fs::write(
             &path,
