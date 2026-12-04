@@ -48,6 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("Stardew Valley", 0),
         ("Disco Elysium", 3),
         ("Hollow Knight", 4),
+        ("VALORANT", 5),
     ];
     for (title, motif) in titles {
         let (top, bottom) = placeholder_cover_colors(title);
@@ -140,6 +141,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         p.circle(50 + gx * 76, 70 + gy * 62, r, c);
                     }
                 }
+            }
+            5 => {
+                // angular red shards for VALORANT's tactical, high-contrast palette
+                p.poly(
+                    &[(0.0, 100.0), (105.0, 0.0), (190.0, 0.0), (0.0, 210.0)],
+                    alpha(mix(top, Color::WHITE, 0.18), 105),
+                );
+                p.poly(
+                    &[(480.0, 45.0), (480.0, 180.0), (265.0, 420.0), (220.0, 365.0)],
+                    alpha(light, 190),
+                );
+                p.poly(
+                    &[(25.0, 470.0), (170.0, 300.0), (210.0, 345.0), (85.0, 530.0)],
+                    alpha(mid, 150),
+                );
+                p.poly(
+                    &[(275.0, 245.0), (335.0, 155.0), (405.0, 155.0),
+                      (318.0, 270.0), (395.0, 365.0), (330.0, 365.0)],
+                    alpha(light, 230),
+                );
+                p.poly(
+                    &[(245.0, 245.0), (300.0, 245.0), (245.0, 355.0), (200.0, 355.0)],
+                    alpha(Color::WHITE, 215),
+                );
+                p.fill(40, 410, 400, 2, alpha(light, 125));
             }
             _ => {
                 // city skyline with lit windows
