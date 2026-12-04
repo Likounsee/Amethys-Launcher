@@ -93,12 +93,13 @@ pub fn placeholder_cover_colors(title: &str) -> (&'static str, &'static str) {
 
 fn is_regular_file(path: &Path) -> bool {
     match std::fs::symlink_metadata(path) {
-        Ok(metadata) => metadata.file_type().is_file(),
+        Ok(metadata) => metadata.is_file() && !is_link_or_reparse_point(&metadata),
         Err(_) => false,
     }
 }
 
 fn read_cover_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    let _ = cover_source_size(path)?;
     let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     let size = file.metadata().map_err(|error| error.to_string())?.len();
     if size > MAX_COVER_FILE_BYTES {
@@ -176,7 +177,10 @@ impl CoverStore {
         for entry in entries.take(MAX_COVER_DIRECTORY_ENTRIES).flatten() {
             let path = entry.path();
             if library_assets {
-                if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+                let Ok(metadata) = std::fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if !metadata.is_dir() || is_link_or_reparse_point(&metadata) {
                     continue;
                 }
                 let game_id = entry.file_name().to_string_lossy().into_owned();
