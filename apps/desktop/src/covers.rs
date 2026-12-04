@@ -85,6 +85,7 @@ pub fn placeholder_cover_colors(title: &str) -> (&'static str, &'static str) {
         "Celeste" => ("#1f4a6b", "#14122e"),
         "Stardew Valley" => ("#2f6b3a", "#10261a"),
         "Disco Elysium" => ("#6b4a1f", "#1a1410"),
+        "VALORANT" => ("#9f2438", "#10080d"),
         _ => ("#7a2a3a", "#140a14"),
     }
 }
