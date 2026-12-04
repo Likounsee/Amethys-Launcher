@@ -236,8 +236,8 @@ impl CoverStore {
                 self.mipmap_bytes = self
                     .mipmap_bytes
                     .saturating_sub(mipmap_chain_bytes(&removed).unwrap_or_default());
-                self.files = self.files.saturating_sub(1);
             }
+            self.files = self.files.saturating_sub(1);
             if std::fs::read_dir(&game_dir)
                 .map(|mut entries| entries.next().is_none())
                 .unwrap_or(false)
