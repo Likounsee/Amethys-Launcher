@@ -4097,14 +4097,8 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 6] = [
     SettingsCategory {
         title: "Langue et devise",
         nav_label: "Langue et devise",
-        description: "Préférences indépendantes pour l'interface et les prix.",
+        description: "Préférences de langue, de devise et de région pour les prix.",
         icon: Icon::Bag,
-    },
-    SettingsCategory {
-        title: "Région des prix",
-        nav_label: "Région des prix",
-        description: "Pays utilisé pour sélectionner les tarifs réellement publiés.",
-        icon: Icon::Database,
     },
 ];
 
@@ -4190,8 +4184,8 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
                 ),
             },
             SettingRow {
-                title: "Animations",
-                description: "Désactiver les transitions et effets animés de survol.",
+                title: "Réduire les animations",
+                description: "Désactive les fondus de transition entre pages et les effets animés au survol.",
                 control: SettingControl::Switch(view.reduced_motion, Action::ToggleReducedMotion),
             },
         ],
@@ -4241,12 +4235,15 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
                     view.currency_menu_open,
                 ),
             },
+            SettingRow {
+                title: "Région des prix",
+                description: "Pays utilisé pour sélectionner les tarifs vérifiés disponibles.",
+                control: SettingControl::PricingRegionSelect(
+                    view.pricing_region_index,
+                    view.pricing_region_menu_open,
+                ),
+            },
         ],
-        5 => vec![SettingRow {
-            title: "Pays de tarification",
-            description: "Les prix ne sont affichés comme régionaux que si le catalogue possède un tarif vérifié pour ce pays.",
-            control: SettingControl::PricingRegionSelect(view.pricing_region_index, view.pricing_region_menu_open),
-        }],
         _ => Vec::new(),
     }
 }
@@ -5468,16 +5465,15 @@ mod tests {
 
     #[test]
     fn settings_exposes_only_active_compact_categories() {
-        assert_eq!(SETTINGS_CATEGORIES.len(), 6);
+        assert_eq!(SETTINGS_CATEGORIES.len(), 5);
         assert_eq!(SETTINGS_CATEGORIES[0].title, "Général");
         assert_eq!(SETTINGS_CATEGORIES[1].title, "Apparence");
         assert_eq!(SETTINGS_CATEGORIES[2].title, "Jeux & bibliothèque");
         assert_eq!(SETTINGS_CATEGORIES[3].title, "Notifications");
         assert_eq!(SETTINGS_CATEGORIES[4].title, "Langue et devise");
-        assert_eq!(SETTINGS_CATEGORIES[5].title, "Région des prix");
         assert_eq!(settings_category_index(0), 0);
         assert_eq!(settings_category_index(3), 3);
-        assert_eq!(settings_category_index(99), 5);
+        assert_eq!(settings_category_index(99), 4);
     }
 
     #[test]
