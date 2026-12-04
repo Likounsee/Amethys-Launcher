@@ -27,10 +27,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-      - name: Install stable Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # pinned
         with:
+          persist-credentials: false
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
+        with:
+          toolchain: stable
           components: clippy, rustfmt
       - name: Generate the Core workspace lockfile only when absent
         shell: pwsh
@@ -43,14 +46,14 @@ jobs:
           }
       - name: Upload the bootstrapped Core lockfile for review
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
         with:
           name: amethys-core-lockfile
           path: Cargo.lock
           if-no-files-found: error
           retention-days: 2
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # pinned
       - name: Verify formatting
         run: cargo fmt --all -- --check
       - name: Run Clippy
@@ -433,11 +436,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Amethys Launcher
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # pinned
         with:
+          persist-credentials: false
           path: Amethys-Launcher
       - name: Install stable Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
+        with:
+          toolchain: stable
       - name: Generate desktop application lockfile during lockfile bootstrap
         working-directory: Amethys-Launcher
         run: cargo generate-lockfile --manifest-path apps/desktop/Cargo.toml
@@ -452,7 +458,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # pinned
+        with:
+          persist-credentials: false
       - name: Generate lockfiles during lockfile bootstrap
         run: |
           cargo generate-lockfile --manifest-path Cargo.toml
@@ -462,11 +470,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libudev-dev
       - name: Install stable Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
         with:
+          toolchain: stable
           components: clippy, rustfmt
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # pinned
       - name: Build Core and CLI binaries
         run: cargo build --locked --workspace --release
       - name: Check desktop application
@@ -542,7 +551,7 @@ jobs:
           rm -rf "$snapshot" "$AMETHYS_DATA_DIR"
 
       - name: Upload validated portable Linux desktop package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
         with:
           name: Amethys-Linux-x64-desktop
           path: |
@@ -557,11 +566,14 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout Amethys Launcher
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # pinned
         with:
+          persist-credentials: false
           path: Amethys-Launcher
       - name: Install stable Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
+        with:
+          toolchain: stable
       - name: Generate lockfiles during lockfile bootstrap
         working-directory: Amethys-Launcher
         run: |
@@ -649,7 +661,7 @@ jobs:
           }
 
       - name: Upload validated portable Windows desktop package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
         with:
           name: Amethys-Windows-x64-desktop
           path: |
