@@ -29,7 +29,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # pinned
+        with:
+          persist-credentials: false
 
       - name: Validate Windows packaging script syntax
         shell: pwsh
@@ -44,13 +46,14 @@ jobs:
           }
 
       - name: Install stable Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
         with:
+          toolchain: stable
           components: clippy, rustfmt
           targets: x86_64-pc-windows-msvc
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # pinned
 
       - name: Generate the Core workspace lockfile for extraction
         run: cargo generate-lockfile
@@ -59,7 +62,7 @@ jobs:
         run: cargo update --workspace --manifest-path apps/desktop/Cargo.toml
 
       - name: Upload generated lockfiles for review
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
         with:
           name: amethys-lockfiles
           path: |
@@ -148,7 +151,7 @@ jobs:
           }
 
       - name: Upload GhostEngine page snapshots
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
         with:
           name: Amethys-GhostEngine-page-snapshots
           path: ${{ runner.temp }}/amethys-page-snapshots/
@@ -160,7 +163,7 @@ jobs:
         run: pwsh -NoProfile -File scripts/package-desktop-windows.ps1 -SkipValidation
 
       - name: Upload testable Windows package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
         with:
           name: Amethys-Windows-x64-desktop
           path: |
