@@ -43,9 +43,25 @@ fn projected_source_bytes(current: usize, replaced: usize, incoming: usize) -> O
     current.saturating_sub(replaced).checked_add(incoming)
 }
 
+fn is_link_or_reparse_point(metadata: &std::fs::Metadata) -> bool {
+    if metadata.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 fn cover_source_size(path: &Path) -> Result<usize, String> {
     let metadata = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
+    if is_link_or_reparse_point(&metadata) || !metadata.is_file() {
         return Err("le fichier image doit être un fichier normal, pas un lien".to_owned());
     }
     let size = usize::try_from(metadata.len())
@@ -233,7 +249,7 @@ impl CoverStore {
 
         let game_dir = library_dir.join(game_id);
         match std::fs::symlink_metadata(&game_dir) {
-            Ok(metadata) if metadata.file_type().is_dir() => {}
+            Ok(metadata) if metadata.is_dir() && !is_link_or_reparse_point(&metadata) => {}
             Ok(_) => {
                 return Err(
                     "le dossier des jaquettes ne doit pas être un lien symbolique ou un fichier"
