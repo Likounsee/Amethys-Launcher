@@ -500,15 +500,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn symlinked_data_directory_ancestor_is_rejected_before_creation() {
-        let root = std::env::temp_dir().join(format!(
-            "amethys-parent-symlink-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("amethys-parent-symlink-{}", uuid::Uuid::new_v4()));
         let outside = root.join("outside");
         let linked_parent = root.join("linked-parent");
         std::fs::create_dir_all(&outside).expect("outside directory is created");
-        std::os::unix::fs::symlink(&outside, &linked_parent)
-            .expect("parent symlink is created");
+        std::os::unix::fs::symlink(&outside, &linked_parent).expect("parent symlink is created");
 
         let redirected = linked_parent.join("new-data");
         let error = super::create_private_data_directory(&redirected)
