@@ -3540,23 +3540,14 @@ fn best_price_card(
     locale: usize,
     preferences: PricePreferences<'_>,
 ) -> i32 {
-    let regional = crate::prices::regional_best_price(
+    let slot = crate::prices::best_price_with_regional(
         detail.amethys_id,
         &detail.prices,
+        &detail.promotions,
         preferences.country,
         preferences.currency,
         locale,
     );
-    let slot = if regional.is_available() {
-        regional
-    } else {
-        crate::prices::best_price(
-            detail.amethys_id,
-            &detail.promotions,
-            preferences.currency,
-            locale,
-        )
-    };
     let available = slot.is_available();
     let h = if available { 300 } else { 340 };
     panel(p, x, y, w, h, 20);
