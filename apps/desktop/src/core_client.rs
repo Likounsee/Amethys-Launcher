@@ -1167,9 +1167,13 @@ mod tests {
 
     #[test]
     fn canonical_executable_path_accepts_only_real_files() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let root = std::env::temp_dir().join(format!(
-            "amethys-canonical-executable-{}",
-            uuid::Uuid::new_v4()
+            "amethys-canonical-executable-{}-{nonce}",
+            std::process::id()
         ));
         std::fs::create_dir_all(&root).unwrap();
         let executable = root.join(if cfg!(windows) { "agent.exe" } else { "agent" });
