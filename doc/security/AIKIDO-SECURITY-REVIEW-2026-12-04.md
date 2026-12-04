@@ -34,10 +34,11 @@ The blue/purple visual treatment has been restored while retaining the current p
 
 ## Validation
 
-- Latest source commit at the time of this review: `87f6200a07d8e7fb91df53e41f9598c923d1b3c2`.
+- Latest code commit covered by the current validation: `87f6200a07d8e7fb91df53e41f9598c923d1b3c2`.
 - Pages deployment for that source: run `47292834039`, succeeded.
-- CI, Linux desktop packaging, and Windows desktop validation for the latest source were still running when this review was written.
-- The previous Linux attempt exposed a missing test-only `uuid` dependency; the test was changed to use the standard library. A subsequent format-only failure in the CLI test imports was corrected. Neither failed run is counted as a passing validation.
+- CI run `47292835161`: Ubuntu quality checks completed formatting, Clippy, workspace tests, release build and CLI/IPC/package smoke tests successfully. Desktop library and filesystem-safety tests also succeeded. Windows quality tests, desktop integration and Linux packaging were still running at the last poll.
+- Linux desktop package run `47292835232` was still running; Windows desktop run `47292835230` was queued.
+- Two intermediate failures were corrected: a test-only `uuid` reference not present in the desktop crate was replaced with a standard-library nonce, then rustfmt's import ordering was applied to the CLI tests. Neither failed run is counted as a passing validation.
 - No fresh Aikido scan has been observed after these changes.
 
 ## Closure rule
