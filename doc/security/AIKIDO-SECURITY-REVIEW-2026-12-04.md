@@ -1,0 +1,45 @@
+# Aikido security review — 4 December 2026
+
+This document records the repository-side triage of the 15 findings shown in the Aikido issue feed at 08:43 on 4 December 2026. A finding is not considered closed until a fresh Aikido scan confirms it or the exact finding is reviewed and documented as a false positive.
+
+## Status summary
+
+| Finding | Current assessment | Evidence / remaining work |
+|---|---|---|
+| CSP response header missing (Critical) | Partially mitigated; host limitation remains | A restrictive browser-enforced CSP meta policy is present in `website/index.html`. GitHub Pages does not expose custom response-header configuration, so this is not equivalent to an HTTP CSP header. A host/proxy change is required for a response header. |
+| HSTS missing (High) | Not fixable in the current GitHub Pages configuration | HSTS is an HTTP response header and cannot be set with HTML metadata. Reassess hosting or add a controlled proxy before claiming closure. |
+| Insecure CI/CD pipeline (High) | Repository workflows hardened; CI validation pending | Third-party actions are pinned to full commit SHAs; checkout credentials are disabled; manual Pages/release dispatch is restricted to `main`; release artifact downloads use v8 and isolated directories with post-extraction validation. Check the latest Windows/Linux/quality runs before closure. |
+| Potential command injection via `Command` API (High) | Likely static-analysis false positive; exact Aikido call tree required | Game launch uses `std::process::Command` directly, never a shell. The executable is canonicalized and required to remain inside the selected installation root; traversal and symlink escapes have regression tests. Do not suppress without checking the reported sink and source. |
+| CSP directive has no fallback (High) | Repository-side mitigation applied | The CSP defines `default-src 'self'` and explicit resource directives. Re-run the domain scan. |
+| RCE in `core_client.rs` (High) | Attack surface reduced; exact finding still requires triage | Runtime Cargo execution was removed. The Core agent path is canonicalized, must be a regular file, and must remain inside the package directory or verified workspace target. The remaining process spawn is intentional application behavior; verify Aikido's exact source-to-sink path. |
+| Organization IP allowlist (Medium) | Organization-level recommendation; not changed | This is not a repository code defect. Enabling an IP allowlist without a stable, known administrative network can lock the owner out. Review separately in GitHub organization settings. |
+| Anti-clickjacking header (Medium) | Not fixable through GitHub Pages HTML | `frame-ancestors` is ignored in a CSP meta element and `X-Frame-Options` cannot be set through HTML. Requires a host/proxy that controls response headers. |
+| External control of file/path (Medium) | Core launch path is validated; remaining locations need exact lines | Core and CLI resolve executables within canonical installation roots and reject traversal/symlink escapes. The reported `crates/amethys-models/src/lib.rs` path does not exist on the current `main` tree; it may be stale or refer to another revision. Obtain the complete finding locations before further edits. |
+| Uncontrolled resource consumption (Medium) | Bounded in the inspected paths; scan-specific trigger unknown | Remote catalogue requests have timeouts, same-origin HTTPS redirect limits, compressed/decompressed byte caps and bounded reads. Cover files have byte caps; GhostEngine image decoding limits dimensions and decoder allocation. Inspect the remaining two Aikido locations and exact call trees before changing limits. |
+| Improper access control in `amethys-config` (Low) | Partially mitigated; Windows ACL needs confirmation | Unix data directories are created private (0700), existing public directories and symlink roots are rejected. The non-Unix path currently relies on the operating system's inherited ACL; verify the exact Aikido path and Windows behavior. |
+| Untrusted `current_exe()` (Low) | Mitigated in repository code; scan confirmation pending | The launcher executable path is canonicalized and checked as a regular file before agent discovery. Executable-relative resource directories are canonicalized and constrained to their parent. |
+| CLI improper input validation (Low) | Mitigation added; CI validation pending | CLI now uses `args_os`, rejects non-UTF-8 arguments without panicking, and bounds argument count and per-argument size. Regression tests cover each case. |
+| Insufficient data authenticity verification (Low) | Open — SHA-256 is integrity, not authenticity | The client verifies file hashes against the HTTPS manifest, but the manifest itself is not signed. A signed manifest (for example Ed25519) needs a protected publisher signing key in Amethys-Catalog CI and a pinned verification key in the launcher. Do not claim this is fixed by SHA-256 alone. |
+| CSP permits inline CSS (Low) | Repository-side mitigation applied | Inline style attributes and inline scripts were removed; styles are served from `website/styles.css`; the CSP does not allow `unsafe-inline`. Re-run the domain scan. |
+
+## Website regression
+
+The visual change was introduced in the website source, not by the Pages deploy action:
+
+- Commit `dad7b878e48e75105e3c28e223da5e8fb51fa3b2` introduced the restrained visual override.
+- Commit `3b92403e1bb82ecfcbafe5d96d96de500a51feed` refined typography and rounded shapes.
+- The Pages workflow copies `website/` and `doc/asset/`; it does not rewrite the design.
+
+The blue/purple visual treatment has been restored while retaining the current page structure. The download links now point to the published v0.3.0 assets, and v0.3.5 is described as in development. The page has a meta CSP, external CSS, no inline styles/scripts, and its GitHub Pages deployment succeeded.
+
+## Validation
+
+- Latest source commit at the time of this review: `87f6200a07d8e7fb91df53e41f9598c923d1b3c2`.
+- Pages deployment for that source: run `47292834039`, succeeded.
+- CI, Linux desktop packaging, and Windows desktop validation for the latest source were still running when this review was written.
+- The previous Linux attempt exposed a missing test-only `uuid` dependency; the test was changed to use the standard library. A subsequent format-only failure in the CLI test imports was corrected. Neither failed run is counted as a passing validation.
+- No fresh Aikido scan has been observed after these changes.
+
+## Closure rule
+
+Do not close the 0.3.5 security/release gate solely because source changes were pushed. Require successful CI and packaging, a fresh Aikido scan, and explicit triage of the findings that GitHub Pages cannot satisfy with response headers or that require signed catalogue metadata.
