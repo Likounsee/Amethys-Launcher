@@ -267,12 +267,9 @@ impl CoverStore {
             .get(name)
             .and_then(mipmap_chain_bytes)
             .unwrap_or_default();
-        let projected_bytes = projected_mipmap_bytes(
-            self.mipmap_bytes,
-            previous_bytes,
-            chain_bytes,
-        )
-        .ok_or_else(|| "mipmap storage size overflow".to_owned())?;
+        let projected_bytes =
+            projected_mipmap_bytes(self.mipmap_bytes, previous_bytes, chain_bytes)
+                .ok_or_else(|| "mipmap storage size overflow".to_owned())?;
         if projected_bytes > MAX_MIPMAP_STORAGE_BYTES {
             return Err("cover memory budget reached (256 MiB of mipmaps)".to_owned());
         }
@@ -422,10 +419,8 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "amethys-cover-file-{}-{nonce}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("amethys-cover-file-{}-{nonce}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let game_path = root.join("3000");
         fs::write(&game_path, b"not a directory").unwrap();
