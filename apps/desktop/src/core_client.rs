@@ -533,32 +533,57 @@ pub fn set_game_executable(id: &str, executable: &str) -> Result<IpcGameEntry, S
     })
 }
 
-/// Finds the agent beside a packaged launcher or in an ancestor Cargo workspace target directory.
+/// Accepts only a regular executable physically contained by a trusted root.
+fn validated_agent_executable(
+    candidate: &std::path::Path,
+    trusted_root: &std::path::Path,
+) -> Option<std::path::PathBuf> {
+    let metadata = std::fs::symlink_metadata(candidate).ok()?;
+    if !metadata.file_type().is_file() {
+        return None;
+    }
+
+    let trusted_root = trusted_root.canonicalize().ok()?;
+    let resolved = candidate.canonicalize().ok()?;
+    (resolved.is_file() && resolved.starts_with(trusted_root)).then_some(resolved)
+}
+
+/// Finds the agent beside a packaged launcher or in a verified Cargo workspace.
 fn find_agent_executable(launcher_executable: &std::path::Path) -> Option<std::path::PathBuf> {
-    let directory = launcher_executable.parent()?;
+    let launcher = launcher_executable.canonicalize().ok()?;
+    let directory = launcher.parent()?;
     #[cfg(windows)]
     let agent_name = "amethys-agent.exe";
     #[cfg(not(windows))]
     let agent_name = "amethys-agent";
 
-    // Packaged builds keep the agent beside the launcher. Development builds
-    // of this nested preview crate have their own target directory, while the
-    // Core agent is built in the repository workspace's target directory.
+    // A packaged build must keep the agent beside the launcher. Do not follow
+    // a symlink out of the installation directory.
+    let beside_launcher = directory.join(agent_name);
+    if let Some(agent) = validated_agent_executable(&beside_launcher, directory) {
+        return Some(agent);
+    }
+
+    // Development binaries may use the repository-level target directory.
+    // Only search it when the ancestor is an actual Amethys Cargo workspace.
     let profile = directory
         .file_name()
         .and_then(std::ffi::OsStr::to_str)
         .filter(|name| *name == "debug" || *name == "release")
         .unwrap_or("debug");
-
-    let beside_launcher = directory.join(agent_name);
-    if beside_launcher.is_file() {
-        return Some(beside_launcher);
+    for ancestor in directory.ancestors() {
+        if !ancestor.join("Cargo.toml").is_file()
+            || !ancestor.join("apps/agent/Cargo.toml").is_file()
+        {
+            continue;
+        }
+        let target_root = ancestor.join("target");
+        let candidate = target_root.join(profile).join(agent_name);
+        if let Some(agent) = validated_agent_executable(&candidate, &target_root) {
+            return Some(agent);
+        }
     }
-
-    directory
-        .ancestors()
-        .map(|ancestor| ancestor.join("target").join(profile).join(agent_name))
-        .find(|candidate| candidate.is_file())
+    None
 }
 
 /// Returns the repository root only when this launcher is running from Cargo's
@@ -628,17 +653,22 @@ fn build_development_agent(
         ));
     }
 
-    let agent_path = workspace_root
+    let target_root = workspace_root
         .join("target")
+        .canonicalize()
+        .map_err(|error| format!("Dossier target du workspace invalide : {error}"))?;
+    let agent_path = target_root
         .join(profile)
         .join(if cfg!(windows) {
             "amethys-agent.exe"
         } else {
             "amethys-agent"
-        });
-    if !agent_path.is_file() {
+        })
+        .canonicalize()
+        .map_err(|error| format!("Exécutable Core absent ou inaccessible : {error}"))?;
+    if !agent_path.is_file() || !agent_path.starts_with(&target_root) {
         return Err(format!(
-            "Cargo a terminé sans erreur, mais l'exécutable Core attendu est absent : {}",
+            "Cargo a terminé sans erreur, mais l'exécutable Core attendu n'est pas un fichier sûr du workspace : {}",
             agent_path.display()
         ));
     }
@@ -1191,6 +1221,26 @@ mod tests {
         std::fs::remove_dir_all(base).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlink_agent_outside_packaged_launcher_directory() {
+        let root =
+            std::env::temp_dir().join(format!("amethys-agent-symlink-{}", std::process::id()));
+        let launcher_dir = root.join("installed");
+        let outside_dir = root.join("outside");
+        std::fs::create_dir_all(&launcher_dir).unwrap();
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        let launcher = launcher_dir.join("amethys-launcher");
+        let agent = launcher_dir.join("amethys-agent");
+        let outside_agent = outside_dir.join("amethys-agent");
+        std::fs::write(&launcher, b"launcher").unwrap();
+        std::fs::write(&outside_agent, b"outside agent").unwrap();
+        std::os::unix::fs::symlink(&outside_agent, &agent).unwrap();
+
+        assert_eq!(find_agent_executable(&launcher), None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn development_workspace_is_detected_only_for_cargo_target_binaries() {
         let root =
@@ -1227,6 +1277,9 @@ mod tests {
         let agent_dir = root.join("target/release");
         std::fs::create_dir_all(&launcher_dir).unwrap();
         std::fs::create_dir_all(&agent_dir).unwrap();
+        std::fs::create_dir_all(root.join("apps/agent")).unwrap();
+        std::fs::write(root.join("Cargo.toml"), "[workspace]").unwrap();
+        std::fs::write(root.join("apps/agent/Cargo.toml"), "[package]").unwrap();
         let launcher = launcher_dir.join(if cfg!(windows) {
             "amethys-launcher.exe"
         } else {
@@ -1240,7 +1293,10 @@ mod tests {
         std::fs::write(&launcher, b"launcher").unwrap();
         std::fs::write(&agent, b"agent").unwrap();
 
-        assert_eq!(find_agent_executable(&launcher), Some(agent.clone()));
+        assert_eq!(
+            find_agent_executable(&launcher),
+            Some(agent.canonicalize().unwrap())
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
