@@ -698,7 +698,10 @@ mod tests {
             time::{SystemTime, UNIX_EPOCH},
         };
 
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let root = std::env::temp_dir().join(format!(
             "amethys-media-root-symlink-{}-{nonce}",
             std::process::id()
@@ -710,7 +713,9 @@ mod tests {
         symlink(&outside, &data).unwrap();
 
         let store = MediaStore::new(&data);
-        let destination = store.library_asset("3000", MediaKind::Cover, "png").unwrap();
+        let destination = store
+            .library_asset("3000", MediaKind::Cover, "png")
+            .unwrap();
         assert!(store.prepare_asset_path(&destination).is_err());
         assert!(
             !outside.join("media").exists(),
