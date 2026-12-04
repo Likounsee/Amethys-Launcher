@@ -113,10 +113,8 @@ fn main() {
         let args = std::env::args().skip(1).collect::<Vec<_>>();
         if let Ok(Some(directory)) = resolve_snapshot_dir(&args) {
             if std::fs::create_dir_all(&directory).is_ok() {
-                let _ = std::fs::write(
-                    directory.join("snapshot-error.txt"),
-                    format!("{error:#}"),
-                );
+                let _ =
+                    std::fs::write(directory.join("snapshot-error.txt"), format!("{error:#}"));
             }
         }
         eprintln!("Amethys Launcher failed to start: {error:#}");
