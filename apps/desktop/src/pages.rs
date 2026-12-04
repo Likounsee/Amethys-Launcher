@@ -4554,8 +4554,9 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
             SettingControl::Switch(..) => 44,
             SettingControl::Choice(..) => 252.min(w - 36),
             SettingControl::AccentPicker(..) => 164.min(w - 36),
-            SettingControl::LanguageSelect(..)
-            | SettingControl::CurrencySelect(..)
+            SettingControl::LanguageSelect(..) | SettingControl::CurrencySelect(..) => {
+                LOCALE_SELECT_W.min(w - 36)
+            }
         };
         if stacked {
             p.text_fit(x + 18, ry + 12, 22, row.title, 14.0, W::Semi, TXT, w - 36);
