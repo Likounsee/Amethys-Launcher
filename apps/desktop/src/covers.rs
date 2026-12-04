@@ -1,9 +1,35 @@
 //! Cover art loaded from generated placeholders and user-owned local files.
 
-use ghostengine::{decode_texture, MipmapChain, TextureCache, TextureCacheStats};
+use ghostengine::{decode_texture_with_options, ImageDecodeOptions, MipmapChain, TextureCache, TextureCacheStats};
 use std::{collections::HashMap, io::Read, path::Path, time::Instant};
 
 const MAX_COVER_FILE_BYTES: u64 = 32 * 1024 * 1024;
+/// Covers are rendered as small launcher tiles; decoding larger source images
+/// wastes memory and lets a single compressed image expand into a huge texture.
+const MAX_COVER_DIMENSION: u32 = 512;
+const MAX_COVER_DECODER_ALLOCATION: u64 = 4 * 1024 * 1024;
+/// Mipmap chains are retained separately from TextureCache, so they need their
+/// own aggregate budget rather than relying on the texture cache's LRU limit.
+const MAX_MIPMAP_STORAGE_BYTES: usize = 256 * 1024 * 1024;
+const MAX_COVER_DIRECTORY_ENTRIES: usize = 4096;
+
+fn decode_cover_texture(bytes: &[u8]) -> Result<ghostengine::Texture, String> {
+    decode_texture_with_options(
+        bytes,
+        ImageDecodeOptions {
+            max_image_width: Some(MAX_COVER_DIMENSION),
+            max_image_height: Some(MAX_COVER_DIMENSION),
+            max_decoder_allocation_bytes: Some(MAX_COVER_DECODER_ALLOCATION),
+        },
+    )
+    .map_err(|error| format!("{error:?}"))
+}
+
+fn mipmap_chain_bytes(chain: &MipmapChain) -> Option<usize> {
+    chain.levels().iter().try_fold(0usize, |total, level| {
+        total.checked_add(std::mem::size_of_val(level.pixels()))
+    })
+}
 
 /// Returns the deterministic gradient palette used by generated placeholder covers.
 /// Kept in the cover subsystem so the generator does not depend on mock storefront data.
@@ -63,6 +89,7 @@ pub fn slug(title: &str) -> String {
 pub struct CoverStore {
     cache: TextureCache,
     mips: HashMap<String, MipmapChain>,
+    mipmap_bytes: usize,
     pub decode_ms: f64,
     pub files: usize,
     pub failed: Vec<String>,
@@ -73,6 +100,7 @@ impl CoverStore {
         Self {
             cache: TextureCache::new(256 * 1024 * 1024),
             mips: HashMap::new(),
+            mipmap_bytes: 0,
             decode_ms: 0.0,
             files: 0,
             failed: Vec::new(),
@@ -100,7 +128,7 @@ impl CoverStore {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
         };
-        for entry in entries.flatten() {
+        for entry in entries.take(MAX_COVER_DIRECTORY_ENTRIES).flatten() {
             let path = entry.path();
             if library_assets {
                 if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
@@ -146,8 +174,8 @@ impl CoverStore {
             return Err("format non pris en charge (PNG, JPEG ou BMP uniquement)".to_owned());
         }
         let bytes = read_cover_bytes(path)?;
-        let texture =
-            decode_texture(&bytes).map_err(|error| format!("image illisible : {error:?}"))?;
+        let texture = decode_cover_texture(&bytes)
+            .map_err(|error| format!("image illisible : {error}"))?;
         MipmapChain::new(&texture).map_err(|error| format!("image invalide : {error:?}"))?;
         Ok(())
     }
@@ -198,8 +226,12 @@ impl CoverStore {
         }
 
         if removed {
-            self.mips.remove(game_id);
-            self.files = self.files.saturating_sub(1);
+            if let Some(removed) = self.mips.remove(game_id) {
+                self.mipmap_bytes = self
+                    .mipmap_bytes
+                    .saturating_sub(mipmap_chain_bytes(&removed).unwrap_or_default());
+                self.files = self.files.saturating_sub(1);
+            }
             if std::fs::read_dir(&game_dir)
                 .map(|mut entries| entries.next().is_none())
                 .unwrap_or(false)
@@ -220,12 +252,31 @@ impl CoverStore {
             return Err("unsupported image extension".to_owned());
         }
         let bytes = read_cover_bytes(path)?;
-        let texture = decode_texture(&bytes).map_err(|error| format!("{error:?}"))?;
+        let texture = decode_cover_texture(&bytes)?;
         let mips = MipmapChain::new(&texture).map_err(|error| format!("{error:?}"))?;
+        let chain_bytes = mipmap_chain_bytes(&mips)
+            .ok_or_else(|| "mipmap storage size overflow".to_owned())?;
+        let previous_bytes = self
+            .mips
+            .get(name)
+            .and_then(mipmap_chain_bytes)
+            .unwrap_or_default();
+        let projected_bytes = self
+            .mipmap_bytes
+            .saturating_sub(previous_bytes)
+            .checked_add(chain_bytes)
+            .ok_or_else(|| "mipmap storage size overflow".to_owned())?;
+        if projected_bytes > MAX_MIPMAP_STORAGE_BYTES {
+            return Err("cover memory budget reached (256 MiB of mipmaps)".to_owned());
+        }
+
+        // The texture cache has its own 256 MiB eviction budget. Mipmap chains
+        // are retained independently, and are accounted for above before insert.
         let _ = self.cache.insert(texture);
         if self.mips.insert(name.to_owned(), mips).is_none() {
             self.files += 1;
         }
+        self.mipmap_bytes = projected_bytes;
         Ok(())
     }
 
@@ -252,7 +303,7 @@ impl CoverStore {
 
 #[cfg(test)]
 mod tests {
-    use super::{slug, CoverStore, MAX_COVER_FILE_BYTES};
+    use super::{mipmap_chain_bytes, slug, CoverStore, MAX_COVER_FILE_BYTES, MAX_MIPMAP_STORAGE_BYTES};
     use std::{
         fs,
         time::{SystemTime, UNIX_EPOCH},
@@ -317,6 +368,53 @@ mod tests {
         assert_eq!(store.files, 0, "no cover is loaded from the symlink");
 
         fs::remove_dir_all(root).expect("temporary cover files are cleaned up");
+    }
+
+    #[test]
+    fn mipmap_storage_accounting_includes_every_level() {
+        let texture = ghostengine::Texture::new(
+            2,
+            2,
+            vec![ghostengine::Color::BLACK; 4],
+        )
+        .expect("small texture is valid");
+        let chain = ghostengine::MipmapChain::new(&texture).expect("mipmap chain is valid");
+        let expected = 5 * std::mem::size_of::<ghostengine::Color>();
+        assert_eq!(mipmap_chain_bytes(&chain), Some(expected));
+    }
+
+    #[test]
+    fn cover_loading_refuses_to_exceed_aggregate_mipmap_budget() {
+        let mut store = CoverStore::empty();
+        store.mipmap_bytes = MAX_MIPMAP_STORAGE_BYTES;
+        let texture = ghostengine::Texture::new(
+            1,
+            1,
+            vec![ghostengine::Color::BLACK],
+        )
+        .expect("small texture is valid");
+        let path = std::env::temp_dir().join(format!(
+            "amethys-cover-budget-{}-{}.png",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        // A valid 1x1 PNG is embedded so the test exercises the same decode path
+        // as a real local cover without requiring network access.
+        let png = [
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+            0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137,
+            0, 0, 0, 13, 73, 68, 65, 84, 8, 215, 99, 248, 207, 192, 240,
+            31, 0, 5, 0, 1, 255, 137, 153, 61, 29, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+        ];
+        fs::write(&path, png).expect("PNG fixture is written");
+        assert!(
+            store.load_decoded_image(&path, "budget-test").is_err(),
+            "a new mipmap chain must not exceed the aggregate budget"
+        );
+        assert!(store.mips.is_empty());
+        assert_eq!(store.mipmap_bytes, MAX_MIPMAP_STORAGE_BYTES);
+        let _ = texture;
+        fs::remove_file(path).expect("PNG fixture is removed");
     }
 
     #[test]
