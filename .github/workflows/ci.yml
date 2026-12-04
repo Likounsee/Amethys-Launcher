@@ -625,7 +625,14 @@ jobs:
             throw "Packaged desktop snapshot did not exit within 120 seconds."
           }
           $desktop.Refresh()
-          if ($desktop.ExitCode -ne 0) { throw "Packaged desktop application smoke test failed with exit code $($desktop.ExitCode)." }
+          if ($desktop.ExitCode -ne 0) {
+            $diagnostic = Join-Path $snapshot "snapshot-error.txt"
+            if (Test-Path $diagnostic -PathType Leaf) {
+              Write-Host "Desktop snapshot diagnostic:"
+              Get-Content -LiteralPath $diagnostic | Write-Host
+            }
+            throw "Packaged desktop application smoke test failed with exit code $($desktop.ExitCode)."
+          }
           $firstShot = Join-Path $snapshot "01-bibliotheque.png"
           if (-not (Test-Path $firstShot -PathType Leaf)) {
             $diagnostic = Join-Path $snapshot "snapshot-error.txt"
