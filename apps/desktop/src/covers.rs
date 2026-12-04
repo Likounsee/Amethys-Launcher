@@ -481,8 +481,7 @@ mod tests {
         let library = root.join("library");
         let game = library.join("game-1");
         fs::create_dir_all(&game).expect("game media directory is created");
-        fs::write(game.join("cover.png"), b"broken image")
-            .expect("stale PNG is written");
+        fs::write(game.join("cover.png"), b"broken image").expect("stale PNG is written");
         // The decoder detects the image from its content, so this valid PNG
         // exercises the fallback path for a different supported extension.
         write_test_png(&game.join("cover.jpg"), 8, 8);
