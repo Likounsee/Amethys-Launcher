@@ -704,6 +704,26 @@ fn restore_backup_if_missing(path: &std::path::Path) {
     }
 }
 
+/// Rejects symlinks in every existing ancestor, not only the final parent.
+/// This must run both before and after create_dir_all: otherwise a symlink in an
+/// earlier component can redirect directory creation outside the intended tree.
+fn reject_symlink_ancestors(path: &std::path::Path) -> std::io::Result<()> {
+    for ancestor in path.ancestors().filter(|ancestor| !ancestor.as_os_str().is_empty()) {
+        match std::fs::symlink_metadata(ancestor) {
+            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "settings directory ancestry must contain only real directories",
+                ));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
 /// Writes a small text setting through a synced sibling file.
 ///
 /// Unix can atomically replace an existing file with rename. Windows cannot,
@@ -753,18 +773,14 @@ fn write_atomic_text_file(path: &std::path::Path, contents: &str) -> std::io::Re
                 "settings path has no parent directory",
             )
         })?;
+    // Validate every existing ancestor before creating anything. Checking only
+    // requested_parent after create_dir_all is insufficient: an earlier
+    // component could be a symlink and cause creation outside this tree.
+    reject_symlink_ancestors(requested_parent)?;
     std::fs::create_dir_all(requested_parent)?;
+    reject_symlink_ancestors(requested_parent)?;
 
-    // Refuse a symlink as the destination directory. Canonicalizing the
-    // validated directory also ensures all subsequent temp/backup/rename
-    // operations use one normalized absolute parent path.
-    let metadata = std::fs::symlink_metadata(requested_parent)?;
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "settings parent must be a real directory, not a symlink",
-        ));
-    }
+    // Canonicalize only after the complete ancestry has been checked.
     let parent = std::fs::canonicalize(requested_parent)?;
     let parent_metadata = std::fs::symlink_metadata(&parent)?;
     if parent_metadata.file_type().is_symlink() || !parent_metadata.is_dir() {
@@ -5699,6 +5715,38 @@ mod tests {
         assert!(!root.join("settings").exists());
 
         std::fs::remove_dir_all(root).expect("remove test directory");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_settings_writer_rejects_symlink_in_ancestor_before_creating_children() {
+        use std::os::unix::fs::symlink;
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-atomic-ancestor-symlink-{}-{nonce}",
+            std::process::id()
+        ));
+        let outside = root.with_extension("outside");
+        std::fs::create_dir_all(&root).expect("test directory");
+        std::fs::create_dir_all(&outside).expect("outside directory");
+        let linked_ancestor = root.join("linked");
+        symlink(&outside, &linked_ancestor).expect("create ancestor symlink");
+        let target = linked_ancestor.join("new-child").join("settings");
+
+        let error = write_atomic_text_file(&target, "untrusted")
+            .expect_err("symlinked ancestor must be rejected before creating children");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(
+            !outside.join("new-child").exists(),
+            "directory creation must not escape through a symlink ancestor"
+        );
+
+        std::fs::remove_dir_all(root).expect("remove test directory");
+        std::fs::remove_dir_all(outside).expect("remove outside directory");
     }
 
     #[cfg(unix)]
