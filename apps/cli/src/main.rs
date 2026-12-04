@@ -164,6 +164,30 @@ fn status_label(status: IpcCoreStatus) -> &'static str {
     }
 }
 
+const MAX_CLI_ARGUMENT_COUNT: usize = 64;
+const MAX_CLI_ARGUMENT_BYTES: usize = 16 * 1024;
+
+/// Converts OS arguments without panicking on non-Unicode input and rejects
+/// pathological argument counts or lengths before command parsing.
+fn collect_cli_arguments(
+    arguments: impl IntoIterator<Item = std::ffi::OsString>,
+) -> Result<Vec<String>, &'static str> {
+    let mut collected = Vec::new();
+    for argument in arguments {
+        if collected.len() >= MAX_CLI_ARGUMENT_COUNT {
+            return Err("Trop d'arguments pour une commande Amethys.");
+        }
+        let argument = argument
+            .into_string()
+            .map_err(|_| "Un argument de commande n'est pas encodé en UTF-8.")?;
+        if argument.len() > MAX_CLI_ARGUMENT_BYTES {
+            return Err("Un argument de commande dépasse la taille maximale autorisée.");
+        }
+        collected.push(argument);
+    }
+    Ok(collected)
+}
+
 fn parse_arguments(arguments: &[String]) -> Result<IpcCommand, &'static str> {
     match arguments {
         [command] => parse_command(Some(command)),
@@ -1941,7 +1965,7 @@ async fn import_detected_game(platform: &str, platform_id: &str) -> Result<(), B
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    let arguments = std::env::args().skip(1).collect::<Vec<_>>();
+    let arguments = collect_cli_arguments(std::env::args_os().skip(1))?;
     if arguments.is_empty() || arguments.as_slice() == ["--help"] || arguments.as_slice() == ["-h"]
     {
         print_help();
@@ -2285,6 +2309,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 mod tests {
     use super::{
         PathCheck, build_catalog_game_detail_report, build_catalog_game_detail_text,
+        collect_cli_arguments,
         build_catalog_promotions_report, build_catalog_search_report, build_game_locations_report,
         build_games_list_report, build_games_search_report, filter_catalog_search_results,
         format_catalog_price, inspect_path, parse_arguments, parse_catalog_promotions_arguments,
@@ -2293,6 +2318,28 @@ mod tests {
         same_install_location, status_label, steam_launch_app_id,
     };
     use amethys_ipc::{IpcCommand, IpcCoreStatus};
+
+    #[test]
+    fn cli_arguments_rejects_too_many_arguments() {
+        let arguments = (0..=super::MAX_CLI_ARGUMENT_COUNT)
+            .map(|index| std::ffi::OsString::from(format!("arg-{index}")));
+        assert!(collect_cli_arguments(arguments).is_err());
+    }
+
+    #[test]
+    fn cli_arguments_rejects_oversized_argument() {
+        let argument = "x".repeat(super::MAX_CLI_ARGUMENT_BYTES + 1);
+        assert!(collect_cli_arguments([std::ffi::OsString::from(argument)]).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cli_arguments_reject_non_utf8_without_panicking() {
+        use std::os::unix::ffi::OsStringExt;
+
+        let invalid = std::ffi::OsString::from_vec(vec![0xff, 0xfe]);
+        assert!(collect_cli_arguments([invalid]).is_err());
+    }
 
     #[test]
     fn steam_launch_app_id_requires_one_installation_and_numeric_identity() {
