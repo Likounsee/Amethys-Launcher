@@ -278,10 +278,12 @@ pub struct Fonts {
 }
 
 impl Fonts {
-    pub fn load(dir: &str) -> Result<Self, String> {
+    pub fn load(dir: &std::path::Path) -> Result<Self, String> {
         let load = |name: &str| -> Result<FontFace, String> {
-            // Path::join preserves Windows extended-length paths and separators.
-            let path = std::path::Path::new(dir).join(name);
+            // Keep the native PathBuf representation end-to-end. Converting a
+            // Windows verbatim path to a String and parsing it again can retain
+            // `/` separators, which Win32 rejects after the \\?\ prefix.
+            let path = dir.join(name);
             let display_path = path.display();
             let bytes = std::fs::read(&path).map_err(|e| format!("{display_path}: {e}"))?;
             FontFace::from_bytes(&bytes).map_err(|e| format!("{display_path}: {e}"))
