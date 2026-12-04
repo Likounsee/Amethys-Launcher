@@ -27,7 +27,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # pinned
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Install stable Rust
@@ -46,7 +46,7 @@ jobs:
           }
       - name: Upload the bootstrapped Core lockfile for review
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: amethys-core-lockfile
           path: Cargo.lock
@@ -436,7 +436,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Amethys Launcher
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # pinned
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           path: Amethys-Launcher
@@ -458,7 +458,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # pinned
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Generate lockfiles during lockfile bootstrap
@@ -551,7 +551,7 @@ jobs:
           rm -rf "$snapshot" "$AMETHYS_DATA_DIR"
 
       - name: Upload validated portable Linux desktop package
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Amethys-Linux-x64-desktop
           path: |
@@ -566,7 +566,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout Amethys Launcher
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # pinned
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           path: Amethys-Launcher
@@ -661,7 +661,7 @@ jobs:
           }
 
       - name: Upload validated portable Windows desktop package
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Amethys-Windows-x64-desktop
           path: |
