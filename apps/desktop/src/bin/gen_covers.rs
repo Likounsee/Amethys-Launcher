@@ -29,8 +29,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .unwrap_or_else(|| "assets/covers".into()),
     );
     std::fs::create_dir_all(&out)?;
-    let fonts_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts");
-    let fonts = Fonts::load(fonts_dir)?;
+    let fonts_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("assets")
+        .join("fonts");
+    let fonts = Fonts::load(&fonts_dir)?;
 
     // (title, motif)
     let titles = [
