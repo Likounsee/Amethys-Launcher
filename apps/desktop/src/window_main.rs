@@ -180,8 +180,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         })
         .unwrap_or_else(|| PathBuf::from(ASSETS));
     let fonts_dir = font_dir.unwrap_or_else(|| assets_dir.join("fonts"));
-    let fonts_path = fonts_dir.to_string_lossy().into_owned();
-    let fonts: &'static Fonts = Box::leak(Box::new(Fonts::load(&fonts_path)?));
+    let fonts: &'static Fonts = Box::leak(Box::new(Fonts::load(&fonts_dir)?));
     let media_store: Option<&'static amethys_media::MediaStore> =
         amethys_config::data_directory().ok().map(|root| {
             Box::leak(Box::new(amethys_media::MediaStore::new(root)))
