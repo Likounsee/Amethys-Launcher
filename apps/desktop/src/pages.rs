@@ -4166,20 +4166,17 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
                 ),
             },
         ],
-        1 => vec![
-            SettingRow {
-                title: "Couleur d'accentuation",
-                description:
-                    "Choisis une teinte dans la palette ou saisis une couleur personnalisée.",
-                control: SettingControl::AccentPicker(
-                    view.accent_color,
-                    view.accent_hex.clone(),
-                    view.accent_hex_focused,
-                    view.custom_colors,
-                    view.custom_color_count,
-                ),
-            },
-        ],
+        1 => vec![SettingRow {
+            title: "Couleur d'accentuation",
+            description: "Choisis une teinte dans la palette ou saisis une couleur personnalisée.",
+            control: SettingControl::AccentPicker(
+                view.accent_color,
+                view.accent_hex.clone(),
+                view.accent_hex_focused,
+                view.custom_colors,
+                view.custom_color_count,
+            ),
+        }],
         2 => vec![
             SettingRow {
                 title: "Tri par défaut",
