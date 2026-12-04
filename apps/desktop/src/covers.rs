@@ -408,6 +408,19 @@ mod tests {
     }
 
     #[test]
+    fn valorant_has_a_loadable_bundled_default_cover() {
+        let covers_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join("covers");
+        let store = CoverStore::load(&covers_dir);
+
+        assert!(
+            store.get_for_game("valorant", "valorant", "VALORANT").is_some(),
+            "the bundled Valorant cover must be available through every normal lookup key"
+        );
+    }
+
+    #[test]
     fn title_slug_is_stable() {
         assert_eq!(slug("Baldur's Gate 3"), "baldurs-gate-3");
         assert_eq!(slug("Pokémon Violet"), "pok-mon-violet");
