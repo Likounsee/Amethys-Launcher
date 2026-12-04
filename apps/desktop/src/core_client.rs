@@ -11,8 +11,8 @@ const MAX_DEBUG_LOG_MESSAGE_CHARS: usize = 4096;
 fn sanitize_debug_log_message(message: &str) -> String {
     message
         .chars()
-        .filter(|character| !character.is_control() || *character == '\\t')
-        .map(|character| if character == '\\t' { ' ' } else { character })
+        .filter(|character| !character.is_control() || *character == '\t')
+        .map(|character| if character == '\t' { ' ' } else { character })
         .take(MAX_DEBUG_LOG_MESSAGE_CHARS)
         .collect()
 }
@@ -1393,7 +1393,7 @@ mod tests {
 
     #[test]
     fn debug_log_messages_are_bounded_and_cannot_forge_lines() {
-        let sanitized = sanitize_debug_log_message("safe\\nforged\\r\\tline");
+        let sanitized = sanitize_debug_log_message("safe\nforged\r\tline");
         assert_eq!(sanitized, "safeforged line");
         let oversized = "x".repeat(MAX_DEBUG_LOG_MESSAGE_CHARS + 100);
         assert_eq!(
