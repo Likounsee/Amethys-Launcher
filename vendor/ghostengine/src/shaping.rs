@@ -1,6 +1,6 @@
 //! OpenType text shaping primitives.
 //!
-//! This module computes glyph substitutions and positioning with Rustybuzz.
+//! This module computes glyph substitutions and positioning with HarfRust.
 //! It does not rasterize glyphs: all drawing remains in GhostEngine's CPU renderer.
 
 use std::sync::Arc;
@@ -16,7 +16,7 @@ pub enum TextDirection {
 /// A font-backed OpenType shaper.
 #[derive(Clone)]
 pub struct OpenTypeShaper {
-    font_data: Arc<[u8]>,
+    font: Arc<harfrust::Font>,
 }
 
 /// A glyph produced by OpenType shaping, with positions expressed in pixels.
@@ -104,20 +104,18 @@ pub enum ShapingError {
 impl OpenTypeShaper {
     /// Creates a shaper from a TrueType/OpenType font.
     ///
-    /// The font bytes are retained so shaping can be repeated without requiring
-    /// callers to keep their original buffer alive.
+    /// The parsed font is retained so repeated shaping does not reparse or
+    /// recopy the original font data.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, ShapingError> {
-        if harfrust::Font::new(bytes.to_vec(), 0).is_none() {
-            return Err(ShapingError::InvalidFont);
-        }
+        let font = harfrust::Font::new(bytes.to_vec(), 0).ok_or(ShapingError::InvalidFont)?;
         Ok(Self {
-            font_data: Arc::from(bytes),
+            font: Arc::new(font),
         })
     }
 
     /// Shapes a UTF-8 run using the font's OpenType layout tables.
     ///
-    /// Rustybuzz performs script-property guessing, GSUB substitutions and
+    /// HarfRust performs script-property guessing, GSUB substitutions and
     /// GPOS positioning. Returned glyph IDs can be passed to a glyph-index
     /// rasterization path; this method deliberately does not draw pixels.
     pub fn shape(&self, text: &str, pixel_size: f32) -> Result<ShapedText, ShapingError> {
@@ -142,9 +140,7 @@ impl OpenTypeShaper {
             return Ok(ShapedText::default());
         }
 
-        let font = harfrust::Font::new(self.font_data.to_vec(), 0)
-            .ok_or(ShapingError::InvalidFont)?;
-        let units_per_em = font.units_per_em() as f32;
+        let units_per_em = self.font.units_per_em() as f32;
         if !units_per_em.is_finite() || units_per_em <= 0.0 {
             return Err(ShapingError::InvalidFont);
         }
@@ -153,7 +149,7 @@ impl OpenTypeShaper {
             return Err(ShapingError::InvalidPixelSize);
         }
 
-        let shaper_font = harfrust::ShaperFont::new(&font);
+        let shaper_font = harfrust::ShaperFont::new(&self.font);
         let mut buffer = harfrust::Buffer::new();
         buffer.push_str(text);
         buffer.guess_segment_properties();
