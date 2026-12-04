@@ -309,18 +309,24 @@ impl CoverStore {
             .copied()
             .unwrap_or_default();
         let declared_source_bytes = cover_source_size(path)?;
-        let projected_declared_bytes =
-            projected_source_bytes(self.source_bytes, previous_source_bytes, declared_source_bytes)
-                .ok_or_else(|| "cover source storage size overflow".to_owned())?;
+        let projected_declared_bytes = projected_source_bytes(
+            self.source_bytes,
+            previous_source_bytes,
+            declared_source_bytes,
+        )
+        .ok_or_else(|| "cover source storage size overflow".to_owned())?;
         if projected_declared_bytes > MAX_TOTAL_COVER_SOURCE_BYTES {
             return Err("cover source budget reached (256 MiB of image files)".to_owned());
         }
 
         let bytes = read_cover_bytes(path)?;
         let actual_source_bytes = bytes.len();
-        let projected_source_bytes =
-            projected_source_bytes(self.source_bytes, previous_source_bytes, actual_source_bytes)
-                .ok_or_else(|| "cover source storage size overflow".to_owned())?;
+        let projected_source_bytes = projected_source_bytes(
+            self.source_bytes,
+            previous_source_bytes,
+            actual_source_bytes,
+        )
+        .ok_or_else(|| "cover source storage size overflow".to_owned())?;
         if projected_source_bytes > MAX_TOTAL_COVER_SOURCE_BYTES {
             return Err("cover source budget reached (256 MiB of image files)".to_owned());
         }
