@@ -180,8 +180,8 @@ impl CoverStore {
             return Err("format non pris en charge (PNG, JPEG ou BMP uniquement)".to_owned());
         }
         let bytes = read_cover_bytes(path)?;
-        let texture = decode_cover_texture(&bytes)
-            .map_err(|error| format!("image illisible : {error}"))?;
+        let texture =
+            decode_cover_texture(&bytes).map_err(|error| format!("image illisible : {error}"))?;
         MipmapChain::new(&texture).map_err(|error| format!("image invalide : {error:?}"))?;
         Ok(())
     }
@@ -260,8 +260,8 @@ impl CoverStore {
         let bytes = read_cover_bytes(path)?;
         let texture = decode_cover_texture(&bytes)?;
         let mips = MipmapChain::new(&texture).map_err(|error| format!("{error:?}"))?;
-        let chain_bytes = mipmap_chain_bytes(&mips)
-            .ok_or_else(|| "mipmap storage size overflow".to_owned())?;
+        let chain_bytes =
+            mipmap_chain_bytes(&mips).ok_or_else(|| "mipmap storage size overflow".to_owned())?;
         let previous_bytes = self
             .mips
             .get(name)
@@ -381,9 +381,8 @@ mod tests {
 
     #[test]
     fn mipmap_storage_accounting_includes_every_level() {
-        let texture =
-            ghostengine::Texture::new(2, 2, vec![ghostengine::Color::BLACK; 4])
-                .expect("small texture is valid");
+        let texture = ghostengine::Texture::new(2, 2, vec![ghostengine::Color::BLACK; 4])
+            .expect("small texture is valid");
         let chain = ghostengine::MipmapChain::new(&texture).expect("mipmap chain is valid");
         let expected = 5 * std::mem::size_of::<ghostengine::Color>();
         assert_eq!(mipmap_chain_bytes(&chain), Some(expected));
