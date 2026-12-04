@@ -4097,7 +4097,7 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 5] = [
     SettingsCategory {
         title: "Langue et devise",
         nav_label: "Langue et devise",
-        description: "Préférences de langue, de devise et de région pour les prix.",
+        description: "Préférences indépendantes pour l'interface et les prix.",
         icon: Icon::Bag,
     },
 ];
@@ -4237,7 +4237,7 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
             },
             SettingRow {
                 title: "Région des prix",
-                description: "Pays utilisé pour sélectionner les tarifs vérifiés disponibles.",
+                description: "Les prix ne sont affichés comme régionaux que si le catalogue possède un tarif vérifié pour ce pays.",
                 control: SettingControl::PricingRegionSelect(
                     view.pricing_region_index,
                     view.pricing_region_menu_open,
