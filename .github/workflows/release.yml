@@ -121,8 +121,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # pinned
         with:
+          persist-credentials: false
           ref: ${{ inputs.tag || github.ref }}
 
       - name: Validate release tag
@@ -178,8 +179,9 @@ jobs:
           sudo apt-get install --yes pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libudev-dev
 
       - name: Install stable Rust target
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
 
       # Some historical tags do not contain Cargo.lock files yet. Bootstrap
@@ -368,7 +370,7 @@ jobs:
           archive-check/amethysctl status
 
       - name: Upload platform archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned
         with:
           name: amethys-${{ matrix.target }}
           path: amethys-${{ inputs.tag || github.ref_name }}-${{ matrix.target }}.${{ matrix.archive }}
@@ -382,12 +384,39 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download platform archives
-        uses: actions/download-artifact@v4
+      - name: Download Linux platform archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: amethys-*
-          path: dist
-          merge-multiple: true
+          name: amethys-x86_64-unknown-linux-gnu
+          path: dist/linux
+
+      - name: Download Windows platform archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: amethys-x86_64-pc-windows-msvc
+          path: dist/windows
+
+      - name: Validate and stage platform archives
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          linux_archive="amethys-${RELEASE_TAG}-x86_64-unknown-linux-gnu.tar.gz"
+          windows_archive="amethys-${RELEASE_TAG}-x86_64-pc-windows-msvc.zip"
+
+          test -d dist/linux && test -d dist/windows
+          test "$(find dist/linux -mindepth 1 -maxdepth 1 | wc -l)" -eq 1
+          test "$(find dist/windows -mindepth 1 -maxdepth 1 | wc -l)" -eq 1
+          test -f "dist/linux/$linux_archive"
+          test -f "dist/windows/$windows_archive"
+          test ! -L "dist/linux/$linux_archive"
+          test ! -L "dist/windows/$windows_archive"
+
+          install -m 0644 "dist/linux/$linux_archive" "dist/$linux_archive"
+          install -m 0644 "dist/windows/$windows_archive" "dist/$windows_archive"
+          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 2
 
       - name: Generate and verify SHA-256 checksums
         working-directory: dist
@@ -401,7 +430,7 @@ jobs:
           test "$(wc -l < SHA256SUMS)" -eq 2
 
       - name: Create draft release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # pinned
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           name: Amethys Launcher ${{ inputs.tag || github.ref_name }}
