@@ -416,6 +416,8 @@ jobs:
 
           install -m 0644 "dist/linux/$linux_archive" "dist/$linux_archive"
           install -m 0644 "dist/windows/$windows_archive" "dist/$windows_archive"
+          rm -rf dist/linux dist/windows
+          test "$(find dist -mindepth 1 -maxdepth 1 | wc -l)" -eq 2
           test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 2
 
       - name: Generate and verify SHA-256 checksums
