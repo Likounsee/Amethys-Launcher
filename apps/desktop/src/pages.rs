@@ -4184,8 +4184,8 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
                 ),
             },
             SettingRow {
-                title: "Réduire les animations",
-                description: "Désactive les fondus de transition entre pages et les effets animés au survol.",
+                title: "Animations",
+                description: "Désactiver les transitions et effets animés de survol.",
                 control: SettingControl::Switch(view.reduced_motion, Action::ToggleReducedMotion),
             },
         ],
