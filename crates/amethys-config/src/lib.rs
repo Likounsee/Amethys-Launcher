@@ -140,7 +140,31 @@ fn is_link_or_reparse_point(metadata: &std::fs::Metadata) -> bool {
     }
 }
 
+fn reject_linked_ancestors(path: &Path) -> io::Result<()> {
+    for ancestor in path
+        .ancestors()
+        .filter(|ancestor| !ancestor.as_os_str().is_empty())
+    {
+        match std::fs::symlink_metadata(ancestor) {
+            Ok(metadata) if is_link_or_reparse_point(&metadata) || !metadata.is_dir() => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "Amethys data directory ancestry must contain only real directories",
+                ));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
 fn create_private_data_directory(path: &Path) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        reject_linked_ancestors(parent)?;
+    }
+
     #[cfg(unix)]
     {
         use std::os::unix::fs::{DirBuilderExt, MetadataExt};
@@ -184,6 +208,9 @@ fn create_private_data_directory(path: &Path) -> io::Result<()> {
         }
     }
 
+    if let Some(parent) = path.parent() {
+        reject_linked_ancestors(parent)?;
+    }
     Ok(())
 }
 
