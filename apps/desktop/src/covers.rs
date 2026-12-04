@@ -6,10 +6,10 @@ use ghostengine::{
 use std::{collections::HashMap, io::Read, path::Path, time::Instant};
 
 const MAX_COVER_FILE_BYTES: u64 = 32 * 1024 * 1024;
-/// Covers are rendered as small launcher tiles; decoding larger source images
-/// wastes memory and lets a single compressed image expand into a huge texture.
-const MAX_COVER_DIMENSION: u32 = 512;
-const MAX_COVER_DECODER_ALLOCATION: u64 = 4 * 1024 * 1024;
+/// Covers are rendered as small launcher tiles, but source artwork commonly
+/// exceeds 512 px. Accept high-resolution covers while keeping decompression bounded.
+const MAX_COVER_DIMENSION: u32 = 2048;
+const MAX_COVER_DECODER_ALLOCATION: u64 = 32 * 1024 * 1024;
 /// Mipmap chains are retained separately from TextureCache, so they need their
 /// own aggregate budget rather than relying on the texture cache's LRU limit.
 const MAX_MIPMAP_STORAGE_BYTES: usize = 256 * 1024 * 1024;
@@ -182,29 +182,36 @@ impl CoverStore {
                     continue;
                 }
                 let game_id = entry.file_name().to_string_lossy().into_owned();
-                let Some(asset) = ["png", "jpg", "jpeg", "bmp"]
-                    .iter()
-                    .map(|extension| path.join(format!("cover.{extension}")))
-                    .find(|candidate| is_regular_file(candidate))
-                else {
-                    continue;
-                };
-                self.load_image(&asset, game_id);
+                // Older versions could leave more than one extension behind.
+                // Try each regular file until one actually decodes, rather than
+                // letting a stale/corrupt PNG hide a valid JPEG or BMP.
+                let mut loaded = false;
+                for extension in ["png", "jpg", "jpeg", "bmp"] {
+                    let asset = path.join(format!("cover.{extension}"));
+                    if is_regular_file(&asset) && self.load_image(&asset, game_id.clone()) {
+                        loaded = true;
+                        break;
+                    }
+                }
+                let _ = loaded;
             } else {
                 let name = path
                     .file_stem()
                     .and_then(|stem| stem.to_str())
                     .unwrap_or_default()
                     .to_owned();
-                self.load_image(&path, name);
+                let _ = self.load_image(&path, name);
             }
         }
     }
 
-    fn load_image(&mut self, path: &Path, name: String) {
-        let result = self.load_decoded_image(path, &name);
-        if let Err(error) = result {
-            self.failed.push(format!("{name}: {error}"));
+    fn load_image(&mut self, path: &Path, name: String) -> bool {
+        match self.load_decoded_image(path, &name) {
+            Ok(()) => true,
+            Err(error) => {
+                self.failed.push(format!("{name}: {error}"));
+                false
+            }
         }
     }
 
