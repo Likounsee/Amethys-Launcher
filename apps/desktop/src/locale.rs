@@ -187,6 +187,36 @@ pub fn pricing_region_display(country: &str) -> String {
         .unwrap_or_else(|| country.to_owned())
 }
 
+/// Derives the store's pricing country from the selected interface locale and
+/// currency. The locale supplies the country when its native currency matches;
+/// otherwise the first configured locale using that currency is used. This
+/// keeps region selection automatic without pretending that a currency such as
+/// EUR uniquely identifies one country.
+#[must_use]
+pub fn pricing_country_for_preferences(locale_index: usize, currency: &str) -> String {
+    let selected = locale(locale_index);
+    let country_for = |entry: &LocaleOption| {
+        entry
+            .tag
+            .split('-')
+            .nth(1)
+            .filter(|country| pricing_region_index(country).is_some())
+            .map(str::to_ascii_uppercase)
+    };
+
+    if selected.currency.eq_ignore_ascii_case(currency) {
+        if let Some(country) = country_for(selected) {
+            return country;
+        }
+    }
+
+    LOCALES
+        .iter()
+        .find(|entry| entry.currency.eq_ignore_ascii_case(currency))
+        .and_then(country_for)
+        .unwrap_or_else(|| DEFAULT_PRICING_COUNTRY.to_owned())
+}
+
 fn parse_translation_file(path: &Path) -> Option<(String, HashMap<String, String>)> {
     let stem = path.file_stem()?.to_str()?.to_ascii_lowercase();
     if stem.is_empty()
@@ -428,6 +458,18 @@ pub fn translate(source: &str, locale_index: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pricing_country_is_derived_from_locale_and_currency_without_ambiguous_eur_mapping() {
+        let french = locale_index("fr-FR").unwrap();
+        let english = locale_index("en-US").unwrap();
+
+        assert_eq!(pricing_country_for_preferences(french, "EUR"), "FR");
+        assert_eq!(pricing_country_for_preferences(french, "CAD"), "CA");
+        assert_eq!(pricing_country_for_preferences(english, "GBP"), "GB");
+        assert_eq!(pricing_country_for_preferences(english, "EUR"), "FR");
+        assert_eq!(pricing_country_for_preferences(english, "USD"), "US");
+    }
 
     #[test]
     fn currency_minor_units_cover_zero_two_three_and_four_decimal_currencies() {
