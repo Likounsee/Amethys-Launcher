@@ -708,7 +708,10 @@ fn restore_backup_if_missing(path: &std::path::Path) {
 /// This must run both before and after create_dir_all: otherwise a symlink in an
 /// earlier component can redirect directory creation outside the intended tree.
 fn reject_symlink_ancestors(path: &std::path::Path) -> std::io::Result<()> {
-    for ancestor in path.ancestors().filter(|ancestor| !ancestor.as_os_str().is_empty()) {
+    for ancestor in path
+        .ancestors()
+        .filter(|ancestor| !ancestor.as_os_str().is_empty())
+    {
         match std::fs::symlink_metadata(ancestor) {
             Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
                 return Err(std::io::Error::new(
