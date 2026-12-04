@@ -1254,7 +1254,10 @@ mod tests {
         std::fs::write(&launcher, b"launcher").unwrap();
         std::fs::write(&agent, b"agent").unwrap();
 
-        assert_eq!(find_agent_executable(&launcher), Some(agent.canonicalize().unwrap()));
+        assert_eq!(
+            find_agent_executable(&launcher),
+            Some(agent.canonicalize().unwrap())
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
