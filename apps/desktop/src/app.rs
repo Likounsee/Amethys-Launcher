@@ -1447,6 +1447,12 @@ impl App {
         if !self.desktop_settings.notifications_enabled && kind != ToastKind::Error {
             return;
         }
+        self.notify_always(kind, text);
+    }
+
+    /// Critical user-initiated media actions always report their outcome.
+    /// This is deliberately independent from the optional general notification setting.
+    fn notify_always(&mut self, kind: ToastKind, text: impl Into<String>) {
         self.toast = Some(Toast {
             kind,
             text: text.into(),
@@ -3000,23 +3006,26 @@ impl App {
                                 Ok(())
                             });
                             match result {
-                                Ok(()) => self.notify(
+                                Ok(()) => self.notify_always(
                                     ToastKind::Success,
                                     format!("Jaquette personnalisée enregistrée pour {game_name}."),
                                 ),
-                                Err(error) => self.notify(
+                                Err(error) => self.notify_always(
                                     ToastKind::Error,
                                     format!("Impossible d'importer la jaquette : {error}"),
                                 ),
                             }
                         }
-                        Ok(None) => {}
-                        Err(error) => self.notify(
+                        Ok(None) => self.notify_always(
+                            ToastKind::Info,
+                            "Aucune image n'a été transmise par le sélecteur Windows (sélection annulée).",
+                        ),
+                        Err(error) => self.notify_always(
                             ToastKind::Error,
                             format!("Sélecteur d'image indisponible : {error}"),
                         ),
                     },
-                    None => self.notify(ToastKind::Error, "Aucun jeu n'est sélectionné."),
+                    None => self.notify_always(ToastKind::Error, "Aucun jeu n'est sélectionné."),
                 }
                 self.render(false);
             }
@@ -3033,9 +3042,9 @@ impl App {
                             .map(|removed| (game_name, removed))
                     });
                 match result {
-                    Ok((name, true)) => self.notify(ToastKind::Success, format!("Jaquette personnalisée supprimée pour {name}. L'image par défaut est rétablie.")),
-                    Ok((name, false)) => self.notify(ToastKind::Info, format!("{name} utilise déjà son image par défaut.")),
-                    Err(error) => self.notify(ToastKind::Error, format!("Impossible de rétablir l'image par défaut : {error}")),
+                    Ok((name, true)) => self.notify_always(ToastKind::Success, format!("Jaquette personnalisée supprimée pour {name}. L'image par défaut est rétablie.")),
+                    Ok((name, false)) => self.notify_always(ToastKind::Info, format!("{name} utilise déjà son image par défaut.")),
+                    Err(error) => self.notify_always(ToastKind::Error, format!("Impossible de rétablir l'image par défaut : {error}")),
                 }
                 self.render(false);
             }
