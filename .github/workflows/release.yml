@@ -316,7 +316,7 @@ jobs:
           New-Item -ItemType Directory -Force $userDataDir | Out-Null
           Set-Content -LiteralPath $sentinel -Value "Keep this user data during uninstall."
           try {
-            & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/DIR=$installDir"
+            & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART ("/DIR=`"$installDir`"")
             if ($LASTEXITCODE -ne 0) { throw "Silent Windows installation failed with exit code $LASTEXITCODE." }
             foreach ($binary in @("amethys-launcher.exe", "amethys-agent.exe", "amethysctl.exe")) {
               if (-not (Test-Path (Join-Path $installDir $binary))) { throw "Installer omitted $binary." }
