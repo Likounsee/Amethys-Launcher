@@ -4514,15 +4514,19 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
-        // Prevent a background library request from spawning a new agent while
-        // shutdown waits for that request to finish.
-        crate::core_client::begin_desktop_shutdown();
-        if let Some(task) = self.library_task.take() {
-            let _ = task.join();
+        let keep_agent_running = self.desktop_settings.keep_agent_running_on_close;
+        if keep_agent_running {
+            // Let an in-flight Core startup finish after the window closes.
+            // Dropping the JoinHandle detaches this worker instead of cancelling it.
+            drop(self.library_task.take());
+        } else {
+            // Prevent background work from starting a new agent during shutdown.
+            crate::core_client::begin_desktop_shutdown();
+            if let Some(task) = self.library_task.take() {
+                let _ = task.join();
+            }
         }
-        crate::core_client::finish_desktop_session(
-            self.desktop_settings.keep_agent_running_on_close,
-        );
+        crate::core_client::finish_desktop_session(keep_agent_running);
     }
 }
 
