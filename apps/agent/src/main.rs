@@ -819,6 +819,34 @@ where
     // Read the lifecycle state when the request is handled, not when its
     // socket was accepted: a client may connect and then stall before sending.
     let state = ipc_status(shared_state);
+    if matches!(&request.payload.command, IpcCommand::Shutdown) {
+        let managed_by_launcher = std::env::var("AMETHYS_AGENT_LAUNCHER_MANAGED")
+            .is_ok_and(|value| value == "1");
+        let result = if !managed_by_launcher {
+            Err(IpcRemoteError::new(
+                "AM-CORE-0003",
+                "This Core process is not managed by the desktop launcher.",
+            ))
+        } else if state != IpcCoreStatus::Running {
+            Err(IpcRemoteError::new(
+                "AM-CORE-0004",
+                "Core is already stopping or stopped.",
+            ))
+        } else {
+            Ok(IpcResponsePayload::Pong)
+        };
+        let response = match result {
+            Ok(payload) => IpcResponse::success(request.request_id, payload),
+            Err(error) => IpcResponse::failure(request.request_id, error),
+        };
+        let should_stop = response.result.is_ok();
+        write_message(stream, &response).await?;
+        if should_stop {
+            // Notify the accept loop only after the client has received its acknowledgement.
+            shared_state.store(STATE_STOPPING, Ordering::Release);
+        }
+        return Ok(());
+    }
     match &request.payload.command {
         IpcCommand::SyncMasterCatalog => {
             let result = if mutation_allowed(state) {
@@ -1231,6 +1259,7 @@ where
                     .remove_game(&id)
                     .map(|removed| IpcResponsePayload::GameRemoved { removed }),
                 IpcCommand::Ping
+                | IpcCommand::Shutdown
                 | IpcCommand::GetStatus
                 | IpcCommand::SyncMasterCatalog
                 | IpcCommand::SearchMasterCatalog { .. }
@@ -1649,9 +1678,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
     ));
 
     tracing::info!("Amethys Core is running and waiting for local requests");
+    let mut shutdown_poll = tokio::time::interval(std::time::Duration::from_millis(100));
 
     loop {
         tokio::select! {
+            _ = shutdown_poll.tick() => {
+                if shared_state.load(Ordering::Acquire) == STATE_STOPPING {
+                    tracing::info!("Launcher requested Core shutdown");
+                    break;
+                }
+            }
             signal = tokio::signal::ctrl_c() => {
                 signal?;
                 tracing::info!("Shutdown signal received");
