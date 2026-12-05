@@ -744,7 +744,9 @@ mod tests {
         let response = super::dispatch_request(request, super::IpcCoreStatus::Running);
 
         assert_eq!(response.request_id, request_id);
-        let error = response.result.expect_err("shutdown needs the managed agent handler");
+        let error = response
+            .result
+            .expect_err("shutdown needs the managed agent handler");
         assert_eq!(error.code, "AM-IPC-0009");
     }
 
