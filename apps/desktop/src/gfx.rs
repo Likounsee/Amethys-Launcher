@@ -1028,15 +1028,11 @@ impl<'a> Painter<'a> {
                     };
                     let radius = 7.15 + tooth * 1.75;
                     let angle = angle_deg.to_radians();
-                    gear.push(pt(
-                        10.0 + angle.cos() * radius,
-                        10.0 + angle.sin() * radius,
-                    ));
+                    gear.push(pt(10.0 + angle.cos() * radius, 10.0 + angle.sin() * radius));
                 }
 
                 // Subtle depth follows the same rounded circular silhouette.
-                let shadow: Vec<(f32, f32)> =
-                    gear.iter().map(|&(x, y)| (x, y + 0.35)).collect();
+                let shadow: Vec<(f32, f32)> = gear.iter().map(|&(x, y)| (x, y + 0.35)).collect();
                 self.poly(&shadow, Color::rgba(0x28, 0x16, 0x45, 125));
                 self.poly(&gear, c);
 
