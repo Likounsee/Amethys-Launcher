@@ -6,7 +6,6 @@ name: Windows desktop application
     paths:
       - 'apps/**'
       - 'crates/**'
-      - 'apps/desktop/**'
       - 'vendor/ghostengine/**'
       - 'scripts/**'
       - 'Cargo.toml'
