@@ -11,7 +11,6 @@ members = [
     "crates/amethys-ipc",
     "crates/amethys-logging",
     "crates/amethys-media",
-    "crates/amethys-orchestration",
     "crates/amethys-runtime",
     "crates/amethys-storage",
 ]
