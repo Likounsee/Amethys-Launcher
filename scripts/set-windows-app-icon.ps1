@@ -158,7 +158,8 @@ finally {
 
 # rcedit is pinned to a release tag and used only to add the Windows icon
 # resource after linking; it is not part of the installed application.
-$rceditDir = Join-Path $env:RUNNER_TEMP "rcedit-v2.0.0"
+$tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
+$rceditDir = Join-Path $tempRoot "rcedit-v2.0.0"
 $rceditPath = Join-Path $rceditDir "rcedit-x64.exe"
 if (-not (Test-Path -LiteralPath $rceditPath -PathType Leaf)) {
     New-Item -ItemType Directory -Force $rceditDir | Out-Null
