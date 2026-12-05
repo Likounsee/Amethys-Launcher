@@ -101,10 +101,22 @@ jobs:
 
             $uninstaller = Join-Path $installDir "unins000.exe"
             if (-not (Test-Path $uninstaller -PathType Leaf)) { throw "Uninstaller is missing." }
-            & $uninstaller /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
-            if ($LASTEXITCODE -ne 0) { throw "Silent uninstall failed." }
-            if (Test-Path (Join-Path $installDir "amethys-launcher.exe")) {
-              throw "Uninstall left application files behind."
+            $uninstallLog = Join-Path $PWD "dist/installers/uninstall.log"
+            $uninstall = Start-Process -FilePath $uninstaller -ArgumentList @(
+              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$uninstallLog"
+            ) -Wait -PassThru
+            if ($uninstall.ExitCode -ne 0) { throw "Silent uninstall failed with exit code $($uninstall.ExitCode)." }
+
+            # Windows Defender and other file scanners can briefly retain handles.
+            # Give Inno Setup's cleanup a short window before declaring failure.
+            $remainingBinary = Join-Path $installDir "amethys-launcher.exe"
+            for ($attempt = 0; $attempt -lt 30 -and (Test-Path $remainingBinary); $attempt++) {
+              Start-Sleep -Milliseconds 500
+            }
+            if (Test-Path $remainingBinary) {
+              if (Test-Path $uninstallLog) { Get-Content $uninstallLog | Write-Host }
+              Get-ChildItem -LiteralPath $installDir -Force | Format-Table FullName, Length, Attributes | Out-String | Write-Host
+              throw "Uninstall left application files behind after 15 seconds: $remainingBinary"
             }
             if (-not (Test-Path $sentinel)) { throw "Uninstall removed per-user application data." }
             Write-Host "Windows installer install/uninstall smoke test passed."
