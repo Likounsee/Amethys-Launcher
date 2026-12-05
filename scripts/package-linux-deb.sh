@@ -97,7 +97,7 @@ dpkg-deb --extract "$OUTPUT" "$VERIFY"
 for required in usr/lib/amethys-launcher/amethys-launcher usr/lib/amethys-launcher/amethys-agent usr/lib/amethys-launcher/amethysctl usr/lib/amethys-launcher/assets/fonts usr/lib/amethys-launcher/assets/covers usr/lib/amethys-launcher/languages/locales.json usr/bin/amethys-launcher usr/bin/amethysctl usr/share/applications/amethys-launcher.desktop usr/share/icons/hicolor/scalable/apps/amethys-launcher.svg; do
     [[ -e "$VERIFY/$required" ]] || { echo "Built Debian package is missing $required" >&2; exit 1; }
 done
-"$VERIFY/usr/bin/amethysctl" --version | grep -Fx "Amethys Launcher $VERSION" >/dev/null
+"$VERIFY/usr/lib/amethys-launcher/amethysctl" --version | grep -Fx "Amethys Launcher $VERSION" >/dev/null
 (cd -- "$OUTPUT_DIR" && sha256sum "$(basename -- "$OUTPUT")" > "$(basename -- "$OUTPUT").sha256")
 (cd -- "$OUTPUT_DIR" && sha256sum --check "$(basename -- "$OUTPUT").sha256")
 echo "Debian package created: $OUTPUT"
