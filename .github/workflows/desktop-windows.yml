@@ -69,21 +69,23 @@ jobs:
           $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           [System.IO.File]::WriteAllText("$installer.sha256", "$hash  $(Split-Path -Leaf $installer)" + [Environment]::NewLine)
 
-          # This path deliberately has no spaces, so /DIR needs no embedded quotes.
-          $installDir = Join-Path $env:RUNNER_TEMP "Amethys-Installer-Smoke-Test"
-          $installerLog = Join-Path $env:RUNNER_TEMP "amethys-installer-smoke.log"
+          # Exercise the installer's real per-user default destination.
+          $localPrograms = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "Programs"
+          $installDir = Join-Path $localPrograms "Amethys Launcher"
           $userDataDir = Join-Path $env:APPDATA "Amethys"
           $sentinel = Join-Path $userDataDir ("installer-smoke-" + [guid]::NewGuid() + ".txt")
           New-Item -ItemType Directory -Force $userDataDir | Out-Null
           Set-Content -LiteralPath $sentinel -Value "Keep this user data during uninstall."
           try {
-            & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/DIR=$installDir" "/LOG=$installerLog"
+            & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
             if ($LASTEXITCODE -ne 0) { throw "Silent installation failed with exit code $LASTEXITCODE." }
+            if (-not (Test-Path $installDir -PathType Container)) {
+              throw "Installer did not create its configured per-user install directory: $installDir"
+            }
 
             foreach ($binary in @("amethys-launcher.exe", "amethys-agent.exe", "amethysctl.exe")) {
               if (-not (Test-Path (Join-Path $installDir $binary) -PathType Leaf)) {
-                $installLog = if (Test-Path $installerLog) { Get-Content $installerLog -Raw } else { "No installer log was produced." }
-                throw "Installer omitted $binary from $installDir. Installer log: $installLog"
+                throw "Installer omitted $binary from its configured install directory $installDir."
               }
             }
             $cliVersion = (& (Join-Path $installDir "amethysctl.exe") --version | Out-String).Trim()
