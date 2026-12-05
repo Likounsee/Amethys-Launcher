@@ -226,6 +226,7 @@ jobs:
           Copy-Item "target/${{ matrix.target }}/release/amethys-agent.exe" $stage/
           Copy-Item "target/${{ matrix.target }}/release/amethysctl.exe" $stage/
           Copy-Item "target/${{ matrix.target }}/release/amethys-launcher.exe" $stage/
+          & scripts/set-windows-app-icon.ps1 -LauncherPath "$stage/amethys-launcher.exe" -OutputDir $stage
           New-Item -ItemType Directory -Force "$stage/assets" | Out-Null
           Copy-Item apps/desktop/assets/fonts "$stage/assets/" -Recurse
           Copy-Item apps/desktop/assets/covers "$stage/assets/" -Recurse
