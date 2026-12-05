@@ -6,7 +6,7 @@ Amethys Launcher 0.2.0 is the first published desktop preview. The release is av
 
 - Published release: [v0.2.0](https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.2.0)
 - User-facing notes: [0.2.0 release notes](../releases/0.2.0-release-notes.md)
-- Product plan: [ROADMAP-0.2.md](../../ROADMAP-0.2.md)
+- Product scope: [0.2.0 release notes](../releases/0.2.0-release-notes.md)
 
 ## Architecture
 
@@ -42,18 +42,7 @@ Keep official launchers as the source of truth for game installation, updates, a
 
 ## Run from a source checkout
 
-From the repository root, with the Rust toolchain specified by `rust-toolchain.toml`:
-
-```sh
-cargo update --manifest-path apps/desktop/Cargo.toml
-cargo run --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
-```
-
-For a release build:
-
-```sh
-cargo build --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
-```
+The exact 0.2.0 source is preserved by the [`v0.2.0` Git tag](https://github.com/Likounsee/Amethys-Launcher/tree/v0.2.0). The current `main` branch has since moved to the 0.3.5 desktop application; its build instructions are maintained in [DESKTOP-APPLICATION.md](DESKTOP-APPLICATION.md). Do not use the current `apps/desktop/` source as a reproduction of the historical 0.2.0 binary.
 
 ## Validation
 
