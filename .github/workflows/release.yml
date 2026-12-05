@@ -316,10 +316,14 @@ jobs:
           New-Item -ItemType Directory -Force $userDataDir | Out-Null
           Set-Content -LiteralPath $sentinel -Value "Keep this user data during uninstall."
           try {
-            & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART ("/DIR=`"$installDir`"")
+            $installerLog = Join-Path $env:RUNNER_TEMP "amethys-installer-smoke.log"
+            & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/DIR=$installDir" "/LOG=$installerLog"
             if ($LASTEXITCODE -ne 0) { throw "Silent Windows installation failed with exit code $LASTEXITCODE." }
             foreach ($binary in @("amethys-launcher.exe", "amethys-agent.exe", "amethysctl.exe")) {
-              if (-not (Test-Path (Join-Path $installDir $binary))) { throw "Installer omitted $binary." }
+              if (-not (Test-Path (Join-Path $installDir $binary))) {
+                $installLog = if (Test-Path $installerLog) { Get-Content $installerLog -Raw } else { "No installer log was produced." }
+                throw "Installer omitted $binary from $installDir. Installer log: $installLog"
+              }
             }
             $cliVersion = (& (Join-Path $installDir "amethysctl.exe") --version | Out-String).Trim()
             if ($LASTEXITCODE -ne 0 -or $cliVersion -ne "Amethys Launcher $version") {
