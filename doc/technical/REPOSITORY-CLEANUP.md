@@ -49,7 +49,7 @@ L'application desktop canonique est `apps/desktop/`. Elle possède son propre `C
 - Les archives de release doivent rester dans GitHub Releases et les artefacts temporaires dans GitHub Actions.
 - Les versions de README et de la documentation de release doivent être synchronisées avec les tags réellement publiés.
 - Les documents explicitement historiques doivent rester identifiés comme tels.
-- Aucun `Cargo.lock` n'est suivi dans l'arborescence actuelle. Les instructions locales doivent générer le lockfile correspondant avant les commandes `--locked`.
+- Aucun `Cargo.lock` n'est suivi dans l'arborescence actuelle. La CI et les scripts de packaging génèrent séparément les lockfiles Core et desktop, puis les utilisent avec `--locked`. C'est la politique actuelle du dépôt, mais elle reste moins reproductible que des lockfiles versionnés.
 - Les fixtures actuellement suivies se trouvent sous `doc/fixtures/` ; aucun dossier racine `catalogs/` n'est présent.
 
 ## Nettoyage appliqué
@@ -66,8 +66,11 @@ L'application desktop canonique est `apps/desktop/`. Elle possède son propre `C
 
 ## Vérifications restantes
 
-1. Générer et versionner les lockfiles si le projet adopte une politique de builds reproductibles avec `--locked` dès un clone propre.
-2. Continuer l'audit des dépendances Cargo et des ressources non référencées.
-3. Vérifier les références des documents historiques avant toute suppression supplémentaire.
+1. Attendre la fin de la CI et des workflows de packaging Linux/Windows déclenchés par ce nettoyage ; aucun résultat final n'est encore disponible au moment de cette révision.
+2. Exécuter `cargo-machete` sur un clone local pour confirmer l'absence de dépendances directes inutilisées ; l'audit statique n'a identifié aucun autre crate manifestement orphelin.
+3. Décider ultérieurement si les lockfiles générés doivent être versionnés pour renforcer la reproductibilité des builds.
+4. Effectuer un nouveau scan Aikido indépendant : la validation CI ne remplace pas l'analyse de sécurité externe.
+
+Les liens locaux manifestement obsolètes repérés pendant l'audit ont été corrigés. Les références aux anciens prototypes et crates qui subsistent dans `LOT-0-AUDIT-0.3.md` ou `ARCHITECTURE-0.3.md` sont conservées volontairement dans des documents explicitement historiques.
 
 Les fichiers de code, tests, données et ressources ne doivent être supprimés qu'après vérification de leurs usages. Les rapports historiques de sécurité ne sont pas des composants runtime et restent conservés comme preuves d'audit.
