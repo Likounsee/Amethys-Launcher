@@ -363,6 +363,7 @@ const DESKTOP_SETTINGS_FILE: &str = "launcher-settings-v1";
 struct DesktopSettings {
     startup_page: usize,
     close_after_launch: bool,
+    keep_agent_running_on_close: bool,
     confirm_before_remove: bool,
     notifications_enabled: bool,
     accent_color: u32,
@@ -380,6 +381,7 @@ impl Default for DesktopSettings {
         Self {
             startup_page: 0,
             close_after_launch: false,
+            keep_agent_running_on_close: false,
             confirm_before_remove: true,
             notifications_enabled: true,
             accent_color: 0xB59BFF,
@@ -409,6 +411,12 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
             settings.startup_page = value.parse::<usize>().unwrap_or(usize::MAX);
         } else if let Some(value) = line.strip_prefix("close_after_launch=") {
             settings.close_after_launch = match value {
+                "true" => true,
+                "false" => false,
+                _ => return DesktopSettings::default(),
+            };
+        } else if let Some(value) = line.strip_prefix("keep_agent_running_on_close=") {
+            settings.keep_agent_running_on_close = match value {
                 "true" => true,
                 "false" => false,
                 _ => return DesktopSettings::default(),
@@ -461,7 +469,7 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
             stored_currency = Some(value.trim().to_ascii_uppercase());
         }
     }
-    if !matches!(schema, Some(1..=8))
+    if !matches!(schema, Some(1..=9))
         || settings.startup_page > 1
         || settings.accent_color > 0x00FF_FFFF
     {
@@ -489,9 +497,10 @@ fn save_desktop_settings(
         .collect::<Vec<_>>()
         .join(",");
     let contents = format!(
-        "schema=8\nstartup_page={}\nclose_after_launch={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={:06X}\ncustom_colors={}\nlocale={}\ncurrency={}\npricing_country={}\n",
+        "schema=9\nstartup_page={}\nclose_after_launch={}\nkeep_agent_running_on_close={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={:06X}\ncustom_colors={}\nlocale={}\ncurrency={}\npricing_country={}\n",
         settings.startup_page.min(1),
         settings.close_after_launch,
+        settings.keep_agent_running_on_close,
         settings.confirm_before_remove,
         settings.notifications_enabled,
         settings.accent_color & 0x00FF_FFFF,
@@ -2375,6 +2384,7 @@ impl App {
                     library_sort: self.library_sort,
                     startup_page: self.desktop_settings.startup_page,
                     close_after_launch: self.desktop_settings.close_after_launch,
+                    keep_agent_running_on_close: self.desktop_settings.keep_agent_running_on_close,
                     confirm_before_remove: self.desktop_settings.confirm_before_remove,
                     notifications_enabled: self.desktop_settings.notifications_enabled,
                     accent_color: self.desktop_settings.accent_color,
@@ -2826,6 +2836,12 @@ impl App {
             Action::ToggleCloseAfterLaunch => {
                 self.desktop_settings.close_after_launch =
                     !self.desktop_settings.close_after_launch;
+                self.persist_desktop_settings();
+                self.render(false);
+            }
+            Action::ToggleKeepAgentRunningOnClose => {
+                self.desktop_settings.keep_agent_running_on_close =
+                    !self.desktop_settings.keep_agent_running_on_close;
                 self.persist_desktop_settings();
                 self.render(false);
             }
@@ -4498,10 +4514,15 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        // Prevent a background library request from spawning a new agent while
+        // shutdown waits for that request to finish.
+        crate::core_client::begin_desktop_shutdown();
         if let Some(task) = self.library_task.take() {
             let _ = task.join();
         }
-        crate::core_client::stop_owned_agent();
+        crate::core_client::finish_desktop_session(
+            self.desktop_settings.keep_agent_running_on_close,
+        );
     }
 }
 
@@ -4725,6 +4746,7 @@ mod tests {
         let expected = DesktopSettings {
             startup_page: 1,
             close_after_launch: true,
+            keep_agent_running_on_close: true,
             confirm_before_remove: false,
             notifications_enabled: false,
             accent_color: 0x3366CC,
@@ -4746,7 +4768,7 @@ mod tests {
 
         std::fs::write(
             &path,
-            "schema=9\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
+            "schema=10\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
         )
         .expect("unknown schema");
         assert_eq!(load_desktop_settings(&path), DesktopSettings::default());
