@@ -15,7 +15,6 @@ if (-not (Test-Path -LiteralPath $LauncherPath -PathType Leaf)) {
 New-Item -ItemType Directory -Force $OutputDir | Out-Null
 
 Add-Type -AssemblyName System.Drawing
-Add-Type -AssemblyName System.Drawing.Drawing2D
 
 function New-RoundedRectanglePath([float]$X, [float]$Y, [float]$Width, [float]$Height, [float]$Radius) {
     $path = [System.Drawing.Drawing2D.GraphicsPath]::new()
@@ -29,9 +28,9 @@ function New-RoundedRectanglePath([float]$X, [float]$Y, [float]$Width, [float]$H
 }
 
 function New-Polygon([float[]]$Coordinates) {
-    $points = [System.Drawing.PointF[]]::new($Coordinates.Length / 2)
+    $points = [System.Drawing.PointF[]]::new([int]($Coordinates.Length / 2))
     for ($i = 0; $i -lt $Coordinates.Length; $i += 2) {
-        $points[$i / 2] = [System.Drawing.PointF]::new($Coordinates[$i], $Coordinates[$i + 1])
+        $points[[int]($i / 2)] = [System.Drawing.PointF]::new($Coordinates[$i], $Coordinates[$i + 1])
     }
     return ,$points
 }
