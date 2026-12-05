@@ -1,6 +1,5 @@
 # Rust build output
 /target/
-/prototypes/**/target/
 /dist/
 
 # IDE and editor state
