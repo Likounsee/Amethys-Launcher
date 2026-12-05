@@ -24,7 +24,7 @@ This directory contains the project's documentation. Start with the root [README
 - [0.3.5 functional follow-up](technical/0.3.5-FUNCTIONAL-FOLLOWUP.md) — simulated prices, catalogue coverage, SHA-256 integrity and Store eligibility; Promotions deferred.
 - [Catalogue integration](technical/MASTER-CATALOG-INTEGRATION.md) — implementation réelle du catalogue maître, synchronisation, cache hors ligne, IPC et CLI.
 - [Référence CLI](technical/CLI-REFERENCE.md) — commandes de bibliothèque, recherche catalogue, rapports JSON versionnés et limites de sécurité.
-- [Catalogue technique — Lot 2](technical/LOT-2-CATALOG.md) — modèle, validation, sources et cache catalogue.
+- [Historique du Lot 2 catalogue](technical/LOT-2-CATALOG.md) — première version du modèle local ; voir l'intégration actuelle du catalogue maître pour le contrat utilisé par le launcher.
 - [Audit historique Lot 0](technical/LOT-0-AUDIT-0.3.md) — audit initial conservé comme trace historique, non normatif.
 - [Architecture historique 0.3](technical/ARCHITECTURE-0.3.md) — proposition antérieure conservée comme trace historique, non normative.
 
