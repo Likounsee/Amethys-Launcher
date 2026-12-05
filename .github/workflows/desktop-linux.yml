@@ -8,6 +8,7 @@ name: Linux desktop application
       - 'crates/**'
       - 'vendor/ghostengine/**'
       - 'scripts/**'
+      - 'doc/asset/logo.svg'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
