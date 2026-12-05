@@ -22,6 +22,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\{#AppExeName}
+SetupIconFile={#StageRoot}\amethys.ico
 CloseApplications=yes
 RestartApplications=no
 Uninstallable=yes
