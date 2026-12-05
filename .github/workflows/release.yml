@@ -310,20 +310,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
           $installer = Join-Path $PWD "dist/installers/Amethys-Launcher-Setup-$version.exe"
           if (-not (Test-Path $installer)) { throw "Windows setup executable was not created." }
-          $installDir = Join-Path $env:RUNNER_TEMP "Amethys-Installer-Smoke-Test"
+          # Exercise the installer's real per-user default destination.
+          $localPrograms = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "Programs"
+          $installDir = Join-Path $localPrograms "Amethys Launcher"
           $userDataDir = Join-Path $env:APPDATA "Amethys"
           $sentinel = Join-Path $userDataDir ("installer-smoke-" + [guid]::NewGuid() + ".txt")
           New-Item -ItemType Directory -Force $userDataDir | Out-Null
           Set-Content -LiteralPath $sentinel -Value "Keep this user data during uninstall."
           try {
-            $installerLog = Join-Path $env:RUNNER_TEMP "amethys-installer-smoke.log"
-            & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/DIR=$installDir" "/LOG=$installerLog"
+            & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
             if ($LASTEXITCODE -ne 0) { throw "Silent Windows installation failed with exit code $LASTEXITCODE." }
+            if (-not (Test-Path $installDir -PathType Container)) {
+              throw "Installer did not create its configured per-user install directory: $installDir"
+            }
             foreach ($binary in @("amethys-launcher.exe", "amethys-agent.exe", "amethysctl.exe")) {
-              if (-not (Test-Path (Join-Path $installDir $binary))) {
-                $installLog = if (Test-Path $installerLog) { Get-Content $installerLog -Raw } else { "No installer log was produced." }
-                throw "Installer omitted $binary from $installDir. Installer log: $installLog"
-              }
+              if (-not (Test-Path (Join-Path $installDir $binary) -PathType Leaf)) { throw "Installer omitted $binary." }
             }
             $cliVersion = (& (Join-Path $installDir "amethysctl.exe") --version | Out-String).Trim()
             if ($LASTEXITCODE -ne 0 -or $cliVersion -ne "Amethys Launcher $version") {
