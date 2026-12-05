@@ -8,7 +8,7 @@ use std::{collections::HashMap, io::Read, path::Path, time::Instant};
 const MAX_COVER_FILE_BYTES: u64 = 32 * 1024 * 1024;
 /// Covers are rendered as small launcher tiles, but source artwork commonly
 /// exceeds 512 px. Accept high-resolution covers while keeping decompression bounded.
-const MAX_COVER_DIMENSION: u32 = 2048;
+const MAX_COVER_DIMENSION: u32 = 4096;
 const MAX_COVER_DECODER_ALLOCATION: u64 = 32 * 1024 * 1024;
 /// Mipmap chains are retained separately from TextureCache, so they need their
 /// own aggregate budget rather than relying on the texture cache's LRU limit.
@@ -523,15 +523,40 @@ mod tests {
         ));
         fs::create_dir_all(&root).expect("temporary directory is created");
         let path = root.join("cover.png");
-        write_test_png(&path, 1200, 1800);
+        // Reproduces the user's Valorant artwork dimensions. Portrait covers
+        // commonly exceed 2048 px in height while remaining reasonable to decode.
+        write_test_png(&path, 1720, 2536);
 
         let store = CoverStore::empty();
         assert!(
             store.validate_image(&path).is_ok(),
-            "standard high-resolution game artwork must be accepted"
+            "1720x2536 portrait game artwork must be accepted"
         );
 
         fs::remove_dir_all(root).expect("temporary cover files are cleaned up");
+    }
+
+    #[test]
+    fn cover_validation_rejects_dimensions_over_the_limit() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "amethys-cover-over-dimension-limit-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).expect("temporary directory is created");
+        let path = root.join("cover.png");
+        write_test_png(&path, 4097, 1);
+
+        let store = CoverStore::empty();
+        assert!(
+            store.validate_image(&path).is_err(),
+            "artwork exceeding the 4096 px dimension limit must be rejected"
+        );
+
+        fs::remove_dir_all(root).expect("temporary directory is cleaned up");
     }
 
     #[test]
