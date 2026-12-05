@@ -825,8 +825,8 @@ where
     // socket was accepted: a client may connect and then stall before sending.
     let state = ipc_status(shared_state);
     if matches!(&request.payload.command, IpcCommand::Shutdown) {
-        let managed_by_launcher = std::env::var("AMETHYS_AGENT_LAUNCHER_MANAGED")
-            .is_ok_and(|value| value == "1");
+        let managed_by_launcher =
+            std::env::var("AMETHYS_AGENT_LAUNCHER_MANAGED").is_ok_and(|value| value == "1");
         let result = if !managed_by_launcher {
             Err(IpcRemoteError::new(
                 "AM-CORE-0003",
