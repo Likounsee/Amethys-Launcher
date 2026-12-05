@@ -1156,7 +1156,6 @@ pub struct App {
     search_focused: bool,
     store_query: String,
     store_search_focused: bool,
-    store_promotions: bool,
     /// 0 means all genres; the remaining values index STORE_GENRE_FILTERS.
     store_genre_filter: usize,
     store_sort_by_name: bool,
@@ -1402,7 +1401,6 @@ impl App {
             search_focused: false,
             store_query: String::new(),
             store_search_focused: false,
-            store_promotions: false,
             store_genre_filter: 0,
             store_sort_by_name: false,
             store_recommendations_fallback: false,
@@ -1526,7 +1524,7 @@ impl App {
 
     /// Runs a master-catalogue request away from the window thread.
     fn start_store_task(&mut self, synchronize: bool) {
-        crate::core_client::store_debug_log(&format!("start_store_task: query={:?}, promotions={}, genre_filter={}, sort_by_name={}, synchronize={}, loading={}", self.store_query, self.store_promotions, self.store_genre_filter, self.store_sort_by_name, synchronize, self.store_loading));
+        crate::core_client::store_debug_log(&format!("start_store_task: query={:?}, genre_filter={}, sort_by_name={}, synchronize={}, loading={}", self.store_query, self.store_genre_filter, self.store_sort_by_name, synchronize, self.store_loading));
         if self.store_loading {
             self.store_refresh_pending = true;
             self.store_sync_pending |= synchronize;
@@ -1545,9 +1543,8 @@ impl App {
             && !has_explicit_filters
             && (!owned_ids.is_empty() || !owned_names.is_empty());
         let result_limit = self.store_result_limit.clamp(PAGE_SIZE, 500);
-        let promotions = self.store_promotions;
         eprintln!(
-            "[amethys-store] request query={query:?} promotions={promotions} genre={genre:?} sort_by_name={sort_by_name} personalized={personalized} limit={result_limit} synchronize={synchronize}"
+            "[amethys-store] request query={query:?} genre={genre:?} sort_by_name={sort_by_name} personalized={personalized} limit={result_limit} synchronize={synchronize}"
         );
         std::thread::spawn(move || {
             if synchronize {
@@ -1561,9 +1558,7 @@ impl App {
                         // Search/recommendation commands read only the verified
                         // local index and therefore remain usable offline.
                         let mut discovery_fallback = false;
-                        let result = if promotions {
-                            crate::core_client::search_master_catalog_promotions(result_limit)
-                        } else if personalized {
+                        let result = if personalized {
                             let recommendations = crate::core_client::recommend_master_catalog(
                                 genres,
                                 owned_ids,
@@ -1593,9 +1588,6 @@ impl App {
                         });
                     }
                 }
-            } else if promotions {
-                let result = crate::core_client::search_master_catalog_promotions(result_limit);
-                let _ = sender.send(StoreTaskResult::Search(result));
             } else if personalized {
                 let recommendations = crate::core_client::recommend_master_catalog(
                     genres,
@@ -2245,7 +2237,6 @@ impl App {
         // visible until the player manually searches again.
         if previous_profile != next_profile
             && self.page == Page::Store
-            && !self.store_promotions
             && self.store_query.trim().is_empty()
             && self.store_catalog_version.is_some()
         {
@@ -2316,7 +2307,6 @@ impl App {
                         && !self.store_sort_by_name
                         && !self.store_recommendations_fallback
                         && self.has_recommendation_profile(),
-                    promotions: self.store_promotions,
                     loading: self.store_loading,
                     catalog_version: self.store_catalog_version.as_deref(),
                     game_count: self.store_game_count,
@@ -2620,22 +2610,6 @@ impl App {
                     self.start_store_task(false);
                 }
             }
-            Action::SetStoreMode(promotions) => {
-                if self.store_promotions != promotions {
-                    self.store_promotions = promotions;
-                    self.store_result_limit = PAGE_SIZE;
-                    self.store_search_focused = false;
-                    self.keyboard_focus = None;
-                    self.render(true);
-                    self.store_results.clear();
-                    if self.store_loading {
-                        self.store_refresh_pending = true;
-                    } else {
-                        // Load either current offers or the latest personalized feed.
-                        self.start_store_task(false);
-                    }
-                }
-            }
             Action::SetStoreGenre(index) => {
                 let selected = index.min(pages::STORE_GENRE_FILTERS.len());
                 if self.store_genre_filter != selected {
@@ -2700,28 +2674,6 @@ impl App {
                             format!("Impossible d'ouvrir la boutique : {error}"),
                         );
                     }
-                }
-                self.render(false);
-            }
-            Action::OpenCatalogPromotion(game_index, promotion_index) => {
-                let url = self
-                    .store_results
-                    .get(game_index)
-                    .and_then(|game| game.promotions.get(promotion_index))
-                    .map(|promotion| promotion.source_url.as_str());
-                match url {
-                    Some(url) => {
-                        if let Err(error) = open_external_url(url) {
-                            self.notify(
-                                ToastKind::Error,
-                                format!("Impossible d'ouvrir l'offre officielle : {error}"),
-                            );
-                        }
-                    }
-                    None => self.notify(
-                        ToastKind::Info,
-                        "Cette offre n'est plus disponible dans les résultats actuels.",
-                    ),
                 }
                 self.render(false);
             }
