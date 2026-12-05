@@ -21,7 +21,7 @@ This directory contains the project's documentation. Start with the root [README
 - [0.3.5 development roadmap](../ROADMAP-0.3.5.md) — functional settings and repository cleanup before 0.4.
 - [Repository cleanup audit](technical/REPOSITORY-CLEANUP.md) — repository structure, confirmed redundant files removed and hygiene rules.
 - [Settings audit for 0.3.5](technical/SETTINGS-AUDIT-0.3.5.md) — existing preferences, inactive categories and implementation constraints.
-- [0.3.5 functional follow-up](technical/0.3.5-FUNCTIONAL-FOLLOWUP.md) — settings to add, Promotions/prices, catalogue coverage, SHA-256 integrity and Store eligibility.
+- [0.3.5 functional follow-up](technical/0.3.5-FUNCTIONAL-FOLLOWUP.md) — simulated prices, catalogue coverage, SHA-256 integrity and Store eligibility; Promotions deferred.
 - [Catalogue integration](technical/MASTER-CATALOG-INTEGRATION.md) — implementation réelle du catalogue maître, synchronisation, cache hors ligne, IPC et CLI.
 - [Référence CLI](technical/CLI-REFERENCE.md) — commandes de bibliothèque, recherche catalogue, rapports JSON versionnés et limites de sécurité.
 - [Catalogue technique — Lot 2](technical/LOT-2-CATALOG.md) — modèle, validation, sources et cache catalogue.
