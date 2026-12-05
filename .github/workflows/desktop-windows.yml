@@ -161,6 +161,53 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File scripts/package-desktop-windows.ps1 -SkipValidation
 
+      - name: Build and test Windows installer
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler was not installed." }
+          Copy-Item "dist/Amethys/*" "dist/" -Recurse -Force
+          New-Item -ItemType Directory -Force "dist/installers" | Out-Null
+          $manifest = Get-Content Cargo.toml -Raw
+          if ($manifest -notmatch '(?ms)^\[workspace\.package\]\s*.*?^version\s*=\s*"([^"]+)"') {
+            throw "Could not read the workspace version."
+          }
+          $version = $Matches[1]
+          & $iscc "/DAppVersion=$version" "installer/windows/amethys.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
+          $installer = Join-Path $PWD "dist/installers/Amethys-Launcher-Setup-$version.exe"
+          if (-not (Test-Path $installer)) { throw "Installer executable was not created." }
+          $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          $checksum = "$hash  $(Split-Path -Leaf $installer)" + [Environment]::NewLine
+          [System.IO.File]::WriteAllText("$installer.sha256", $checksum)
+
+          $installDir = Join-Path $env:RUNNER_TEMP "Amethys Installer Smoke Test"
+          $userDataDir = Join-Path $env:APPDATA "Amethys"
+          $sentinel = Join-Path $userDataDir ("installer-smoke-" + [guid]::NewGuid() + ".txt")
+          New-Item -ItemType Directory -Force $userDataDir | Out-Null
+          Set-Content -LiteralPath $sentinel -Value "Keep this user data during uninstall."
+          try {
+            & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/DIR=$installDir"
+            if ($LASTEXITCODE -ne 0) { throw "Silent installation failed." }
+            foreach ($binary in @("amethys-launcher.exe", "amethys-agent.exe", "amethysctl.exe")) {
+              if (-not (Test-Path (Join-Path $installDir $binary))) { throw "Installer omitted $binary." }
+            }
+            $cliVersion = (& (Join-Path $installDir "amethysctl.exe") --version | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0 -or $cliVersion -ne "Amethys Launcher $version") {
+              throw "Installed CLI version check failed: $cliVersion"
+            }
+            & (Join-Path $installDir "unins000.exe") /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+            if ($LASTEXITCODE -ne 0) { throw "Silent uninstall failed." }
+            if (Test-Path (Join-Path $installDir "amethys-launcher.exe")) { throw "Uninstall left application files behind." }
+            if (-not (Test-Path $sentinel)) { throw "Uninstall removed per-user application data." }
+            Write-Host "Windows installer install/uninstall smoke test passed."
+          }
+          finally {
+            Remove-Item -LiteralPath $sentinel -Force -ErrorAction SilentlyContinue
+          }
+
       - name: Upload testable Windows package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -168,5 +215,7 @@ jobs:
           path: |
             dist/Amethys-Windows-x64.zip
             dist/Amethys-Windows-x64.zip.sha256
+            dist/installers/Amethys-Launcher-Setup-*.exe
+            dist/installers/Amethys-Launcher-Setup-*.exe.sha256
           if-no-files-found: error
           retention-days: 14
