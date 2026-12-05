@@ -2439,7 +2439,7 @@ impl App {
         (
             p.hits,
             p.fb,
-            (h.max(lay.h) as f32 * lay.scale).ceil() as i32,
+            h.max(lay.h),
         )
     }
 
