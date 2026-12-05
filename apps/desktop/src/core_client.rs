@@ -750,19 +750,84 @@ pub fn begin_desktop_session() {
     DESKTOP_SHUTTING_DOWN.store(false, std::sync::atomic::Ordering::Release);
 }
 
-/// Stops only the agent process spawned by this desktop instance.
-pub fn stop_owned_agent() {
+/// Prevents background startup work from launching an agent during desktop shutdown.
+pub fn begin_desktop_shutdown() {
     DESKTOP_SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::Release);
+}
+
+/// Requests a graceful shutdown from any launcher-managed agent on this user's IPC endpoint.
+fn request_managed_agent_shutdown() -> Result<(), String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| format!("Impossible de démarrer le client IPC : {error}"))?;
+
+    runtime.block_on(async {
+        #[cfg(windows)]
+        let mut stream = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            transport::connect(r"\\.\pipe\amethys-core"),
+        )
+        .await
+        .map_err(|_| "Amethys Core ne répond pas à la demande d'arrêt.".to_owned())?
+        .map_err(|error| error.to_string())?;
+
+        #[cfg(unix)]
+        let mut stream = {
+            let directory = amethys_config::data_directory()
+                .map_err(|error| format!("Dossier de données Amethys indisponible : {error}"))?;
+            tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                transport::connect(directory.join("amethys.sock")),
+            )
+            .await
+            .map_err(|_| "Amethys Core ne répond pas à la demande d'arrêt.".to_owned())?
+            .map_err(|error| error.to_string())?
+        };
+
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            send_request(&mut stream, IpcRequest::new(IpcCommand::Shutdown)),
+        )
+        .await
+        .map_err(|_| "Amethys Core n'a pas confirmé sa fermeture.".to_owned())?
+        .map_err(|error| error.to_string())?;
+
+        match response.result {
+            Ok(IpcResponsePayload::Pong) => Ok(()),
+            Ok(other) => Err(format!("Réponse d'arrêt IPC inattendue : {other:?}")),
+            Err(error) => Err(format!("{} : {}", error.code, error.message)),
+        }
+    })
+}
+
+/// Ends this desktop session while preserving the agent only when requested.
+/// Agents started outside the launcher are never terminated by this setting.
+pub fn finish_desktop_session(keep_agent_running: bool) {
+    begin_desktop_shutdown();
     let child = owned_agent()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .take();
+
+    if keep_agent_running {
+        // Dropping std::process::Child detaches it; it does not kill the process.
+        drop(child);
+        return;
+    }
+
+    let shutdown_requested = request_managed_agent_shutdown().is_ok();
     if let Some(mut child) = child {
-        if matches!(child.try_wait(), Ok(None)) {
+        if !shutdown_requested && matches!(child.try_wait(), Ok(None) | Err(_)) {
             let _ = child.kill();
         }
         let _ = child.wait();
     }
+}
+
+/// Backwards-compatible explicit stop for callers that always want the agent stopped.
+pub fn stop_owned_agent() {
+    finish_desktop_session(false);
 }
 
 fn terminate_starting_agent(child: &mut std::process::Child) {
@@ -809,6 +874,9 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
             })?;
 
             let mut command = std::process::Command::new(&agent_path);
+            // Only agents spawned by this desktop session may be shut down by
+            // the persisted "keep Core running" preference.
+            command.env("AMETHYS_AGENT_LAUNCHER_MANAGED", "1");
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;
