@@ -1,5 +1,7 @@
 # Registre central des identités de jeux — Amethys 0.3
 
+> **Statut documentaire : historique.** La gouvernance et les fichiers du catalogue maître ont depuis été déplacés dans le dépôt dédié [Amethys-Catalog](https://github.com/Likounsee/Amethys-Catalog). Pour le contrat actuellement consommé par le launcher, voir [MASTER-GAME-CATALOG.md](MASTER-GAME-CATALOG.md) et [MASTER-CATALOG-INTEGRATION.md](MASTER-CATALOG-INTEGRATION.md).
+
 ## Objectif
 
 Le catalogue doit être global et centralisé : l'Amethys ID d'un jeu est défini une seule fois dans le catalogue maître versionné du dépôt, puis distribué à tous les utilisateurs. Il n'est jamais attribué localement lors d'une découverte ou d'un import.
@@ -61,7 +63,7 @@ Les connecteurs et la collecte à grande échelle des catalogues de plateformes 
 
 ## Catalogue maître commun
 
-La source de vérité globale est `catalogs/master-games-v1.json`. Elle est identique pour tous les utilisateurs et contient les Amethys IDs attribués explicitement par le projet. Le cache SQLite de chaque installation ne fait que répliquer cette source. Les jeux locaux non référencés restent des imports locaux et ne reçoivent pas automatiquement un ID global. Voir `doc/technical/MASTER-GAME-CATALOG.md`.
+La source de vérité globale est le dépôt dédié [Amethys-Catalog](https://github.com/Likounsee/Amethys-Catalog), et non un dossier `catalogs/` dans ce dépôt. Le Core télécharge et met en cache son index et ses fiches selon le contrat décrit dans [MASTER-CATALOG-INTEGRATION.md](MASTER-CATALOG-INTEGRATION.md). Les jeux locaux non référencés restent des imports locaux et ne reçoivent pas automatiquement un ID global.
 
 
 ## Bibliothèque locale : emplacements multiples
