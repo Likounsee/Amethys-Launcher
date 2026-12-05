@@ -102,7 +102,6 @@ pub enum Action {
     SelectGame(usize),
     FocusStoreSearch,
     ClearStoreSearch,
-    SetStoreMode(bool),
     SetStoreGenre(usize),
     ToggleStoreSort,
     ClearStoreFilters,
@@ -112,7 +111,6 @@ pub enum Action {
     SelectCatalogGame(u64),
     BackToStore,
     OpenCatalogStore(usize),
-    OpenCatalogPromotion(usize, usize),
     OpenCatalogDetailPromotion(usize),
 }
 
