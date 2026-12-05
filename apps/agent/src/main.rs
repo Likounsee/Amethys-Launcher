@@ -25,6 +25,12 @@ const STATE_RUNNING: u8 = 1;
 const STATE_STOPPING: u8 = 2;
 const STATE_STOPPED: u8 = 3;
 
+static SHUTDOWN_NOTIFY: std::sync::OnceLock<Notify> = std::sync::OnceLock::new();
+
+fn shutdown_notify() -> &'static Notify {
+    SHUTDOWN_NOTIFY.get_or_init(Notify::new)
+}
+
 const DEFAULT_MASTER_CATALOG_URL: &str = "https://likounsee.github.io/Amethys-Catalog/";
 
 fn ipc_catalog_price(price: amethys_catalog::remote::CatalogPrice) -> IpcCatalogPrice {
@@ -849,6 +855,7 @@ where
         if should_stop {
             // Notify the accept loop only after the client has received its acknowledgement.
             shared_state.store(STATE_STOPPING, Ordering::Release);
+            shutdown_notify().notify_one();
         }
         return Ok(());
     }
@@ -1683,11 +1690,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     ));
 
     tracing::info!("Amethys Core is running and waiting for local requests");
-    let mut shutdown_poll = tokio::time::interval(std::time::Duration::from_millis(100));
+    let shutdown_notifier = shutdown_notify();
 
     loop {
         tokio::select! {
-            _ = shutdown_poll.tick() => {
+            _ = shutdown_notifier.notified() => {
                 if shared_state.load(Ordering::Acquire) == STATE_STOPPING {
                     tracing::info!("Launcher requested Core shutdown");
                     break;
