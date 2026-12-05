@@ -65,10 +65,14 @@ for binary in "$APP_DIR/amethys-launcher" "$APP_DIR/amethys-agent" "$APP_DIR/ame
         library_path="$(readlink -f -- "$library")"
         owner="$(dpkg-query -S "$library_path" 2>/dev/null | head -n 1 | cut -d: -f1 || true)"
         [[ -n "$owner" ]] || { echo "Could not map runtime library to a Debian package: $library" >&2; exit 1; }
+        if [[ "$owner" == "libc6" ]]; then
+            glibc_version="$(getconf GNU_LIBC_VERSION | awk '{print $2}')"
+            owner="libc6 (>= $glibc_version)"
+        fi
         dependencies["$owner"]=1
     done < <(ldd "$binary" | awk '/=> \// { print $3 } /^\// { print $1 }')
 done
-DEPENDS="$(printf '%s\n' "${!dependencies[@]}" | LC_ALL=C sort | paste -sd ', ' -)"
+DEPENDS="$(printf '%s\n' "${!dependencies[@]}" | LC_ALL=C sort | paste -sd ',' - | sed 's/,/, /g')"
 [[ -n "$DEPENDS" ]] || { echo "Could not determine runtime dependencies." >&2; exit 1; }
 cat > "$ROOT/DEBIAN/control" <<EOF
 Package: amethys-launcher
