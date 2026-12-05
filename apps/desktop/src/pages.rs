@@ -2394,36 +2394,6 @@ pub fn redraw_store_search(p: &mut Painter, lay: &Layout, query: &str, focused: 
     }
 }
 
-fn promotion_discount_percent(current: u64, regular: u64) -> u64 {
-    if regular == 0 {
-        return 0;
-    }
-    let discount = (u128::from(regular.saturating_sub(current)) * 100 + u128::from(regular) / 2)
-        / u128::from(regular);
-    discount.min(100) as u64
-}
-
-fn promotion_discount_label(current: u64, regular: u64) -> String {
-    let discount = promotion_discount_percent(current, regular);
-    if discount == 0 {
-        "OFFRE".to_owned()
-    } else {
-        format!("-{discount}%")
-    }
-}
-
-fn format_promotion_price(minor: u64, currency: &str, locale: usize) -> String {
-    if minor == 0 {
-        return crate::locale::translate("Gratuit", locale);
-    }
-    crate::locale::format_price_with_exponent(
-        minor,
-        currency,
-        crate::locale::currency_minor_unit_exponent(currency),
-        locale,
-    )
-}
-
 fn render_store_genre_shelves(
     p: &mut Painter,
     lay: &Layout,
@@ -5137,51 +5107,6 @@ mod tests {
             "Aucun lien officiel disponible"
         );
         assert_eq!(product_store_cta_label(true, true), "Retrouver le jeu");
-    }
-
-    #[test]
-    fn promotion_discount_rounds_safely_without_integer_overflow() {
-        assert_eq!(promotion_discount_percent(750, 1_000), 25);
-        assert_eq!(promotion_discount_percent(995, 1_000), 1);
-        assert_eq!(promotion_discount_percent(0, 1_000), 100);
-        assert_eq!(promotion_discount_percent(0, u64::MAX), 100);
-        assert_eq!(promotion_discount_percent(1_000, 1_000), 0);
-        assert_eq!(promotion_discount_percent(1_500, 1_000), 0);
-        assert_eq!(promotion_discount_percent(0, 0), 0);
-        assert_eq!(format_promotion_price(12_345, "CLF", 0), "1,2345 CLF");
-    }
-
-    #[test]
-    fn tiny_verified_promotions_never_display_a_misleading_zero_percent_discount() {
-        assert_eq!(promotion_discount_label(750, 1_000), "-25%");
-        assert_eq!(promotion_discount_label(9_999, 10_000), "OFFRE");
-        assert_eq!(promotion_discount_label(1_000, 1_000), "OFFRE");
-    }
-
-    #[test]
-    fn promotion_discount_label_is_shared_by_grid_and_product_details() {
-        let cases = [
-            (750, 1_000, "-25%"),
-            (9_999, 10_000, "OFFRE"),
-            (1_000, 1_000, "OFFRE"),
-            (1_500, 1_000, "OFFRE"),
-        ];
-        for (current, regular, expected) in cases {
-            assert_eq!(promotion_discount_label(current, regular), expected);
-        }
-    }
-
-    #[test]
-    fn promotion_prices_format_zero_two_three_and_four_decimal_currencies() {
-        assert_eq!(format_promotion_price(0, "EUR", 0), "Gratuit");
-        assert_eq!(format_promotion_price(1_234, "EUR", 0), "12,34 €");
-        assert_eq!(format_promotion_price(1_234, "JPY", 0), "1234 ¥");
-        assert_eq!(format_promotion_price(1_234, "UYI", 0), "1234 UYI");
-        assert_eq!(format_promotion_price(12_345, "KWD", 0), "12,345 KWD");
-        assert_eq!(format_promotion_price(12_345, "CLF", 0), "1,2345 CLF");
-        assert_eq!(format_promotion_price(12_345, "UYW", 0), "1,2345 UYW");
-        // Unknown codes retain the safe two-decimal fallback.
-        assert_eq!(format_promotion_price(1_234, "XXX", 0), "12,34 XXX");
     }
 
     #[test]
