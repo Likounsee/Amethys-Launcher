@@ -1,5 +1,8 @@
 # Desktop UI previews
 
-These PNG files are historical visual previews of the Amethys Launcher desktop interface. They are retained for design reference and documentation only; they are not loaded by the application at runtime.
+This directory contains two formats with distinct purposes:
 
-The maintained implementation lives in `prototypes/ghostengine-amethys-preview/` and uses the single vendored GhostEngine snapshot in `vendor/ghostengine/`. Do not copy these images or the former UI source snapshot over the maintained source tree.
+- PNG files are historical desktop UI captures retained for documentation and design reference. They are not loaded by the application at runtime.
+- WebP files are optimized copies used by the GitHub Pages website in `website/index.html`.
+
+The maintained desktop application source is in `apps/desktop/`. Its GhostEngine dependency is the pinned source snapshot in `vendor/ghostengine/`. These captures are not an alternative implementation and must not be copied over the maintained source tree.
