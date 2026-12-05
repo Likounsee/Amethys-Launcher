@@ -97,7 +97,8 @@ Amethys Launcher — Linux x86_64 (development build)
 Run ./amethys-launcher to open the graphical launcher. It starts amethys-agent
 automatically when the agent is not already running.
 Use ./amethysctl --help for command-line tools.
-Keep the assets and languages directories beside the executables.\nLanguage files are editable JSON files in languages/.
+Keep the assets and languages directories beside the executables.
+Language files are editable JSON files in languages.
 Your local Amethys database and configuration remain in your per-user data directory.
 This is a portable development package, not a system installer or production release.
 EOF
