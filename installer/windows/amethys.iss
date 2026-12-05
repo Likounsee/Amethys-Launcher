@@ -4,7 +4,7 @@
 #define AppName "Amethys Launcher"
 #define AppExeName "amethys-launcher.exe"
 #define RepoRoot GetEnv("GITHUB_WORKSPACE")
-#define StageRoot RepoRoot + "\\dist\\Amethys"
+#define StageRoot RepoRoot + "\dist\Amethys"
 [Setup]
 AppId={{A7B2C7D8-3E49-4F60-9A1B-5C6D7E8F9012}
 AppName={#AppName}
