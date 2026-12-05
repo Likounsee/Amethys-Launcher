@@ -122,7 +122,7 @@ These controls restrict the IPC endpoint to the current user context; they do no
 
 ## CI and release automation
 
-The cross-platform quality checks are defined in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml). Versioned release builds and publication are defined in [`.github/workflows/release.yml`](../../.github/workflows/release.yml). A release tag must match the workspace version in `Cargo.toml`; the workflow validates the tag, tests and builds both targets, checks the extracted packages and publishes the archives with SHA-256 checksums.
+The cross-platform quality checks are defined in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml). Versioned release builds and publication are defined in [`.github/workflows/release.yml`](../../.github/workflows/release.yml). A release tag must match the workspace version in `Cargo.toml`; the workflow validates the tag, tests and builds both targets, checks the extracted packages and publishes the portable archives and installation packages with SHA-256 checksums.
 
 
 ## Installer distribution
