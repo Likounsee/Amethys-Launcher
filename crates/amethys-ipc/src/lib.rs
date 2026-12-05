@@ -773,6 +773,15 @@ mod tests {
     }
 
     #[test]
+    fn managed_shutdown_command_round_trips_over_ipc() {
+        let command = super::IpcCommand::Shutdown;
+        let encoded = serde_json::to_vec(&command).expect("shutdown command serializes");
+        let decoded: super::IpcCommand =
+            serde_json::from_slice(&encoded).expect("shutdown command deserializes");
+        assert_eq!(decoded, command);
+    }
+
+    #[test]
     fn detected_game_command_round_trips_with_platform_identity() {
         let command = super::IpcCommand::AddDetectedGame {
             name: "Dota 2".to_owned(),
