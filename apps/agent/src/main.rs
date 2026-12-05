@@ -796,6 +796,11 @@ fn mutation_allowed(state: IpcCoreStatus) -> bool {
     state == IpcCoreStatus::Running
 }
 
+/// Shutdown is restricted to Core processes launched by the desktop application.
+fn shutdown_allowed(managed_by_launcher: bool, state: IpcCoreStatus) -> bool {
+    managed_by_launcher && state == IpcCoreStatus::Running
+}
+
 fn ipc_status(state: &AtomicU8) -> IpcCoreStatus {
     match state.load(Ordering::Acquire) {
         STATE_RUNNING => IpcCoreStatus::Running,
@@ -827,7 +832,7 @@ where
                 "AM-CORE-0003",
                 "This Core process is not managed by the desktop launcher.",
             ))
-        } else if state != IpcCoreStatus::Running {
+        } else if !shutdown_allowed(managed_by_launcher, state) {
             Err(IpcRemoteError::new(
                 "AM-CORE-0004",
                 "Core is already stopping or stopped.",
@@ -2207,6 +2212,14 @@ mod tests {
         assert_eq!(super::catalogue_provider_key("Heroic"), None);
         assert_eq!(super::catalogue_provider_key("Steam"), Some("steam"));
         assert_eq!(super::catalogue_provider_key("Epic Games"), Some("epic"));
+    }
+
+    #[test]
+    fn only_a_running_launcher_managed_core_can_be_shut_down_over_ipc() {
+        assert!(super::shutdown_allowed(true, IpcCoreStatus::Running));
+        assert!(!super::shutdown_allowed(false, IpcCoreStatus::Running));
+        assert!(!super::shutdown_allowed(true, IpcCoreStatus::Stopping));
+        assert!(!super::shutdown_allowed(true, IpcCoreStatus::Stopped));
     }
 
     #[test]
