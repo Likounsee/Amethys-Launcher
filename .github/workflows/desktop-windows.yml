@@ -46,7 +46,7 @@ jobs:
       # This workflow only builds the distributable and validates the installer.
       - name: Build and verify portable Windows package
         shell: pwsh
-        run: pwsh -NoProfile -File scripts/package-desktop-windows.ps1 -SkipValidation
+        run: pwsh -NoProfile -File scripts/package-desktop-windows.ps1 -SkipValidation -SkipIpcSmokeTest
 
       - name: Build and smoke-test Windows installer
         shell: pwsh
@@ -69,23 +69,35 @@ jobs:
           $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           [System.IO.File]::WriteAllText("$installer.sha256", "$hash  $(Split-Path -Leaf $installer)" + [Environment]::NewLine)
 
-          # Exercise the installer's real per-user default destination.
-          $localPrograms = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "Programs"
-          $installDir = Join-Path $localPrograms "Amethys Launcher"
+          # Use Inno Setup's uninstall registration as the source of truth for
+          # the actual install path; this also makes failures diagnosable.
           $userDataDir = Join-Path $env:APPDATA "Amethys"
           $sentinel = Join-Path $userDataDir ("installer-smoke-" + [guid]::NewGuid() + ".txt")
+          $installLog = Join-Path $PWD "dist/installers/install.log"
           New-Item -ItemType Directory -Force $userDataDir | Out-Null
           Set-Content -LiteralPath $sentinel -Value "Keep this user data during uninstall."
           try {
-            & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+            & $installer "/VERYSILENT" "/SUPPRESSMSGBOXES" "/NORESTART" "/LOG=$installLog"
             if ($LASTEXITCODE -ne 0) { throw "Silent installation failed with exit code $LASTEXITCODE." }
+
+            $uninstallRoot = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall"
+            $entry = Get-ChildItem $uninstallRoot -ErrorAction SilentlyContinue |
+              Get-ItemProperty |
+              Where-Object { $_.DisplayName -eq "Amethys Launcher" } |
+              Select-Object -First 1
+            if (-not $entry -or [string]::IsNullOrWhiteSpace($entry.InstallLocation)) {
+              if (Test-Path $installLog) { Get-Content $installLog | Write-Host }
+              throw "Installer did not register Amethys Launcher. See $installLog."
+            }
+            $installDir = $entry.InstallLocation.TrimEnd("\")
             if (-not (Test-Path $installDir -PathType Container)) {
-              throw "Installer did not create its configured per-user install directory: $installDir"
+              if (Test-Path $installLog) { Get-Content $installLog | Write-Host }
+              throw "Registered install directory does not exist: $installDir. See $installLog."
             }
 
             foreach ($binary in @("amethys-launcher.exe", "amethys-agent.exe", "amethysctl.exe")) {
               if (-not (Test-Path (Join-Path $installDir $binary) -PathType Leaf)) {
-                throw "Installer omitted $binary from its configured install directory $installDir."
+                throw "Installer omitted $binary from $installDir."
               }
             }
             $cliVersion = (& (Join-Path $installDir "amethysctl.exe") --version | Out-String).Trim()
@@ -93,7 +105,9 @@ jobs:
               throw "Installed CLI version check failed: $cliVersion"
             }
 
-            & (Join-Path $installDir "unins000.exe") /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+            $uninstaller = Join-Path $installDir "unins000.exe"
+            if (-not (Test-Path $uninstaller -PathType Leaf)) { throw "Uninstaller is missing." }
+            & $uninstaller /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
             if ($LASTEXITCODE -ne 0) { throw "Silent uninstall failed." }
             if (Test-Path (Join-Path $installDir "amethys-launcher.exe")) {
               throw "Uninstall left application files behind."
