@@ -60,7 +60,6 @@ The 0.3.0 milestone is published and validated on Windows and Linux. The `main` 
 
 The 0.3.0 milestone focused on the real master catalogue, the Store and game discovery, a unified local Windows/Linux library, and recommendations based on all games in that library. The Promotions area must never display invented prices or discounts. The Download Manager, Install Manager, Update Manager and Repair Manager are **not functional 0.3 deliverables**: only small, documented provider-capability boundaries may be prepared so authorized integrations can be added later. Amethys-managed game downloads and installs will wait until authorized distribution sources are available. Amethys accounts, two-factor authentication and cloud synchronization are planned for a later release. See the [archived 0.3.0 scope](doc/releases/0.3.0-scope-archive.md) for the delivered scope and acceptance criteria.
 
-
 ## Project status and scope
 
 The latest published release is **0.3.0** for Windows and Linux. The release includes the desktop launcher, local library, supported game discovery/import, master catalogue synchronization, offline search, detailed product pages, library-based recommendations and verified Promotions. Download archives and SHA-256 checksums are linked above.
@@ -84,20 +83,21 @@ Detection coverage varies by launcher, and a detected installation is not proof 
 
 ## Build and test
 
-Install the Rust toolchain specified by `rust-toolchain.toml`, including the `rustfmt` and `clippy` components, then run:
+Install the Rust toolchain specified by `rust-toolchain.toml`, including the `rustfmt` and `clippy` components. The repository currently generates Cargo lockfiles during CI rather than tracking them, so generate the Core workspace lockfile before using the locked commands:
 
 ```sh
+cargo generate-lockfile --manifest-path Cargo.toml
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo build --locked --workspace
 cargo test --locked --workspace --all-targets
 ```
 
-The current desktop application can be run from a source checkout with:
+To run the desktop application, generate its separate workspace lockfile first:
 
 ```sh
-cargo update --manifest-path apps/desktop/Cargo.toml
-cargo run --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
+cargo generate-lockfile --manifest-path apps/desktop/Cargo.toml
+cargo run --locked --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
 ```
 
 See the [documentation index](doc/README.md) for technical details, including [builds and releases](doc/technical/RELEASES.md), [current desktop application and GhostEngine 2D V1 integration](doc/technical/DESKTOP-APPLICATION.md), [IPC](doc/technical/IPC.md) and [game discovery](doc/technical/game-discovery.md).
