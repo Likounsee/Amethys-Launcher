@@ -1636,4 +1636,14 @@ mod tests {
         assert!(resolve_launch_executable(&game).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn keeping_core_running_does_not_cancel_an_in_flight_startup() {
+        super::begin_desktop_session();
+        super::finish_desktop_session(true);
+        assert!(
+            !super::DESKTOP_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire),
+            "the detached startup worker must be allowed to finish launching Core",
+        );
+    }
+
 }
