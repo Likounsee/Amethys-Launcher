@@ -1151,7 +1151,7 @@ pub struct App {
     /// Last automatic library refresh while Core may be discovering executables.
     last_auto_library_refresh: Instant,
     library_receiver: Option<std::sync::mpsc::Receiver<Result<Vec<IpcGameEntry>, String>>>,
-    /// Background Core startup task; shutdown waits for it before terminating the owned agent.
+    /// Background Core startup task; shutdown waits for it before applying the persisted agent-lifetime choice.
     library_task: Option<std::thread::JoinHandle<()>>,
     mutation_receiver: Option<std::sync::mpsc::Receiver<CoreMutationResult>>,
     mutation_in_progress: bool,
@@ -4780,6 +4780,7 @@ mod tests {
         .expect("legacy settings");
         let migrated = load_desktop_settings(&path);
         assert_eq!(migrated.startup_page, 1);
+        assert!(!migrated.keep_agent_running_on_close);
         assert_eq!(migrated.accent_color, 0xB59BFF);
         assert_eq!(migrated.currency, "EUR");
 
@@ -4793,6 +4794,7 @@ mod tests {
             migrated.locale,
             crate::locale::locale_index("en-US").unwrap()
         );
+        assert!(!migrated.keep_agent_running_on_close);
         assert_eq!(migrated.currency, "CAD");
 
         std::fs::write(
