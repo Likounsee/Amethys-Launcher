@@ -23,13 +23,13 @@ The application handles normalized input and lifecycle events through `ghostengi
 
 Rust 1.87 or newer is required by the current GhostEngine 2D V1 snapshot.
 
-From the repository root:
+From the repository root, generate the desktop workspace lockfile once, then run the checks:
 
 ```powershell
-cargo update --manifest-path apps/desktop/Cargo.toml
-cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path apps/desktop/Cargo.toml --all-targets
-cargo run --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
+cargo generate-lockfile --manifest-path apps/desktop/Cargo.toml
+cargo clippy --locked --manifest-path apps/desktop/Cargo.toml --all-targets -- -D warnings
+cargo test --locked --manifest-path apps/desktop/Cargo.toml --all-targets
+cargo run --locked --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
 ```
 
 The desktop package script also builds the Core agent and CLI and creates a portable Windows x64 archive:
