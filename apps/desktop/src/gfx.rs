@@ -63,6 +63,7 @@ pub enum Action {
     SetStartupPage(usize),
     SelectSettingsCategory(usize),
     ToggleCloseAfterLaunch,
+    ToggleKeepAgentRunningOnClose,
     ToggleConfirmBeforeRemove,
     ToggleNotifications,
     SetAccentColor(u32),
