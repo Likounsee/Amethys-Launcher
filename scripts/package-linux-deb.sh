@@ -8,11 +8,12 @@ OUTPUT_DIR="${3:-dist/installers}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.+-]+)?$ ]] || { echo "Invalid semantic version: $VERSION" >&2; exit 2; }
 DEBIAN_VERSION="${VERSION/-/~}"
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-STAGE_DIR="$(cd -- "$REPO_ROOT/$STAGE_DIR" && pwd)"
-OUTPUT_DIR="$REPO_ROOT/$OUTPUT_DIR"
+if [[ "$STAGE_DIR" != /* ]]; then STAGE_DIR="$REPO_ROOT/$STAGE_DIR"; fi
+STAGE_DIR="$(cd -- "$STAGE_DIR" && pwd)"
+if [[ "$OUTPUT_DIR" != /* ]]; then OUTPUT_DIR="$REPO_ROOT/$OUTPUT_DIR"; fi
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/amethys-deb.XXXXXX")"
 trap 'rm -rf -- "$WORK_DIR"' EXIT
-for command in dpkg-deb dpkg-query ldd install; do
+for command in dpkg-deb dpkg-query ldd install readlink desktop-file-validate; do
     command -v "$command" >/dev/null 2>&1 || { echo "Required packaging command is missing: $command" >&2; exit 1; }
 done
 for required in amethys-launcher amethys-agent amethysctl assets/fonts assets/covers languages/locales.json languages/fr.json LICENSE; do
@@ -55,12 +56,14 @@ Categories=Game;
 StartupNotify=true
 EOF
 chmod 0644 "$ROOT/usr/share/applications/amethys-launcher.desktop"
+desktop-file-validate "$ROOT/usr/share/applications/amethys-launcher.desktop"
 # Derive runtime dependencies from the actual ELF binaries rather than guessing.
 declare -A dependencies=()
 for binary in "$APP_DIR/amethys-launcher" "$APP_DIR/amethys-agent" "$APP_DIR/amethysctl"; do
     while IFS= read -r library; do
         [[ -n "$library" && -e "$library" ]] || continue
-        owner="$(dpkg-query -S "$library" 2>/dev/null | head -n 1 | cut -d: -f1 || true)"
+        library_path="$(readlink -f -- "$library")"
+        owner="$(dpkg-query -S "$library_path" 2>/dev/null | head -n 1 | cut -d: -f1 || true)"
         [[ -n "$owner" ]] || { echo "Could not map runtime library to a Debian package: $library" >&2; exit 1; }
         dependencies["$owner"]=1
     done < <(ldd "$binary" | awk '/=> \// { print $3 } /^\// { print $1 }')
