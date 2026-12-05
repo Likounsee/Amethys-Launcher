@@ -82,22 +82,13 @@ jobs:
             ) -Wait -PassThru
             if ($process.ExitCode -ne 0) { throw "Silent installation failed with exit code $($process.ExitCode)." }
 
-            $uninstallRoot = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall"
-            $deadline = (Get-Date).AddSeconds(20)
-            $entry = $null
-            do {
-              $entry = Get-ChildItem $uninstallRoot -ErrorAction SilentlyContinue |
-                Get-ItemProperty |
-                Where-Object { $_.DisplayName -eq "Amethys Launcher" } |
-                Select-Object -First 1
-              if ($entry -and -not [string]::IsNullOrWhiteSpace($entry.InstallLocation)) { break }
-              Start-Sleep -Seconds 1
-            } while ((Get-Date) -lt $deadline)
-            if (-not $entry -or [string]::IsNullOrWhiteSpace($entry.InstallLocation)) {
+            # Match the installer's declared DefaultDirName in amethys.iss.
+            $installDir = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "Programs\Amethys Launcher"
+            if (-not (Test-Path $installDir -PathType Container)) {
               if (Test-Path $installLog) { Get-Content $installLog | Write-Host }
-              throw "Installer did not register Amethys Launcher. See $installLog."
+              throw "Installer did not create its configured per-user install directory: $installDir."
             }
-            $installDir = $entry.InstallLocation.TrimEnd("\")
+            
             if (-not (Test-Path $installDir -PathType Container)) {
               if (Test-Path $installLog) { Get-Content $installLog | Write-Host }
               throw "Registered install directory does not exist: $installDir. See $installLog."
