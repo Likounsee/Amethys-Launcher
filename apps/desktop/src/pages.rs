@@ -1386,7 +1386,9 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         );
         y += 72 + GAP;
     }
-    y + 40
+    // Keep only a small breathing gap after the final library section.
+    // A large fixed tail made the scroll area feel longer than its content.
+    y + 12
 }
 
 // ------------------------------------------------------------- game detail
