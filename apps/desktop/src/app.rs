@@ -1233,8 +1233,7 @@ fn trim_framebuffer_height(framebuffer: Framebuffer, height: u32) -> Framebuffer
     let mut trimmed = Framebuffer::new(width, height, gfx::BG)
         .expect("trimmed page framebuffer dimensions are already validated");
     let pixel_count = width as usize * height as usize;
-    trimmed.pixels_mut()[..pixel_count]
-        .copy_from_slice(&framebuffer.pixels()[..pixel_count]);
+    trimmed.pixels_mut()[..pixel_count].copy_from_slice(&framebuffer.pixels()[..pixel_count]);
     trimmed
 }
 
@@ -2436,11 +2435,7 @@ impl App {
                 t_page.elapsed().as_secs_f64() * 1000.0
             );
         }
-        (
-            p.hits,
-            p.fb,
-            h.max(lay.h),
-        )
+        (p.hits, p.fb, h.max(lay.h))
     }
 
     /// Updates only the store search field; artwork/cards stay in the cached framebuffer.
@@ -5353,7 +5348,9 @@ mod tests {
         assert_eq!(trimmed.width(), 4);
         assert_eq!(trimmed.height(), 3);
         assert_eq!(trimmed.pixels().len(), 12);
-        assert!(trimmed.pixels()[..8].iter().all(|pixel| *pixel == Color::WHITE));
+        assert!(trimmed.pixels()[..8]
+            .iter()
+            .all(|pixel| *pixel == Color::WHITE));
     }
 
     #[test]
