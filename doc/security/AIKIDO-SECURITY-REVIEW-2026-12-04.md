@@ -50,3 +50,12 @@ The blue/purple visual treatment has been restored while retaining the current p
 ## Closure rule
 
 Do not close the 0.3.5 security/release gate solely because source changes were pushed. Require successful CI and packaging, a fresh Aikido scan, and explicit triage of remaining findings. The unsigned temporary development catalogue is a documented, deliberately deferred finding rather than a 0.3.5 implementation task; it must not be presented as fixed, and remote catalogue use must remain limited to the intended development/demo scope until an authorized production provider replaces it or signed metadata is introduced.
+
+
+## Follow-up — 5 December 2026
+
+- The owner confirms that Windows settings, game removal, and compact/wide layouts work in their manual run. The exact tested build/commit was not recorded; this is not a substitute for CI packaging smoke tests.
+- Workflow run `47549284889`: desktop library tests, Ubuntu quality, Windows quality, and CLI/IPC checks completed successfully. Linux package smoke test and Windows desktop integration/package were still running at the last inspection.
+- Dedicated Linux workflow run `47549284815` failed at `cargo fmt --check`, before the package build. The output contained formatting-only diffs in `apps/desktop/src/app.rs` and `apps/desktop/src/gfx.rs`; these were corrected on `main` in commits `5c81ef6` and `81758bc`. A fresh CI run must confirm the fix.
+- No fresh Aikido scan has been observed. The command-spawn findings, HTTP security headers unavailable through GitHub Pages, Windows ACL confirmation, and temporary unsigned development catalogue remain as described above. Do not mark them fixed without new evidence.
+- The 0.3.5 milestone will not be tagged or released. Promotions are deferred and are not part of the 0.3.5 security or validation gate.
