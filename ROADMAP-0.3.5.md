@@ -1,12 +1,12 @@
 # Amethys Launcher 0.3.5 — paramètres et assainissement du dépôt
 
-> Version intermédiaire entre 0.3.0 et 0.4.0. Son objectif est de rendre les paramètres réellement utiles et de laisser un dépôt propre, cohérent et documenté avant le prochain cycle fonctionnel.
+> Jalon de finalisation technique après 0.3.0. Il prépare la 0.3.6 (installation native) puis la future 4.0. Aucun tag ni aucune release 0.3.5 ne seront créés : la version sert de base de travail validée sur main.
 
 ## Condition de sortie — prix et mode aperçu
 
 La 0.3.5 ne doit jamais présenter un prix fictif comme réel. La stratégie d'accès aux prix suit désormais [l'architecture mode aperçu / intégrations partenaires](doc/technical/PRICE-PREVIEW-AND-PROVIDER-ARCHITECTURE.md).
 
-La release doit valider :
+Le jalon 0.3.5 doit valider :
 - le comportement par défaut sans source réelle : aucun montant inventé ;
 - le mode aperçu opt-in, alimenté par des fixtures structurées via le contrat commun de prix ;
 - une provenance « Simulation » clairement visible sur chaque prix fictif ;
@@ -38,7 +38,6 @@ La 0.3.5 ne doit pas introduire de faux réglages : chaque contrôle visible doi
 ### Apparence et accessibilité
 - Couleur d'accentuation personnalisée.
 - Palette de couleurs personnalisées persistante.
-- Réduction des animations.
 - Autres options visuelles uniquement si elles sont prises en charge sur toutes les tailles de fenêtre et les deux systèmes.
 
 ### Jeux et bibliothèque
@@ -54,7 +53,7 @@ La 0.3.5 ne doit pas introduire de faux réglages : chaque contrôle visible doi
 
 ### Boutique et recommandations
 - N'ajouter que des préférences locales ayant un effet réel sur les résultats ou l'affichage.
-- Les sélecteurs de pays et de devise sont actifs : afficher uniquement une offre vérifiée correspondant au pays/devise, sans conversion inventée. Les filtres de prix et préférences de genres restent reportés tant que leurs données et leur moteur ne sont pas prêts.
+- La devise est un choix utilisateur ; le pays de tarification est déterminé de façon cohérente à partir de la langue et de la devise. N'afficher que des offres vérifiées correspondant à la région/devise, sans conversion inventée. Les filtres de prix et préférences de genres restent reportés tant que leurs données et leur moteur ne sont pas prêts.
 - Les recommandations restent fondées sur la bibliothèque locale ; aucune personnalisation fictive.
 
 ## 3. Catégories à laisser en attente
@@ -133,11 +132,11 @@ Ces éléments ne doivent pas apparaître comme des contrôles actifs tant qu'il
 
 ## 11. Compléments fonctionnels demandés le 2 décembre 2026
 
-Le document [0.3.5-FUNCTIONAL-FOLLOWUP.md](doc/technical/0.3.5-FUNCTIONAL-FOLLOWUP.md) suit les compléments fonctionnels : prix/promotions, synchronisation des prix régionaux, couverture du catalogue, intégrité SHA-256 et éligibilité des jeux à la Boutique. Les sélecteurs de langue, de devise et de région sont maintenant implémentés et persistés. Le mode aperçu doit démontrer l'interface sans confondre simulation et prix réels ; les intégrations partenaires restent conditionnées aux accès autorisés.
+Le document [0.3.5-FUNCTIONAL-FOLLOWUP.md](doc/technical/0.3.5-FUNCTIONAL-FOLLOWUP.md) suit les compléments fonctionnels : prix simulés, synchronisation régionale, couverture du catalogue, intégrité SHA-256 et éligibilité des jeux à la Boutique. Les promotions sont explicitement reportées et ne font plus partie des critères 0.3.5. Les sélecteurs de langue, de devise et de région sont maintenant implémentés et persistés. Le mode aperçu doit démontrer l'interface sans confondre simulation et prix réels ; les intégrations partenaires restent conditionnées aux accès autorisés.
 
 ## 10. Validation manuelle avant release
 
-La checklist détaillée à exécuter sur Windows et Linux est disponible dans [doc/releases/0.3.5-validation-checklist.md](doc/releases/0.3.5-validation-checklist.md). Les résultats, le commit testé et les anomalies doivent y être consignés avant toute création du tag `v0.3.5`.
+La checklist détaillée à exécuter sur Windows et Linux est disponible dans [doc/releases/0.3.5-validation-checklist.md](doc/releases/0.3.5-validation-checklist.md). Les résultats, le commit testé et les anomalies doivent y être consignés avant de considérer le jalon technique terminé. Aucun tag `v0.3.5` ne sera créé.
 
 
 ## 12. Décision prix du 3 décembre 2026
@@ -146,9 +145,9 @@ La checklist détaillée à exécuter sur Windows et Linux est disponible dans [
 - [x] Ajouter un marquage de provenance simulation aux slots et un fournisseur de démonstration alimenté par des fixtures structurées.
 - [x] Exposer le mode aperçu par opt-in (`AMETHYS_PRICE_MODE=demo`), désactivé par défaut ; afficher `SIMULATION` dans la Boutique et « Simulation — prix fictifs » dans les fiches.
 - [x] Garantir qu'en production sans connecteur autorisé, les prix restent indisponibles.
-- [ ] Séparer les adaptateurs par boutique ; aucun agrégateur payant ou scraper non autorisé.
+- [ ] Adaptateurs par boutique : reportés après la disponibilité d'APIs officielles et d'autorisations partenaires.
 - [x] Retirer l'obligation de sidecar non vide du gate de release ; garder les contrôles si des prix réels sont publiés.
-- [ ] Ajouter les intégrations live une par une après validation des APIs officielles et des autorisations nécessaires.
+- [ ] Intégrations live Steam/Epic/EA/Ubisoft : hors périmètre 0.3.5 ; commencer par Steam uniquement après accord et documentation officielle.
 - [ ] Vérifier les workflows CI Windows/Linux du commit final avant de déclarer ce lot validé.
 
 ## 13. Validation de finalisation — 4 décembre 2026
@@ -159,3 +158,21 @@ La checklist détaillée à exécuter sur Windows et Linux est disponible dans [
 - Runs de validation du commit `d9dd005` : [CI](https://github.com/Likounsee/Amethys-Launcher/actions/runs/47435712527), [Windows desktop](https://github.com/Likounsee/Amethys-Launcher/actions/runs/47435712539), [Linux desktop](https://github.com/Likounsee/Amethys-Launcher/actions/runs/47435712646). Ils sont encore en attente au dernier contrôle ; aucune réussite n'est revendiquée.
 - La signature du catalogue Amethys provisoire est délibérément différée : le catalogue est réservé au développement/démonstration. Ce point reste documenté comme non résolu et devra être traité avant toute exposition de ce catalogue comme source de production ; il ne constitue pas un chantier de la 0.3.5.
 - Restent obligatoires : CI complète sur le commit final, smoke-test Windows, vérification interactive Windows par le propriétaire, puis validation Linux si une machine Linux est disponible. La release ne doit pas être taguée avant ces contrôles.
+
+
+## 14. Périmètre final confirmé — 5 décembre 2026
+
+- Promotions : reportées. L'onglet et les fonctions promotionnelles ne sont pas un objectif de la 0.3.5 ; aucune validation de promotions ni donnée promotionnelle simulée n'est exigée.
+- Catalogue : considéré comme validé par le propriétaire.
+- Paramètres, retrait des jeux et mises en page compacte/large : validés manuellement par le propriétaire sur Windows. Le commit/build exact de cette vérification n'a pas été consigné.
+- Prix : seul le mode aperçu explicitement simulé reste à valider ; aucune simulation ne doit être confondue avec un prix réel.
+- Les prix live, la région provenant du compte Steam, le choix manuel de région et les protections anti-fraude monétaire nécessitent une intégration partenaire officielle. Ils sont reportés à un cycle futur, pas simulés ni bricolés dans la 0.3.5.
+- Le dernier run Linux a échoué uniquement sur trois différences rustfmt dans apps/desktop/src/app.rs et apps/desktop/src/gfx.rs. Elles ont été corrigées sur main aux commits 5c81ef6 et 81758bc. Une nouvelle CI est nécessaire pour confirmer le correctif.
+- Les tests qualité Ubuntu/Windows et les tests de bibliothèque desktop du run 47549284889 ont réussi ; les smoke-tests/packaging Windows et Linux étaient encore en cours lors du contrôle.
+- La reproduction de l'ancien incident SHA-256, la nouvelle CI complète et le bilan de sécurité restent à terminer. Le scan Aikido doit être actualisé avant de prétendre que les alertes sont closes.
+- Aucune release ni aucun tag 0.3.5 ne seront créés.
+
+### Cycle suivant
+
+- **0.3.6** : installeur Windows, étude d'un installeur Linux adapté aux distributions ciblées, icône et intégration de l'application au système.
+- **4.0** : prochain grand cycle fonctionnel, périmètre à définir après la 0.3.6.
