@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Version-0.3.0-blueviolet" alt="Version 0.3.0">
 </p>
 
-A free, community-driven, cross-platform game library and launcher client.
+A free, cross-platform game library and launcher client.
 
 Amethys Launcher aims to bring game libraries, installations and platform integrations together without replacing official stores, accounts, licenses, DRM or platform policies.
 
@@ -102,16 +102,11 @@ cargo run --locked --release --manifest-path apps/desktop/Cargo.toml --bin ameth
 
 See the [documentation index](doc/README.md) for technical details, including [builds and releases](doc/technical/RELEASES.md), [current desktop application and GhostEngine 2D V1 integration](doc/technical/DESKTOP-APPLICATION.md), [IPC](doc/technical/IPC.md) and [game discovery](doc/technical/game-discovery.md).
 
-## Ownership, contributions and rewards
+## Ownership
 
 Amethys Launcher and the original project materials are currently owned by **Likounsee**. The project is proprietary; public repository visibility does not grant permission to reuse its code. See [LICENSE](LICENSE).
 
-Community participation is handled through **GitHub Issues only**. Anyone can report bugs, propose features, provide technical analysis or suggest possible means of resolution. Community members must not submit code, patches or Pull Requests; the maintainer is responsible for implementing accepted Issues. People whose reports or proposals materially help the project may be credited in [community contributors](doc/community/CONTRIBUTORS.md). See [contribution policy](.github/CONTRIBUTING.md) for the full policy.
-
-The project intends to establish a **gift-card reward programme** when Amethys Launcher is completed with its Store and integrated wallets. Rewards are intended to reflect meaningful community involvement, such as useful bug reports, technical investigations and accepted proposals. Eligibility, assessment criteria, available budget, gift-card types and distribution terms will be published before awards are determined. See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md). This programme is a project intention, not a promise of a specific amount or payment date.
-
 Official collaborations with Steam, Epic Games and other platform companies are handled under separate written agreements. Those companies may retain intellectual-property rights in code or materials they provide, as set out in those agreements.
 
-Community members should use Issues rather than Pull Requests. Code implementation and repository changes are handled by the maintainer. See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) for details and [security policy](.github/SECURITY.md) for private vulnerability reporting.
-
+For security vulnerabilities, use the private reporting process described in [the security policy](.github/SECURITY.md).
 Never publish credentials, personal data, private platform responses or confidential information from Steam, Epic Games or other services in this repository.
