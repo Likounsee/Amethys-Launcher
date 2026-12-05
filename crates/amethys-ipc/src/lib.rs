@@ -738,6 +738,17 @@ mod tests {
     }
 
     #[test]
+    fn generic_dispatcher_never_authorizes_core_shutdown() {
+        let request = IpcEnvelope::new(super::IpcRequest::new(super::IpcCommand::Shutdown));
+        let request_id = request.request_id;
+        let response = super::dispatch_request(request, super::IpcCoreStatus::Running);
+
+        assert_eq!(response.request_id, request_id);
+        let error = response.result.expect_err("shutdown needs the managed agent handler");
+        assert_eq!(error.code, "AM-IPC-0009");
+    }
+
+    #[test]
     fn dispatch_returns_saved_game_library_entries() {
         let request = IpcEnvelope::new(super::IpcRequest::new(super::IpcCommand::ListGames));
         let games = vec![super::IpcGameEntry {
