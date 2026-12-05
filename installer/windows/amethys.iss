@@ -15,7 +15,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
-OutputDir=..\..\dist\installers
+OutputDir={#RepoRoot}\dist\installers
 OutputBaseFilename=Amethys-Launcher-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
@@ -27,13 +27,13 @@ Uninstallable=yes
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 [Files]
-Source: "..\..\dist\amethys-launcher.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\dist\amethys-agent.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\dist\amethysctl.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\dist\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\dist\languages\*"; DestDir: "{app}\languages"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\dist\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\dist\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RepoRoot}\dist\amethys-launcher.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RepoRoot}\dist\amethys-agent.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RepoRoot}\dist\amethysctl.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RepoRoot}\dist\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#RepoRoot}\dist\languages\*"; DestDir: "{app}\languages"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#RepoRoot}\dist\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RepoRoot}\dist\README.md"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{autoprograms}\Amethys Launcher"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
 Name: "{autodesktop}\Amethys Launcher"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
