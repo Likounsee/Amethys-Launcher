@@ -109,4 +109,4 @@ Une offre n'est affichée que si elle passe les contrôles de validité et de fr
 - Les erreurs de commande, du Core, du réseau ou du catalogue retournent un code de sortie non nul.
 - Le dossier de données peut être redirigé avec `AMETHYS_DATA_DIR`.
 
-Voir aussi [l'intégration du catalogue maître](MASTER-CATALOG-INTEGRATION.md), [le protocole IPC](IPC.md) et la [roadmap 0.3](../../ROADMAP-0.3.md).
+Voir aussi [l'intégration du catalogue maître](MASTER-CATALOG-INTEGRATION.md), [le protocole IPC](IPC.md) et la [roadmap 0.3](../releases/0.3.0-scope-archive.md).
