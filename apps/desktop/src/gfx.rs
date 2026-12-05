@@ -1006,12 +1006,30 @@ impl<'a> Painter<'a> {
                 );
             }
             Icon::Gear => {
-                self.rrect(ix(8.0), iy(0.5), iw(4.0), iw(3.5), iw(1.0), c);
-                self.rrect(ix(8.0), iy(16.0), iw(4.0), iw(3.5), iw(1.0), c);
-                self.rrect(ix(0.5), iy(8.0), iw(3.5), iw(4.0), iw(1.0), c);
-                self.rrect(ix(16.0), iy(8.0), iw(3.5), iw(4.0), iw(1.0), c);
-                self.circle(ix(10.0), iy(10.0), iw(6.5), c);
-                self.circle(ix(10.0), iy(10.0), iw(3.0), bg);
+                // Eight evenly spaced teeth give the settings glyph a clearer,
+                // balanced silhouette at both regular and compact sidebar sizes.
+                self.poly(
+                    &[pt(7.5, 0.5), pt(12.5, 0.5), pt(12.0, 5.0), pt(8.0, 5.0)],
+                    c,
+                );
+                self.poly(
+                    &[pt(7.5, 19.5), pt(12.5, 19.5), pt(12.0, 15.0), pt(8.0, 15.0)],
+                    c,
+                );
+                self.poly(
+                    &[pt(0.5, 7.5), pt(0.5, 12.5), pt(5.0, 12.0), pt(5.0, 8.0)],
+                    c,
+                );
+                self.poly(
+                    &[pt(19.5, 7.5), pt(19.5, 12.5), pt(15.0, 12.0), pt(15.0, 8.0)],
+                    c,
+                );
+                self.poly(&[pt(1.7, 3.0), pt(3.0, 1.7), pt(6.2, 5.0), pt(5.0, 6.2)], c);
+                self.poly(&[pt(17.0, 1.7), pt(18.3, 3.0), pt(15.0, 6.2), pt(13.8, 5.0)], c);
+                self.poly(&[pt(1.7, 17.0), pt(3.0, 18.3), pt(6.2, 15.0), pt(5.0, 13.8)], c);
+                self.poly(&[pt(17.0, 18.3), pt(18.3, 17.0), pt(15.0, 13.8), pt(13.8, 15.0)], c);
+                self.circle(ix(10.0), iy(10.0), iw(7.0), c);
+                self.circle(ix(10.0), iy(10.0), iw(3.1), bg);
             }
             Icon::Search => {
                 self.circle(ix(8.5), iy(8.5), iw(6.5), c);

@@ -1223,6 +1223,21 @@ fn partition_bulk_import_results(
 }
 
 /// Keeps one piece of bulk-import feedback compact and safe for a desktop toast.
+fn trim_framebuffer_height(framebuffer: Framebuffer, height: u32) -> Framebuffer {
+    let width = framebuffer.width();
+    let height = height.clamp(1, framebuffer.height());
+    if height == framebuffer.height() {
+        return framebuffer;
+    }
+
+    let mut trimmed = Framebuffer::new(width, height, gfx::BG)
+        .expect("trimmed page framebuffer dimensions are already validated");
+    let pixel_count = width as usize * height as usize;
+    trimmed.pixels_mut()[..pixel_count]
+        .copy_from_slice(&framebuffer.pixels()[..pixel_count]);
+    trimmed
+}
+
 fn logical_height_to_physical(logical_height: i32, scale: f32) -> u32 {
     if !scale.is_finite() || scale <= 0.0 {
         return logical_height.max(1) as u32;
@@ -2475,6 +2490,10 @@ impl App {
                 buf_h = physical_h.saturating_add(600).min(30_000);
                 continue;
             }
+            // `buf_h` deliberately includes spare drawing room so page painters can
+            // grow without reallocating in the common case. Do not expose that spare
+            // room as scrollable content: otherwise short pages show a large blank tail.
+            let fb = trim_framebuffer_height(fb, physical_h);
             break (hits, fb, physical_h as i32);
         };
         self.hits = hits;
@@ -5322,6 +5341,19 @@ mod tests {
                 "unexpectedly accepted {url}"
             );
         }
+    }
+
+    #[test]
+    fn page_framebuffer_is_trimmed_to_the_actual_content_height() {
+        let mut framebuffer = Framebuffer::new(4, 10, gfx::BG).expect("test framebuffer");
+        framebuffer.pixels_mut()[..8].fill(Color::WHITE);
+
+        let trimmed = trim_framebuffer_height(framebuffer, 3);
+
+        assert_eq!(trimmed.width(), 4);
+        assert_eq!(trimmed.height(), 3);
+        assert_eq!(trimmed.pixels().len(), 12);
+        assert!(trimmed.pixels()[..8].iter().all(|pixel| *pixel == Color::WHITE));
     }
 
     #[test]
