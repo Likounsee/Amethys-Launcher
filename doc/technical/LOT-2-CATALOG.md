@@ -1,5 +1,7 @@
 # Lot 2 — Modèle catalogue et sources
 
+> **Statut documentaire : historique.** Ce document décrit la première étape du modèle catalogue local. Le catalogue maître réellement consommé par le launcher est désormais publié dans le dépôt séparé [Amethys-Catalog](https://github.com/Likounsee/Amethys-Catalog). Pour l'architecture et le contrat actuellement implémentés, consulter [l'intégration du catalogue maître](MASTER-CATALOG-INTEGRATION.md).
+
 **Statut : implémenté dans le workspace Rust.**
 
 ## Résultat
@@ -51,7 +53,7 @@ Le sous-schéma catalogue possède sa propre table de migrations car le crate de
 
 ## Exemple
 
-Le fichier [catalog-v1.example.json](../../catalogs/catalog-v1.example.json) est volontairement vide : il démontre le format sans présenter de jeux, prix, offres ou disponibilités fictifs comme des données réelles.
+Aucun fichier d'exemple `catalog-v1.example.json` n'est maintenu dans ce dépôt. Le format historique est décrit par les structures et tests de `crates/amethys-catalog/src/lib.rs`. Le catalogue de production est maintenu séparément dans [Amethys-Catalog](https://github.com/Likounsee/Amethys-Catalog).
 
 ## Tests ciblés ajoutés
 
