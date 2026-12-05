@@ -299,7 +299,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         env:
-          RELEASE_TAG: \${{ inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           $version = $env:RELEASE_TAG.Substring(1)
           $iscc = $env:ISCC_PATH
@@ -432,15 +432,15 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         env:
-          RELEASE_TAG: \${{ inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install --yes desktop-file-utils
-          version="\${RELEASE_TAG#v}"
+          version="${RELEASE_TAG#v}"
           bash scripts/package-linux-deb.sh "$version" dist
-          deb_version="\${version/-/~}"
-          package="dist/installers/amethys-launcher_\${deb_version}_amd64.deb"
+          deb_version="${version/-/~}"
+          package="dist/installers/amethys-launcher_${deb_version}_amd64.deb"
           test -s "$package"
           sudo apt-get install --yes "./$package"
           test -x /usr/bin/amethys-launcher
@@ -461,30 +461,30 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         env:
-          RELEASE_TAG: \${{ inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           $version = $env:RELEASE_TAG.Substring(1)
           New-Item -ItemType Directory -Force release-assets | Out-Null
-          Copy-Item "amethys-$($env:RELEASE_TAG)-\${{ matrix.target }}.zip" release-assets/
+          Copy-Item "amethys-$($env:RELEASE_TAG)-${{ matrix.target }}.zip" release-assets/
           Copy-Item "dist/installers/Amethys-Launcher-Setup-$version.exe" release-assets/
 
       - name: Stage Linux release assets
         if: runner.os == 'Linux'
         shell: bash
         env:
-          RELEASE_TAG: \${{ inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          version="\${RELEASE_TAG#v}"
-          deb_version="\${version/-/~}"
+          version="${RELEASE_TAG#v}"
+          deb_version="${version/-/~}"
           mkdir -p release-assets
-          cp "amethys-$RELEASE_TAG-\${{ matrix.target }}.tar.gz" release-assets/
-          cp "dist/installers/amethys-launcher_\${deb_version}_amd64.deb" release-assets/
+          cp "amethys-$RELEASE_TAG-${{ matrix.target }}.tar.gz" release-assets/
+          cp "dist/installers/amethys-launcher_${deb_version}_amd64.deb" release-assets/
 
       - name: Upload platform installers and portable archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: amethys-\${{ matrix.target }}
+          name: amethys-${{ matrix.target }}
           path: release-assets/*
           if-no-files-found: error
           retention-days: 14
@@ -516,12 +516,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          version="\${RELEASE_TAG#v}"
-          deb_version="\${version/-/~}"
-          linux_archive="amethys-\${RELEASE_TAG}-x86_64-unknown-linux-gnu.tar.gz"
-          windows_archive="amethys-\${RELEASE_TAG}-x86_64-pc-windows-msvc.zip"
-          linux_installer="amethys-launcher_\${deb_version}_amd64.deb"
-          windows_installer="Amethys-Launcher-Setup-\${version}.exe"
+          version="${RELEASE_TAG#v}"
+          deb_version="${version/-/~}"
+          linux_archive="amethys-${RELEASE_TAG}-x86_64-unknown-linux-gnu.tar.gz"
+          windows_archive="amethys-${RELEASE_TAG}-x86_64-pc-windows-msvc.zip"
+          linux_installer="amethys-launcher_${deb_version}_amd64.deb"
+          windows_installer="Amethys-Launcher-Setup-${version}.exe"
 
           test -d dist/linux && test -d dist/windows
           test -f "dist/linux/$linux_archive"
@@ -546,8 +546,8 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t assets < <(find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -printf '%f\n' | sort)
-          test "\${#assets[@]}" -eq 4
-          sha256sum "\${assets[@]}" > SHA256SUMS
+          test "${#assets[@]}" -eq 4
+          sha256sum "${assets[@]}" > SHA256SUMS
           sha256sum --check SHA256SUMS
           test "$(wc -l < SHA256SUMS)" -eq 4
 
