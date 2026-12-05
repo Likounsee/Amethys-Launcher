@@ -825,11 +825,6 @@ pub fn finish_desktop_session(keep_agent_running: bool) {
     }
 }
 
-/// Backwards-compatible explicit stop for callers that always want the agent stopped.
-pub fn stop_owned_agent() {
-    finish_desktop_session(false);
-}
-
 fn terminate_starting_agent(child: &mut std::process::Child) {
     if matches!(child.try_wait(), Ok(None)) {
         let _ = child.kill();
