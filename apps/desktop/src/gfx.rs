@@ -1009,17 +1009,9 @@ impl<'a> Painter<'a> {
                 // Eight-tooth gear, with a soft amethyst halo and a bright face.
                 // The profile is generated from a repeating tooth/root contour so
                 // the silhouette remains symmetrical at every UI scale.
-                self.glow(
-                    ix(10.0),
-                    iy(10.0),
-                    iw(14.0),
-                    Color::rgba(c.r, c.g, c.b, 76),
-                    ix(0.0),
-                    iy(0.0),
-                    iw(20.0),
-                    iw(20.0),
-                );
-
+                // No rectangular glow layer: it creates a visible square tile
+                // against the sidebar. Keep the icon fully transparent outside
+                // the gear silhouette.
                 let mut gear = Vec::with_capacity(56);
                 for tooth in 0..8 {
                     let center = tooth as f32 * 45.0 - 90.0;
