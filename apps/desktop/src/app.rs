@@ -1151,7 +1151,7 @@ pub struct App {
     /// Last automatic library refresh while Core may be discovering executables.
     last_auto_library_refresh: Instant,
     library_receiver: Option<std::sync::mpsc::Receiver<Result<Vec<IpcGameEntry>, String>>>,
-    /// Background Core startup task; shutdown waits for it before applying the persisted agent-lifetime choice.
+    /// Background Core startup task; shutdown joins it when stopping Core and detaches it when preserving Core.
     library_task: Option<std::thread::JoinHandle<()>>,
     mutation_receiver: Option<std::sync::mpsc::Receiver<CoreMutationResult>>,
     mutation_in_progress: bool,
