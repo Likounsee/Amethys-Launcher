@@ -3,14 +3,14 @@ set -Eeuo pipefail
 usage() { echo "Usage: $0 VERSION [STAGE_DIR] [OUTPUT_DIR]" >&2; exit 2; }
 [[ $# -ge 1 && $# -le 3 ]] || usage
 VERSION="$1"
-STAGE_DIR="\${2:-dist}"
-OUTPUT_DIR="\${3:-dist/installers}"
+STAGE_DIR="${2:-dist}"
+OUTPUT_DIR="${3:-dist/installers}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.+-]+)?$ ]] || { echo "Invalid semantic version: $VERSION" >&2; exit 2; }
-DEBIAN_VERSION="\${VERSION/-/~}"
-REPO_ROOT="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")/.." && pwd)"
+DEBIAN_VERSION="${VERSION/-/~}"
+REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 STAGE_DIR="$(cd -- "$REPO_ROOT/$STAGE_DIR" && pwd)"
 OUTPUT_DIR="$REPO_ROOT/$OUTPUT_DIR"
-WORK_DIR="$(mktemp -d "\${TMPDIR:-/tmp}/amethys-deb.XXXXXX")"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/amethys-deb.XXXXXX")"
 trap 'rm -rf -- "$WORK_DIR"' EXIT
 for command in dpkg-deb dpkg-query ldd install; do
     command -v "$command" >/dev/null 2>&1 || { echo "Required packaging command is missing: $command" >&2; exit 1; }
@@ -65,7 +65,7 @@ for binary in "$APP_DIR/amethys-launcher" "$APP_DIR/amethys-agent" "$APP_DIR/ame
         dependencies["$owner"]=1
     done < <(ldd "$binary" | awk '/=> \// { print $3 } /^\// { print $1 }')
 done
-DEPENDS="$(printf '%s\n' "\${!dependencies[@]}" | LC_ALL=C sort | paste -sd ', ' -)"
+DEPENDS="$(printf '%s\n' "${!dependencies[@]}" | LC_ALL=C sort | paste -sd ', ' -)"
 [[ -n "$DEPENDS" ]] || { echo "Could not determine runtime dependencies." >&2; exit 1; }
 cat > "$ROOT/DEBIAN/control" <<EOF
 Package: amethys-launcher
@@ -81,7 +81,7 @@ Description: Local PC game library and launcher
  their original providers.
 EOF
 mkdir -p "$OUTPUT_DIR"
-OUTPUT="$OUTPUT_DIR/amethys-launcher_\${DEBIAN_VERSION}_amd64.deb"
+OUTPUT="$OUTPUT_DIR/amethys-launcher_${DEBIAN_VERSION}_amd64.deb"
 dpkg-deb --root-owner-group --build "$ROOT" "$OUTPUT"
 dpkg-deb --info "$OUTPUT" >/dev/null
 VERIFY="$WORK_DIR/verify"
