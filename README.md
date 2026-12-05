@@ -1,4 +1,4 @@
-![Amethys Launcher](doc/asset/logo-text.png)
+![Amethys Launcher](doc/asset/logo-text.svg)
 
 <p align="center">
   <a href="https://github.com/Likounsee/Amethys-Launcher/actions/workflows/ci.yml"><img src="https://github.com/Likounsee/Amethys-Launcher/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
