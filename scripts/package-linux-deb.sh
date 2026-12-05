@@ -98,6 +98,7 @@ for required in usr/lib/amethys-launcher/amethys-launcher usr/lib/amethys-launch
     [[ -e "$VERIFY/$required" ]] || { echo "Built Debian package is missing $required" >&2; exit 1; }
 done
 "$VERIFY/usr/bin/amethysctl" --version | grep -Fx "Amethys Launcher $VERSION" >/dev/null
-sha256sum "$OUTPUT" > "$OUTPUT.sha256"
+(cd -- "$OUTPUT_DIR" && sha256sum "$(basename -- "$OUTPUT")" > "$(basename -- "$OUTPUT").sha256")
+(cd -- "$OUTPUT_DIR" && sha256sum --check "$(basename -- "$OUTPUT").sha256")
 echo "Debian package created: $OUTPUT"
 cat "$OUTPUT.sha256"
