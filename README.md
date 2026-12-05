@@ -77,7 +77,7 @@ Detection coverage varies by launcher, and a detected installation is not proof 
 - Official platform APIs and permitted mechanisms only; no DRM, licensing, authentication or anti-cheat circumvention.
 - SQLite is the initial local database.
 - Core/worker communication uses a versioned JSON + Serde protocol.
-- No `unsafe` code in Amethys-owned Rust source.
+- The Core workspace forbids `unsafe` code; the desktop isolates its narrowly scoped Windows common-file-dialog FFI in `apps/desktop/src/file_dialog.rs`.
 - Errors must be explicit, identifiable and diagnosable.
 - Tests and CI are required on every supported operating system.
 
