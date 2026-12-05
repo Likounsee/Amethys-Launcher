@@ -42,10 +42,8 @@ This directory contains the project's documentation. Start with the root [README
 - [Game compatibility](technical/GAME-COMPATIBILITY.md) — long-term compatibility architecture and security boundaries.
 - [0.2 compatibility and validation report](technical/COMPATIBILITY-REPORT-0.2.md) — evidence levels, real-install limitations, anti-cheat boundaries and publisher-collaboration needs.
 
-## Community
+## Security
 
-- [Community recognition](community/CONTRIBUTORS.md) — people recognised for useful Issues, technical investigations, proposals and validation help.
-- [Contribution policy](../.github/CONTRIBUTING.md) — community participation through Issues only.
 - [Security policy](../.github/SECURITY.md) — private vulnerability reporting.
 
 ## Assets
