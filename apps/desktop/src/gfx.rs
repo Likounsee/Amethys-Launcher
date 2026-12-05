@@ -1006,42 +1006,42 @@ impl<'a> Painter<'a> {
                 );
             }
             Icon::Gear => {
-                // Eight-tooth gear, with a soft amethyst halo and a bright face.
-                // The profile is generated from a repeating tooth/root contour so
-                // the silhouette remains symmetrical at every UI scale.
-                // No rectangular glow layer: it creates a visible square tile
-                // against the sidebar. Keep the icon fully transparent outside
-                // the gear silhouette.
-                let mut gear = Vec::with_capacity(56);
-                for tooth in 0..8 {
-                    let center = tooth as f32 * 45.0 - 90.0;
-                    for (offset, radius) in [
-                        (-13.0_f32, 7.1_f32),
-                        (-9.0, 8.7),
-                        (9.0, 8.7),
-                        (13.0, 7.1),
-                        (17.0, 6.8),
-                        (28.0, 6.8),
-                        (32.0, 7.1),
-                    ] {
-                        let angle = (center + offset).to_radians();
-                        gear.push(pt(
-                            10.0 + angle.cos() * radius,
-                            10.0 + angle.sin() * radius,
-                        ));
-                    }
+                // Build the gear from a circular annulus with eight evenly spaced
+                // rounded lobes. The circular root profile is the foundation;
+                // each tooth grows radially from it instead of coming from a
+                // rotated square or a collection of rectangular blocks.
+                let mut gear = Vec::with_capacity(240);
+                for step in 0..240 {
+                    let angle_deg = step as f32 * 1.5 - 90.0;
+                    let sector_angle = (angle_deg + 22.5).rem_euclid(45.0) - 22.5;
+                    let distance = sector_angle.abs();
+
+                    // Rounded shoulders blend each tooth smoothly into the
+                    // circular body, with a short gently flattened crown.
+                    let tooth = if distance <= 8.0 {
+                        1.0
+                    } else if distance >= 16.0 {
+                        0.0
+                    } else {
+                        let t = (distance - 8.0) / 8.0;
+                        1.0 - (t * t * (3.0 - 2.0 * t))
+                    };
+                    let radius = 7.15 + tooth * 1.75;
+                    let angle = angle_deg.to_radians();
+                    gear.push(pt(
+                        10.0 + angle.cos() * radius,
+                        10.0 + angle.sin() * radius,
+                    ));
                 }
 
-                // A restrained dark under-edge gives the teeth some depth.
+                // Subtle depth follows the same rounded circular silhouette.
                 let shadow: Vec<(f32, f32)> =
-                    gear.iter().map(|&(x, y)| (x, y + 0.45)).collect();
-                self.poly(&shadow, Color::rgba(0x28, 0x16, 0x45, 170));
+                    gear.iter().map(|&(x, y)| (x, y + 0.35)).collect();
+                self.poly(&shadow, Color::rgba(0x28, 0x16, 0x45, 125));
                 self.poly(&gear, c);
 
-                // A fine luminous inner ring and a clean dark centre reproduce
-                // the distinctive hollow gear from the approved reference.
-                self.circle(ix(10.0), iy(10.0), iw(4.0), alpha(Color::WHITE, 92));
-                self.circle(ix(10.0), iy(10.0), iw(3.25), bg);
+                // A single clean circular cut-out: no bright inner ring or hub.
+                self.circle(ix(10.0), iy(10.0), iw(3.35), bg);
             }
             Icon::Search => {
                 self.circle(ix(8.5), iy(8.5), iw(6.5), c);
