@@ -56,6 +56,7 @@ try {
     Copy-Item (Join-Path $TargetDir "release/amethys-agent.exe") $StageDir
     Copy-Item (Join-Path $TargetDir "release/amethysctl.exe") $StageDir
     Copy-Item (Join-Path $TargetDir "release/amethys-launcher.exe") $StageDir
+    & (Join-Path $RepoRoot "scripts/set-windows-app-icon.ps1") -LauncherPath (Join-Path $StageDir "amethys-launcher.exe") -OutputDir $StageDir
     $FontSource = Join-Path $RepoRoot "apps/desktop/assets/fonts"
     $CoverSource = Join-Path $RepoRoot "apps/desktop/assets/covers"
     foreach ($RequiredDir in @($FontSource, $CoverSource)) {
