@@ -48,6 +48,32 @@ jobs:
       - name: Build and verify portable Linux package
         run: bash scripts/package-desktop-linux.sh
 
+      - name: Build and test Debian installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes desktop-file-utils
+          version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          test -n "$version"
+          bash scripts/package-linux-deb.sh "$version" dist/Amethys dist/installers
+          package="dist/installers/amethys-launcher_"$version"_amd64.deb"
+          test -s "$package"
+          sudo apt-get install --yes "./$package"
+          test -x /usr/bin/amethys-launcher
+          test -x /usr/bin/amethysctl
+          desktop-file-validate /usr/share/applications/amethys-launcher.desktop
+          test "$(amethysctl --version)" = "Amethys Launcher $version"
+          user_data="$HOME/.local/share/amethys"
+          mkdir -p "$user_data"
+          sentinel="$user_data/installer-smoke-preservation.txt"
+          printf '%s\n' "Keep this user data during package removal." > "$sentinel"
+          sudo apt-get remove --yes amethys-launcher
+          test -f "$sentinel"
+          test ! -e /usr/bin/amethys-launcher
+          rm -f "$sentinel"
+          echo "Debian package install/remove and user-data preservation smoke test passed."
+
       - name: Upload portable package and checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -55,5 +81,7 @@ jobs:
           path: |
             dist/Amethys-Linux-x64.tar.gz
             dist/Amethys-Linux-x64.tar.gz.sha256
+            dist/installers/*.deb
+            dist/installers/*.deb.sha256
           if-no-files-found: error
           retention-days: 14
