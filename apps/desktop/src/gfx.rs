@@ -1020,7 +1020,7 @@ impl<'a> Painter<'a> {
                     iw(20.0),
                 );
 
-                let mut gear = Vec::with_capacity(64);
+                let mut gear = Vec::with_capacity(56);
                 for tooth in 0..8 {
                     let center = tooth as f32 * 45.0 - 90.0;
                     for (offset, radius) in [
@@ -1031,7 +1031,6 @@ impl<'a> Painter<'a> {
                         (17.0, 6.8),
                         (28.0, 6.8),
                         (32.0, 7.1),
-                        (36.0, 8.7),
                     ] {
                         let angle = (center + offset).to_radians();
                         gear.push(pt(
