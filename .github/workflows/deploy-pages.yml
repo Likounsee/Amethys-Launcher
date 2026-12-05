@@ -1,6 +1,13 @@
 name: Deploy website
 
 'on':
+  push:
+    branches:
+      - main
+    paths:
+      - 'website/**'
+      - 'doc/asset/**'
+      - '.github/workflows/deploy-pages.yml'
   workflow_dispatch:
 
 permissions:
