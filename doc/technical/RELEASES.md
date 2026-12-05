@@ -127,14 +127,14 @@ The cross-platform quality checks are defined in [`.github/workflows/ci.yml`](..
 
 ## Installer distribution
 
-The versioned release workflow now builds two installation packages in addition to the portable archives:
+The versioned release workflow is configured to build two installation packages in addition to the portable archives:
 
 - **Windows x64:** `Amethys-Launcher-Setup-VERSION.exe`, generated with Inno Setup. It installs per-user under `%LOCALAPPDATA%\Programs\\Amethys Launcher`, creates a Start Menu shortcut, offers an optional desktop shortcut and registers a standard uninstaller. Administrator rights are not required.
 - **Debian/Ubuntu x86_64:** `amethys-launcher_VERSION_amd64.deb`, assembled from the release staging directory. It installs the application and its three binaries under `/usr/lib/amethys-launcher/`, adds command wrappers in `/usr/bin/`, registers a desktop entry and installs the SVG application icon.
 
 Both installers include the desktop executable, Core agent, CLI, fonts, covers and language resources. The launcher and agent are kept together so the desktop application can locate its companion process; desktop assets are located relative to the installed executable.
 
-The Linux package derives its runtime package dependencies from the built ELF binaries. CI builds the package, checks its contents, installs and removes it, and verifies that user data under `~/.local/share/amethys` survives removal. Windows CI performs silent install, CLI version verification, uninstall, reinstall and a check that `%APPDATA%\Amethys` is preserved.
+The Linux package derives its runtime package dependencies from the built ELF binaries. The release job is configured to build the package, check its contents, install and remove it, and verify that user data under `~/.local/share/amethys` survives removal. The Windows release job performs silent install, CLI version verification, uninstall, reinstall and a check that `%APPDATA%\Amethys` is preserved.
 
 The existing ZIP and TAR.GZ archives remain available as portable alternatives. Neither installer includes an automatic updater. Windows code signing is not configured; Windows may therefore display the usual SmartScreen reputation warning for an unsigned installer.
 
