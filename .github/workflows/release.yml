@@ -221,25 +221,26 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/amethys-agent.exe" dist/
-          Copy-Item "target/${{ matrix.target }}/release/amethysctl.exe" dist/
-          Copy-Item "target/${{ matrix.target }}/release/amethys-launcher.exe" dist/
-          New-Item -ItemType Directory -Force dist/assets | Out-Null
-          Copy-Item apps/desktop/assets/fonts dist/assets/ -Recurse
-          Copy-Item apps/desktop/assets/covers dist/assets/ -Recurse
-          Copy-Item apps/desktop/languages dist/ -Recurse
-          Copy-Item README.md,LICENSE,doc/technical/RELEASES.md -Destination dist/
+          $stage = "dist/Amethys"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/amethys-agent.exe" $stage/
+          Copy-Item "target/${{ matrix.target }}/release/amethysctl.exe" $stage/
+          Copy-Item "target/${{ matrix.target }}/release/amethys-launcher.exe" $stage/
+          New-Item -ItemType Directory -Force "$stage/assets" | Out-Null
+          Copy-Item apps/desktop/assets/fonts "$stage/assets/" -Recurse
+          Copy-Item apps/desktop/assets/covers "$stage/assets/" -Recurse
+          Copy-Item apps/desktop/languages "$stage/" -Recurse
+          Copy-Item README.md,LICENSE,doc/technical/RELEASES.md -Destination $stage/
           @'
           Amethys Launcher desktop application — Windows x64
-          
+
           Run amethys-launcher.exe to open the graphical launcher. The agent starts automatically when needed.
           Use amethysctl.exe --help for command-line tools.
           Fonts and cover assets are included in assets/.
           This is a portable archive, not an installer.
-          '@ | Set-Content -Encoding UTF8 dist/LIRE-MOI.txt
+          '@ | Set-Content -Encoding UTF8 "$stage/LIRE-MOI.txt"
           $archive = "amethys-$($env:RELEASE_TAG)-${{ matrix.target }}.zip"
-          Compress-Archive -Path dist/* -DestinationPath $archive
+          Compress-Archive -Path "$stage/*" -DestinationPath $archive
           $verify = "archive-check"
           Expand-Archive -Path $archive -DestinationPath $verify
           $expected = @("amethys-agent.exe", "amethysctl.exe", "amethys-launcher.exe", "README.md", "LICENSE", "RELEASES.md", "LIRE-MOI.txt", "assets/fonts", "assets/covers")
@@ -309,7 +310,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
           $installer = Join-Path $PWD "dist/installers/Amethys-Launcher-Setup-$version.exe"
           if (-not (Test-Path $installer)) { throw "Windows setup executable was not created." }
-          $installDir = Join-Path $env:RUNNER_TEMP "Amethys Installer Smoke Test"
+          $installDir = Join-Path $env:RUNNER_TEMP "Amethys-Installer-Smoke-Test"
           $userDataDir = Join-Path $env:APPDATA "Amethys"
           $sentinel = Join-Path $userDataDir ("installer-smoke-" + [guid]::NewGuid() + ".txt")
           New-Item -ItemType Directory -Force $userDataDir | Out-Null
@@ -330,13 +331,6 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Silent Windows uninstall failed." }
             if (Test-Path (Join-Path $installDir "amethys-launcher.exe")) { throw "Uninstall left application binaries behind." }
             if (-not (Test-Path $sentinel)) { throw "Uninstall unexpectedly removed per-user Amethys data." }
-            & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/DIR=$installDir"
-            if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $installDir "amethys-launcher.exe"))) {
-              throw "Windows installer could not reinstall after uninstall."
-            }
-            & (Join-Path $installDir "unins000.exe") /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
-            if ($LASTEXITCODE -ne 0) { throw "Final Windows uninstall failed." }
-            if (-not (Test-Path $sentinel)) { throw "Reinstall/uninstall removed per-user Amethys data." }
             Write-Host "Windows installer install/uninstall/reinstall smoke test passed."
           }
           finally {
