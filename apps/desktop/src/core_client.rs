@@ -804,18 +804,23 @@ fn request_managed_agent_shutdown() -> Result<(), String> {
 /// Ends this desktop session while preserving the agent only when requested.
 /// Agents started outside the launcher are never terminated by this setting.
 pub fn finish_desktop_session(keep_agent_running: bool) {
+    if keep_agent_running {
+        // Dropping std::process::Child detaches it; it does not kill the process.
+        // Do not set DESKTOP_SHUTTING_DOWN: a detached startup worker may still
+        // need to finish launching Core after the window itself has closed.
+        let child = owned_agent()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        drop(child);
+        return;
+    }
+
     begin_desktop_shutdown();
     let child = owned_agent()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .take();
-
-    if keep_agent_running {
-        // Dropping std::process::Child detaches it; it does not kill the process.
-        drop(child);
-        return;
-    }
-
     let shutdown_requested = request_managed_agent_shutdown().is_ok();
     if let Some(mut child) = child {
         if !shutdown_requested && matches!(child.try_wait(), Ok(None) | Err(_)) {
