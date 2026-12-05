@@ -130,7 +130,7 @@ The cross-platform quality checks are defined in [`.github/workflows/ci.yml`](..
 The versioned release workflow is configured to build two installation packages in addition to the portable archives:
 
 - **Windows x64:** `Amethys-Launcher-Setup-VERSION.exe`, generated with Inno Setup. It installs per-user under `%LOCALAPPDATA%\Programs\\Amethys Launcher`, creates a Start Menu shortcut, offers an optional desktop shortcut and registers a standard uninstaller. Administrator rights are not required.
-- **Debian/Ubuntu x86_64:** `amethys-launcher_VERSION_amd64.deb`, assembled from the release staging directory. It installs the application and its three binaries under `/usr/lib/amethys-launcher/`, adds command wrappers in `/usr/bin/`, registers a desktop entry and installs the SVG application icon.
+- **Debian/Ubuntu x86_64:** `amethys-launcher_VERSION_amd64.deb`, assembled from the release staging directory and built on Ubuntu 22.04 to target glibc 2.35 or newer (Ubuntu 22.04+ and Debian 12+). It installs the application and its three binaries under `/usr/lib/amethys-launcher/`, adds command wrappers in `/usr/bin/`, registers a desktop entry and installs the SVG application icon.
 
 Both installers include the desktop executable, Core agent, CLI, fonts, covers and language resources. The launcher and agent are kept together so the desktop application can locate its companion process; desktop assets are located relative to the installed executable.
 
