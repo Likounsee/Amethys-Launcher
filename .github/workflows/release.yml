@@ -304,6 +304,7 @@ jobs:
           $version = $env:RELEASE_TAG.Substring(1)
           $iscc = $env:ISCC_PATH
           if (-not (Test-Path $iscc)) { throw "Inno Setup compiler path is invalid: $iscc" }
+          New-Item -ItemType Directory -Force "dist/installers" | Out-Null
           & $iscc "/DAppVersion=$version" "installer/windows/amethys.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
           $installer = Join-Path $PWD "dist/installers/Amethys-Launcher-Setup-$version.exe"
