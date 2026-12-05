@@ -3763,6 +3763,7 @@ pub struct SettingsView {
     pub library_sort: usize,
     pub startup_page: usize,
     pub close_after_launch: bool,
+    pub keep_agent_running_on_close: bool,
     pub confirm_before_remove: bool,
     pub notifications_enabled: bool,
     pub accent_color: u32,
@@ -3812,6 +3813,14 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
                 control: SettingControl::Switch(
                     view.close_after_launch,
                     Action::ToggleCloseAfterLaunch,
+                ),
+            },
+            SettingRow {
+                title: "Laisser Amethys Core actif après fermeture",
+                description: "Si désactivé, amethys-agent.exe s'arrête avec le launcher.",
+                control: SettingControl::Switch(
+                    view.keep_agent_running_on_close,
+                    Action::ToggleKeepAgentRunningOnClose,
                 ),
             },
         ],
