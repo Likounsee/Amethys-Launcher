@@ -324,15 +324,6 @@ jobs:
 
             # Match the installer's declared DefaultDirName in amethys.iss.
             $installDir = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "Programs\Amethys Launcher"
-            if (-not (Test-Path $installDir -PathType Container)) {
-              if (Test-Path $installLog) { Get-Content $installLog | Write-Host }
-              throw "Installer did not create its configured per-user install directory: $installDir."
-            }
-            
-            if (-not (Test-Path $installDir -PathType Container)) {
-              if (Test-Path $installLog) { Get-Content $installLog | Write-Host }
-              throw "Registered install directory does not exist: $installDir. See $installLog."
-            }
             foreach ($binary in @("amethys-launcher.exe", "amethys-agent.exe", "amethysctl.exe")) {
               if (-not (Test-Path (Join-Path $installDir $binary) -PathType Leaf)) { throw "Installer omitted $binary from $installDir." }
             }
