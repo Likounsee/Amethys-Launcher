@@ -1,4 +1,4 @@
-param([switch]$SkipValidation)
+param([switch]$SkipValidation, [switch]$SkipIpcSmokeTest)
 
 $ErrorActionPreference = "Stop"
 
@@ -196,6 +196,7 @@ This is a portable development package, not an MSI installer or a production rel
             throw "Packaged CLI help is incomplete or failed to execute."
         }
 
+        if (-not $SkipIpcSmokeTest) {
         # Exercise the binaries from the extracted archive together, using an
         # isolated data directory so packaging validation never touches a real
         # user's Amethys database or named-pipe state.
@@ -244,6 +245,7 @@ This is a portable development package, not an MSI installer or a production rel
             if (Test-Path -LiteralPath $SmokeDataDir) {
                 Remove-Item -LiteralPath $SmokeDataDir -Recurse -Force
             }
+        }
         }
     }
     finally {
