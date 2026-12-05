@@ -15,6 +15,8 @@ const IPC_RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 pub enum IpcCommand {
     /// Checks that the core agent is reachable.
     Ping,
+    /// Gracefully stops an agent that was started and managed by the desktop launcher.
+    Shutdown,
     /// Requests the current lifecycle state of the core.
     GetStatus,
     /// Lists games saved in the local library.
@@ -384,6 +386,15 @@ pub fn dispatch_request_with_games(
     let payload = match request.payload.command {
         IpcCommand::Ping => IpcResponsePayload::Pong,
         IpcCommand::GetStatus => IpcResponsePayload::CoreStatus { state },
+        IpcCommand::Shutdown => {
+            return IpcResponse::failure(
+                request.request_id,
+                IpcRemoteError::new(
+                    "AM-IPC-0009",
+                    "Agent shutdown must be handled by the launcher-managed core service.",
+                ),
+            );
+        }
         IpcCommand::ListGames => IpcResponsePayload::Games {
             games: games.to_vec(),
         },
