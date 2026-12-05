@@ -1006,30 +1006,51 @@ impl<'a> Painter<'a> {
                 );
             }
             Icon::Gear => {
-                // Eight evenly spaced teeth give the settings glyph a clearer,
-                // balanced silhouette at both regular and compact sidebar sizes.
-                self.poly(
-                    &[pt(7.5, 0.5), pt(12.5, 0.5), pt(12.0, 5.0), pt(8.0, 5.0)],
-                    c,
+                // Eight-tooth gear, with a soft amethyst halo and a bright face.
+                // The profile is generated from a repeating tooth/root contour so
+                // the silhouette remains symmetrical at every UI scale.
+                self.glow(
+                    ix(10.0),
+                    iy(10.0),
+                    iw(14.0),
+                    Color::rgba(c.r, c.g, c.b, 76),
+                    ix(0.0),
+                    iy(0.0),
+                    iw(20.0),
+                    iw(20.0),
                 );
-                self.poly(
-                    &[pt(7.5, 19.5), pt(12.5, 19.5), pt(12.0, 15.0), pt(8.0, 15.0)],
-                    c,
-                );
-                self.poly(
-                    &[pt(0.5, 7.5), pt(0.5, 12.5), pt(5.0, 12.0), pt(5.0, 8.0)],
-                    c,
-                );
-                self.poly(
-                    &[pt(19.5, 7.5), pt(19.5, 12.5), pt(15.0, 12.0), pt(15.0, 8.0)],
-                    c,
-                );
-                self.poly(&[pt(1.7, 3.0), pt(3.0, 1.7), pt(6.2, 5.0), pt(5.0, 6.2)], c);
-                self.poly(&[pt(17.0, 1.7), pt(18.3, 3.0), pt(15.0, 6.2), pt(13.8, 5.0)], c);
-                self.poly(&[pt(1.7, 17.0), pt(3.0, 18.3), pt(6.2, 15.0), pt(5.0, 13.8)], c);
-                self.poly(&[pt(17.0, 18.3), pt(18.3, 17.0), pt(15.0, 13.8), pt(13.8, 15.0)], c);
-                self.circle(ix(10.0), iy(10.0), iw(7.0), c);
-                self.circle(ix(10.0), iy(10.0), iw(3.1), bg);
+
+                let mut gear = Vec::with_capacity(64);
+                for tooth in 0..8 {
+                    let center = tooth as f32 * 45.0 - 90.0;
+                    for (offset, radius) in [
+                        (-13.0_f32, 7.1_f32),
+                        (-9.0, 8.7),
+                        (9.0, 8.7),
+                        (13.0, 7.1),
+                        (17.0, 6.8),
+                        (28.0, 6.8),
+                        (32.0, 7.1),
+                        (36.0, 8.7),
+                    ] {
+                        let angle = (center + offset).to_radians();
+                        gear.push(pt(
+                            10.0 + angle.cos() * radius,
+                            10.0 + angle.sin() * radius,
+                        ));
+                    }
+                }
+
+                // A restrained dark under-edge gives the teeth some depth.
+                let shadow: Vec<(f32, f32)> =
+                    gear.iter().map(|&(x, y)| (x, y + 0.45)).collect();
+                self.poly(&shadow, Color::rgba(0x28, 0x16, 0x45, 170));
+                self.poly(&gear, c);
+
+                // A fine luminous inner ring and a clean dark centre reproduce
+                // the distinctive hollow gear from the approved reference.
+                self.circle(ix(10.0), iy(10.0), iw(4.0), alpha(Color::WHITE, 92));
+                self.circle(ix(10.0), iy(10.0), iw(3.25), bg);
             }
             Icon::Search => {
                 self.circle(ix(8.5), iy(8.5), iw(6.5), c);
