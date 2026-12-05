@@ -96,6 +96,8 @@
     "Page au démarrage": "Startup page",
     "Choisis la page ouverte au lancement d'Amethys.": "Choose which page opens when Amethys starts.",
     "Après le lancement d'un jeu": "After launching a game",
+    "Laisser Amethys Core actif après fermeture": "Keep Amethys Core running after closing",
+    "Si désactivé, amethys-agent.exe s'arrête avec le launcher.": "When disabled, amethys-agent.exe stops when the launcher closes.",
     "Fermer automatiquement Amethys lorsque le jeu démarre.": "Automatically close Amethys when the game starts.",
     "Couleur d'accentuation": "Accent colour",
     "Animations": "Animations",
