@@ -126,6 +126,8 @@
     "Framebuffer": "Framebuffer",
     "Lancer le benchmark": "Avvia benchmark",
     "Mesure le rendu sur cette machine (≈ 1 à 3 s).": "Misura il rendering su questo dispositivo (circa 1–3 s).",
-    "Cache de textures": "Cache delle texture"
+    "Cache de textures": "Cache delle texture",
+    "prix vérifié · {country}": "Prezzo verificato · {country}",
+    "offre vérifiée": "Offerta verificata"
   }
 }
