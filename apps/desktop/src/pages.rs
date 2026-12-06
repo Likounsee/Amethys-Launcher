@@ -4563,8 +4563,7 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
         let card_y = cy + 18;
         let available_width = w - 40;
         let narrow_controls = available_width < 300;
-        let card_height = if narrow_controls && (view.update_available || view.update_downloaded)
-        {
+        let card_height = if narrow_controls && (view.update_available || view.update_downloaded) {
             252
         } else {
             206
@@ -4604,7 +4603,7 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
         let by = card_y + 142;
         if !view.update_busy {
             let check_width = if view.update_available {
-                138
+                available_width.min(138)
             } else {
                 available_width.min(160)
             };
@@ -4628,7 +4627,7 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
                     p,
                     if narrow_controls { x + 20 } else { bx },
                     if narrow_controls { by + 44 } else { by },
-                    Some(130),
+                    Some(available_width.min(130)),
                     "Télécharger",
                     None,
                     Btn::Primary,
@@ -4642,7 +4641,7 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
                     p,
                     if narrow_controls { x + 20 } else { bx },
                     if narrow_controls { by + 44 } else { by },
-                    Some(130),
+                    Some(available_width.min(130)),
                     "Installer",
                     None,
                     Btn::Primary,
@@ -4651,15 +4650,7 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
                 );
             }
         } else {
-            p.text(
-                x + 20,
-                by,
-                40,
-                "Opération en cours…",
-                12.5,
-                W::Semi,
-                VIO_HI,
-            );
+            p.text(x + 20, by, 40, "Opération en cours…", 12.5, W::Semi, VIO_HI);
         }
         if let Some(version) = &view.update_version {
             p.text_fit(
