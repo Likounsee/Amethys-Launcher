@@ -1486,7 +1486,7 @@ impl App {
     }
 
     // ------------------------------------------------------------ state helpers
-    pub(crate) fn start_update_check(&mut self) {
+    pub fn start_update_check(&mut self) {
         if self.update_busy {
             return;
         }
