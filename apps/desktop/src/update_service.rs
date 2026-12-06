@@ -256,8 +256,7 @@ fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(),
 
 pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
     let (release_bytes, api_url) = read_response(RELEASE_API, MAX_MANIFEST_BYTES)?;
-    let api_url = Url::parse(&api_url)
-        .map_err(|_| "URL de l'API GitHub invalide.".to_owned())?;
+    let api_url = Url::parse(&api_url).map_err(|_| "URL de l'API GitHub invalide.".to_owned())?;
     if api_url.scheme() != "https" || api_url.host_str() != Some("api.github.com") {
         return Err("L'API de mise à jour a redirigé vers un hôte non autorisé.".into());
     }
@@ -269,8 +268,7 @@ pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
         .ok_or_else(|| "Tag de release invalide.".to_owned())?;
     let current = parse_version(env!("CARGO_PKG_VERSION"))
         .ok_or_else(|| "Version locale du launcher invalide.".to_owned())?;
-    let offered = parse_version(version)
-        .ok_or_else(|| "Version distante invalide.".to_owned())?;
+    let offered = parse_version(version).ok_or_else(|| "Version distante invalide.".to_owned())?;
     if offered <= current {
         return Ok(None);
     }
@@ -501,8 +499,11 @@ mod tests {
     #[test]
     fn rejects_manifest_asset_name_mismatch() {
         let mut manifest = valid_test_manifest();
-        manifest.downloads.get_mut("windows-x86_64-installer").unwrap().file_name =
-            "different.exe".to_owned();
+        manifest
+            .downloads
+            .get_mut("windows-x86_64-installer")
+            .unwrap()
+            .file_name = "different.exe".to_owned();
         assert!(validate_manifest(&manifest, "v0.3.7").is_err());
     }
 
