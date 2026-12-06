@@ -100,7 +100,7 @@ fn read_response(url: &str, max_bytes: u64) -> Result<(Vec<u8>, String), String>
     let response = http_agent()
         .get(url)
         .set("User-Agent", concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")))
-        .set("Accept", "application/octet-stream")
+        .set("Accept", "application/vnd.github+json")
         .call()
         .map_err(|error| format!("Requête de mise à jour impossible : {error}"))?;
     let final_url = response.get_url().to_owned();
@@ -164,14 +164,16 @@ fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(),
     }
     let version = parse_version(&manifest.version)
         .ok_or_else(|| "Version de mise à jour invalide.".to_owned())?;
-    if release_tag != format!("v{}.{}.{}", version.0, version.1, version.2) {
+    let expected_tag = format!("v{}.{}.{}", version.0, version.1, version.2);
+    if release_tag != expected_tag {
         return Err("La version du manifeste ne correspond pas à la release GitHub.".into());
     }
     let notes = Url::parse(&manifest.release_notes_url)
         .map_err(|_| "URL des notes de version invalide.".to_owned())?;
+    let expected_notes_path = format!("/Likounsee/Amethys-Launcher/releases/tag/v{}", manifest.version);
     if notes.scheme() != "https"
         || notes.host_str() != Some("github.com")
-        || notes.path() != format!("/Likounsee/Amethys-Launcher/releases/tag/v{}", manifest.version)
+        || notes.path() != expected_notes_path
     {
         return Err("URL des notes de version non autorisée.".into());
     }
@@ -271,6 +273,17 @@ pub fn download_update(
     }
     let directory = std::env::temp_dir().join("Amethys").join("updates");
     fs::create_dir_all(&directory).map_err(|error| format!("Dossier temporaire indisponible : {error}"))?;
+    let directory_metadata = fs::symlink_metadata(&directory)
+        .map_err(|error| format!("Dossier temporaire inaccessible : {error}"))?;
+    if directory_metadata.file_type().is_symlink() || !directory_metadata.is_dir() {
+        return Err("Le dossier temporaire de mise à jour n'est pas sûr.".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))
+            .map_err(|error| format!("Protection du dossier temporaire impossible : {error}"))?;
+    }
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     let destination = directory.join(format!("{}-{nonce}-{file_name}", manifest.version));
     let mut output = OpenOptions::new().write(true).create_new(true).open(&destination)
@@ -311,8 +324,10 @@ pub fn download_update(
 }
 
 pub fn launch_installer(path: &Path) -> Result<bool, String> {
-    if !path.is_file() {
-        return Err("Le fichier de mise à jour vérifié est introuvable.".into());
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|_| "Le fichier de mise à jour vérifié est introuvable.".to_owned())?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("Le fichier de mise à jour n'est pas un fichier régulier sûr.".into());
     }
     #[cfg(target_os = "windows")]
     {
