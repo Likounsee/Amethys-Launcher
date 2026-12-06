@@ -16,10 +16,11 @@ This directory contains the project's documentation. Start with the root [README
 
 - [Current desktop application and GhostEngine 2D V1 integration](technical/DESKTOP-APPLICATION.md) — real page rendering, host integration, pinned engine revision and validation.
 
-## Current milestones
+## Product milestones
 
-- [Amethys Launcher 0.3.6 scope](releases/0.3.6-scope.md) — completed client functionality, manifest version alignment and remaining release steps.
+- [Amethys Launcher 0.3.6 scope](releases/0.3.6-scope.md) — Windows/Linux installers, portable packages and release validation.
 - [Amethys Launcher 0.3.7 scope](releases/0.3.7-scope.md) — planned secure in-app client updater for Windows and Linux.
+- [Amethys Launcher 0.4.0 scope](releases/0.4.0-scope.md) — planned Amethys account creation, authentication and session security.
 - [Website screenshot capture guide](website/SCREENSHOT-CAPTURE-GUIDE.md) — exact real application screens requested for the website refresh.
 
 ## Completed technical preparation
