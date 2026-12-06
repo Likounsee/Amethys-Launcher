@@ -1,6 +1,6 @@
 # Amethys Launcher 0.3.5 — paramètres et assainissement du dépôt
 
-> Jalon de finalisation technique après 0.3.0. Il prépare la 0.3.6 (installation native) puis la future 4.0. Aucun tag ni aucune release 0.3.5 ne seront créés : la version sert de base de travail validée sur main.
+> Jalon de finalisation technique après 0.3.0. Il prépare la 0.3.6 (installation native) puis la future 0.4.0. Aucun tag ni aucune release 0.3.5 ne seront créés : la version sert de base de travail validée sur main.
 
 ## Condition de sortie — prix et mode aperçu
 
