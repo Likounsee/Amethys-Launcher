@@ -264,7 +264,7 @@ pub fn download_update(
     }
 
     let file_name = requested_url.path_segments().and_then(Iterator::last)
-        .filter(|name| !name.is_empty() && !name.contains(['/', '\\']))
+        .filter(|name| !name.is_empty() && !name.contains('/') && !name.contains('\\'))
         .ok_or_else(|| "Nom de fichier de mise à jour invalide.".to_owned())?;
     if !file_name.ends_with(platform.expected_extension()) {
         return Err("Le format de l'installateur ne correspond pas à cette plateforme.".into());
