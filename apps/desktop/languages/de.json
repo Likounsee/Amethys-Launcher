@@ -152,6 +152,8 @@
     "Framebuffer": "Framebuffer",
     "Lancer le benchmark": "Benchmark starten",
     "Mesure le rendu sur cette machine (≈ 1 à 3 s).": "Rendering auf diesem Gerät messen (ca. 1–3 s).",
-    "Cache de textures": "Texturcache"
+    "Cache de textures": "Texturcache",
+    "prix vérifié · {country}": "Verifizierter Preis · {country}",
+    "offre vérifiée": "Verifiziertes Angebot"
   }
 }
