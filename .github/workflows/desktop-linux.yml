@@ -16,7 +16,7 @@ name: Linux desktop application
   workflow_dispatch:
 
 concurrency:
-  group: linux-desktop-${{ github.ref }}
+  group: linux-desktop-v2-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
