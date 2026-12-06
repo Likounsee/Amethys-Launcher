@@ -553,7 +553,7 @@ catch {
         command
             .spawn()
             .map_err(|error| format!("Impossible de préparer l'installation : {error}"))?;
-        return Ok(true);
+        Ok(true)
     }
     #[cfg(target_os = "linux")]
     {
