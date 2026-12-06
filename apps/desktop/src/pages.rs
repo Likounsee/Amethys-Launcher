@@ -4563,9 +4563,23 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
         let card_y = cy + 18;
         let available_width = w - 40;
         let narrow_controls = available_width < 300;
-        let card_height = if narrow_controls && (view.update_available || view.update_downloaded) { 252 } else { 206 };
+        let card_height = if narrow_controls && (view.update_available || view.update_downloaded)
+        {
+            252
+        } else {
+            206
+        };
         panel(p, x, card_y, w, card_height, 16);
-        p.text_fit(x + 20, card_y + 16, 24, "Version installée", 15.0, W::Semi, TXT, w - 40);
+        p.text_fit(
+            x + 20,
+            card_y + 16,
+            24,
+            "Version installée",
+            15.0,
+            W::Semi,
+            TXT,
+            w - 40,
+        );
         p.text_fit(
             x + 20,
             card_y + 44,
@@ -4589,7 +4603,11 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
         let mut bx = x + 20;
         let by = card_y + 142;
         if !view.update_busy {
-            let check_width = if view.update_available { 138 } else { available_width.min(160) };
+            let check_width = if view.update_available {
+                138
+            } else {
+                available_width.min(160)
+            };
             button(
                 p,
                 bx,
@@ -4602,7 +4620,10 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
                 Some(Action::CheckForUpdates),
             );
             bx += check_width + 10;
-            if view.update_available && !view.update_downloaded && (narrow_controls || available_width - check_width - 10 >= 140) {
+            if view.update_available
+                && !view.update_downloaded
+                && (narrow_controls || available_width - check_width - 10 >= 140)
+            {
                 button(
                     p,
                     if narrow_controls { x + 20 } else { bx },
@@ -4614,7 +4635,9 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
                     PANEL,
                     Some(Action::DownloadUpdate),
                 );
-            } else if view.update_downloaded && (narrow_controls || available_width - check_width - 10 >= 130) {
+            } else if view.update_downloaded
+                && (narrow_controls || available_width - check_width - 10 >= 130)
+            {
                 button(
                     p,
                     if narrow_controls { x + 20 } else { bx },
@@ -4628,20 +4651,34 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
                 );
             }
         } else {
-            p.text(x + 20, by, 40, "Opération en cours…", 12.5, W::Semi, VIO_HI);
+            p.text(
+                x + 20,
+                by,
+                40,
+                "Opération en cours…",
+                12.5,
+                W::Semi,
+                VIO_HI,
+            );
         }
         if let Some(version) = &view.update_version {
-            p.text_fit(x + w - 180, card_y + 16, 24, &format!("Disponible : {version}"), 11.5, W::Med, VIO_HI, 160);
+            p.text_fit(
+                x + w - 180,
+                card_y + 16,
+                24,
+                &format!("Disponible : {version}"),
+                11.5,
+                W::Med,
+                VIO_HI,
+                160,
+            );
         }
         cy = card_y + card_height + 20;
     }
     cy += 18;
 
     p.icon(Icon::Gem, x + 4, cy + 2, 16, FAINT, BG);
-    let version = format!(
-        "Amethys Launcher {}",
-        env!("CARGO_PKG_VERSION")
-    );
+    let version = format!("Amethys Launcher {}", env!("CARGO_PKG_VERSION"));
     p.text_fit(x + 30, cy, 20, &version, 11.5, W::Med, FAINT, w - 30);
     p.paragraph(
         x + 30,
