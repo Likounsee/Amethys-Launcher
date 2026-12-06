@@ -16,9 +16,15 @@ This directory contains the project's documentation. Start with the root [README
 
 - [Current desktop application and GhostEngine 2D V1 integration](technical/DESKTOP-APPLICATION.md) — real page rendering, host integration, pinned engine revision and validation.
 
-## Active roadmap — 0.3.5
+## Current milestones
 
-- [0.3.5 development roadmap](../ROADMAP-0.3.5.md) — functional settings and repository cleanup before 0.4.
+- [Amethys Launcher 0.3.6 scope](releases/0.3.6-scope.md) — completed client functionality, manifest version alignment and remaining release steps.
+- [Amethys Launcher 0.3.7 scope](releases/0.3.7-scope.md) — planned secure in-app client updater for Windows and Linux.
+- [Website screenshot capture guide](website/SCREENSHOT-CAPTURE-GUIDE.md) — exact real application screens requested for the website refresh.
+
+## Completed technical preparation
+
+- [0.3.5 development roadmap](../ROADMAP-0.3.5.md) — completed functional settings and repository cleanup work before 0.3.6.
 - [Repository cleanup audit](technical/REPOSITORY-CLEANUP.md) — repository structure, confirmed redundant files removed and hygiene rules.
 - [Settings audit for 0.3.5](technical/SETTINGS-AUDIT-0.3.5.md) — existing preferences, inactive categories and implementation constraints.
 - [0.3.5 functional follow-up](technical/0.3.5-FUNCTIONAL-FOLLOWUP.md) — simulated prices, catalogue coverage, SHA-256 integrity and Store eligibility; Promotions deferred.
