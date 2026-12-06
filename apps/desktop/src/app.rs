@@ -88,6 +88,12 @@ enum CoreMutationTask {
     },
 }
 
+enum UpdateTaskResult {
+    Checked(Result<Option<crate::update_service::UpdateManifest>, String>),
+    Progress(u64, u64),
+    Downloaded(Result<std::path::PathBuf, String>),
+}
+
 enum StoreTaskResult {
     Search(Result<Vec<IpcCatalogSearchEntry>, String>),
     /// Personalized results were empty, so the complete catalogue is shown instead.
@@ -1128,6 +1134,13 @@ pub struct App {
     library_limit: usize,
     desktop_settings: DesktopSettings,
     settings_category: usize,
+    update_receiver: Option<std::sync::mpsc::Receiver<UpdateTaskResult>>,
+    update_status: String,
+    update_busy: bool,
+    update_manifest: Option<crate::update_service::UpdateManifest>,
+    update_download: Option<std::path::PathBuf>,
+    update_version: Option<String>,
+    update_downloaded: bool,
     accent_hex_draft: String,
     accent_hex_focused: bool,
     /// Independent dropdown state for language and currency.
@@ -1378,6 +1391,13 @@ impl App {
             accent_hex_draft: format!("{:06X}", desktop_settings.accent_color),
             desktop_settings,
             settings_category: 0,
+            update_receiver: None,
+            update_status: "Recherche automatique des mises à jour…".to_owned(),
+            update_busy: false,
+            update_manifest: None,
+            update_download: None,
+            update_version: None,
+            update_downloaded: false,
             accent_hex_focused: false,
             language_menu_open: false,
             currency_menu_open: false,
@@ -1460,10 +1480,110 @@ impl App {
         if app.page == Page::Store {
             app.start_store_task(false);
         }
+        app.start_update_check();
         app
     }
 
     // ------------------------------------------------------------ state helpers
+    fn start_update_check(&mut self) {
+        if self.update_busy {
+            return;
+        }
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(UpdateTaskResult::Checked(
+                crate::update_service::check_for_update(),
+            ));
+        });
+        self.update_receiver = Some(receiver);
+        self.update_busy = true;
+        self.update_status = "Recherche des versions officielles…".to_owned();
+        self.update_downloaded = false;
+        self.update_download = None;
+    }
+
+    fn start_update_download(&mut self) {
+        if self.update_busy {
+            return;
+        }
+        let Some(manifest) = self.update_manifest.clone() else {
+            self.update_status = "Aucune mise à jour disponible à télécharger.".to_owned();
+            self.render(false);
+            return;
+        };
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = crate::update_service::download_update(&manifest, |received, total| {
+                let _ = sender.send(UpdateTaskResult::Progress(received, total));
+            });
+            let _ = sender.send(UpdateTaskResult::Downloaded(result));
+        });
+        self.update_receiver = Some(receiver);
+        self.update_busy = true;
+        self.update_status = format!("Préparation du téléchargement de {}…", manifest.version);
+        self.update_downloaded = false;
+        self.update_download = None;
+    }
+
+    fn poll_update_task(&mut self) {
+        let mut dirty = false;
+        loop {
+            let message = match self.update_receiver.as_ref().map(|receiver| receiver.try_recv()) {
+                Some(Ok(message)) => message,
+                Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+                    self.update_receiver = None;
+                    if self.update_busy {
+                        self.update_busy = false;
+                        self.update_status = "La tâche de mise à jour s'est interrompue.".to_owned();
+                        dirty = true;
+                    }
+                    break;
+                }
+                Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => break,
+            };
+            dirty = true;
+            match message {
+                UpdateTaskResult::Checked(Ok(Some(manifest))) => {
+                    self.update_version = Some(manifest.version.clone());
+                    self.update_status = format!("La version {} est disponible.", manifest.version);
+                    self.update_manifest = Some(manifest);
+                    self.update_busy = false;
+                    self.update_downloaded = false;
+                    self.update_download = None;
+                }
+                UpdateTaskResult::Checked(Ok(None)) => {
+                    self.update_version = None;
+                    self.update_manifest = None;
+                    self.update_status = "Amethys est à jour.".to_owned();
+                    self.update_busy = false;
+                    self.update_downloaded = false;
+                    self.update_download = None;
+                }
+                UpdateTaskResult::Checked(Err(error)) => {
+                    self.update_status = format!("Vérification impossible : {error}");
+                    self.update_busy = false;
+                }
+                UpdateTaskResult::Progress(received, total) => {
+                    let percent = if total == 0 { 0 } else { received.saturating_mul(100) / total };
+                    self.update_status = format!("Téléchargement vérifié : {percent}%");
+                }
+                UpdateTaskResult::Downloaded(Ok(path)) => {
+                    self.update_download = Some(path);
+                    self.update_downloaded = true;
+                    self.update_busy = false;
+                    self.update_status = "Téléchargement terminé et empreinte SHA-256 vérifiée.".to_owned();
+                }
+                UpdateTaskResult::Downloaded(Err(error)) => {
+                    self.update_busy = false;
+                    self.update_status = format!("Téléchargement rejeté : {error}");
+                }
+            }
+        }
+        if dirty {
+            self.render(false);
+        }
+    }
+
     fn notify(&mut self, kind: ToastKind, text: impl Into<String>) {
         if !self.desktop_settings.notifications_enabled && kind != ToastKind::Error {
             return;
@@ -2399,6 +2519,11 @@ impl App {
                     .unwrap_or(0),
                     language_menu_open: self.language_menu_open,
                     currency_menu_open: self.currency_menu_open,
+                    update_status: self.update_status.clone(),
+                    update_version: self.update_version.clone(),
+                    update_busy: self.update_busy,
+                    update_available: self.update_manifest.is_some(),
+                    update_downloaded: self.update_downloaded,
                 },
             ),
         };
@@ -2585,6 +2710,29 @@ impl App {
             self.executable_focused = false;
         }
         match action {
+            Action::CheckForUpdates => {
+                self.start_update_check();
+                self.render(false);
+            }
+            Action::DownloadUpdate => {
+                self.start_update_download();
+                self.render(false);
+            }
+            Action::InstallUpdate => {
+                if let Some(path) = self.update_download.as_deref() {
+                    match crate::update_service::launch_installer(path) {
+                        Ok(true) => self.quit_requested = true,
+                        Ok(false) => {
+                            self.update_status = "Le paquet Debian a été ouvert dans le gestionnaire de logiciels.".to_owned();
+                            self.render(false);
+                        }
+                        Err(error) => {
+                            self.update_status = format!("Installation impossible : {error}");
+                            self.render(false);
+                        }
+                    }
+                }
+            }
             Action::Go(page) => {
                 self.page = page;
                 self.store_search_focused = false;
@@ -4353,6 +4501,7 @@ impl App {
         self.poll_core_mutation();
         self.poll_store_task();
         self.poll_scan();
+        self.poll_update_task();
 
         // Core discovers missing executables asynchronously. Keep the visible
         // library synchronized so newly persisted paths become launchable
@@ -4502,7 +4651,8 @@ impl App {
             // flowing while a request is active, otherwise an idle window can
             // stop polling before the result arrives.
             || self.store_loading
-            || self.mutation_in_progress;
+            || self.mutation_in_progress
+            || self.update_busy;
         if animating {
             // The native host schedules the next frame without blocking this callback.
             FrameOutcome::animating()
