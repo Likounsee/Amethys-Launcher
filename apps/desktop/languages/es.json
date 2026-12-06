@@ -254,6 +254,8 @@
     "Framebuffer": "Búfer de fotogramas",
     "Lancer le benchmark": "Ejecutar benchmark",
     "Mesure le rendu sur cette machine (≈ 1 à 3 s).": "Mide el renderizado en este equipo (aprox. 1–3 s).",
-    "Cache de textures": "Caché de texturas"
+    "Cache de textures": "Caché de texturas",
+    "prix vérifié · {country}": "Precio verificado · {country}",
+    "offre vérifiée": "Oferta verificada"
   }
 }
