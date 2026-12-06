@@ -4,7 +4,7 @@
   <a href="https://github.com/Likounsee/Amethys-Launcher/actions/workflows/ci.yml"><img src="https://github.com/Likounsee/Amethys-Launcher/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <img src="https://img.shields.io/badge/Rust-2024-orange?logo=rust" alt="Rust 2024">
   <img src="https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-blue" alt="Windows and Linux">
-  <img src="https://img.shields.io/badge/Version-0.3.0-blueviolet" alt="Version 0.3.0">
+  <img src="https://img.shields.io/badge/Installer-0.3.6-blueviolet" alt="Version 0.3.0">
 </p>
 
 A free, cross-platform game library and launcher client.
@@ -54,9 +54,9 @@ The Core can synchronize the verified search index and search it offline through
 
 The current branch provides a verified Windows package script at `scripts/package-desktop-windows.ps1` and a Linux equivalent at `scripts/package-desktop-linux.sh`. The dedicated [Windows desktop workflow](.github/workflows/desktop-windows.yml) and [Linux desktop workflow](.github/workflows/desktop-linux.yml) build, package and smoke-test their extracted archives. These are development artifacts used by CI; the official versioned release packages are published on the GitHub Releases page.
 
-## Active development roadmap — 0.3.6
+## Release roadmap
 
-The 0.3.0 milestone remains the latest published release. The 0.3.6 client work is functionally complete, the workspace and desktop manifests are aligned to `0.3.6`, and the final tag/release workflow is still pending. The release scope and evidence are recorded in [the 0.3.6 scope](doc/releases/0.3.6-scope.md). The next planned milestone, **0.3.7**, adds secure in-app updates for the Amethys client; see [the 0.3.7 scope](doc/releases/0.3.7-scope.md).
+The 0.3.5 application is the functional baseline. Version **0.3.6** focuses on native Windows and Linux installers and release packaging; it does not add a new game-library feature set. Version **0.3.7** is planned for secure in-app updates of the Amethys client. Version **0.4.0** is planned to introduce Amethys accounts and authentication. See the [0.3.6 packaging scope](doc/releases/0.3.6-scope.md) and [0.3.7 updater scope](doc/releases/0.3.7-scope.md).
 
 The 0.3.0 milestone focused on the real master catalogue, the Store and game discovery, a unified local Windows/Linux library, and recommendations based on all games in that library. The Promotions area must never display invented prices or discounts. The Download Manager, Install Manager, Update Manager and Repair Manager are **not functional 0.3 deliverables**: only small, documented provider-capability boundaries may be prepared so authorized integrations can be added later. Amethys-managed game downloads and installs will wait until authorized distribution sources are available. Amethys accounts, two-factor authentication and cloud synchronization are planned for a later release. See the [archived 0.3.0 scope](doc/releases/0.3.0-scope-archive.md) for the delivered scope and acceptance criteria.
 
@@ -64,7 +64,7 @@ The 0.3.0 milestone focused on the real master catalogue, the Store and game dis
 
 The latest published release is **0.3.0** for Windows and Linux. The release includes the desktop launcher, local library, supported game discovery/import, master catalogue synchronization, offline search, detailed product pages, library-based recommendations and verified Promotions. Download archives and SHA-256 checksums are linked above.
 
-The 0.3.6 milestone adds the Windows application/installer icon and a persisted preference controlling whether launcher-managed Amethys Core remains running after the window closes. The project owner has installed and checked the Windows build; cross-platform CI and package smoke tests have passed. The version manifests are aligned to 0.3.6, but the versioned release has not yet been published. The next planned milestone is **0.3.7**, focused on securely updating the Amethys client from inside the application. See [the 0.3.6 release scope](doc/releases/0.3.6-scope.md) and [the 0.3.7 updater scope](doc/releases/0.3.7-scope.md).
+The 0.3.5 functional baseline is being prepared for distribution as version 0.3.6, whose scope is the Windows and Linux installers, portable packages and release validation. The 0.3.6 release is not considered published until its tagged workflow succeeds. Version 0.3.7 is reserved for secure in-app Amethys client updates. Version 0.4.0 is the planned introduction of Amethys accounts and authentication. See [the 0.3.6 packaging scope](doc/releases/0.3.6-scope.md) and [the 0.3.7 updater scope](doc/releases/0.3.7-scope.md).
 
 Amethys 0.3.0 does not include Amethys accounts, platform account linking, purchases, Amethys-managed game downloads or installation, cloud saves, cross-device synchronization, automatic updates or macOS support. Official launchers remain responsible for protected downloads, updates, authentication, licences, DRM and anti-cheat.
 
