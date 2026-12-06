@@ -5459,11 +5459,23 @@ mod tests {
     #[test]
     fn store_status_label_explains_loading_online_and_offline_cache_states() {
         assert_eq!(
-            store_status_label(true, true, Some("v3"), Some(100), crate::locale::DEFAULT_LOCALE),
+            store_status_label(
+                true,
+                true,
+                Some("v3"),
+                Some(100),
+                crate::locale::DEFAULT_LOCALE
+            ),
             "Mise à jour de la boutique…",
         );
         assert_eq!(
-            store_status_label(false, true, Some("v3"), Some(100), crate::locale::DEFAULT_LOCALE),
+            store_status_label(
+                false,
+                true,
+                Some("v3"),
+                Some(100),
+                crate::locale::DEFAULT_LOCALE
+            ),
             "Catalogue local hors ligne · version v3 · 100 jeux",
         );
         assert_eq!(
@@ -5471,7 +5483,13 @@ mod tests {
             "Catalogue local hors ligne",
         );
         assert_eq!(
-            store_status_label(false, false, Some("v3"), Some(100), crate::locale::DEFAULT_LOCALE),
+            store_status_label(
+                false,
+                false,
+                Some("v3"),
+                Some(100),
+                crate::locale::DEFAULT_LOCALE
+            ),
             "Découvrez des jeux PC · Catalogue v3 · 100 jeux",
         );
         let english = crate::locale::locale_index("en-US").expect("English locale");

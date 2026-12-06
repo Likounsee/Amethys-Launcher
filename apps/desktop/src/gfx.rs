@@ -1197,7 +1197,7 @@ impl<'a> Painter<'a> {
                 // segments so its curvature remains consistent at every size.
                 let (cx, cy, radius, half_width) = (10.0_f32, 7.5_f32, 4.5_f32, 0.9_f32);
                 let steps = 20;
-                let mut previous = None;
+                let mut previous: Option<((f32, f32), (f32, f32))> = None;
                 for step in 0..=steps {
                     let angle = (180.0 + 180.0 * step as f32 / steps as f32).to_radians();
                     let (nx, ny) = (angle.cos(), angle.sin());
