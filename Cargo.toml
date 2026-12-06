@@ -19,6 +19,7 @@ members = [
 exclude = ["vendor/ghostengine"]
 
 [workspace.package]
+# Keep this aligned with apps/desktop/Cargo.toml; release.yml enforces both versions.
 version = "0.3.6"
 edition = "2024"
 license = "LicenseRef-Proprietary"
