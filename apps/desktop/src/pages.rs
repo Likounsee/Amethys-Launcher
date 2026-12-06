@@ -4563,8 +4563,10 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
         let card_y = cy + 18;
         let available_width = w - 40;
         let narrow_controls = available_width < 300;
-        let card_height = if narrow_controls && (view.update_available || view.update_downloaded) {
-            252
+        let card_height = if view.update_available && narrow_controls {
+            296
+        } else if view.update_available {
+            248
         } else {
             206
         };
@@ -4599,8 +4601,25 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
             MUT,
             w - 40,
         );
+        if view.update_available {
+            button(
+                p,
+                x + 20,
+                card_y + 112,
+                Some(140),
+                "Notes de version",
+                None,
+                Btn::Secondary,
+                PANEL,
+                Some(Action::OpenUpdateNotes),
+            );
+        }
         let mut bx = x + 20;
-        let by = card_y + 142;
+        let by = if view.update_available {
+            card_y + 164
+        } else {
+            card_y + 142
+        };
         if !view.update_busy {
             let check_width = if view.update_available {
                 available_width.min(138)
