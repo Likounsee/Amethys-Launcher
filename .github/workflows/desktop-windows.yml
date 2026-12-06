@@ -17,7 +17,7 @@ name: Windows desktop application
   workflow_dispatch:
 
 concurrency:
-  group: windows-desktop-${{ github.ref }}
+  group: windows-desktop-v2-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
