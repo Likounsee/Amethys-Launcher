@@ -4,7 +4,7 @@
   <a href="https://github.com/Likounsee/Amethys-Launcher/actions/workflows/ci.yml"><img src="https://github.com/Likounsee/Amethys-Launcher/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <img src="https://img.shields.io/badge/Rust-2024-orange?logo=rust" alt="Rust 2024">
   <img src="https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-blue" alt="Windows and Linux">
-  <img src="https://img.shields.io/badge/Installer-0.3.6-blueviolet" alt="Version 0.3.0">
+  <img src="https://img.shields.io/badge/Installer-0.3.6-blueviolet" alt="Installer 0.3.6">
 </p>
 
 A free, cross-platform game library and launcher client.
