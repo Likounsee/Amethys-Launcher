@@ -4204,8 +4204,8 @@ impl App {
                     "{count} fichiers · {time} ms",
                     self.desktop_settings.locale,
                 )
-                    .replace("{count}", &self.covers.files.to_string())
-                    .replace("{time}", &format!("{:.0}", self.covers.decode_ms)),
+                .replace("{count}", &self.covers.files.to_string())
+                .replace("{time}", &format!("{:.0}", self.covers.decode_ms)),
             ),
             (
                 "Cache de textures",
@@ -4213,8 +4213,11 @@ impl App {
                     "{count} entrées · {size} MB",
                     self.desktop_settings.locale,
                 )
-                    .replace("{count}", &stats.entries.to_string())
-                    .replace("{size}", &format!("{:.1}", stats.used_bytes as f64 / 1_048_576.0)),
+                .replace("{count}", &stats.entries.to_string())
+                .replace(
+                    "{size}",
+                    &format!("{:.1}", stats.used_bytes as f64 / 1_048_576.0),
+                ),
             ),
             ("Threads CPU disponibles", format!("{threads}")),
         ];
