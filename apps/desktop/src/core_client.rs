@@ -1645,5 +1645,4 @@ mod tests {
             "the detached startup worker must be allowed to finish launching Core",
         );
     }
-
 }
