@@ -2961,8 +2961,13 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         );
         let tag = match (slot.discount_percent(), slot.region_country.as_deref()) {
             (Some(percent), _) => format!("-{percent} %"),
-            (None, Some(country)) if slot.is_available() => format!("prix vérifié · {country}"),
-            (None, _) if slot.is_available() => "offre vérifiée".to_owned(),
+            (None, Some(country)) if slot.is_available() => {
+                crate::locale::translate("prix vérifié · {country}", view.locale)
+                    .replace("{country}", country)
+            }
+            (None, _) if slot.is_available() => {
+                crate::locale::translate("offre vérifiée", view.locale)
+            },
             (None, _) => "prix à venir".to_owned(),
         };
         let tag_w = p.width(&tag, 10.5, W::Med).round() as i32 + 14;
