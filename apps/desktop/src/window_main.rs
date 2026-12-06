@@ -206,6 +206,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         let mut app = App::with_size(fonts, covers, media_store, Ok(Vec::new()), width, height);
         app.start_library_load();
+        app.start_update_check();
         app
     };
 
