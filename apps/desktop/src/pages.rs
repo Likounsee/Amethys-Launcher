@@ -5463,6 +5463,15 @@ mod tests {
             store_status_label(false, false, Some("v3"), Some(100), crate::locale::DEFAULT_LOCALE),
             "Découvrez des jeux PC · Catalogue v3 · 100 jeux",
         );
+        let english = crate::locale::locale_index("en-US").expect("English locale");
+        assert_eq!(
+            store_status_label(false, false, Some("v3"), Some(100), english),
+            "Discover PC games · Catalogue v3 · 100 games",
+        );
+        assert_eq!(
+            store_status_label(false, true, Some("v3"), Some(100), english),
+            "Local catalogue offline · version v3 · 100 games",
+        );
     }
 
     #[test]
