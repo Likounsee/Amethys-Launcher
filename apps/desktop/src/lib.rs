@@ -8,6 +8,7 @@ pub mod pages;
 pub mod prices;
 pub mod status;
 pub mod updates;
+pub mod update_service;
 
 #[cfg(feature = "window")]
 pub mod app;
