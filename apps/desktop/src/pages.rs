@@ -3718,7 +3718,7 @@ struct SettingsCategory {
     icon: Icon,
 }
 
-const SETTINGS_CATEGORIES: [SettingsCategory; 5] = [
+const SETTINGS_CATEGORIES: [SettingsCategory; 6] = [
     SettingsCategory {
         title: "Général",
         nav_label: "Général",
@@ -3749,6 +3749,12 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 5] = [
         description: "La région des prix est déterminée automatiquement selon la langue et la devise choisies.",
         icon: Icon::Bag,
     },
+    SettingsCategory {
+        title: "Mises à jour",
+        nav_label: "Mises à jour",
+        description: "Recherche et installation des versions officielles d'Amethys.",
+        icon: Icon::Check,
+    },
 ];
 
 /// Number of settings categories, used to clamp the selected one.
@@ -3775,6 +3781,11 @@ pub struct SettingsView {
     pub currency_index: usize,
     pub language_menu_open: bool,
     pub currency_menu_open: bool,
+    pub update_status: String,
+    pub update_version: Option<String>,
+    pub update_busy: bool,
+    pub update_available: bool,
+    pub update_downloaded: bool,
 }
 
 /// The control shown by one working preference.
@@ -4548,11 +4559,85 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
         cy += settings_heading(p, x, cy, "PRÉFÉRENCES");
         cy += settings_card(p, x, cy, w, rows) + 20;
     }
+    if selected == 5 {
+        let card_y = cy + 18;
+        panel(p, x, card_y, w, 206, 16);
+        p.text_fit(x + 20, card_y + 16, 24, "Version installée", 15.0, W::Semi, TXT, w - 40);
+        p.text_fit(
+            x + 20,
+            card_y + 44,
+            22,
+            &format!("Amethys Launcher {}", env!("CARGO_PKG_VERSION")),
+            12.5,
+            W::Med,
+            SOFT,
+            w - 40,
+        );
+        p.text_fit(
+            x + 20,
+            card_y + 76,
+            36,
+            &view.update_status,
+            12.5,
+            W::Reg,
+            MUT,
+            w - 40,
+        );
+        let mut bx = x + 20;
+        let by = card_y + 142;
+        let available_width = w - 40;
+        if !view.update_busy {
+            let check_width = if view.update_available { 138 } else { 160 };
+            button(
+                p,
+                bx,
+                by,
+                Some(check_width),
+                "Rechercher",
+                None,
+                Btn::Secondary,
+                PANEL,
+                Some(Action::CheckForUpdates),
+            );
+            bx += check_width + 10;
+            if view.update_available && !view.update_downloaded && available_width - check_width - 10 >= 140 {
+                button(
+                    p,
+                    bx,
+                    by,
+                    Some(130),
+                    "Télécharger",
+                    None,
+                    Btn::Primary,
+                    PANEL,
+                    Some(Action::DownloadUpdate),
+                );
+            } else if view.update_downloaded && available_width - check_width - 10 >= 130 {
+                button(
+                    p,
+                    bx,
+                    by,
+                    Some(130),
+                    "Installer",
+                    None,
+                    Btn::Primary,
+                    PANEL,
+                    Some(Action::InstallUpdate),
+                );
+            }
+        } else {
+            p.text(x + 20, by, 40, "Opération en cours…", 12.5, W::Semi, VIO_HI);
+        }
+        if let Some(version) = &view.update_version {
+            p.text_fit(x + w - 180, card_y + 16, 24, &format!("Disponible : {version}"), 11.5, W::Med, VIO_HI, 160);
+        }
+        cy = card_y + 226;
+    }
     cy += 18;
 
     p.icon(Icon::Gem, x + 4, cy + 2, 16, FAINT, BG);
     let version = format!(
-        "Amethys Launcher {} · développement",
+        "Amethys Launcher {}",
         env!("CARGO_PKG_VERSION")
     );
     p.text_fit(x + 30, cy, 20, &version, 11.5, W::Med, FAINT, w - 30);
@@ -5034,15 +5119,16 @@ mod tests {
 
     #[test]
     fn settings_exposes_only_active_compact_categories() {
-        assert_eq!(SETTINGS_CATEGORIES.len(), 5);
+        assert_eq!(SETTINGS_CATEGORIES.len(), 6);
         assert_eq!(SETTINGS_CATEGORIES[0].title, "Général");
         assert_eq!(SETTINGS_CATEGORIES[1].title, "Apparence");
         assert_eq!(SETTINGS_CATEGORIES[2].title, "Jeux & bibliothèque");
         assert_eq!(SETTINGS_CATEGORIES[3].title, "Notifications");
         assert_eq!(SETTINGS_CATEGORIES[4].title, "Langue et devise");
+        assert_eq!(SETTINGS_CATEGORIES[5].title, "Mises à jour");
         assert_eq!(settings_category_index(0), 0);
         assert_eq!(settings_category_index(3), 3);
-        assert_eq!(settings_category_index(99), 4);
+        assert_eq!(settings_category_index(99), 5);
     }
 
     #[test]
