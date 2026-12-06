@@ -1574,12 +1574,11 @@ impl App {
                     self.update_busy = false;
                 }
                 UpdateTaskResult::Progress(received, total) => {
-                    let percent = if total == 0 {
-                        0
-                    } else {
-                        received.saturating_mul(100) / total
-                    };
-                    self.update_status = format!("Téléchargement vérifié : {percent}%");
+                    let percent = received
+                        .saturating_mul(100)
+                        .checked_div(total)
+                        .unwrap_or(0);
+                    self.update_status = format!("Téléchargement : {percent}%");
                 }
                 UpdateTaskResult::Downloaded(Ok(path)) => {
                     self.update_download = Some(path);
