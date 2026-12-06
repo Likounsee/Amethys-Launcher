@@ -561,7 +561,7 @@ catch {
             .arg(path)
             .spawn()
             .map_err(|error| format!("Impossible d'ouvrir le paquet Debian : {error}"))?;
-        return Ok(true);
+        Ok(true)
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
