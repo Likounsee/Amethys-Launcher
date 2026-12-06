@@ -1,258 +1,186 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0b0714">
-<meta name="description" content="Amethys Launcher brings the games already on your PC into one local library. Download the latest release and follow development.">
-<meta property="og:title" content="Amethys Launcher">
-<meta property="og:description" content="Your PC game library, in one place. Local-first, built with Rust.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'none'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'self'; upgrade-insecure-requests">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&display=swap">
-<title>Amethys Launcher</title>
-<link rel="icon" href="doc/asset/logo.svg">
-<link rel="stylesheet" href="styles.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#100b17">
+  <meta name="description" content="Amethys brings the PC games already installed on your computer into one local library, with game details, launch controls and a discovery catalogue.">
+  <meta property="og:title" content="Amethys — Your PC games, together">
+  <meta property="og:description" content="One local library for the games already installed on your PC.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'none'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'self'; upgrade-insecure-requests">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="icon" href="doc/asset/logo.svg">
+  <link rel="stylesheet" href="styles.css">
+  <title>Amethys — Your PC games, together</title>
 </head>
 <body>
-
-<header class="top">
-  <nav class="wrap">
-    <a class="brand" href="#top"><img src="doc/asset/logo.svg" alt="" width="32" height="32">Amethys<span>Launcher</span></a>
-    <div class="navlinks">
-      <a href="#showcase">Showcase</a>
+<header class="site-header">
+  <nav class="container nav" aria-label="Main navigation">
+    <a class="brand" href="#top"><img src="doc/asset/logo.svg" alt="" width="34" height="34"><span>amethys</span></a>
+    <div class="nav-links">
+      <a href="#experience">Experience</a>
       <a href="#features">Features</a>
-      <a href="#download">Download</a>
-      <a href="#roadmap">Roadmap</a>
-      <a href="#about">About</a>
+      <a href="#roadmap">Development</a>
     </div>
-    <a class="nav-cta" href="https://github.com/Likounsee/Amethys-Launcher" target="_blank" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
+    <a class="nav-github" href="https://github.com/Likounsee/Amethys-Launcher" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
   </nav>
 </header>
 
 <main id="top">
-
-<!-- HERO -->
-<section class="hero">
-  <div class="aurora" aria-hidden="true"></div>
-  <div class="wrap hero-inner">
-    <div class="hero-copy">
-      <a class="pill" href="#download"><i></i>Version 0.3.0 is out · First public desktop preview<b aria-hidden="true">→</b></a>
-      <h1>Your PC game library,<br><em>in one place.</em></h1>
-      <p class="lead">Amethys is a desktop app that gathers the games already installed on your PC. Browse your local library, open game details and launch your games from a single, fast interface.</p>
-      <div class="actions">
-        <a class="btn primary" href="#download">Download 0.3.0 <span aria-hidden="true">↓</span></a>
-        <a class="btn ghost" href="#showcase">Explore the app</a>
+  <section class="hero">
+    <div class="hero-glow" aria-hidden="true"></div>
+    <div class="container hero-grid">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="live-dot"></span> A unified home for your PC games</div>
+        <h1>Your games.<br><span>All in one place.</span></h1>
+        <p class="hero-lead">Amethys brings the games already installed on your PC into one clear, local library. Browse your collection, open game details and launch what you want to play.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="https://github.com/Likounsee/Amethys-Launcher/releases">View releases <span aria-hidden="true">↗</span></a>
+          <a class="button button-secondary" href="#experience">Explore the app <span aria-hidden="true">↓</span></a>
+        </div>
+        <div class="hero-meta"><span>Windows</span><i></i><span>Linux</span><i></i><span>Built with Rust</span></div>
+        <p class="release-note"><strong>0.3.6 is being prepared.</strong> The latest published release remains 0.3.0 until the new release is validated and published.</p>
       </div>
-      <p class="meta">Windows x64 · Linux x86_64 · Portable builds</p>
-    </div>
-
-    <div class="hero-visual">
-      <img class="gem" src="doc/asset/logo.svg" alt="" aria-hidden="true">
-      <div class="window">
-        <div class="window-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">Amethys · Library</span></div>
-        <img src="doc/asset/desktop-previews/01-bibliotheque.webp" width="1440" height="900" alt="Amethys Launcher desktop library interface preview" fetchpriority="high">
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- FACTS -->
-<div class="facts">
-  <div class="wrap facts-inner">
-    <div><strong>0.3.0</strong><span>Latest public release</span></div>
-    <div><strong>Windows &amp; Linux</strong><span>x64 portable builds</span></div>
-    <div><strong>Rust</strong><span>Local application core</span></div>
-    <div><strong>Local-first</strong><span>Your library stays on your PC</span></div>
-  </div>
-</div>
-
-<!-- SHOWCASE -->
-<section id="showcase">
-  <div class="wrap">
-    <div class="head">
-      <div><span class="label">Inside Amethys</span><h2>A look inside the desktop app.</h2></div>
-      <p>Previews of the desktop interface. Features continue to evolve between releases.</p>
-    </div>
-
-    <div class="gallery">
-      <input type="radio" name="g" id="g1" checked aria-label="Library">
-      <input type="radio" name="g" id="g2" aria-label="Game details">
-      <input type="radio" name="g" id="g3" aria-label="Edit a game">
-      <input type="radio" name="g" id="g4" aria-label="Settings">
-      <input type="radio" name="g" id="g5" aria-label="Discovery">
-
-      <div class="tabs" role="tablist">
-        <label for="g1">Library</label>
-        <label for="g2">Game details</label>
-        <label for="g3">Edit a game</label>
-        <label for="g4">Settings</label>
-        <label for="g5">Discovery <em>in progress</em></label>
-      </div>
-
-      <div class="stage">
-        <figure class="p1">
-          <div class="window"><div class="window-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">Library</span></div>
-          <img loading="lazy" src="doc/asset/desktop-previews/01-bibliotheque.webp" width="1440" height="900" alt="Amethys game library"></div>
-          <figcaption><strong>Your game library</strong>Browse, search, sort and filter the games in your local collection.</figcaption>
-        </figure>
-        <figure class="p2">
-          <div class="window"><div class="window-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">Game details</span></div>
-          <img loading="lazy" src="doc/asset/desktop-previews/12-fiche.webp" width="1440" height="900" alt="Amethys game details screen"></div>
-          <figcaption><strong>Game details</strong>See the information and actions available for each game.</figcaption>
-        </figure>
-        <figure class="p3">
-          <div class="window"><div class="window-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">Edit</span></div>
-          <img loading="lazy" src="doc/asset/desktop-previews/13-fiche-edition.webp" width="1440" height="900" alt="Amethys game editing screen"></div>
-          <figcaption><strong>Configure each game</strong>Set up how a game is launched and customise how it appears.</figcaption>
-        </figure>
-        <figure class="p4">
-          <div class="window"><div class="window-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">Settings</span></div>
-          <img loading="lazy" src="doc/asset/desktop-previews/18-parametres.webp" width="1440" height="900" alt="Amethys settings screen"></div>
-          <figcaption><strong>Make it yours</strong>Appearance settings, including custom accent colours.</figcaption>
-        </figure>
-        <figure class="p5">
-          <div class="window"><div class="window-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">Discovery</span></div>
-          <img loading="lazy" src="doc/asset/desktop-previews/19-boutique.webp" width="1440" height="900" alt="Amethys discovery and catalogue interface preview"></div>
-          <figcaption><strong>Discovery, in progress</strong>The catalogue experience is under active development and is not part of 0.3.0.</figcaption>
-        </figure>
+      <div class="hero-shot">
+        <div class="shot-frame hero-frame">
+          <div class="shot-top"><span class="window-dots"><i></i><i></i><i></i></span><span>AMETHYS / LIBRARY</span><span class="frame-status">LIVE UI</span></div>
+          <img src="screenshots/Library.png" alt="Amethys library showing 14 installed games from Steam, EA app, Epic Games and Riot Games" fetchpriority="high">
+        </div>
+        <div class="hero-caption"><span class="caption-mark"></span> Your collection, gathered in one place</div>
       </div>
     </div>
-  </div>
-</section>
+  </section>
 
-<!-- FEATURES -->
-<section id="features" class="alt">
-  <div class="wrap">
-    <div class="head">
-      <div><span class="label">Available in 0.3.0</span><h2>What you can do today.</h2></div>
-      <p>Everything below ships in the current public build.</p>
+  <section class="proof-strip" aria-label="Product principles">
+    <div class="container proof-grid">
+      <div><span class="proof-icon">◈</span><strong>One library</strong><small>Games installed on your PC</small></div>
+      <div><span class="proof-icon">↗</span><strong>Direct launch</strong><small>Open configured games</small></div>
+      <div><span class="proof-icon">⌘</span><strong>Local-first</strong><small>Your library stays on-device</small></div>
+      <div><span class="proof-icon">✳</span><strong>Your interface</strong><small>Choose your accent colour</small></div>
     </div>
-    <div class="bento">
-      <article class="card wide">
-        <span class="ico">◆</span>
-        <h3>One local library</h3>
-        <p>Search, filter and sort your games, then open a detail page for each one. A desktop interface connected directly to the application core.</p>
+  </section>
+
+  <section id="experience" class="section experience">
+    <div class="container">
+      <div class="section-heading">
+        <div><span class="section-kicker">THE REAL APP</span><h2>See what Amethys looks like.</h2></div>
+        <p>These are captures from the running desktop application, with a real local library and real game entries — not concept mockups.</p>
+      </div>
+      <article class="feature-showcase library-showcase">
+        <div class="showcase-copy">
+          <span class="number">01 / LIBRARY</span>
+          <h3>Your collection,<br>without the clutter.</h3>
+          <p>Browse your installed games in one place. Search by title, filter by platform and sort your collection to find what you want to play.</p>
+          <div class="mini-tags"><span>Steam</span><span>EA app</span><span>Epic Games</span><span>Riot Games</span></div>
+        </div>
+        <div class="showcase-image"><img src="screenshots/Library.png" alt="Full Amethys library with game cover cards and platform filters" loading="lazy"></div>
       </article>
-      <article class="card">
-        <span class="ico">▶</span>
-        <h3>Launch your games</h3>
-        <p>Configure and start local games straight from the library.</p>
-      </article>
-      <article class="card">
-        <span class="ico">◎</span>
-        <h3>Detect &amp; import</h3>
-        <p>Detection of selected launchers, plus manual import of installed games.</p>
-      </article>
-      <article class="card">
-        <span class="ico">❖</span>
-        <h3>Custom covers</h3>
-        <p>Use your own cover art to make the library feel like yours.</p>
-      </article>
-      <article class="card">
-        <span class="ico">✦</span>
-        <h3>Made to be comfortable</h3>
-        <p>Keyboard navigation, clear operation feedback and custom accent colours.</p>
-      </article>
-    </div>
-  </div>
-</section>
 
-<!-- DOWNLOAD -->
-<section id="download">
-  <div class="wrap dl">
-    <div class="dl-copy">
-      <span class="label">Latest public release</span>
-      <h2>Amethys <span class="grad">0.3.0</span></h2>
-      <span class="chip"><i></i>First public desktop preview</span>
-      <p class="big">Version 0.3.0 is the first public preview with a graphical interface. It can manage a local library, detect selected existing game installations and launch configured games.</p>
-      <p>This is an early build, not a finished unified launcher. Some interface areas are not connected yet, and platform integrations remain limited.</p>
-      <a class="link" href="https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.3.0">Read the release notes ↗</a>
-    </div>
-    <div class="dl-files">
-      <a class="file" href="https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.0/amethys-v0.3.0-x86_64-pc-windows-msvc.zip">
-        <div><strong>Windows x64</strong><small>Portable ZIP · Windows 10 / 11</small></div><span>Download ↓</span>
-      </a>
-      <a class="file" href="https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.0/amethys-v0.3.0-x86_64-unknown-linux-gnu.tar.gz">
-        <div><strong>Linux x86_64</strong><small>Portable TAR.GZ · GNU</small></div><span>Download ↓</span>
-      </a>
-      <a class="file quiet" href="https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.0/SHA256SUMS">
-        <div><strong>SHA-256 checksums</strong><small>Verify your downloaded archive</small></div><span>SHA256SUMS ↗</span>
-      </a>
-      <p class="note">These are portable archives, not installers. The Linux build passed automated validation but has not yet been manually tested on physical Linux hardware. macOS is not currently supported.</p>
-    </div>
-  </div>
-</section>
-
-<!-- ROADMAP -->
-<section id="roadmap" class="alt">
-  <div class="wrap">
-    <div class="head">
-      <div><span class="label">Where development stands</span><h2>Built so far. Building next.</h2></div>
-      <p>Released features are kept separate from planned work. The roadmap is not a promise that unfinished integrations are already available.</p>
-    </div>
-    <div class="road">
-      <div class="stage-card done">
-        <div class="stage-head"><h3>Available in 0.3.0</h3><span class="tag ok">In the build</span></div>
-        <ul>
-          <li>Desktop interface connected to the application core</li>
-          <li>Local library with search, filters, sorting and game details</li>
-          <li>Configuration and launching of local games</li>
-          <li>Detection of selected launchers and manual import of installed games</li>
-          <li>Custom covers, keyboard navigation and operation feedback</li>
-          <li>Functional appearance settings, including custom accent colours</li>
-        </ul>
+      <div class="showcase-pair">
+        <article class="feature-showcase compact">
+          <div class="showcase-image"><img src="screenshots/game-page.png" alt="Apex Legends game detail page with launch and installation controls" loading="lazy"></div>
+          <div class="showcase-copy">
+            <span class="number">02 / GAME DETAILS</span>
+            <h3>Every game has its place.</h3>
+            <p>Open a game page to see its installation status, configured executable, local folder and available actions.</p>
+          </div>
+        </article>
+        <article class="feature-showcase compact">
+          <div class="showcase-image"><img src="screenshots/store.png" alt="Amethys Store catalogue with recommendations and game categories" loading="lazy"></div>
+          <div class="showcase-copy">
+            <span class="number">03 / STORE</span>
+            <h3>Discover something new.</h3>
+            <p>Explore a PC game catalogue and recommendations informed by the genres in your library. Prices are shown only when reliable data is available.</p>
+          </div>
+        </article>
       </div>
-      <div class="stage-card next">
-        <div class="stage-head"><h3>In development · 0.3.5</h3><span class="tag wip">In development</span></div>
-        <ul>
-          <li>A central game catalogue and improved search</li>
-          <li>A discovery section for browsing games</li>
-          <li>A more consistent local library on Windows and Linux</li>
-          <li>Recommendations based on games already in your library</li>
-          <li>Price and discount information when it can be verified</li>
-        </ul>
-        <p class="fine">Downloads, installs, updates and repairs are not part of the 0.3 scope. Those features depend on official platform permissions. Accounts and cloud sync are planned for later.</p>
+
+      <div class="settings-showcase">
+        <div class="settings-intro">
+          <span class="number">04 / YOUR SETTINGS</span>
+          <h3>Make Amethys feel like yours.</h3>
+          <p>Adjust the interface accent colour and control how the local Amethys Core behaves when you close the launcher.</p>
+        </div>
+        <div class="settings-images">
+          <figure><img src="screenshots/setting-appearance.png" alt="Appearance settings with custom colour picker and saved colours" loading="lazy"><figcaption>Appearance · Accent colour</figcaption></figure>
+          <figure><img src="screenshots/setting-general.png" alt="General settings with the keep Core running after closing option disabled" loading="lazy"><figcaption>General · Core lifetime</figcaption></figure>
+        </div>
       </div>
     </div>
-  </div>
-</section>
+  </section>
 
-<!-- ABOUT -->
-<section id="about">
-  <div class="wrap about">
-    <div class="about-copy">
-      <span class="label">The idea behind Amethys</span>
-      <h2>A library app, <span class="grad">not another store.</span></h2>
-      <p>Amethys is not another game store. Purchases, licences and refunds stay with the platform where they belong. The goal is to make it easier to find and start the games already on your PC.</p>
-      <p>Deeper integrations will depend on official access and agreements with platform owners. Amethys will not bypass DRM or platform security.</p>
-      <p>The application is written in Rust. Its desktop interface communicates with a local core that handles library data and operations.</p>
+  <section id="features" class="section features-section">
+    <div class="container">
+      <div class="section-heading">
+        <div><span class="section-kicker">WHAT WORKS TODAY</span><h2>Built around your PC.</h2></div>
+        <p>Amethys focuses on the games you already have. No store account is required to manage your local collection.</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature-card"><span>▦</span><h3>Unified local library</h3><p>Bring installed games together and browse them with search, platform filters and sorting.</p></article>
+        <article class="feature-card"><span>▶</span><h3>Launch from one place</h3><p>Open configured games and manage their launch executable and local installation folder.</p></article>
+        <article class="feature-card"><span>◇</span><h3>Game details</h3><p>See each game's status, platform, installation information and available local actions.</p></article>
+        <article class="feature-card"><span>✦</span><h3>Game discovery</h3><p>Explore catalogue entries and recommendations based on genres represented in your library.</p></article>
+        <article class="feature-card"><span>◐</span><h3>Personal appearance</h3><p>Customise the interface with an accent colour and saved colour choices.</p></article>
+        <article class="feature-card"><span>⌁</span><h3>Core control</h3><p>Choose whether the local Amethys Core should keep running after the launcher closes.</p></article>
+      </div>
+      <p class="feature-footnote">Amethys does not currently replace platform clients, manage purchases or bypass DRM. Deeper platform integrations require official interfaces and permissions.</p>
     </div>
-    <ol class="principles">
-      <li><b>01</b><div><strong>Your games stay with their platforms.</strong><p>Amethys does not sell games or take ownership of your licences.</p></div></li>
-      <li><b>02</b><div><strong>Official integrations only.</strong><p>Platform features require supported interfaces and the right permissions.</p></div></li>
-      <li><b>03</b><div><strong>Your PC remains the starting point.</strong><p>The current release focuses on managing games installed on your own machine.</p></div></li>
-    </ol>
-  </div>
-</section>
+  </section>
 
-<!-- CTA -->
-<div class="wrap">
-  <div class="cta">
-    <div><h2>Follow development.</h2><p>The source code, releases and issue tracker are available on GitHub.</p></div>
-    <a class="btn primary" href="https://github.com/Likounsee/Amethys-Launcher" target="_blank" rel="noopener">Explore the repository ↗</a>
-  </div>
-</div>
+  <section id="roadmap" class="section roadmap-section">
+    <div class="container roadmap-grid">
+      <div class="roadmap-heading">
+        <span class="section-kicker">DEVELOPMENT</span>
+        <h2>One step at a time.</h2>
+        <p>We keep released functionality separate from what is still being built.</p>
+        <a class="text-link" href="https://github.com/Likounsee/Amethys-Launcher" target="_blank" rel="noopener noreferrer">Follow the project on GitHub ↗</a>
+      </div>
+      <div class="milestones">
+        <article class="milestone complete">
+          <div class="milestone-top"><span>0.3.6</span><b>FUNCTIONAL SCOPE COMPLETE</b></div>
+          <h3>Desktop foundation</h3>
+          <p>Local library, game launch and details, catalogue experience, appearance settings, Windows and Linux packaging.</p>
+        </article>
+        <article class="milestone current">
+          <div class="milestone-top"><span>0.3.6</span><b>RELEASE PREPARATION</b></div>
+          <h3>Polish and distribution</h3>
+          <p>Final website, release validation, installers, portable archives and checksums.</p>
+        </article>
+        <article class="milestone upcoming">
+          <div class="milestone-top"><span>0.3.7</span><b>NEXT MILESTONE</b></div>
+          <h3>In-app client updates</h3>
+          <p>Check, download and verify Amethys updates from inside the launcher, with safe installation and rollback handling.</p>
+        </article>
+      </div>
+    </div>
+  </section>
 
+  <section class="principles-section">
+    <div class="container principles-inner">
+      <div><span class="section-kicker">OUR APPROACH</span><h2>A companion to your platforms,<br>not a replacement for them.</h2></div>
+      <div class="principles-copy">
+        <p>Your purchases, licences and refunds remain with the platforms where they belong. Amethys aims to make the games installed on your PC easier to find and launch.</p>
+        <p>Deeper integrations will be built through official APIs and agreements. Amethys will not bypass DRM or platform security.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="closing">
+    <div class="container closing-card">
+      <div><span class="section-kicker">FOLLOW THE JOURNEY</span><h2>More games. Less friction.</h2><p>Explore the source, follow development and see published releases on GitHub.</p></div>
+      <a class="button button-primary" href="https://github.com/Likounsee/Amethys-Launcher" target="_blank" rel="noopener noreferrer">Explore Amethys on GitHub ↗</a>
+    </div>
+  </section>
 </main>
 
-<footer>
-  <div class="wrap foot">
-    <span class="brand small"><img src="doc/asset/logo.svg" alt="" width="22" height="22">© 2026 Amethys Launcher</span>
-    <div><a href="#showcase">Showcase</a><a href="#download">Download</a><a href="#roadmap">Roadmap</a><a href="https://github.com/Likounsee/Amethys-Launcher">GitHub</a></div>
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <a class="brand footer-brand" href="#top"><img src="doc/asset/logo.svg" alt="" width="26" height="26"><span>amethys</span></a>
+    <span>© 2026 Amethys Launcher</span>
+    <div><a href="#experience">Experience</a><a href="#roadmap">Development</a><a href="https://github.com/Likounsee/Amethys-Launcher">GitHub</a></div>
   </div>
 </footer>
-
 </body>
 </html>
