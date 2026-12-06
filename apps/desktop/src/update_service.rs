@@ -91,7 +91,10 @@ pub fn current_platform() -> Result<UpdatePlatform, String> {
         all(target_os = "linux", target_arch = "x86_64")
     )))]
     {
-        Err("Les mises à jour automatiques ne sont pas encore disponibles pour cette plateforme.".into())
+        Err(
+            "Les mises à jour automatiques ne sont pas encore disponibles pour cette plateforme."
+                .into(),
+        )
     }
 }
 
@@ -182,7 +185,7 @@ fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(),
     let version = parse_version(&manifest.version)
         .ok_or_else(|| "Version de mise à jour invalide.".to_owned())?;
     let expected_tag = format!("v{}.{}.{}", version.0, version.1, version.2);
-    if release_tag != expected_tag {
+    if release_tag != expected_tag.as_str() {
         return Err("La version du manifeste ne correspond pas à la release GitHub.".into());
     }
     let notes = Url::parse(&manifest.release_notes_url)
