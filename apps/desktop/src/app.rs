@@ -1482,12 +1482,11 @@ impl App {
         if app.page == Page::Store {
             app.start_store_task(false);
         }
-        app.start_update_check();
         app
     }
 
     // ------------------------------------------------------------ state helpers
-    fn start_update_check(&mut self) {
+    pub(crate) fn start_update_check(&mut self) {
         if self.update_busy {
             return;
         }
