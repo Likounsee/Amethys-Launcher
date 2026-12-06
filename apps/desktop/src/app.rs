@@ -2728,6 +2728,14 @@ impl App {
                 self.start_update_check();
                 self.render(false);
             }
+            Action::OpenUpdateNotes => {
+                if let Some(manifest) = &self.update_manifest {
+                    if let Err(error) = open_external_url(&manifest.release_notes_url) {
+                        self.update_status = format!("Impossible d'ouvrir les notes de version : {error}");
+                        self.render(false);
+                    }
+                }
+            }
             Action::DownloadUpdate => {
                 self.start_update_download();
                 self.render(false);
