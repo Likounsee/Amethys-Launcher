@@ -125,6 +125,7 @@
     "Frame complète : {ms} ms soit {fps} FPS ({frames} frames)": "Frame completa: {ms} ms ({fps} FPS, {frames} frames)",
     "Framebuffer": "Framebuffer",
     "Lancer le benchmark": "Executar benchmark",
-    "Mesure le rendu sur cette machine (≈ 1 à 3 s).": "Mede a renderização neste computador (cerca de 1–3 s)."
+    "Mesure le rendu sur cette machine (≈ 1 à 3 s).": "Mede a renderização neste computador (cerca de 1–3 s).",
+    "Cache de textures": "Cache de texturas"
   }
 }
