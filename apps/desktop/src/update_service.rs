@@ -171,7 +171,7 @@ fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(),
         .map_err(|_| "URL des notes de version invalide.".to_owned())?;
     if notes.scheme() != "https"
         || notes.host_str() != Some("github.com")
-        || notes.path() != "/Likounsee/Amethys-Launcher/releases"
+        || notes.path() != format!("/Likounsee/Amethys-Launcher/releases/tag/v{}", manifest.version)
     {
         return Err("URL des notes de version non autorisée.".into());
     }
@@ -263,7 +263,7 @@ pub fn download_update(
         return Err("La taille annoncée par le serveur ne correspond pas au manifeste signé.".into());
     }
 
-    let file_name = requested_url.path_segments().and_then(Iterator::last)
+    let file_name = requested_url.path_segments().and_then(|mut segments| segments.next_back())
         .filter(|name| !name.is_empty() && !name.contains('/') && !name.contains('\\'))
         .ok_or_else(|| "Nom de fichier de mise à jour invalide.".to_owned())?;
     if !file_name.ends_with(platform.expected_extension()) {
