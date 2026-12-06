@@ -2267,11 +2267,11 @@ fn store_status_label(
         translate("Mise à jour de la boutique…")
     } else if offline {
         match (catalog_version, game_count) {
-            (Some(version), Some(count)) => translate(
-                "Catalogue local hors ligne · version {version} · {count} jeux",
-            )
-            .replace("{version}", version)
-            .replace("{count}", &count.to_string()),
+            (Some(version), Some(count)) => {
+                translate("Catalogue local hors ligne · version {version} · {count} jeux")
+                    .replace("{version}", version)
+                    .replace("{count}", &count.to_string())
+            }
             _ => translate("Catalogue local hors ligne"),
         }
     } else if let (Some(version), Some(count)) = (catalog_version, game_count) {
@@ -2387,8 +2387,8 @@ fn render_store_genre_shelves(
             y += 34;
         }
         p.text(mx, y, 22, genre, 15.0, W::Semi, SOFT);
-        let game_count = crate::locale::translate("{} jeux", locale)
-            .replace("{}", &games.len().to_string());
+        let game_count =
+            crate::locale::translate("{} jeux", locale).replace("{}", &games.len().to_string());
         p.text_right(mx + mw, y, 22, &game_count, 11.5, W::Med, MUT);
         y += 30;
 
@@ -2730,16 +2730,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 (mw - heading_w - 14 - 16).max(0),
             );
         } else {
-            p.text_fit(
-                mx,
-                y + 30,
-                20,
-                subtitle,
-                12.5,
-                W::Reg,
-                MUT,
-                mw,
-            );
+            p.text_fit(mx, y + 30, 20, subtitle, 12.5, W::Reg, MUT, mw);
         }
         y += if compact { 58 } else { 46 };
     } else {
@@ -2967,7 +2958,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             }
             (None, _) if slot.is_available() => {
                 crate::locale::translate("offre vérifiée", view.locale)
-            },
+            }
             (None, _) => "prix à venir".to_owned(),
         };
         let tag_w = p.width(&tag, 10.5, W::Med).round() as i32 + 14;
