@@ -82,10 +82,36 @@ impl UpdatePlatform {
 pub fn current_platform() -> Result<UpdatePlatform, String> {
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     {
+        let executable = std::env::current_exe()
+            .map_err(|error| format!("Chemin de l'application introuvable : {error}"))?;
+        let install_dir = executable
+            .parent()
+            .ok_or_else(|| "Dossier d'installation Windows introuvable.".to_owned())?;
+        if !install_dir.join("unins000.exe").is_file()
+            || !install_dir.join("amethys-agent.exe").is_file()
+            || !install_dir.join("amethysctl.exe").is_file()
+        {
+            return Err(
+                "La mise à jour automatique nécessite l'installation Windows officielle. Les archives ZIP doivent être mises à jour manuellement.".into(),
+            );
+        }
         Ok(UpdatePlatform::WindowsX86_64)
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
+        let executable = std::env::current_exe()
+            .map_err(|error| format!("Chemin de l'application introuvable : {error}"))?;
+        let executable = fs::canonicalize(executable)
+            .map_err(|error| format!("Résolution du binaire impossible : {error}"))?;
+        let expected_path = Path::new("/usr/lib/amethys-launcher/amethys-launcher");
+        let expected = fs::canonicalize(expected_path).map_err(|_| {
+            "La mise à jour automatique nécessite le paquet Debian officiel. Les archives TAR.GZ doivent être mises à jour manuellement.".to_owned()
+        })?;
+        if executable != expected {
+            return Err(
+                "La mise à jour automatique nécessite le paquet Debian officiel. Les archives TAR.GZ doivent être mises à jour manuellement.".into(),
+            );
+        }
         Ok(UpdatePlatform::LinuxX86_64)
     }
     #[cfg(not(any(
@@ -93,10 +119,7 @@ pub fn current_platform() -> Result<UpdatePlatform, String> {
         all(target_os = "linux", target_arch = "x86_64")
     )))]
     {
-        Err(
-            "Les mises à jour automatiques ne sont pas encore disponibles pour cette plateforme."
-                .into(),
-        )
+        Err("Les mises à jour automatiques ne sont pas encore disponibles pour cette plateforme.".into())
     }
 }
 
@@ -432,7 +455,7 @@ pub fn download_update(
     Ok(destination)
 }
 
-pub fn launch_installer(path: &Path) -> Result<bool, String> {
+pub fn launch_installer(path: &Path, _expected_version: &str) -> Result<bool, String> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|_| "Le fichier de mise à jour vérifié est introuvable.".to_owned())?;
     if metadata.file_type().is_symlink() || !metadata.is_file() {
@@ -440,16 +463,91 @@ pub fn launch_installer(path: &Path) -> Result<bool, String> {
     }
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("powershell.exe")
+        let executable = std::env::current_exe()
+            .map_err(|error| format!("Chemin de l'application introuvable : {error}"))?;
+        let install_dir = executable
+            .parent()
+            .ok_or_else(|| "Dossier d'installation Windows introuvable.".to_owned())?;
+        if !install_dir.join("unins000.exe").is_file() {
+            return Err("L'installation Windows officielle est introuvable.".into());
+        }
+        let script = r#"
+$ErrorActionPreference = 'Stop'
+$parentPid = [int]$env:AMETHYS_UPDATE_PARENT_PID
+$installer = $env:AMETHYS_UPDATE_INSTALLER
+$installDir = $env:AMETHYS_UPDATE_INSTALL_DIR
+$version = $env:AMETHYS_UPDATE_VERSION
+$logPath = Join-Path $env:TEMP 'Amethys-Update-Install.log'
+Wait-Process -Id $parentPid -ErrorAction SilentlyContinue
+$backupDir = Join-Path (Split-Path -Parent $installDir) ('.amethys-update-backup-' + [guid]::NewGuid().ToString('N'))
+$backupReady = $false
+try {
+    if (!(Test-Path -LiteralPath $installDir -PathType Container)) {
+        throw 'The current installation directory is missing.'
+    }
+    New-Item -ItemType Directory -Path $backupDir | Out-Null
+    Get-ChildItem -LiteralPath $installDir -Force | Copy-Item -Destination $backupDir -Recurse -Force
+    $backupReady = $true
+
+    $arguments = '/SILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $installDir + '"'
+    $process = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru
+    if ($process.ExitCode -ne 0) {
+        throw "The installer exited with code $($process.ExitCode)."
+    }
+
+    $cli = Join-Path $installDir 'amethysctl.exe'
+    if (!(Test-Path -LiteralPath $cli -PathType Leaf)) {
+        throw 'The updated command-line executable is missing.'
+    }
+    $actualVersion = (& $cli --version 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $actualVersion -ne "Amethys Launcher $version") {
+        throw 'The installed version does not match the signed update manifest.'
+    }
+
+    Remove-Item -LiteralPath $backupDir -Recurse -Force
+    Add-Content -LiteralPath $logPath -Value "Amethys Launcher $version installed successfully."
+}
+catch {
+    Add-Content -LiteralPath $logPath -Value ("Update failed: " + $_.Exception.Message)
+    if ($backupReady) {
+        if (Test-Path -LiteralPath $installDir) {
+            Remove-Item -LiteralPath $installDir -Recurse -Force
+        }
+        Move-Item -LiteralPath $backupDir -Destination $installDir
+        Add-Content -LiteralPath $logPath -Value 'The previous installation was restored.'
+    }
+    elseif (Test-Path -LiteralPath $backupDir) {
+        Remove-Item -LiteralPath $backupDir -Recurse -Force
+    }
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        [System.Windows.Forms.MessageBox]::Show(
+            "The update failed. The previous installation was restored when possible. Log: $logPath",
+            'Amethys Launcher update',
+            'OK',
+            'Error'
+        ) | Out-Null
+    }
+    catch {}
+    exit 1
+}
+"#;
+        let mut command = std::process::Command::new("powershell.exe");
+        command
             .args([
                 "-NoProfile",
                 "-WindowStyle",
                 "Hidden",
+                "-ExecutionPolicy",
+                "Bypass",
                 "-Command",
-                "param($parent,$installer); Wait-Process -Id $parent; Start-Process -FilePath $installer",
-                &std::process::id().to_string(),
-                path.to_string_lossy().as_ref(),
+                script,
             ])
+            .env("AMETHYS_UPDATE_PARENT_PID", std::process::id().to_string())
+            .env("AMETHYS_UPDATE_INSTALLER", path)
+            .env("AMETHYS_UPDATE_INSTALL_DIR", install_dir)
+            .env("AMETHYS_UPDATE_VERSION", _expected_version);
+        command
             .spawn()
             .map_err(|error| format!("Impossible de préparer l'installation : {error}"))?;
         return Ok(true);
@@ -462,8 +560,10 @@ pub fn launch_installer(path: &Path) -> Result<bool, String> {
             .map_err(|error| format!("Impossible d'ouvrir le paquet Debian : {error}"))?;
         return Ok(true);
     }
-    #[allow(unreachable_code)]
-    Err("Installation non prise en charge sur cette plateforme.".into())
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        Err("Installation non prise en charge sur cette plateforme.".into())
+    }
 }
 
 #[cfg(test)]
