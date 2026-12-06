@@ -616,6 +616,7 @@ jobs:
                   for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                       digest.update(chunk)
               downloads[platform] = {
+                  "file_name": name,
                   "url": f"https://github.com/Likounsee/Amethys-Launcher/releases/download/{tag}/{name}",
                   "size_bytes": path.stat().st_size,
                   "sha256": digest.hexdigest(),
@@ -624,6 +625,7 @@ jobs:
               "schema_version": 1,
               "version": version,
               "channel": "stable",
+              "minimum_updater_version": "0.3.6",
               "release_notes_url": f"https://github.com/Likounsee/Amethys-Launcher/releases/tag/{tag}",
               "downloads": downloads,
           }
