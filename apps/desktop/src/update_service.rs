@@ -16,8 +16,7 @@ use std::{
 };
 use url::Url;
 
-const RELEASE_API: &str =
-    "https://api.github.com/repos/Likounsee/Amethys-Launcher/releases/latest";
+const RELEASE_API: &str = "https://api.github.com/repos/Likounsee/Amethys-Launcher/releases/latest";
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 const MAX_DOWNLOAD_BYTES: u64 = 1024 * 1024 * 1024;
 const ALLOWED_ASSET_HOSTS: &[&str] = &[
@@ -108,7 +107,10 @@ fn http_agent() -> ureq::Agent {
 fn read_response(url: &str, max_bytes: u64) -> Result<(Vec<u8>, String), String> {
     let response = http_agent()
         .get(url)
-        .set("User-Agent", concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")))
+        .set(
+            "User-Agent",
+            concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")),
+        )
         .set("Accept", "application/vnd.github+json")
         .call()
         .map_err(|error| format!("Requête de mise à jour impossible : {error}"))?;
@@ -133,7 +135,9 @@ fn validate_asset_url(raw: &str, version: &str) -> Result<Url, String> {
         || url.port().is_some()
         || url.query().is_some()
         || url.fragment().is_some()
-        || !url.host_str().is_some_and(|host| ALLOWED_ASSET_HOSTS.contains(&host))
+        || !url
+            .host_str()
+            .is_some_and(|host| ALLOWED_ASSET_HOSTS.contains(&host))
     {
         return Err("L'URL de téléchargement n'est pas autorisée.".into());
     }
@@ -148,7 +152,9 @@ fn validate_asset_url(raw: &str, version: &str) -> Result<Url, String> {
 fn validate_redirect_url(raw: &str) -> Result<(), String> {
     let url = Url::parse(raw).map_err(|_| "URL de redirection invalide.".to_owned())?;
     if url.scheme() != "https"
-        || !url.host_str().is_some_and(|host| ALLOWED_ASSET_HOSTS.contains(&host))
+        || !url
+            .host_str()
+            .is_some_and(|host| ALLOWED_ASSET_HOSTS.contains(&host))
     {
         return Err("Redirection vers un hôte de téléchargement non autorisé.".into());
     }
@@ -160,7 +166,9 @@ fn parse_version(value: &str) -> Option<(u64, u64, u64)> {
     let major = parts.next()?.parse().ok()?;
     let minor = parts.next()?.parse().ok()?;
     let patch = parts.next()?.parse().ok()?;
-    if parts.next().is_some() { return None; }
+    if parts.next().is_some() {
+        return None;
+    }
     Some((major, minor, patch))
 }
 
@@ -179,7 +187,10 @@ fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(),
     }
     let notes = Url::parse(&manifest.release_notes_url)
         .map_err(|_| "URL des notes de version invalide.".to_owned())?;
-    let expected_notes_path = format!("/Likounsee/Amethys-Launcher/releases/tag/v{}", manifest.version);
+    let expected_notes_path = format!(
+        "/Likounsee/Amethys-Launcher/releases/tag/v{}",
+        manifest.version
+    );
     if notes.scheme() != "https"
         || notes.host_str() != Some("github.com")
         || !notes.username().is_empty()
@@ -221,17 +232,28 @@ pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
     let (release_bytes, _) = read_response(RELEASE_API, MAX_MANIFEST_BYTES)?;
     let release: GithubRelease = serde_json::from_slice(&release_bytes)
         .map_err(|error| format!("Réponse GitHub invalide : {error}"))?;
-    let manifest_asset = release.assets.iter().find(|asset| asset.name == "stable.json")
+    let manifest_asset = release
+        .assets
+        .iter()
+        .find(|asset| asset.name == "stable.json")
         .ok_or_else(|| "La dernière release ne contient pas stable.json.".to_owned())?;
-    let signature_asset = release.assets.iter().find(|asset| asset.name == "stable.json.minisig")
+    let signature_asset = release
+        .assets
+        .iter()
+        .find(|asset| asset.name == "stable.json.minisig")
         .ok_or_else(|| "La signature Minisign du manifeste est absente.".to_owned())?;
 
-    let version = release.tag_name.strip_prefix('v').ok_or_else(|| "Tag de release invalide.".to_owned())?;
+    let version = release
+        .tag_name
+        .strip_prefix('v')
+        .ok_or_else(|| "Tag de release invalide.".to_owned())?;
     validate_asset_url(&manifest_asset.browser_download_url, version)?;
     validate_asset_url(&signature_asset.browser_download_url, version)?;
-    let (manifest_bytes, manifest_url) = read_response(&manifest_asset.browser_download_url, MAX_MANIFEST_BYTES)?;
+    let (manifest_bytes, manifest_url) =
+        read_response(&manifest_asset.browser_download_url, MAX_MANIFEST_BYTES)?;
     validate_redirect_url(&manifest_url)?;
-    let (signature_bytes, signature_url) = read_response(&signature_asset.browser_download_url, 16 * 1024)?;
+    let (signature_bytes, signature_url) =
+        read_response(&signature_asset.browser_download_url, 16 * 1024)?;
     validate_redirect_url(&signature_url)?;
     let signature_text = std::str::from_utf8(&signature_bytes)
         .map_err(|_| "La signature Minisign n'est pas un texte UTF-8 valide.".to_owned())?;
@@ -244,8 +266,8 @@ pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
     validate_manifest(&manifest, &release.tag_name)?;
     let current = parse_version(env!("CARGO_PKG_VERSION"))
         .ok_or_else(|| "Version locale du launcher invalide.".to_owned())?;
-    let offered = parse_version(&manifest.version)
-        .ok_or_else(|| "Version distante invalide.".to_owned())?;
+    let offered =
+        parse_version(&manifest.version).ok_or_else(|| "Version distante invalide.".to_owned())?;
     if offered <= current {
         return Ok(None);
     }
@@ -258,38 +280,52 @@ pub fn download_update(
 ) -> Result<PathBuf, String> {
     validate_manifest(manifest, &format!("v{}", manifest.version))?;
     let platform = current_platform()?;
-    let download = manifest.downloads.get(platform.manifest_key())
+    let download = manifest
+        .downloads
+        .get(platform.manifest_key())
         .ok_or_else(|| "Aucun installateur n'est publié pour cette plateforme.".to_owned())?;
     let requested_url = validate_asset_url(&download.url, &manifest.version)?;
     let response = http_agent()
         .get(requested_url.as_str())
-        .set("User-Agent", concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")))
+        .set(
+            "User-Agent",
+            concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")),
+        )
         .call()
         .map_err(|error| format!("Téléchargement impossible : {error}"))?;
-    let final_url = Url::parse(response.get_url()).map_err(|_| "Redirection de téléchargement invalide.".to_owned())?;
+    let final_url = Url::parse(response.get_url())
+        .map_err(|_| "Redirection de téléchargement invalide.".to_owned())?;
     if final_url.scheme() != "https"
         || !final_url.username().is_empty()
         || final_url.password().is_some()
         || final_url.port().is_some()
-        || !final_url.host_str().is_some_and(|host| ALLOWED_ASSET_HOSTS.contains(&host))
+        || !final_url
+            .host_str()
+            .is_some_and(|host| ALLOWED_ASSET_HOSTS.contains(&host))
     {
         return Err("Le serveur a redirigé vers un hôte non autorisé.".into());
     }
-    if response.header("Content-Length")
+    if response
+        .header("Content-Length")
         .and_then(|value| value.parse::<u64>().ok())
         .is_some_and(|length| length != download.size_bytes)
     {
-        return Err("La taille annoncée par le serveur ne correspond pas au manifeste signé.".into());
+        return Err(
+            "La taille annoncée par le serveur ne correspond pas au manifeste signé.".into(),
+        );
     }
 
-    let file_name = requested_url.path_segments().and_then(|mut segments| segments.next_back())
+    let file_name = requested_url
+        .path_segments()
+        .and_then(|mut segments| segments.next_back())
         .filter(|name| !name.is_empty() && !name.contains('/') && !name.contains('\\'))
         .ok_or_else(|| "Nom de fichier de mise à jour invalide.".to_owned())?;
     if !file_name.ends_with(platform.expected_extension()) {
         return Err("Le format de l'installateur ne correspond pas à cette plateforme.".into());
     }
     let directory = std::env::temp_dir().join("Amethys").join("updates");
-    fs::create_dir_all(&directory).map_err(|error| format!("Dossier temporaire indisponible : {error}"))?;
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("Dossier temporaire indisponible : {error}"))?;
     let directory_metadata = fs::symlink_metadata(&directory)
         .map_err(|error| format!("Dossier temporaire inaccessible : {error}"))?;
     if directory_metadata.file_type().is_symlink() || !directory_metadata.is_dir() {
@@ -301,9 +337,15 @@ pub fn download_update(
         fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))
             .map_err(|error| format!("Protection du dossier temporaire impossible : {error}"))?;
     }
-    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
     let destination = directory.join(format!("{}-{nonce}-{file_name}", manifest.version));
-    let mut output = OpenOptions::new().write(true).create_new(true).open(&destination)
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&destination)
         .map_err(|error| format!("Création du fichier temporaire impossible : {error}"))?;
     let mut reader = response.into_reader();
     let mut hasher = Sha256::new();
@@ -311,25 +353,38 @@ pub fn download_update(
     let mut buffer = [0u8; 64 * 1024];
     let result = (|| {
         loop {
-            let count = reader.read(&mut buffer).map_err(|error| format!("Erreur réseau pendant le téléchargement : {error}"))?;
-            if count == 0 { break; }
-            total = total.checked_add(count as u64).ok_or_else(|| "Taille de fichier invalide.".to_owned())?;
+            let count = reader
+                .read(&mut buffer)
+                .map_err(|error| format!("Erreur réseau pendant le téléchargement : {error}"))?;
+            if count == 0 {
+                break;
+            }
+            total = total
+                .checked_add(count as u64)
+                .ok_or_else(|| "Taille de fichier invalide.".to_owned())?;
             if total > download.size_bytes || total > MAX_DOWNLOAD_BYTES {
                 return Err("Le téléchargement dépasse la taille autorisée.".into());
             }
             hasher.update(&buffer[..count]);
-            output.write_all(&buffer[..count]).map_err(|error| format!("Écriture du téléchargement impossible : {error}"))?;
+            output
+                .write_all(&buffer[..count])
+                .map_err(|error| format!("Écriture du téléchargement impossible : {error}"))?;
             progress(total, download.size_bytes);
         }
         if total != download.size_bytes {
             return Err("Le téléchargement est incomplet (taille différente du manifeste).".into());
         }
         let digest = hasher.finalize();
-        let actual = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        let actual = digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
         if !actual.eq_ignore_ascii_case(&download.sha256) {
             return Err("La vérification SHA-256 a échoué : le fichier est rejeté.".into());
         }
-        output.sync_all().map_err(|error| format!("Synchronisation du fichier impossible : {error}"))?;
+        output
+            .sync_all()
+            .map_err(|error| format!("Synchronisation du fichier impossible : {error}"))?;
         Ok(())
     })();
     if let Err(error) = result {
@@ -389,14 +444,34 @@ mod tests {
 
     #[test]
     fn rejects_non_https_and_foreign_download_hosts() {
-        assert!(validate_asset_url("http://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.7/a.exe", "0.3.7").is_err());
-        assert!(validate_asset_url("https://example.com/Likounsee/Amethys-Launcher/releases/download/v0.3.7/a.exe", "0.3.7").is_err());
+        assert!(validate_asset_url(
+            "http://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.7/a.exe",
+            "0.3.7"
+        )
+        .is_err());
+        assert!(validate_asset_url(
+            "https://example.com/Likounsee/Amethys-Launcher/releases/download/v0.3.7/a.exe",
+            "0.3.7"
+        )
+        .is_err());
     }
 
     #[test]
     fn accepts_only_release_assets_for_the_manifest_version() {
-        assert!(validate_asset_url("https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.7/setup.exe", "0.3.7").is_ok());
-        assert!(validate_asset_url("https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.6/setup.exe", "0.3.7").is_err());
-        assert!(validate_asset_url("https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.7/../evil.exe", "0.3.7").is_err());
+        assert!(validate_asset_url(
+            "https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.7/setup.exe",
+            "0.3.7"
+        )
+        .is_ok());
+        assert!(validate_asset_url(
+            "https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.6/setup.exe",
+            "0.3.7"
+        )
+        .is_err());
+        assert!(validate_asset_url(
+            "https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.7/../evil.exe",
+            "0.3.7"
+        )
+        .is_err());
     }
 }
