@@ -2360,6 +2360,7 @@ fn render_store_genre_shelves(
     p: &mut Painter,
     lay: &Layout,
     results: &[IpcCatalogSearchEntry],
+    locale: usize,
     start_y: i32,
 ) -> i32 {
     let (mx, mw) = (lay.mx, lay.mw);
@@ -3020,7 +3021,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     }
     // Data-driven genre shelves come after the main grid on the landing page.
     if view.query.trim().is_empty() && view.genre_filter == 0 && !view.results.is_empty() {
-        y = render_store_genre_shelves(p, lay, view.results, y + 12);
+        y = render_store_genre_shelves(p, lay, view.results, view.locale, y + 12);
     }
     y + 24
 }
