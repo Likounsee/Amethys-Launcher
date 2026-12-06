@@ -2387,15 +2387,9 @@ fn render_store_genre_shelves(
             y += 34;
         }
         p.text(mx, y, 22, genre, 15.0, W::Semi, SOFT);
-        p.text_right(
-            mx + mw,
-            y,
-            22,
-            &crate::locale::translate("{} jeux", view.locale).replace("{}", &games.len().to_string()),
-            11.5,
-            W::Med,
-            MUT,
-        );
+        let game_count = crate::locale::translate("{} jeux", locale)
+            .replace("{}", &games.len().to_string());
+        p.text_right(mx + mw, y, 22, &game_count, 11.5, W::Med, MUT);
         y += 30;
 
         let columns = lay.columns().min(if compact { 2 } else { 4 }).max(1);
