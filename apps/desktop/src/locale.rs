@@ -374,7 +374,18 @@ fn currency_symbol(currency: &str) -> &str {
 /// Human-readable selector label with an unambiguous ISO code.
 #[must_use]
 pub fn currency_display(currency: &str) -> String {
-    format!("{} ({})", currency, currency_symbol(currency))
+    let symbol = currency_symbol(currency);
+    // The bundled UI font covers Latin and currency-sign blocks only; a symbol
+    // written in another script would be drawn as empty boxes, so the ISO code
+    // stands alone in that case.
+    let drawable = symbol
+        .chars()
+        .all(|c| (c as u32) < 0x250 || ('\u{20A0}'..='\u{20BF}').contains(&c));
+    if drawable {
+        format!("{currency} ({symbol})")
+    } else {
+        currency.to_owned()
+    }
 }
 
 pub fn currency_minor_unit_exponent(currency: &str) -> u8 {
@@ -547,5 +558,7 @@ mod tests {
         assert_eq!(format_price(5999, "CHF", ch), "CHF 59.99");
         assert_eq!(format_price(5980, "JPY", us), "¥5980");
         assert_eq!(currency_display("EUR"), "EUR (€)");
+        // Arabic-script symbols cannot be drawn by the UI font: the code stands alone.
+        assert_eq!(currency_display("AED"), "AED");
     }
 }

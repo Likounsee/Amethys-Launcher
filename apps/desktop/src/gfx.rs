@@ -337,10 +337,7 @@ pub enum Icon {
     Sliders,
     Contrast,
     Bag,
-    User,
     Bell,
-    Shield,
-    Database,
 }
 
 // -------------------------------------------------------------- placeholders
@@ -1056,10 +1053,41 @@ impl<'a> Painter<'a> {
                 );
             }
             Icon::Refresh => {
-                self.circle(ix(10.0), iy(10.0), iw(7.0), c);
-                self.circle(ix(10.0), iy(10.0), iw(5.0), bg);
-                self.poly(&[pt(10.0, 10.0), pt(19.0, 2.5), pt(19.0, 10.0)], bg);
-                self.poly(&[pt(11.5, 1.5), pt(18.5, 1.5), pt(18.5, 8.5)], c);
+                // Open circular arrow: a 290-degree clockwise arc with a
+                // triangular head. Drawn as short overlapping quads so no
+                // background colour is needed (works on any surface).
+                let (cx, cy, r, half) = (10.0_f32, 10.0_f32, 6.4_f32, 1.0_f32);
+                let (start, sweep, steps) = (20.0_f32, 290.0_f32, 36);
+                let at = |deg: f32, rad: f32| {
+                    let t = deg.to_radians();
+                    pt(cx + rad * t.cos(), cy + rad * t.sin())
+                };
+                let step = sweep / steps as f32;
+                for i in 0..steps {
+                    let a0 = start + step * i as f32;
+                    let a1 = a0 + step * 1.35;
+                    self.poly(
+                        &[
+                            at(a0, r + half),
+                            at(a1, r + half),
+                            at(a1, r - half),
+                            at(a0, r - half),
+                        ],
+                        c,
+                    );
+                }
+                let end = (start + sweep).to_radians();
+                let (tx, ty) = (-end.sin(), end.cos());
+                let (nx, ny) = (end.cos(), end.sin());
+                let (ex, ey) = (cx + r * nx, cy + r * ny);
+                self.poly(
+                    &[
+                        pt(ex + nx * 3.4, ey + ny * 3.4),
+                        pt(ex + tx * 3.8, ey + ty * 3.8),
+                        pt(ex - nx * 3.4, ey - ny * 3.4),
+                    ],
+                    c,
+                );
             }
             Icon::Play => {
                 self.poly(&[pt(6.0, 3.0), pt(16.8, 10.0), pt(6.0, 17.0)], c);
@@ -1169,32 +1197,16 @@ impl<'a> Painter<'a> {
                 self.rrect(ix(8.2), iy(3.7), iw(3.6), iw(6.0), iw(1.8), bg);
                 self.rrect(ix(3.0), iy(6.5), iw(14.0), iw(11.5), iw(2.5), c);
             }
-            Icon::User => {
-                self.circle(ix(10.0), iy(6.0), iw(4.0), c);
-                self.rrect(ix(3.0), iy(11.5), iw(14.0), iw(6.5), iw(3.2), c);
-            }
             Icon::Bell => {
-                self.rrect(ix(5.0), iy(3.0), iw(10.0), iw(12.0), iw(5.0), c);
-                self.rrect(ix(3.0), iy(12.5), iw(14.0), iw(2.5), iw(1.0), c);
-                self.circle(ix(10.0), iy(17.0), iw(2.0), c);
-            }
-            Icon::Shield => {
+                // Bell: knob, domed flared body, rim and clapper.
+                self.circle(ix(10.0), iy(2.9), iw(1.3), c);
+                self.circle(ix(10.0), iy(8.2), iw(4.8), c);
                 self.poly(
-                    &[
-                        pt(10.0, 1.5),
-                        pt(17.0, 4.5),
-                        pt(16.3, 12.0),
-                        pt(10.0, 18.5),
-                        pt(3.7, 12.0),
-                        pt(3.0, 4.5),
-                    ],
+                    &[pt(5.2, 8.2), pt(14.8, 8.2), pt(16.4, 14.0), pt(3.6, 14.0)],
                     c,
                 );
-            }
-            Icon::Database => {
-                for b in [2.5, 8.0, 13.5] {
-                    self.rrect(ix(3.0), iy(b), iw(14.0), iw(4.2), iw(2.0), c);
-                }
+                self.rrect(ix(2.6), iy(13.4), iw(14.8), iw(2.4), iw(1.2), c);
+                self.circle(ix(10.0), iy(17.6), iw(1.7), c);
             }
             Icon::Info => {
                 self.circle(ix(10.0), iy(10.0), iw(8.0), c);

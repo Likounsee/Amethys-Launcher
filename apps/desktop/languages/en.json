@@ -145,7 +145,6 @@
     "Prix vérifié": "Verified price",
     "Récupération des informations du catalogue.": "Retrieving catalogue information.",
     "Impossible de récupérer les informations de ce jeu.": "Unable to retrieve this game's information.",
-    "Démarrage et comportement général du launcher.": "Launcher startup and general behaviour.",
     "Couleurs et accessibilité de l'interface.": "Interface colours and accessibility.",
     "Jeux & biblio.": "Games & library",
     "Organisation et gestion de ta bibliothèque locale.": "Organise and manage your local library.",
@@ -227,6 +226,12 @@
     "A–Z": "A–Z",
     "Informations de publication non renseignées": "Publication information not provided",
     "COULEURS ENREGISTRÉES": "SAVED COLOURS",
-    "PRÉFÉRENCES": "PREFERENCES"
+    "PRÉFÉRENCES": "PREFERENCES",
+    "MISES À JOUR": "UPDATES",
+    "Démarrage, notifications et mises à jour du launcher.": "Launcher startup, notifications and updates.",
+    "Apparence et langue": "Appearance and language",
+    "Couleur d'accentuation, langue de l'interface et devise des prix.": "Accent colour, interface language and price currency.",
+    "COULEURS PRÉDÉFINIES": "PRESET COLOURS",
+    "COULEUR PERSONNALISÉE": "CUSTOM COLOUR"
   }
 }

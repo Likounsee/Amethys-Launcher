@@ -98,6 +98,12 @@
     "Devise des prix": "Preiswährung",
     "Affiche en priorité les prix réellement publiés dans cette devise.": "Bevorzugt offiziell in dieser Währung veröffentlichte Preise.",
     "Devise préférée": "Bevorzugte Währung",
-    "PRIX DISPONIBLE": "VERFÜGBARER PREIS"
+    "PRIX DISPONIBLE": "VERFÜGBARER PREIS",
+    "MISES À JOUR": "UPDATES",
+    "Démarrage, notifications et mises à jour du launcher.": "Start, Benachrichtigungen und Updates des Launchers.",
+    "Apparence et langue": "Darstellung und Sprache",
+    "Couleur d'accentuation, langue de l'interface et devise des prix.": "Akzentfarbe, Oberflächensprache und Preiswährung.",
+    "COULEURS PRÉDÉFINIES": "VORGEGEBENE FARBEN",
+    "COULEUR PERSONNALISÉE": "EIGENE FARBE"
   }
 }

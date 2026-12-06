@@ -457,14 +457,6 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
             );
             p.hit_with(x, y, w, 36, 11, Action::Go(page), true, Hover::Soft);
         }
-        let status_color = if info.core_loading {
-            VIO_HI
-        } else if info.core_ok {
-            GREEN
-        } else {
-            AMBER
-        };
-        p.circle(sw / 2, vh - 10, 3, status_color);
         return;
     }
 
@@ -492,42 +484,13 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
     );
     nav_item(
         p,
-        vh - 144,
+        vh - 68,
         "Paramètres",
         Icon::Gear,
         active == Active::Settings,
         None,
         Page::Settings,
     );
-
-    let (fx, fy, fw, fh) = (14, vh - 84, sw - 28, 62);
-    p.rrect(fx, fy, fw, fh, 14, PANEL);
-    p.rrect_line(fx, fy, fw, fh, 14, alpha(Color::WHITE, 15));
-    let (dot, title, sub) = if info.core_loading && info.core_refreshing {
-        (
-            VIO_HI,
-            "Actualisation Core",
-            "Mise à jour de la bibliothèque…".to_owned(),
-        )
-    } else if info.core_loading {
-        (
-            VIO_HI,
-            "Connexion à Core",
-            "Chargement de la bibliothèque…".to_owned(),
-        )
-    } else if info.core_ok {
-        (
-            GREEN,
-            "Core connecté",
-            format!("{} en local", plural(info.game_count, "jeu", "jeux")),
-        )
-    } else {
-        (AMBER, "Core hors ligne", "Connexion impossible".to_owned())
-    };
-    p.circle(fx + 20, fy + 22, 5, alpha(dot, 70));
-    p.circle(fx + 20, fy + 22, 3, dot);
-    p.text(fx + 34, fy + 11, 22, title, 13.0, W::Semi, TXT);
-    p.text(fx + 34, fy + 33, 18, &sub, 12.0, W::Reg, MUT);
 }
 
 // ---------------------------------------------------------------- toolbar bits
@@ -778,13 +741,6 @@ fn game_card(
     }
 
     chip(p, x + 10, y + 10, &game.platform, cw - 60);
-    // Use the persistent catalogue identity for numbering, never the
-    // temporary position in a filtered or sorted Vec.
-    if let Some(number) = game.catalogue_game_id.as_deref().filter(|value| {
-        !value.is_empty() && value.chars().all(|character| character.is_ascii_digit())
-    }) {
-        chip(p, x + cw - 76, y + 38, &format!("#{number}"), 66);
-    }
     if kind != StatusKind::Ready {
         let (fg, _) = tone(kind);
         p.circle(x + cw - 21, y + 21, 11, Color::rgba(8, 6, 14, 200));
@@ -3718,17 +3674,17 @@ struct SettingsCategory {
     icon: Icon,
 }
 
-const SETTINGS_CATEGORIES: [SettingsCategory; 6] = [
+const SETTINGS_CATEGORIES: [SettingsCategory; 3] = [
     SettingsCategory {
         title: "Général",
         nav_label: "Général",
-        description: "Démarrage et comportement général du launcher.",
+        description: "Démarrage, notifications et mises à jour du launcher.",
         icon: Icon::Sliders,
     },
     SettingsCategory {
-        title: "Apparence",
-        nav_label: "Apparence",
-        description: "Couleurs et accessibilité de l'interface.",
+        title: "Apparence et langue",
+        nav_label: "Apparence et langue",
+        description: "Couleur d'accentuation, langue de l'interface et devise des prix.",
         icon: Icon::Contrast,
     },
     SettingsCategory {
@@ -3736,24 +3692,6 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 6] = [
         nav_label: "Jeux & biblio.",
         description: "Organisation et gestion de ta bibliothèque locale.",
         icon: Icon::Library,
-    },
-    SettingsCategory {
-        title: "Notifications",
-        nav_label: "Notifications",
-        description: "Notifications non critiques du launcher.",
-        icon: Icon::Bell,
-    },
-    SettingsCategory {
-        title: "Langue et devise",
-        nav_label: "Langue et devise",
-        description: "La région des prix est déterminée automatiquement selon la langue et la devise choisies.",
-        icon: Icon::Bag,
-    },
-    SettingsCategory {
-        title: "Mises à jour",
-        nav_label: "Mises à jour",
-        description: "Recherche et installation des versions officielles d'Amethys.",
-        icon: Icon::Check,
     },
 ];
 
@@ -3834,18 +3772,45 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
                     Action::ToggleKeepAgentRunningOnClose,
                 ),
             },
+            SettingRow {
+                title: "Notifications dans le launcher",
+                description: "Afficher les confirmations. Les erreurs restent toujours visibles.",
+                control: SettingControl::Switch(
+                    view.notifications_enabled,
+                    Action::ToggleNotifications,
+                ),
+            },
         ],
-        1 => vec![SettingRow {
-            title: "Couleur d'accentuation",
-            description: "Choisis une teinte dans la palette ou saisis une couleur personnalisée.",
-            control: SettingControl::AccentPicker(
-                view.accent_color,
-                view.accent_hex.clone(),
-                view.accent_hex_focused,
-                view.custom_colors,
-                view.custom_color_count,
-            ),
-        }],
+        1 => vec![
+            SettingRow {
+                title: "Couleur d'accentuation",
+                description:
+                    "Choisis une teinte dans la palette ou saisis une couleur personnalisée.",
+                control: SettingControl::AccentPicker(
+                    view.accent_color,
+                    view.accent_hex.clone(),
+                    view.accent_hex_focused,
+                    view.custom_colors,
+                    view.custom_color_count,
+                ),
+            },
+            SettingRow {
+                title: "Langue de l'interface",
+                description: "Modifie la langue des menus et des textes d'Amethys.",
+                control: SettingControl::LanguageSelect(
+                    view.language_locale,
+                    view.language_menu_open,
+                ),
+            },
+            SettingRow {
+                title: "Devise des prix",
+                description: "Affiche en priorité les prix réellement publiés dans cette devise.",
+                control: SettingControl::CurrencySelect(
+                    view.currency_index,
+                    view.currency_menu_open,
+                ),
+            },
+        ],
         2 => vec![
             SettingRow {
                 title: "Tri par défaut",
@@ -3867,32 +3832,6 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
                 ),
             },
         ],
-        3 => vec![SettingRow {
-            title: "Notifications dans le launcher",
-            description: "Afficher les confirmations. Les erreurs restent toujours visibles.",
-            control: SettingControl::Switch(
-                view.notifications_enabled,
-                Action::ToggleNotifications,
-            ),
-        }],
-        4 => vec![
-            SettingRow {
-                title: "Langue de l'interface",
-                description: "Modifie la langue des menus et des textes d'Amethys.",
-                control: SettingControl::LanguageSelect(
-                    view.language_locale,
-                    view.language_menu_open,
-                ),
-            },
-            SettingRow {
-                title: "Devise des prix",
-                description: "Affiche en priorité les prix réellement publiés dans cette devise.",
-                control: SettingControl::CurrencySelect(
-                    view.currency_index,
-                    view.currency_menu_open,
-                ),
-            },
-        ],
         _ => Vec::new(),
     }
 }
@@ -3906,12 +3845,6 @@ fn option_list_height(count: usize, open: bool) -> i32 {
     } else {
         0
     }
-}
-fn language_list_height(open: bool) -> i32 {
-    option_list_height(crate::locale::language_options().len(), open)
-}
-fn currency_list_height(open: bool) -> i32 {
-    option_list_height(crate::locale::currency_options().len(), open)
 }
 fn option_select_box(
     p: &mut Painter,
@@ -3990,48 +3923,47 @@ fn language_select_list(p: &mut Painter, x: i32, y: i32, w: i32, selected: usize
         );
     }
 }
-fn currency_select_list(p: &mut Painter, x: i32, y: i32, w: i32, selected: usize) {
+/// Currency choices are shown as a compact grid so the list stays short.
+const CURRENCY_CELL_W: i32 = 124;
+const CURRENCY_CELL_H: i32 = 36;
+
+/// Columns, popup width and popup height for the currency grid.
+fn currency_grid(avail_w: i32) -> (i32, i32, i32) {
+    let count = crate::locale::currency_options().len() as i32;
+    let cols = ((avail_w - 8) / CURRENCY_CELL_W)
+        .clamp(1, 5)
+        .min(count.max(1));
+    let rows = (count + cols - 1) / cols;
+    (cols, cols * CURRENCY_CELL_W + 8, rows * CURRENCY_CELL_H + 8)
+}
+
+fn currency_select_list(p: &mut Painter, x: i32, y: i32, avail_w: i32, selected: usize) {
     let options = crate::locale::currency_options();
-    p.rrect(
-        x,
-        y,
-        w,
-        option_list_height(options.len(), true) - 8,
-        12,
-        SIDE,
-    );
-    p.rrect_line(
-        x,
-        y,
-        w,
-        option_list_height(options.len(), true) - 8,
-        12,
-        alpha(Color::WHITE, 22),
-    );
+    let (cols, w, h) = currency_grid(avail_w);
+    p.rrect(x, y, w, h, 12, SIDE);
+    p.rrect_line(x, y, w, h, 12, alpha(Color::WHITE, 22));
     for (index, currency) in options.iter().enumerate() {
-        let oy = y + 4 + index as i32 * LOCALE_OPTION_H;
+        let cx = x + 4 + (index as i32 % cols) * CURRENCY_CELL_W;
+        let cy = y + 4 + (index as i32 / cols) * CURRENCY_CELL_H;
         let on = index == selected;
         if on {
-            p.rrect(x + 4, oy, w - 8, LOCALE_OPTION_H - 4, 9, ACT);
+            p.rrect(cx, cy, CURRENCY_CELL_W, CURRENCY_CELL_H, 9, ACT);
         }
         p.text_fit(
-            x + 16,
-            oy,
-            LOCALE_OPTION_H - 4,
+            cx + 12,
+            cy,
+            CURRENCY_CELL_H,
             &crate::locale::currency_display(currency),
-            13.0,
+            12.5,
             if on { W::Semi } else { W::Med },
             if on { TXT } else { SOFT },
-            w - 60,
+            CURRENCY_CELL_W - 20,
         );
-        if on {
-            p.icon(Icon::Check, x + w - 34, oy + 10, 16, VIO_HI, ACT);
-        }
         p.hit_with(
-            x + 4,
-            oy,
-            w - 8,
-            LOCALE_OPTION_H - 4,
+            cx,
+            cy,
+            CURRENCY_CELL_W,
+            CURRENCY_CELL_H,
             9,
             Action::SetCurrency(index),
             false,
@@ -4186,24 +4118,259 @@ pub(crate) fn hsv_to_rgb(hue: f32, saturation: f32, value: f32) -> u32 {
     (byte(r) << 16) | (byte(g) << 8) | byte(b)
 }
 
+// ------------------------------------------------------------ accent picker
+/// Ready-made accent colours offered before the free colour picker.
+const ACCENT_PRESETS: [u32; 10] = [
+    0xB59BFF, 0x8C9EFF, 0x5FA8FF, 0x4FD1E0, 0x52DDA6, 0xA8E063, 0xF5BA5C, 0xFF8A6B, 0xFF7EB6,
+    0xE070E8,
+];
+const PRESET_SIZE: i32 = 28;
+const PRESET_STEP: i32 = 38;
+const PICKER_PLANE_H: i32 = 140;
+
+fn accent_preset_columns(w: i32) -> i32 {
+    ((w - 36 + 10) / PRESET_STEP).clamp(1, ACCENT_PRESETS.len() as i32)
+}
+
+fn accent_preset_block_h(w: i32) -> i32 {
+    let rows =
+        (ACCENT_PRESETS.len() as i32 + accent_preset_columns(w) - 1) / accent_preset_columns(w);
+    22 + rows * PRESET_STEP
+}
+
+fn accent_row_height(w: i32) -> i32 {
+    let top = 72 + accent_preset_block_h(w) + 14;
+    if w >= 680 {
+        top + 22 + PICKER_PLANE_H + 12 + 14 + 26
+    } else {
+        // plane, hue strip, hex field, save button and the saved colours below.
+        top + 22 + PICKER_PLANE_H + 12 + 14 + 22 + 40 + 44 + 24 + 2 * 30 + 26
+    }
+}
+
+fn color_swatch(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    size: i32,
+    rgb: u32,
+    active: bool,
+    action: Action,
+) {
+    p.rrect(x, y, size, size, 8, color_from_rgb(rgb));
+    p.rrect_line(x, y, size, size, 8, alpha(Color::WHITE, 60));
+    if active {
+        p.rrect_line(x - 3, y - 3, size + 6, size + 6, 10, Color::WHITE);
+    }
+    p.hit_with(x, y, size, size, 8, action, false, Hover::Glow);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn accent_picker(
+    p: &mut Painter,
+    x: i32,
+    ry: i32,
+    w: i32,
+    active: u32,
+    value: &str,
+    focused: bool,
+    custom_colors: &[u32; 8],
+    custom_count: usize,
+) {
+    let (hue, saturation, brightness) = rgb_to_hsv(active);
+    let wide = w >= 680;
+    let px = x + 18;
+    let mut y = ry + 72;
+
+    // Presets.
+    p.text(px, y, 16, "COULEURS PRÉDÉFINIES", 9.5, W::Semi, FAINT);
+    let cols = accent_preset_columns(w);
+    for (i, rgb) in ACCENT_PRESETS.iter().copied().enumerate() {
+        let sx = px + 3 + (i as i32 % cols) * PRESET_STEP;
+        let sy = y + 24 + (i as i32 / cols) * PRESET_STEP;
+        color_swatch(
+            p,
+            sx,
+            sy,
+            PRESET_SIZE,
+            rgb,
+            rgb == active,
+            Action::SetAccentColor(rgb),
+        );
+    }
+    y += accent_preset_block_h(w) + 14;
+
+    // Free colour picker.
+    p.text(px, y, 16, "COULEUR PERSONNALISÉE", 9.5, W::Semi, FAINT);
+    y += 22;
+    let plane_w = if wide {
+        (w - 36 - 28 - 330).clamp(220, 400)
+    } else {
+        (w - 36).max(1)
+    };
+    p.rrect(
+        px,
+        y,
+        plane_w,
+        PICKER_PLANE_H,
+        10,
+        color_from_rgb(hsv_to_rgb(hue, 1.0, 1.0)),
+    );
+    p.gradient(
+        px,
+        y,
+        plane_w,
+        PICKER_PLANE_H,
+        90.0,
+        &[(0.0, Color::WHITE), (1.0, Color::rgba(255, 255, 255, 0))],
+    );
+    p.gradient(
+        px,
+        y,
+        plane_w,
+        PICKER_PLANE_H,
+        180.0,
+        &[(0.0, Color::rgba(0, 0, 0, 0)), (1.0, Color::BLACK)],
+    );
+    // Gradients are rectangular: restore the card surface in the four corners.
+    p.round_corners(px, y, plane_w, PICKER_PLANE_H, 12, PANEL);
+    p.rrect_line(px, y, plane_w, PICKER_PLANE_H, 12, alpha(Color::WHITE, 70));
+    let mx = px + (saturation * (plane_w - 1) as f32).round() as i32;
+    let my = y + ((1.0 - brightness) * (PICKER_PLANE_H - 1) as f32).round() as i32;
+    p.circle(mx, my, 8, Color::BLACK);
+    p.circle(mx, my, 6, Color::WHITE);
+    p.hit_with(
+        px,
+        y,
+        plane_w,
+        PICKER_PLANE_H,
+        10,
+        Action::AccentSvPicker,
+        false,
+        Hover::Soft,
+    );
+
+    let hy = y + PICKER_PLANE_H + 12;
+    let hue_stops = [
+        (0.0, color_from_rgb(hsv_to_rgb(0.0, 1.0, 1.0))),
+        (0.1667, color_from_rgb(hsv_to_rgb(60.0, 1.0, 1.0))),
+        (0.3333, color_from_rgb(hsv_to_rgb(120.0, 1.0, 1.0))),
+        (0.5, color_from_rgb(hsv_to_rgb(180.0, 1.0, 1.0))),
+        (0.6667, color_from_rgb(hsv_to_rgb(240.0, 1.0, 1.0))),
+        (0.8333, color_from_rgb(hsv_to_rgb(300.0, 1.0, 1.0))),
+        (1.0, color_from_rgb(hsv_to_rgb(360.0, 1.0, 1.0))),
+    ];
+    p.gradient(px, hy, plane_w, 14, 90.0, &hue_stops);
+    p.round_corners(px, hy, plane_w, 14, 7, PANEL);
+    p.rrect_line(px, hy, plane_w, 14, 7, alpha(Color::WHITE, 110));
+    let hm = px + (hue / 360.0 * (plane_w - 1) as f32).round() as i32;
+    p.rrect(hm - 3, hy - 3, 6, 20, 2, Color::WHITE);
+    p.hit_with(
+        px,
+        hy - 2,
+        plane_w,
+        18,
+        8,
+        Action::AccentHuePicker,
+        false,
+        Hover::Soft,
+    );
+
+    // Hex field, save button and saved colours.
+    let (cx, mut cy) = if wide {
+        (px + plane_w + 28, y)
+    } else {
+        (px, hy + 34)
+    };
+    let field_w = 150;
+    p.rrect(cx, cy, field_w, 36, 10, PANEL_HI);
+    p.rrect_line(
+        cx,
+        cy,
+        field_w,
+        36,
+        10,
+        if focused {
+            VIO
+        } else {
+            alpha(Color::WHITE, 28)
+        },
+    );
+    p.rrect(cx + 8, cy + 8, 20, 20, 6, color_from_rgb(active));
+    p.text(
+        cx + 38,
+        cy,
+        36,
+        &format!("#{}", value.trim_start_matches('#')),
+        12.5,
+        W::Semi,
+        TXT,
+    );
+    p.hit_with(
+        cx,
+        cy,
+        field_w,
+        36,
+        10,
+        Action::FocusAccentHex,
+        false,
+        Hover::Soft,
+    );
+    let (sx, sy) = (cx + field_w + 8, cy);
+    p.rrect(sx, sy, 124, 36, 10, ACT);
+    p.text_center(sx, 124, sy, 36, "Enregistrer", 12.0, W::Semi, VIO_HI);
+    p.hit_with(
+        sx,
+        sy,
+        124,
+        36,
+        10,
+        Action::SaveAccentColor,
+        false,
+        Hover::Glow,
+    );
+
+    cy += 52;
+    p.text(cx, cy, 16, "COULEURS ENREGISTRÉES", 9.5, W::Semi, FAINT);
+    for (index, color) in custom_colors.iter().copied().enumerate() {
+        let col = if wide { 4 } else { 8 };
+        let ox = cx + (index as i32 % col) * 36;
+        let oy = cy + 24 + (index as i32 / col) * 36;
+        if index < custom_count.min(8) {
+            color_swatch(
+                p,
+                ox,
+                oy,
+                28,
+                color,
+                color == active,
+                Action::SetAccentColor(color),
+            );
+        } else {
+            p.rrect_line(ox, oy, 28, 28, 8, alpha(Color::WHITE, 35));
+        }
+    }
+}
+
 /// All working preferences of a category in a single card. Returns its height.
-fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>) -> i32 {
+fn settings_card(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    w: i32,
+    view_h: i32,
+    rows: Vec<SettingRow>,
+) -> i32 {
     // On narrow cards the control moves under the text.
     let stacked = w < 560;
     let heights: Vec<i32> = rows
         .iter()
         .map(|row| match (stacked, &row.control) {
-            (_, SettingControl::AccentPicker(..)) => {
-                if w >= 680 {
-                    500
-                } else {
-                    920
-                }
-            }
-            (false, SettingControl::LanguageSelect(_, open)) => 76 + language_list_height(*open),
-            (true, SettingControl::LanguageSelect(_, open)) => 140 + language_list_height(*open),
-            (false, SettingControl::CurrencySelect(_, open)) => 76 + currency_list_height(*open),
-            (true, SettingControl::CurrencySelect(_, open)) => 140 + currency_list_height(*open),
+            (_, SettingControl::AccentPicker(..)) => accent_row_height(w),
+            (false, SettingControl::LanguageSelect(..)) => 76,
+            (true, SettingControl::LanguageSelect(..)) => 140,
+            (false, SettingControl::CurrencySelect(..)) => 76,
+            (true, SettingControl::CurrencySelect(..)) => 140,
             (false, _) => 76,
             (true, SettingControl::Switch(..)) => 124,
             (true, SettingControl::Choice(..)) => 140,
@@ -4212,6 +4379,9 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
     let total: i32 = heights.iter().sum();
     panel(p, x, y, w, total, 16);
     let mut ry = y;
+    // Open drop-down lists float above the rows below them instead of
+    // growing the card; they are drawn last so they are also hit first.
+    let mut overlay: Option<(i32, i32, i32, bool, usize)> = None;
     for (index, (row, h)) in rows.into_iter().zip(heights).enumerate() {
         if index > 0 {
             row_separator(p, x, ry, w);
@@ -4261,229 +4431,17 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                 switch_control(p, cx, cy, on, action);
             }
             SettingControl::AccentPicker(active, value, focused, custom_colors, custom_count) => {
-                let (hue, saturation, brightness) = rgb_to_hsv(active);
-                let px = x + 18;
-                let py = ry + 72;
-                let wide = w >= 680;
-                let plane_w = if wide {
-                    300.min(w - 390)
-                } else {
-                    (w - 36).max(1)
-                };
-                let plane_h = 128;
-                p.rrect(
-                    px,
-                    py,
-                    plane_w,
-                    plane_h,
-                    8,
-                    color_from_rgb(hsv_to_rgb(hue, 1.0, 1.0)),
+                accent_picker(
+                    p,
+                    x,
+                    ry,
+                    w,
+                    active,
+                    &value,
+                    focused,
+                    &custom_colors,
+                    custom_count,
                 );
-                // Saturation runs from white (left) to pure hue (right).
-                p.gradient(
-                    px,
-                    py,
-                    plane_w,
-                    plane_h,
-                    90.0,
-                    &[(0.0, Color::WHITE), (1.0, Color::rgba(255, 255, 255, 0))],
-                );
-                // Value runs from full brightness (top) to black (bottom).
-                p.gradient(
-                    px,
-                    py,
-                    plane_w,
-                    plane_h,
-                    180.0,
-                    &[(0.0, Color::rgba(0, 0, 0, 0)), (1.0, Color::BLACK)],
-                );
-                p.rrect_line(px, py, plane_w, plane_h, 8, alpha(Color::WHITE, 180));
-                let mx = px + (saturation * (plane_w - 1) as f32).round() as i32;
-                let my = py + ((1.0 - brightness) * (plane_h - 1) as f32).round() as i32;
-                p.circle(mx, my, 7, Color::BLACK);
-                p.circle(mx, my, 5, Color::WHITE);
-                p.hit_with(
-                    px,
-                    py,
-                    plane_w,
-                    plane_h,
-                    8,
-                    Action::AccentSvPicker,
-                    false,
-                    Hover::Soft,
-                );
-
-                let hy = py + plane_h + 12;
-                let hue_stops = [
-                    (0.0, color_from_rgb(hsv_to_rgb(0.0, 1.0, 1.0))),
-                    (0.1667, color_from_rgb(hsv_to_rgb(60.0, 1.0, 1.0))),
-                    (0.3333, color_from_rgb(hsv_to_rgb(120.0, 1.0, 1.0))),
-                    (0.5, color_from_rgb(hsv_to_rgb(180.0, 1.0, 1.0))),
-                    (0.6667, color_from_rgb(hsv_to_rgb(240.0, 1.0, 1.0))),
-                    (0.8333, color_from_rgb(hsv_to_rgb(300.0, 1.0, 1.0))),
-                    (1.0, color_from_rgb(hsv_to_rgb(360.0, 1.0, 1.0))),
-                ];
-                // The hue strip is horizontal: 90° maps its stops left-to-right.
-                p.gradient(px, hy, plane_w, 14, 90.0, &hue_stops);
-                p.rrect_line(px, hy, plane_w, 14, 7, alpha(Color::WHITE, 150));
-                let hm = px + (hue / 360.0 * (plane_w - 1) as f32).round() as i32;
-                p.rrect_line(hm - 3, hy - 3, 6, 20, 3, Color::WHITE);
-                p.hit_with(
-                    px,
-                    hy - 2,
-                    plane_w,
-                    18,
-                    8,
-                    Action::AccentHuePicker,
-                    false,
-                    Hover::Soft,
-                );
-
-                let vx = if wide { px + plane_w + 24 } else { px };
-                let vy = if wide { py - 2 } else { hy + 30 };
-                let values = [
-                    ("H", format!("{:.0}°", hue), 0_u8, 5_i16),
-                    ("S", format!("{:.0}%", saturation * 100.0), 1, 5),
-                    ("V", format!("{:.0}%", brightness * 100.0), 2, 5),
-                    ("R", ((active >> 16) & 255).to_string(), 3, 8),
-                    ("G", ((active >> 8) & 255).to_string(), 4, 8),
-                    ("B", (active & 255).to_string(), 5, 8),
-                ];
-                for (index, (label, shown, component, step)) in values.iter().enumerate() {
-                    let yy = vy + index as i32 * 27;
-                    p.text(vx, yy, 24, label, 11.5, W::Semi, MUT);
-                    p.text(vx + 22, yy, 24, shown, 11.5, W::Semi, TXT);
-                    let bx = vx + 84;
-                    p.rrect(bx, yy + 2, 22, 20, 6, PANEL_HI);
-                    p.text_center(bx, 22, yy + 1, 21, "−", 13.0, W::Semi, SOFT);
-                    p.hit_with(
-                        bx,
-                        yy + 2,
-                        22,
-                        20,
-                        6,
-                        Action::AdjustAccentComponent(*component, -*step),
-                        false,
-                        Hover::Soft,
-                    );
-                    p.rrect(bx + 26, yy + 2, 22, 20, 6, PANEL_HI);
-                    p.text_center(bx + 26, 22, yy + 1, 21, "+", 13.0, W::Semi, SOFT);
-                    p.hit_with(
-                        bx + 26,
-                        yy + 2,
-                        22,
-                        20,
-                        6,
-                        Action::AdjustAccentComponent(*component, *step),
-                        false,
-                        Hover::Soft,
-                    );
-                }
-
-                let lower = if wide { hy + 32 } else { vy + 6 * 27 + 6 };
-                p.text(px, lower, 18, "HEX", 10.5, W::Semi, FAINT);
-                let hx = px + 34;
-                p.rrect(hx, lower - 4, 142, 32, 8, PANEL_HI);
-                p.rrect_line(
-                    hx,
-                    lower - 4,
-                    142,
-                    32,
-                    8,
-                    if focused {
-                        VIO
-                    } else {
-                        alpha(Color::WHITE, 28)
-                    },
-                );
-                let active_swatch = p.accent_color();
-                p.rrect(hx + 7, lower + 2, 20, 20, 5, active_swatch);
-                p.text(
-                    hx + 34,
-                    lower - 4,
-                    32,
-                    &format!("#{}", value.trim_start_matches('#')),
-                    11.5,
-                    W::Semi,
-                    TXT,
-                );
-                p.hit_with(
-                    hx,
-                    lower - 4,
-                    142,
-                    32,
-                    8,
-                    Action::FocusAccentHex,
-                    false,
-                    Hover::Soft,
-                );
-                let save_x = if wide { hx + 150 } else { hx };
-                let save_y = if wide { lower - 4 } else { lower + 34 };
-                p.rrect(save_x, save_y, 112, 32, 8, ACT);
-                p.text_center(
-                    save_x,
-                    112,
-                    save_y,
-                    32,
-                    "Enregistrer",
-                    10.5,
-                    W::Semi,
-                    VIO_HI,
-                );
-                p.hit_with(
-                    save_x,
-                    save_y,
-                    112,
-                    32,
-                    8,
-                    Action::SaveAccentColor,
-                    false,
-                    Hover::Glow,
-                );
-
-                // Keep saved swatches beside the picker on wide cards. On narrow
-                // windows they move below the controls to avoid clipping.
-                let custom_x = if wide { vx } else { px };
-                let custom_y = if wide { vy + 6 * 27 + 12 } else { lower + 72 };
-                p.text(
-                    custom_x,
-                    custom_y,
-                    16,
-                    "COULEURS ENREGISTRÉES",
-                    9.5,
-                    W::Semi,
-                    FAINT,
-                );
-                let custom_columns = if wide {
-                    3
-                } else {
-                    ((w - 36 + 8) / 36).clamp(1, 8)
-                };
-                for (index, color) in custom_colors.iter().copied().enumerate() {
-                    let sx = custom_x + (index as i32 % custom_columns) * 30;
-                    let sy = custom_y + 20 + (index as i32 / custom_columns) * 30;
-                    if index < custom_count.min(8) {
-                        let swatch =
-                            Color::rgb((color >> 16) as u8, (color >> 8) as u8, color as u8);
-                        p.rrect(sx, sy, 24, 24, 6, swatch);
-                        p.rrect_line(sx, sy, 24, 24, 6, alpha(Color::WHITE, 120));
-                        if color == active {
-                            p.rrect_line(sx - 2, sy - 2, 28, 28, 8, Color::WHITE);
-                        }
-                        p.hit_with(
-                            sx,
-                            sy,
-                            24,
-                            24,
-                            6,
-                            Action::SetAccentColor(color),
-                            false,
-                            Hover::Glow,
-                        );
-                    } else {
-                        p.rrect_line(sx, sy, 24, 24, 6, alpha(Color::WHITE, 35));
-                    }
-                }
             }
             SettingControl::Choice(options, active) => {
                 let (cx, cy) = if stacked {
@@ -4514,7 +4472,7 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     Action::ToggleLanguageMenu,
                 );
                 if open {
-                    language_select_list(p, cx, cy + 48, control_w, selected);
+                    overlay = Some((cx, cy, control_w, true, selected));
                 }
             }
             SettingControl::CurrencySelect(selected, open) => {
@@ -4537,17 +4495,173 @@ fn settings_card(p: &mut Painter, x: i32, y: i32, w: i32, rows: Vec<SettingRow>)
                     Action::ToggleCurrencyMenu,
                 );
                 if open {
-                    currency_select_list(p, cx, cy + 48, control_w, selected);
+                    overlay = Some((cx, cy, control_w, false, selected));
                 }
             }
         }
         ry += h;
     }
-    total
+    let mut bottom = total;
+    if let Some((box_x, box_y, box_w, is_language, selected)) = overlay {
+        let (list_x, list_w, list_h) = if is_language {
+            let count = crate::locale::language_options().len();
+            (box_x, box_w, option_list_height(count, true) - 8)
+        } else {
+            // Right-aligned with the select box, growing to the left.
+            let avail = (box_x + box_w) - (x + 18);
+            let (_, gw, gh) = currency_grid(avail);
+            (box_x + box_w - gw, gw, gh)
+        };
+        // Open upward when the list would leave the window at the bottom.
+        let below = box_y + 48;
+        let above = box_y - 8 - list_h;
+        let list_y = if below + list_h > view_h - 16 && above >= y {
+            above
+        } else {
+            below
+        };
+        p.shadow(list_x, list_y, list_w, list_h, 12, 16, 120);
+        if is_language {
+            language_select_list(p, list_x, list_y, list_w, selected);
+        } else {
+            currency_select_list(p, list_x, list_y, list_w, selected);
+        }
+        bottom = bottom.max(list_y + list_h - y + 12);
+    }
+    bottom
+}
+
+/// Version and update controls: identity on the left, actions on the right
+/// (stacked underneath on narrow windows). Returns the card height.
+fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView) -> i32 {
+    let version = format!("Amethys Launcher {}", env!("CARGO_PKG_VERSION"));
+    let mut buttons: Vec<(&str, Option<Icon>, Btn, Action)> = Vec::new();
+    if !view.update_busy {
+        if view.update_available {
+            buttons.push((
+                "Notes de version",
+                None,
+                Btn::Secondary,
+                Action::OpenUpdateNotes,
+            ));
+        }
+        buttons.push((
+            "Rechercher",
+            Some(Icon::Refresh),
+            Btn::Secondary,
+            Action::CheckForUpdates,
+        ));
+        if view.update_available && !view.update_downloaded {
+            buttons.push(("Télécharger", None, Btn::Primary, Action::DownloadUpdate));
+        } else if view.update_downloaded {
+            buttons.push(("Installer", None, Btn::Primary, Action::InstallUpdate));
+        }
+    }
+    let widths: Vec<i32> = buttons
+        .iter()
+        .map(|(label, icon, _, _)| button_width(p, label, *icon))
+        .collect();
+    let buttons_w: i32 = widths.iter().sum::<i32>() + 10 * (widths.len() as i32 - 1).max(0);
+    let busy_w = p.width("Opération en cours…", 12.5, W::Semi).round() as i32;
+    let actions_w = if view.update_busy { busy_w } else { buttons_w };
+    let inline = w >= 560 && actions_w + 84 + 220 <= w - 20;
+    let has_version = view.update_version.is_some();
+    let text_w = if inline {
+        w - 84 - actions_w - 40
+    } else {
+        w - 104
+    };
+    let status_h = p.paragraph_height(text_w, 18, &view.update_status, 12.5, W::Reg, 2);
+    let info_h = (46 + status_h + if has_version { 26 } else { 0 } + 20).max(88);
+    let h = if inline { info_h } else { info_h + 56 };
+
+    panel(p, x, y, w, h, 16);
+    let ink = if view.update_available { AMBER } else { GREEN };
+    let ink_bg = if view.update_available {
+        AMBER_DARK
+    } else {
+        GREEN_DARK
+    };
+    icon_badge(
+        p,
+        x + 20,
+        y + 20,
+        48,
+        if view.update_available {
+            Icon::Alert
+        } else {
+            Icon::Check
+        },
+        ink,
+        ink_bg,
+    );
+    let text_w = if inline {
+        w - 84 - actions_w - 40
+    } else {
+        w - 104
+    };
+    p.text_fit(x + 84, y + 20, 24, &version, 15.0, W::Semi, TXT, text_w);
+    p.paragraph(
+        x + 84,
+        y + 46,
+        text_w,
+        18,
+        &view.update_status,
+        12.5,
+        W::Reg,
+        MUT,
+        2,
+    );
+    if let Some(v) = &view.update_version {
+        p.text_fit(
+            x + 84,
+            y + 46 + status_h + 6,
+            20,
+            &format!("Disponible : {v}"),
+            12.0,
+            W::Semi,
+            VIO_HI,
+            text_w,
+        );
+    }
+
+    if view.update_busy {
+        let (bx, by) = if inline {
+            (x + w - 20 - busy_w, y + (h - 24) / 2)
+        } else {
+            (x + 20, y + h - 40)
+        };
+        p.text(bx, by, 24, "Opération en cours…", 12.5, W::Semi, VIO_HI);
+    } else if inline {
+        let mut bx = x + w - 20 - buttons_w;
+        let by = y + (h - BTN_H) / 2;
+        for ((label, icon, kind, action), bw) in buttons.into_iter().zip(widths) {
+            button(p, bx, by, Some(bw), label, icon, kind, PANEL, Some(action));
+            bx += bw + 10;
+        }
+    } else {
+        let mut bx = x + 20;
+        let by = y + h - 56;
+        let avail = w - 40;
+        let n = buttons.len().max(1) as i32;
+        let bw = (avail - 10 * (n - 1)) / n;
+        for (label, icon, kind, action) in buttons {
+            button(p, bx, by, Some(bw), label, icon, kind, PANEL, Some(action));
+            bx += bw + 10;
+        }
+    }
+    h
 }
 
 /// Title, working preferences and footer. Returns the bottom edge.
-fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView) -> i32 {
+fn settings_content(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    w: i32,
+    view_h: i32,
+    view: &SettingsView,
+) -> i32 {
     let selected = settings_category_index(view.selected_category);
     let category = &SETTINGS_CATEGORIES[selected];
     p.text_fit(x, y, 28, category.title, 21.0, W::Semi, TXT, w);
@@ -4557,151 +4671,13 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
     let rows = setting_rows(selected, view);
     if !rows.is_empty() {
         cy += settings_heading(p, x, cy, "PRÉFÉRENCES");
-        cy += settings_card(p, x, cy, w, rows) + 20;
+        cy += settings_card(p, x, cy, w, view_h, rows) + 20;
     }
-    if selected == 5 {
-        let card_y = cy + 18;
-        let available_width = w - 40;
-        let narrow_controls = available_width < 300;
-        let card_height = if view.update_available && narrow_controls {
-            296
-        } else if view.update_available {
-            248
-        } else {
-            206
-        };
-        panel(p, x, card_y, w, card_height, 16);
-        p.text_fit(
-            x + 20,
-            card_y + 16,
-            24,
-            "Version installée",
-            15.0,
-            W::Semi,
-            TXT,
-            w - 40,
-        );
-        p.text_fit(
-            x + 20,
-            card_y + 44,
-            22,
-            &format!("Amethys Launcher {}", env!("CARGO_PKG_VERSION")),
-            12.5,
-            W::Med,
-            SOFT,
-            w - 40,
-        );
-        p.text_fit(
-            x + 20,
-            card_y + 76,
-            36,
-            &view.update_status,
-            12.5,
-            W::Reg,
-            MUT,
-            w - 40,
-        );
-        if view.update_available {
-            button(
-                p,
-                x + 20,
-                card_y + 112,
-                Some(140),
-                "Notes de version",
-                None,
-                Btn::Secondary,
-                PANEL,
-                Some(Action::OpenUpdateNotes),
-            );
-        }
-        let mut bx = x + 20;
-        let by = if view.update_available {
-            card_y + 164
-        } else {
-            card_y + 142
-        };
-        if !view.update_busy {
-            let check_width = if view.update_available {
-                available_width.min(138)
-            } else {
-                available_width.min(160)
-            };
-            button(
-                p,
-                bx,
-                by,
-                Some(check_width),
-                "Rechercher",
-                None,
-                Btn::Secondary,
-                PANEL,
-                Some(Action::CheckForUpdates),
-            );
-            bx += check_width + 10;
-            if view.update_available
-                && !view.update_downloaded
-                && (narrow_controls || available_width - check_width - 10 >= 140)
-            {
-                button(
-                    p,
-                    if narrow_controls { x + 20 } else { bx },
-                    if narrow_controls { by + 44 } else { by },
-                    Some(available_width.min(130)),
-                    "Télécharger",
-                    None,
-                    Btn::Primary,
-                    PANEL,
-                    Some(Action::DownloadUpdate),
-                );
-            } else if view.update_downloaded
-                && (narrow_controls || available_width - check_width - 10 >= 130)
-            {
-                button(
-                    p,
-                    if narrow_controls { x + 20 } else { bx },
-                    if narrow_controls { by + 44 } else { by },
-                    Some(available_width.min(130)),
-                    "Installer",
-                    None,
-                    Btn::Primary,
-                    PANEL,
-                    Some(Action::InstallUpdate),
-                );
-            }
-        } else {
-            p.text(x + 20, by, 40, "Opération en cours…", 12.5, W::Semi, VIO_HI);
-        }
-        if let Some(version) = &view.update_version {
-            p.text_fit(
-                x + w - 180,
-                card_y + 16,
-                24,
-                &format!("Disponible : {version}"),
-                11.5,
-                W::Med,
-                VIO_HI,
-                160,
-            );
-        }
-        cy = card_y + card_height + 20;
+    if selected == 0 {
+        cy += settings_heading(p, x, cy, "MISES À JOUR");
+        cy += update_card(p, x, cy, w, view);
     }
-    cy += 18;
-
-    p.icon(Icon::Gem, x + 4, cy + 2, 16, FAINT, BG);
-    let version = format!("Amethys Launcher {}", env!("CARGO_PKG_VERSION"));
-    p.text_fit(x + 30, cy, 20, &version, 11.5, W::Med, FAINT, w - 30);
-    p.paragraph(
-        x + 30,
-        cy + 22,
-        w - 30,
-        17,
-        "Les préférences sont enregistrées sur cet appareil.",
-        11.0,
-        W::Reg,
-        FAINT,
-        2,
-    );
-    cy + 62
+    cy + 20
 }
 
 pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
@@ -4737,7 +4713,7 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
         }
         let gap = 24;
         let content_w = (mw - SETTINGS_NAV_W - gap).min(SETTINGS_CONTENT_MAX_W);
-        let bottom = settings_content(p, mx + SETTINGS_NAV_W + gap, y, content_w, view);
+        let bottom = settings_content(p, mx + SETTINGS_NAV_W + gap, y, content_w, lay.h, view);
         return bottom.max(y + nav_h + 20);
     }
 
@@ -4757,7 +4733,14 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
             selected == index,
         );
     }
-    settings_content(p, mx, y + nav_h + GAP, mw.min(SETTINGS_CONTENT_MAX_W), view)
+    settings_content(
+        p,
+        mx,
+        y + nav_h + GAP,
+        mw.min(SETTINGS_CONTENT_MAX_W),
+        lay.h,
+        view,
+    )
 }
 
 // ------------------------------------------------------------------ dialog
@@ -5168,16 +5151,13 @@ mod tests {
 
     #[test]
     fn settings_exposes_only_active_compact_categories() {
-        assert_eq!(SETTINGS_CATEGORIES.len(), 6);
+        assert_eq!(SETTINGS_CATEGORIES.len(), 3);
         assert_eq!(SETTINGS_CATEGORIES[0].title, "Général");
-        assert_eq!(SETTINGS_CATEGORIES[1].title, "Apparence");
+        assert_eq!(SETTINGS_CATEGORIES[1].title, "Apparence et langue");
         assert_eq!(SETTINGS_CATEGORIES[2].title, "Jeux & bibliothèque");
-        assert_eq!(SETTINGS_CATEGORIES[3].title, "Notifications");
-        assert_eq!(SETTINGS_CATEGORIES[4].title, "Langue et devise");
-        assert_eq!(SETTINGS_CATEGORIES[5].title, "Mises à jour");
         assert_eq!(settings_category_index(0), 0);
-        assert_eq!(settings_category_index(3), 3);
-        assert_eq!(settings_category_index(99), 5);
+        assert_eq!(settings_category_index(1), 1);
+        assert_eq!(settings_category_index(99), 2);
     }
 
     #[test]
