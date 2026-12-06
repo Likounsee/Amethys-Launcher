@@ -1210,8 +1210,8 @@ impl<'a> Painter<'a> {
                         self.poly(
                             &[
                                 pt(before_outer.0, before_outer.1),
-                                pt(current.0.0, current.0.1),
-                                pt(current.1.0, current.1.1),
+                                pt(current.0 .0, current.0 .1),
+                                pt(current.1 .0, current.1 .1),
                                 pt(before_inner.0, before_inner.1),
                             ],
                             c,
