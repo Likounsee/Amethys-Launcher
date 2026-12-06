@@ -37,12 +37,12 @@ The refreshed website will use screenshots captured from the real Windows applic
    - Do not expose private installation paths. If the screen has no useful detected results, tell me rather than manufacturing a screenshot.
 
 5. `05-settings-general.png` — **General settings**
-   - Open Settings → General.
-   - Show the new “Keep Amethys Core running after closing” option switched **off**, matching your chosen configuration.
+   - Open Paramètres → Général.
+   - Show the new “Laisser Amethys Core actif après fermeture” option switched **off**, matching your chosen configuration.
    - Keep the rest of the settings panel visible where possible.
 
 6. `06-settings-appearance.png` — **Appearance**
-   - Open Settings → Appearance.
+   - Open Paramètres → Apparence.
    - Show the accent-colour choices and the selected colour clearly.
    - Keep the UI in dark mode.
 
