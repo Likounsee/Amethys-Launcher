@@ -567,6 +567,72 @@ jobs:
           sha256sum --check SHA256SUMS
           test "$(wc -l < SHA256SUMS)" -eq 4
 
+      - name: Generate and sign the stable update manifest
+        if: needs.build.outputs.prerelease != 'true'
+        shell: bash
+        env:
+          RELEASE_TAG: \${{ inputs.tag || github.ref_name }}
+          AMETHYS_MINISIGN_SECRET_KEY: \${{ secrets.AMETHYS_MINISIGN_SECRET_KEY }}
+          AMETHYS_MINISIGN_PASSWORD: \${{ secrets.AMETHYS_MINISIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$AMETHYS_MINISIGN_SECRET_KEY" || { echo "Missing AMETHYS_MINISIGN_SECRET_KEY repository secret."; exit 1; }
+          test -n "$AMETHYS_MINISIGN_PASSWORD" || { echo "Missing AMETHYS_MINISIGN_PASSWORD repository secret."; exit 1; }
+          sudo apt-get update
+          sudo apt-get install --yes minisign
+          key_file="$(mktemp)"
+          trap 'rm -f "$key_file"' EXIT
+          umask 077
+          printf '%s\n' "$AMETHYS_MINISIGN_SECRET_KEY" > "$key_file"
+          export RELEASE_TAG
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          tag = os.environ["RELEASE_TAG"]
+          if not tag.startswith("v"):
+              raise SystemExit("Release tag must start with v.")
+          version = tag[1:]
+          deb_version = version.replace("-", "~", 1)
+          assets = {
+              "windows-x86_64-installer": f"Amethys-Launcher-Setup-{version}.exe",
+              "windows-x86_64-portable": f"amethys-{tag}-x86_64-pc-windows-msvc.zip",
+              "linux-x86_64-deb": f"amethys-launcher_{deb_version}_amd64.deb",
+              "linux-x86_64-portable": f"amethys-{tag}-x86_64-unknown-linux-gnu.tar.gz",
+          }
+          downloads = {}
+          for platform, name in assets.items():
+              path = Path("dist") / name
+              if not path.is_file() or path.is_symlink():
+                  raise SystemExit(f"Missing or unsafe release asset: {name}")
+              digest = hashlib.sha256()
+              with path.open("rb") as stream:
+                  for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              downloads[platform] = {
+                  "url": f"https://github.com/Likounsee/Amethys-Launcher/releases/download/{tag}/{name}",
+                  "size_bytes": path.stat().st_size,
+                  "sha256": digest.hexdigest(),
+              }
+          manifest = {
+              "schema_version": 1,
+              "version": version,
+              "channel": "stable",
+              "release_notes_url": f"https://github.com/Likounsee/Amethys-Launcher/releases/tag/{tag}",
+              "downloads": downloads,
+          }
+          Path("dist/stable.json").write_text(
+              json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+              encoding="utf-8",
+          )
+          PY
+          minisign -S -s "$key_file" -m dist/stable.json -x dist/stable.json.minisig -P "$AMETHYS_MINISIGN_PASSWORD"
+          test -s dist/stable.json
+          test -s dist/stable.json.minisig
+          echo "Signed stable update manifest generated."
+
       - name: Create draft release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # pinned
         with:
