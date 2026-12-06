@@ -571,19 +571,23 @@ jobs:
         if: needs.build.outputs.prerelease != 'true'
         shell: bash
         env:
-          RELEASE_TAG: \${{ inputs.tag || github.ref_name }}
-          AMETHYS_MINISIGN_SECRET_KEY: \${{ secrets.AMETHYS_MINISIGN_SECRET_KEY }}
-          AMETHYS_MINISIGN_PASSWORD: \${{ secrets.AMETHYS_MINISIGN_PASSWORD }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          AMETHYS_MINISIGN_SECRET_KEY: ${{ secrets.AMETHYS_MINISIGN_SECRET_KEY }}
+          AMETHYS_MINISIGN_PASSWORD: ${{ secrets.AMETHYS_MINISIGN_PASSWORD }}
         run: |
           set -euo pipefail
           test -n "$AMETHYS_MINISIGN_SECRET_KEY" || { echo "Missing AMETHYS_MINISIGN_SECRET_KEY repository secret."; exit 1; }
           test -n "$AMETHYS_MINISIGN_PASSWORD" || { echo "Missing AMETHYS_MINISIGN_PASSWORD repository secret."; exit 1; }
           sudo apt-get update
           sudo apt-get install --yes minisign
-          key_file="$(mktemp)"
-          trap 'rm -f "$key_file"' EXIT
           umask 077
-          printf '%s\n' "$AMETHYS_MINISIGN_SECRET_KEY" > "$key_file"
+          key_file="$(mktemp)"
+          public_file="$(mktemp)"
+          trap 'rm -f "$key_file" "$public_file"' EXIT
+          printf '%s\n' "$AMETHYS_MINISIGN_SECRET_KEY" | tr -d '\r' > "$key_file"
+          printf '%s\n' \
+            'untrusted comment: minisign public key A4EA10E9C1FC17C7' \
+            'RWTHF/zB6RDqpJfrbtEi9YdzKxGPAiBt7vudj+sFipDJf+iM8B3XoOzf' > "$public_file"
           export RELEASE_TAG
           python3 - <<'PY'
           import hashlib
@@ -631,7 +635,8 @@ jobs:
           minisign -S -s "$key_file" -m dist/stable.json -x dist/stable.json.minisig -P "$AMETHYS_MINISIGN_PASSWORD"
           test -s dist/stable.json
           test -s dist/stable.json.minisig
-          echo "Signed stable update manifest generated."
+          minisign -V -p "$public_file" -m dist/stable.json -x dist/stable.json.minisig
+          echo "Stable update manifest signature generated and verified."
 
       - name: Create draft release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # pinned
