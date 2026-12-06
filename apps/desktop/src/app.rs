@@ -1148,6 +1148,7 @@ pub struct App {
     currency_menu_open: bool,
     accent_picker_drag: Option<Action>,
     quit_requested: bool,
+    force_stop_agent_on_close: bool,
     keyboard_focus: Option<usize>,
     pub games: Vec<IpcGameEntry>,
     /// Launch readiness per game, computed once per library load.
@@ -1403,6 +1404,7 @@ impl App {
             currency_menu_open: false,
             accent_picker_drag: None,
             quit_requested: false,
+            force_stop_agent_on_close: false,
             keyboard_focus: None,
             games,
             statuses,
@@ -1513,6 +1515,7 @@ impl App {
             self.render(false);
             return;
         };
+        let version = manifest.version.clone();
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let result = crate::update_service::download_update(&manifest, |received, total| {
@@ -1522,7 +1525,7 @@ impl App {
         });
         self.update_receiver = Some(receiver);
         self.update_busy = true;
-        self.update_status = format!("Préparation du téléchargement de {}…", manifest.version);
+        self.update_status = format!("Préparation du téléchargement de {version}…");
         self.update_downloaded = false;
         self.update_download = None;
     }
@@ -2733,7 +2736,10 @@ impl App {
             Action::InstallUpdate => {
                 if let Some(path) = self.update_download.as_deref() {
                     match crate::update_service::launch_installer(path) {
-                        Ok(true) => self.quit_requested = true,
+                        Ok(true) => {
+                            self.force_stop_agent_on_close = true;
+                            self.quit_requested = true;
+                        }
                         Ok(false) => {
                             self.update_status =
                                 "Le paquet Debian a été ouvert dans le gestionnaire de logiciels."
@@ -4678,7 +4684,8 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
-        let keep_agent_running = self.desktop_settings.keep_agent_running_on_close;
+        let keep_agent_running =
+            self.desktop_settings.keep_agent_running_on_close && !self.force_stop_agent_on_close;
         if keep_agent_running {
             // Let an in-flight Core startup finish after the window closes.
             // Dropping the JoinHandle detaches this worker instead of cancelling it.
