@@ -2738,8 +2738,11 @@ impl App {
                 self.render(false);
             }
             Action::InstallUpdate => {
-                if let Some(path) = self.update_download.as_deref() {
-                    match crate::update_service::launch_installer(path) {
+                if let (Some(path), Some(version)) = (
+                    self.update_download.clone(),
+                    self.update_manifest.as_ref().map(|manifest| manifest.version.clone()),
+                ) {
+                    match crate::update_service::launch_installer(&path, &version) {
                         Ok(true) => {
                             self.force_stop_agent_on_close = true;
                             self.quit_requested = true;
