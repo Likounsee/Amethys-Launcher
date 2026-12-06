@@ -426,7 +426,7 @@ pub fn launch_installer(path: &Path) -> Result<bool, String> {
             .arg(path)
             .spawn()
             .map_err(|error| format!("Impossible d'ouvrir le paquet Debian : {error}"))?;
-        return Ok(false);
+        return Ok(true);
     }
     #[allow(unreachable_code)]
     Err("Installation non prise en charge sur cette plateforme.".into())
