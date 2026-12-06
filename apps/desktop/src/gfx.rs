@@ -1193,8 +1193,34 @@ impl<'a> Painter<'a> {
                 );
             }
             Icon::Bag => {
-                self.rrect(ix(6.5), iy(2.0), iw(7.0), iw(8.0), iw(3.5), c);
-                self.rrect(ix(8.2), iy(3.7), iw(3.6), iw(6.0), iw(1.8), bg);
+                // Smooth open semicircular handle, built from evenly spaced
+                // segments so its curvature remains consistent at every size.
+                let (cx, cy, radius, half_width) = (10.0_f32, 7.5_f32, 4.5_f32, 0.9_f32);
+                let steps = 20;
+                let mut previous = None;
+                for step in 0..=steps {
+                    let angle = (180.0 + 180.0 * step as f32 / steps as f32).to_radians();
+                    let (nx, ny) = (angle.cos(), angle.sin());
+                    let center = (cx + radius * nx, cy + radius * ny);
+                    let current = (
+                        (center.0 + nx * half_width, center.1 + ny * half_width),
+                        (center.0 - nx * half_width, center.1 - ny * half_width),
+                    );
+                    if let Some((before_outer, before_inner)) = previous {
+                        self.poly(
+                            &[
+                                pt(before_outer.0, before_outer.1),
+                                pt(current.0.0, current.0.1),
+                                pt(current.1.0, current.1.1),
+                                pt(before_inner.0, before_inner.1),
+                            ],
+                            c,
+                        );
+                    }
+                    previous = Some(current);
+                }
+
+                // The bag body masks the lower ends for a clean, seamless join.
                 self.rrect(ix(3.0), iy(6.5), iw(14.0), iw(11.5), iw(2.5), c);
             }
             Icon::Bell => {
