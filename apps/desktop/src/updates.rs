@@ -8,8 +8,7 @@ use minisign_verify::{PublicKey, Signature};
 
 /// Minisign's encoded Ed25519 public-key payload (the second line of
 /// amethys-public.pub). This value is public and safe to ship with the client.
-const UPDATE_PUBLIC_KEY_BASE64: &str =
-    "RWTHF/zB6RDqpJfrbtEi9YdzKxGPAiBt7vudj+sFipDJf+iM8B3XoOzf";
+const UPDATE_PUBLIC_KEY_BASE64: &str = "RWTHF/zB6RDqpJfrbtEi9YdzKxGPAiBt7vudj+sFipDJf+iM8B3XoOzf";
 
 /// Verify the exact manifest bytes against a detached Minisign signature.
 ///
