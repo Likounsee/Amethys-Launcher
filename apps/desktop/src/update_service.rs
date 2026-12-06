@@ -31,6 +31,7 @@ pub struct UpdateManifest {
     pub schema_version: u32,
     pub version: String,
     pub channel: String,
+    pub minimum_updater_version: String,
     pub release_notes_url: String,
     pub downloads: BTreeMap<String, UpdateDownload>,
 }
@@ -38,6 +39,7 @@ pub struct UpdateManifest {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateDownload {
+    pub file_name: String,
     pub url: String,
     pub size_bytes: u64,
     pub sha256: String,
@@ -182,6 +184,16 @@ fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(),
     if manifest.channel != "stable" {
         return Err("Cette release n'appartient pas au canal stable.".into());
     }
+    let minimum_updater = parse_version(&manifest.minimum_updater_version)
+        .ok_or_else(|| "Version minimale du programme de mise à jour invalide.".to_owned())?;
+    let running_updater = parse_version(env!("CARGO_PKG_VERSION"))
+        .ok_or_else(|| "Version locale du launcher invalide.".to_owned())?;
+    if running_updater < minimum_updater {
+        return Err(format!(
+            "Cette mise à jour nécessite au minimum Amethys {}. Installez d'abord cette version manuellement.",
+            manifest.minimum_updater_version
+        ));
+    }
     let version = parse_version(&manifest.version)
         .ok_or_else(|| "Version de mise à jour invalide.".to_owned())?;
     let expected_tag = format!("v{}.{}.{}", version.0, version.1, version.2);
@@ -218,7 +230,18 @@ fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(),
         ) {
             return Err(format!("Plateforme de téléchargement inconnue : {key}."));
         }
-        validate_asset_url(&download.url, &manifest.version)?;
+        let asset_url = validate_asset_url(&download.url, &manifest.version)?;
+        let url_file_name = asset_url
+            .path_segments()
+            .and_then(|mut segments| segments.next_back())
+            .ok_or_else(|| "Nom de fichier de téléchargement absent.".to_owned())?;
+        if download.file_name.is_empty()
+            || download.file_name.contains('/')
+            || download.file_name.contains('\\')
+            || url_file_name != download.file_name
+        {
+            return Err("Le nom de fichier ne correspond pas à l'URL signée.".into());
+        }
         if download.size_bytes == 0 || download.size_bytes > MAX_DOWNLOAD_BYTES {
             return Err("Taille de téléchargement hors limites.".into());
         }
@@ -323,6 +346,9 @@ pub fn download_update(
         .and_then(|mut segments| segments.next_back())
         .filter(|name| !name.is_empty() && !name.contains('/') && !name.contains('\\'))
         .ok_or_else(|| "Nom de fichier de mise à jour invalide.".to_owned())?;
+    if file_name != download.file_name {
+        return Err("Le nom du fichier téléchargé ne correspond pas au manifeste signé.".into());
+    }
     if !file_name.ends_with(platform.expected_extension()) {
         return Err("Le format de l'installateur ne correspond pas à cette plateforme.".into());
     }
