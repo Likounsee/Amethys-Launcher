@@ -1498,6 +1498,8 @@ impl App {
         self.update_receiver = Some(receiver);
         self.update_busy = true;
         self.update_status = "Recherche des versions officielles…".to_owned();
+        self.update_manifest = None;
+        self.update_version = None;
         self.update_downloaded = false;
         self.update_download = None;
     }
