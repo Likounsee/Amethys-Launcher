@@ -119,7 +119,10 @@ pub fn current_platform() -> Result<UpdatePlatform, String> {
         all(target_os = "linux", target_arch = "x86_64")
     )))]
     {
-        Err("Les mises à jour automatiques ne sont pas encore disponibles pour cette plateforme.".into())
+        Err(
+            "Les mises à jour automatiques ne sont pas encore disponibles pour cette plateforme."
+                .into(),
+        )
     }
 }
 
