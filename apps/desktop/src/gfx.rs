@@ -57,6 +57,9 @@ pub enum Page {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Go(Page),
+    CheckForUpdates,
+    DownloadUpdate,
+    InstallUpdate,
     LibFilter(usize),
     LibStatusFilter(usize),
     SetLibrarySort(usize),
