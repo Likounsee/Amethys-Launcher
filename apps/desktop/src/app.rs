@@ -4192,7 +4192,7 @@ impl App {
             (
                 "Framebuffer",
                 format!(
-                    "{}×{} RGBA · {:.1} Mo",
+                    "{}×{} RGBA · {:.1} MB",
                     self.win_w,
                     self.win_h,
                     f64::from(self.win_w * self.win_h * 4) / 1_048_576.0
@@ -4200,18 +4200,15 @@ impl App {
             ),
             (
                 "Images décodées",
-                format!(
-                    "{} fichiers · {:.0} ms",
-                    self.covers.files, self.covers.decode_ms
-                ),
+                crate::locale::translate("{count} fichiers · {time} ms", self.desktop_settings.locale)
+                    .replace("{count}", &self.covers.files.to_string())
+                    .replace("{time}", &format!("{:.0}", self.covers.decode_ms)),
             ),
             (
                 "Cache de textures",
-                format!(
-                    "{} entrées · {:.1} Mo",
-                    stats.entries,
-                    stats.used_bytes as f64 / 1_048_576.0
-                ),
+                crate::locale::translate("{count} entrées · {size} MB", self.desktop_settings.locale)
+                    .replace("{count}", &stats.entries.to_string())
+                    .replace("{size}", &format!("{:.1}", stats.used_bytes as f64 / 1_048_576.0)),
             ),
             ("Threads CPU disponibles", format!("{threads}")),
         ];
@@ -4285,16 +4282,21 @@ impl App {
                 );
                 let (l1, l2) = match bench_label {
                     Some(b) => (
-                        format!(
-                            "Rendu de page : {:.0} ms (min {:.0}, max {:.0}, {} mesures)",
-                            b.page_avg, b.page_min, b.page_max, b.page_n
-                        ),
-                        format!(
-                            "Frame complète : {:.2} ms soit {:.0} img/s ({} frames)",
-                            b.frame_avg,
-                            1000.0 / b.frame_avg,
-                            b.frame_n
-                        ),
+                        crate::locale::translate(
+                            "Rendu de page : {avg} ms (min {min}, max {max}, {count} mesures)",
+                            self.desktop_settings.locale,
+                        )
+                        .replace("{avg}", &format!("{:.0}", b.page_avg))
+                        .replace("{min}", &format!("{:.0}", b.page_min))
+                        .replace("{max}", &format!("{:.0}", b.page_max))
+                        .replace("{count}", &b.page_n.to_string()),
+                        crate::locale::translate(
+                            "Frame complète : {ms} ms soit {fps} FPS ({frames} frames)",
+                            self.desktop_settings.locale,
+                        )
+                        .replace("{ms}", &format!("{:.2}", b.frame_avg))
+                        .replace("{fps}", &format!("{:.0}", 1000.0 / b.frame_avg))
+                        .replace("{frames}", &b.frame_n.to_string()),
                     ),
                     None => (
                         "Mesure le rendu sur cette machine (≈ 1 à 3 s).".to_owned(),
