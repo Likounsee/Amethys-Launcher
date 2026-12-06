@@ -1574,10 +1574,7 @@ impl App {
                     self.update_busy = false;
                 }
                 UpdateTaskResult::Progress(received, total) => {
-                    let percent = received
-                        .saturating_mul(100)
-                        .checked_div(total)
-                        .unwrap_or(0);
+                    let percent = received.saturating_mul(100).checked_div(total).unwrap_or(0);
                     self.update_status = format!("Téléchargement : {percent}%");
                 }
                 UpdateTaskResult::Downloaded(Ok(path)) => {
@@ -2731,7 +2728,8 @@ impl App {
             Action::OpenUpdateNotes => {
                 if let Some(manifest) = &self.update_manifest {
                     if let Err(error) = open_external_url(&manifest.release_notes_url) {
-                        self.update_status = format!("Impossible d'ouvrir les notes de version : {error}");
+                        self.update_status =
+                            format!("Impossible d'ouvrir les notes de version : {error}");
                         self.render(false);
                     }
                 }
