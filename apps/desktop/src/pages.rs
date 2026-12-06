@@ -436,7 +436,7 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
         let positions = compact_sidebar_nav_positions(vh);
         let entries = [
             (positions[0], Icon::Library, Active::Library, Page::Library),
-            (positions[1], Icon::Gem, Active::Store, Page::Store),
+            (positions[1], Icon::Bag, Active::Store, Page::Store),
             (positions[2], Icon::Gear, Active::Settings, Page::Settings),
         ];
         for (y, icon, item, page) in entries {
@@ -477,7 +477,7 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
         p,
         156,
         "Boutique",
-        Icon::Gem,
+        Icon::Bag,
         active == Active::Store,
         None,
         Page::Store,
@@ -2260,20 +2260,26 @@ fn store_status_label(
     offline: bool,
     catalog_version: Option<&str>,
     game_count: Option<u64>,
+    locale: usize,
 ) -> String {
+    let translate = |key: &str| crate::locale::translate(key, locale);
     if loading {
-        "Mise à jour de la boutique…".to_owned()
+        translate("Mise à jour de la boutique…")
     } else if offline {
         match (catalog_version, game_count) {
-            (Some(version), Some(count)) => {
-                format!("Catalogue local hors ligne · version {version} · {count} jeux")
-            }
-            _ => "Catalogue local hors ligne".to_owned(),
+            (Some(version), Some(count)) => translate(
+                "Catalogue local hors ligne · version {version} · {count} jeux",
+            )
+            .replace("{version}", version)
+            .replace("{count}", &count.to_string()),
+            _ => translate("Catalogue local hors ligne"),
         }
     } else if let (Some(version), Some(count)) = (catalog_version, game_count) {
-        format!("Découvrez des jeux PC · Catalogue {version} · {count} jeux")
+        translate("Découvrez des jeux PC · Catalogue {version} · {count} jeux")
+            .replace("{version}", version)
+            .replace("{count}", &count.to_string())
     } else {
-        "Découvrez des jeux PC et explorez le catalogue Amethys".to_owned()
+        translate("Découvrez des jeux PC et explorez le catalogue Amethys")
     }
 }
 
@@ -2354,6 +2360,7 @@ fn render_store_genre_shelves(
     p: &mut Painter,
     lay: &Layout,
     results: &[IpcCatalogSearchEntry],
+    locale: usize,
     start_y: i32,
 ) -> i32 {
     let (mx, mw) = (lay.mx, lay.mw);
@@ -2380,15 +2387,9 @@ fn render_store_genre_shelves(
             y += 34;
         }
         p.text(mx, y, 22, genre, 15.0, W::Semi, SOFT);
-        p.text_right(
-            mx + mw,
-            y,
-            22,
-            &format!("{} jeux", games.len()),
-            11.5,
-            W::Med,
-            MUT,
-        );
+        let game_count = crate::locale::translate("{} jeux", locale)
+            .replace("{}", &games.len().to_string());
+        p.text_right(mx + mw, y, 22, &game_count, 11.5, W::Med, MUT);
         y += 30;
 
         let columns = lay.columns().min(if compact { 2 } else { 4 }).max(1);
@@ -2461,6 +2462,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         view.offline,
         view.catalog_version,
         view.game_count,
+        view.locale,
     );
     if !compact {
         p.text(mx, 66, 22, &status, 12.5, W::Reg, MUT);
@@ -2713,9 +2715,8 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         } else {
             "Parcourez les jeux disponibles dans le catalogue Amethys"
         };
-        // Heading, subtitle and refresh share one line so a full row of games
-        // stays visible under the hero on 16:9 / 16:10 screens.
-        let refresh_w = 140;
+        // Heading and subtitle share one line so a full row of games stays
+        // visible under the hero on 16:9 / 16:10 screens.
         let heading_w = p.text(mx, y, 30, heading, 21.0, W::Semi, TXT).round() as i32;
         if !compact {
             p.text_fit(
@@ -2726,7 +2727,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 12.5,
                 W::Reg,
                 MUT,
-                (mw - heading_w - 14 - refresh_w - 16).max(0),
+                (mw - heading_w - 14 - 16).max(0),
             );
         } else {
             p.text_fit(
@@ -2737,28 +2738,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 12.5,
                 W::Reg,
                 MUT,
-                mw - refresh_w - 12,
-            );
-        }
-        if view.loading {
-            button_disabled(
-                p,
-                mx + mw - refresh_w,
-                y - 4,
-                "Actualiser",
-                Some(Icon::Refresh),
-            );
-        } else {
-            button(
-                p,
-                mx + mw - refresh_w,
-                y - 4,
-                Some(refresh_w),
-                "Actualiser",
-                Some(Icon::Refresh),
-                Btn::Secondary,
-                PANEL,
-                Some(Action::SyncMasterCatalog),
+                mw,
             );
         }
         y += if compact { 58 } else { 46 };
@@ -2768,7 +2748,18 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             mx,
             y + 28,
             20,
-            &plural(view.results.len(), "jeu trouvé", "jeux trouvés"),
+            &format!(
+                "{} {}",
+                view.results.len(),
+                crate::locale::translate(
+                    if view.results.len() > 1 {
+                        "jeux trouvés"
+                    } else {
+                        "jeu trouvé"
+                    },
+                    view.locale,
+                ),
+            ),
             12.5,
             W::Reg,
             MUT,
@@ -2970,8 +2961,13 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         );
         let tag = match (slot.discount_percent(), slot.region_country.as_deref()) {
             (Some(percent), _) => format!("-{percent} %"),
-            (None, Some(country)) if slot.is_available() => format!("prix vérifié · {country}"),
-            (None, _) if slot.is_available() => "offre vérifiée".to_owned(),
+            (None, Some(country)) if slot.is_available() => {
+                crate::locale::translate("prix vérifié · {country}", view.locale)
+                    .replace("{country}", country)
+            }
+            (None, _) if slot.is_available() => {
+                crate::locale::translate("offre vérifiée", view.locale)
+            },
             (None, _) => "prix à venir".to_owned(),
         };
         let tag_w = p.width(&tag, 10.5, W::Med).round() as i32 + 14;
@@ -3035,7 +3031,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     }
     // Data-driven genre shelves come after the main grid on the landing page.
     if view.query.trim().is_empty() && view.genre_filter == 0 && !view.results.is_empty() {
-        y = render_store_genre_shelves(p, lay, view.results, y + 12);
+        y = render_store_genre_shelves(p, lay, view.results, view.locale, y + 12);
     }
     y + 24
 }
@@ -5463,20 +5459,29 @@ mod tests {
     #[test]
     fn store_status_label_explains_loading_online_and_offline_cache_states() {
         assert_eq!(
-            store_status_label(true, true, Some("v3"), Some(100)),
+            store_status_label(true, true, Some("v3"), Some(100), crate::locale::DEFAULT_LOCALE),
             "Mise à jour de la boutique…",
         );
         assert_eq!(
-            store_status_label(false, true, Some("v3"), Some(100)),
+            store_status_label(false, true, Some("v3"), Some(100), crate::locale::DEFAULT_LOCALE),
             "Catalogue local hors ligne · version v3 · 100 jeux",
         );
         assert_eq!(
-            store_status_label(false, true, None, None),
+            store_status_label(false, true, None, None, crate::locale::DEFAULT_LOCALE),
             "Catalogue local hors ligne",
         );
         assert_eq!(
-            store_status_label(false, false, Some("v3"), Some(100)),
+            store_status_label(false, false, Some("v3"), Some(100), crate::locale::DEFAULT_LOCALE),
             "Découvrez des jeux PC · Catalogue v3 · 100 jeux",
+        );
+        let english = crate::locale::locale_index("en-US").expect("English locale");
+        assert_eq!(
+            store_status_label(false, false, Some("v3"), Some(100), english),
+            "Discover PC games · Catalogue v3 · 100 games",
+        );
+        assert_eq!(
+            store_status_label(false, true, Some("v3"), Some(100), english),
+            "Local catalogue offline · version v3 · 100 games",
         );
     }
 
