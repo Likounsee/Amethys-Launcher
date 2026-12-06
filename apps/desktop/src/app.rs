@@ -1530,13 +1530,18 @@ impl App {
     fn poll_update_task(&mut self) {
         let mut dirty = false;
         loop {
-            let message = match self.update_receiver.as_ref().map(|receiver| receiver.try_recv()) {
+            let message = match self
+                .update_receiver
+                .as_ref()
+                .map(|receiver| receiver.try_recv())
+            {
                 Some(Ok(message)) => message,
                 Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
                     self.update_receiver = None;
                     if self.update_busy {
                         self.update_busy = false;
-                        self.update_status = "La tâche de mise à jour s'est interrompue.".to_owned();
+                        self.update_status =
+                            "La tâche de mise à jour s'est interrompue.".to_owned();
                         dirty = true;
                     }
                     break;
@@ -1566,14 +1571,19 @@ impl App {
                     self.update_busy = false;
                 }
                 UpdateTaskResult::Progress(received, total) => {
-                    let percent = if total == 0 { 0 } else { received.saturating_mul(100) / total };
+                    let percent = if total == 0 {
+                        0
+                    } else {
+                        received.saturating_mul(100) / total
+                    };
                     self.update_status = format!("Téléchargement vérifié : {percent}%");
                 }
                 UpdateTaskResult::Downloaded(Ok(path)) => {
                     self.update_download = Some(path);
                     self.update_downloaded = true;
                     self.update_busy = false;
-                    self.update_status = "Téléchargement terminé et empreinte SHA-256 vérifiée.".to_owned();
+                    self.update_status =
+                        "Téléchargement terminé et empreinte SHA-256 vérifiée.".to_owned();
                 }
                 UpdateTaskResult::Downloaded(Err(error)) => {
                     self.update_busy = false;
@@ -2725,7 +2735,9 @@ impl App {
                     match crate::update_service::launch_installer(path) {
                         Ok(true) => self.quit_requested = true,
                         Ok(false) => {
-                            self.update_status = "Le paquet Debian a été ouvert dans le gestionnaire de logiciels.".to_owned();
+                            self.update_status =
+                                "Le paquet Debian a été ouvert dans le gestionnaire de logiciels."
+                                    .to_owned();
                             self.render(false);
                         }
                         Err(error) => {
