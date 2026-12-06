@@ -4561,7 +4561,10 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
     }
     if selected == 5 {
         let card_y = cy + 18;
-        panel(p, x, card_y, w, 206, 16);
+        let available_width = w - 40;
+        let narrow_controls = available_width < 300;
+        let card_height = if narrow_controls && (view.update_available || view.update_downloaded) { 252 } else { 206 };
+        panel(p, x, card_y, w, card_height, 16);
         p.text_fit(x + 20, card_y + 16, 24, "Version installée", 15.0, W::Semi, TXT, w - 40);
         p.text_fit(
             x + 20,
@@ -4585,9 +4588,8 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
         );
         let mut bx = x + 20;
         let by = card_y + 142;
-        let available_width = w - 40;
         if !view.update_busy {
-            let check_width = if view.update_available { 138 } else { 160 };
+            let check_width = if view.update_available { 138 } else { available_width.min(160) };
             button(
                 p,
                 bx,
@@ -4600,11 +4602,11 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
                 Some(Action::CheckForUpdates),
             );
             bx += check_width + 10;
-            if view.update_available && !view.update_downloaded && available_width - check_width - 10 >= 140 {
+            if view.update_available && !view.update_downloaded && (narrow_controls || available_width - check_width - 10 >= 140) {
                 button(
                     p,
-                    bx,
-                    by,
+                    if narrow_controls { x + 20 } else { bx },
+                    if narrow_controls { by + 44 } else { by },
                     Some(130),
                     "Télécharger",
                     None,
@@ -4612,11 +4614,11 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
                     PANEL,
                     Some(Action::DownloadUpdate),
                 );
-            } else if view.update_downloaded && available_width - check_width - 10 >= 130 {
+            } else if view.update_downloaded && (narrow_controls || available_width - check_width - 10 >= 130) {
                 button(
                     p,
-                    bx,
-                    by,
+                    if narrow_controls { x + 20 } else { bx },
+                    if narrow_controls { by + 44 } else { by },
                     Some(130),
                     "Installer",
                     None,
@@ -4631,7 +4633,7 @@ fn settings_content(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView
         if let Some(version) = &view.update_version {
             p.text_fit(x + w - 180, card_y + 16, 24, &format!("Disponible : {version}"), 11.5, W::Med, VIO_HI, 160);
         }
-        cy = card_y + 226;
+        cy = card_y + card_height + 20;
     }
     cy += 18;
 
