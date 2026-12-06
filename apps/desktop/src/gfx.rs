@@ -58,6 +58,7 @@ pub enum Page {
 pub enum Action {
     Go(Page),
     CheckForUpdates,
+    OpenUpdateNotes,
     DownloadUpdate,
     InstallUpdate,
     LibFilter(usize),
