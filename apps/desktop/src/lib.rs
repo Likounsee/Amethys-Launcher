@@ -7,8 +7,8 @@ pub mod locale;
 pub mod pages;
 pub mod prices;
 pub mod status;
-pub mod updates;
 pub mod update_service;
+pub mod updates;
 
 #[cfg(feature = "window")]
 pub mod app;
