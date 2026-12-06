@@ -80,11 +80,20 @@ impl UpdatePlatform {
 
 pub fn current_platform() -> Result<UpdatePlatform, String> {
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    { return Ok(UpdatePlatform::WindowsX86_64); }
+    {
+        Ok(UpdatePlatform::WindowsX86_64)
+    }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    { return Ok(UpdatePlatform::LinuxX86_64); }
-    #[allow(unreachable_code)]
-    Err("Les mises à jour automatiques ne sont pas encore disponibles pour cette plateforme.".into())
+    {
+        Ok(UpdatePlatform::LinuxX86_64)
+    }
+    #[cfg(not(any(
+        all(target_os = "windows", target_arch = "x86_64"),
+        all(target_os = "linux", target_arch = "x86_64")
+    )))]
+    {
+        Err("Les mises à jour automatiques ne sont pas encore disponibles pour cette plateforme.".into())
+    }
 }
 
 fn http_agent() -> ureq::Agent {
@@ -173,7 +182,12 @@ fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(),
     let expected_notes_path = format!("/Likounsee/Amethys-Launcher/releases/tag/v{}", manifest.version);
     if notes.scheme() != "https"
         || notes.host_str() != Some("github.com")
-        || notes.path() != expected_notes_path
+        || !notes.username().is_empty()
+        || notes.password().is_some()
+        || notes.port().is_some()
+        || notes.query().is_some()
+        || notes.fragment().is_some()
+        || notes.path() != expected_notes_path.as_str()
     {
         return Err("URL des notes de version non autorisée.".into());
     }
@@ -254,6 +268,9 @@ pub fn download_update(
         .map_err(|error| format!("Téléchargement impossible : {error}"))?;
     let final_url = Url::parse(response.get_url()).map_err(|_| "Redirection de téléchargement invalide.".to_owned())?;
     if final_url.scheme() != "https"
+        || !final_url.username().is_empty()
+        || final_url.password().is_some()
+        || final_url.port().is_some()
         || !final_url.host_str().is_some_and(|host| ALLOWED_ASSET_HOSTS.contains(&host))
     {
         return Err("Le serveur a redirigé vers un hôte non autorisé.".into());
