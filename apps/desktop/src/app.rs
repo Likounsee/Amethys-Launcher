@@ -4147,9 +4147,9 @@ impl App {
     fn draw_overlay(&self, fb: &mut Framebuffer) {
         let avg = self.avg_frame_ms();
         let fps_text = if avg > 0.0 {
-            format!("{:.0} img/s", 1000.0 / avg)
+            format!("{:.0} FPS", 1000.0 / avg)
         } else {
-            "au repos".to_owned()
+            crate::locale::translate("Au repos", self.desktop_settings.locale)
         };
         let chip = self.chip_rect();
         let label = format!("GhostEngine · {:.1} ms · {fps_text}", self.work_ms);
@@ -4179,7 +4179,7 @@ impl App {
             (
                 "Cadence en animation (moy. 60 frames)",
                 if avg > 0.0 {
-                    format!("{avg:.2} ms · {fps:.0} img/s")
+                    format!("{avg:.2} ms · {fps:.0} FPS")
                 } else {
                     "aucune animation en cours".to_owned()
                 },
