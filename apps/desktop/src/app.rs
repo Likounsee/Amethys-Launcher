@@ -2740,7 +2740,9 @@ impl App {
             Action::InstallUpdate => {
                 if let (Some(path), Some(version)) = (
                     self.update_download.clone(),
-                    self.update_manifest.as_ref().map(|manifest| manifest.version.clone()),
+                    self.update_manifest
+                        .as_ref()
+                        .map(|manifest| manifest.version.clone()),
                 ) {
                     match crate::update_service::launch_installer(&path, &version) {
                         Ok(true) => {
