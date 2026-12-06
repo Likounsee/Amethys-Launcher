@@ -144,6 +144,13 @@
     "Découvrez des jeux PC et explorez le catalogue Amethys": "Entdecken Sie PC-Spiele im Amethys-Katalog",
     "jeu trouvé": "Spiel gefunden",
     "jeux trouvés": "Spiele gefunden",
-    "ScrollViewport, UiInteraction, DesktopHost / HostRunControl": "ScrollViewport, UiInteraction, DesktopHost / HostRunControl"
+    "ScrollViewport, UiInteraction, DesktopHost / HostRunControl": "ScrollViewport, UiInteraction, DesktopHost / HostRunControl",
+    "{count} fichiers · {time} ms": "{count} Dateien · {time} ms",
+    "{count} entrées · {size} MB": "{count} Einträge · {size} MB",
+    "Rendu de page : {avg} ms (min {min}, max {max}, {count} mesures)": "Seiten-Rendering: {avg} ms (min. {min}, max. {max}, {count} Messungen)",
+    "Frame complète : {ms} ms soit {fps} FPS ({frames} frames)": "Vollständiger Frame: {ms} ms ({fps} FPS, {frames} Frames)",
+    "Framebuffer": "Framebuffer",
+    "Lancer le benchmark": "Benchmark starten",
+    "Mesure le rendu sur cette machine (≈ 1 à 3 s).": "Rendering auf diesem Gerät messen (ca. 1–3 s)."
   }
 }
