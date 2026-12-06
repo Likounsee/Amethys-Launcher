@@ -2748,7 +2748,18 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             mx,
             y + 28,
             20,
-            &format!("{} {}", view.results.len(), crate::locale::translate(if view.results.len() > 1 { "jeux trouvés" } else { "jeu trouvé" }, view.locale)),
+            &format!(
+                "{} {}",
+                view.results.len(),
+                crate::locale::translate(
+                    if view.results.len() > 1 {
+                        "jeux trouvés"
+                    } else {
+                        "jeu trouvé"
+                    },
+                    view.locale,
+                ),
+            ),
             12.5,
             W::Reg,
             MUT,
