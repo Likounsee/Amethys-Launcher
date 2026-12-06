@@ -127,7 +127,6 @@
     "Retrouver le jeu sur la boutique": "Buscar el juego en la tienda",
     "Récupération des informations du catalogue.": "Recuperando la información del catálogo.",
     "Impossible de récupérer les informations de ce jeu.": "No se pudo recuperar la información de este juego.",
-    "Démarrage et comportement général du launcher.": "Inicio y comportamiento general del launcher.",
     "Couleurs et accessibilité de l'interface.": "Colores y accesibilidad de la interfaz.",
     "Jeux & biblio.": "Juegos y biblioteca",
     "Organisation et gestion de ta bibliothèque locale.": "Organiza y gestiona tu biblioteca local.",
@@ -223,6 +222,12 @@
     "COULEURS ENREGISTRÉES": "COLORES GUARDADOS",
     "PRÉFÉRENCES": "PREFERENCIAS",
     "Seul cet emplacement secondaire sera retiré de la bibliothèque. Les fichiers du jeu resteront sur le disque.": "Solo se quitará de la biblioteca esta ubicación secundaria. Los archivos del juego permanecerán en el disco.",
-    "Seule l'entrée Amethys est retirée. Les fichiers du jeu sur le disque ne sont pas supprimés.": "Solo se quitará la entrada de Amethys. Los archivos del juego no se eliminarán del disco."
+    "Seule l'entrée Amethys est retirée. Les fichiers du jeu sur le disque ne sont pas supprimés.": "Solo se quitará la entrada de Amethys. Los archivos del juego no se eliminarán del disco.",
+    "MISES À JOUR": "ACTUALIZACIONES",
+    "Démarrage, notifications et mises à jour du launcher.": "Inicio, notificaciones y actualizaciones del launcher.",
+    "Apparence et langue": "Apariencia e idioma",
+    "Couleur d'accentuation, langue de l'interface et devise des prix.": "Color de énfasis, idioma de la interfaz y moneda de los precios.",
+    "COULEURS PRÉDÉFINIES": "COLORES PREDEFINIDOS",
+    "COULEUR PERSONNALISÉE": "COLOR PERSONALIZADO"
   }
 }
