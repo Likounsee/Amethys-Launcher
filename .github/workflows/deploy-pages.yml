@@ -7,6 +7,7 @@ name: Deploy website
     paths:
       - 'website/**'
       - 'doc/asset/**'
+      - 'Nouveau dossier/**'
       - '.github/workflows/deploy-pages.yml'
   workflow_dispatch:
 
@@ -32,9 +33,15 @@ jobs:
           persist-credentials: false
       - name: Assemble static website
         run: |
-          mkdir -p dist/website/doc
+          mkdir -p dist/website/doc dist/website/screenshots
           cp -R website/. dist/website/
           cp -R doc/asset dist/website/doc/
+          cp "Nouveau dossier/Library.png" dist/website/screenshots/
+          cp "Nouveau dossier/game-page.png" dist/website/screenshots/
+          cp "Nouveau dossier/store.png" dist/website/screenshots/
+          cp "Nouveau dossier/setting-general.png" dist/website/screenshots/
+          cp "Nouveau dossier/setting-appearance.png" dist/website/screenshots/
+          test "$(find dist/website/screenshots -maxdepth 1 -type f -name '*.png' | wc -l)" -eq 5
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
