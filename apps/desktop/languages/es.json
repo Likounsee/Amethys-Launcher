@@ -228,6 +228,24 @@
     "Apparence et langue": "Apariencia e idioma",
     "Couleur d'accentuation, langue de l'interface et devise des prix.": "Color de énfasis, idioma de la interfaz y moneda de los precios.",
     "COULEURS PRÉDÉFINIES": "COLORES PREDEFINIDOS",
-    "COULEUR PERSONNALISÉE": "COLOR PERSONALIZADO"
+    "COULEUR PERSONNALISÉE": "COLOR PERSONALIZADO",
+    "Au repos": "En repos",
+    "Cadence en animation (moy. 60 frames)": "Tiempo de fotograma en animación (media de 60)",
+    "aucune animation en cours": "No hay animación en curso",
+    "Travail de la dernière frame": "Trabajo del último fotograma",
+    "Dernier rendu de page": "Último renderizado de página",
+    "Images décodées": "Imágenes decodificadas",
+    "fichiers": "archivos",
+    "entrées": "entradas",
+    "Threads CPU disponibles": "Hilos de CPU disponibles",
+    "GhostEngine — mesures en direct": "GhostEngine — métricas en directo",
+    "FONCTIONS DU MOTEUR UTILISÉES ICI": "FUNCIONES DEL MOTOR UTILIZADAS",
+    "Rectangles arrondis anti-aliasés, cercles, polygones": "Rectángulos redondeados suavizados, círculos y polígonos",
+    "Dégradés linéaires/radiaux, flou gaussien, ombres à alpha": "Degradados lineales/radiales, desenfoque gaussiano y sombras alfa",
+    "Décodage PNG/JPEG + TextureCache + mipmaps": "Decodificación PNG/JPEG + TextureCache + mipmaps",
+    "Texte OpenType (shaping) en 5 graisses": "Texto OpenType (shaping) en 5 grosores",
+    "Amethys est à jour.": "Amethys está actualizado.",
+    "Rechercher": "Buscar actualizaciones",
+    "ScrollViewport, UiInteraction, DesktopHost / HostRunControl": "ScrollViewport, UiInteraction, DesktopHost / HostRunControl"
   }
 }
