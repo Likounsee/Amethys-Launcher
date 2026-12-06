@@ -9,7 +9,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -136,6 +136,16 @@ fn validate_asset_url(raw: &str, version: &str) -> Result<Url, String> {
     Ok(url)
 }
 
+fn validate_redirect_url(raw: &str) -> Result<(), String> {
+    let url = Url::parse(raw).map_err(|_| "URL de redirection invalide.".to_owned())?;
+    if url.scheme() != "https"
+        || !url.host_str().is_some_and(|host| ALLOWED_ASSET_HOSTS.contains(&host))
+    {
+        return Err("Redirection vers un hôte de téléchargement non autorisé.".into());
+    }
+    Ok(())
+}
+
 fn parse_version(value: &str) -> Option<(u64, u64, u64)> {
     let mut parts = value.split('.');
     let major = parts.next()?.parse().ok()?;
@@ -200,10 +210,13 @@ pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
     let signature_asset = release.assets.iter().find(|asset| asset.name == "stable.json.minisig")
         .ok_or_else(|| "La signature Minisign du manifeste est absente.".to_owned())?;
 
+    let version = release.tag_name.strip_prefix('v').ok_or_else(|| "Tag de release invalide.".to_owned())?;
+    validate_asset_url(&manifest_asset.browser_download_url, version)?;
+    validate_asset_url(&signature_asset.browser_download_url, version)?;
     let (manifest_bytes, manifest_url) = read_response(&manifest_asset.browser_download_url, MAX_MANIFEST_BYTES)?;
-    validate_asset_url(&manifest_url, release.tag_name.trim_start_matches('v'))?;
+    validate_redirect_url(&manifest_url)?;
     let (signature_bytes, signature_url) = read_response(&signature_asset.browser_download_url, 16 * 1024)?;
-    validate_asset_url(&signature_url, release.tag_name.trim_start_matches('v'))?;
+    validate_redirect_url(&signature_url)?;
     let signature_text = std::str::from_utf8(&signature_bytes)
         .map_err(|_| "La signature Minisign n'est pas un texte UTF-8 valide.".to_owned())?;
     verify_manifest_signature(&manifest_bytes, signature_text)?;
