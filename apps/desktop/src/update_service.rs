@@ -255,9 +255,26 @@ fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(),
 }
 
 pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
-    let (release_bytes, _) = read_response(RELEASE_API, MAX_MANIFEST_BYTES)?;
+    let (release_bytes, api_url) = read_response(RELEASE_API, MAX_MANIFEST_BYTES)?;
+    let api_url = Url::parse(&api_url)
+        .map_err(|_| "URL de l'API GitHub invalide.".to_owned())?;
+    if api_url.scheme() != "https" || api_url.host_str() != Some("api.github.com") {
+        return Err("L'API de mise à jour a redirigé vers un hôte non autorisé.".into());
+    }
     let release: GithubRelease = serde_json::from_slice(&release_bytes)
         .map_err(|error| format!("Réponse GitHub invalide : {error}"))?;
+    let version = release
+        .tag_name
+        .strip_prefix('v')
+        .ok_or_else(|| "Tag de release invalide.".to_owned())?;
+    let current = parse_version(env!("CARGO_PKG_VERSION"))
+        .ok_or_else(|| "Version locale du launcher invalide.".to_owned())?;
+    let offered = parse_version(version)
+        .ok_or_else(|| "Version distante invalide.".to_owned())?;
+    if offered <= current {
+        return Ok(None);
+    }
+
     let manifest_asset = release
         .assets
         .iter()
@@ -269,10 +286,6 @@ pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
         .find(|asset| asset.name == "stable.json.minisig")
         .ok_or_else(|| "La signature Minisign du manifeste est absente.".to_owned())?;
 
-    let version = release
-        .tag_name
-        .strip_prefix('v')
-        .ok_or_else(|| "Tag de release invalide.".to_owned())?;
     validate_asset_url(&manifest_asset.browser_download_url, version)?;
     validate_asset_url(&signature_asset.browser_download_url, version)?;
     let (manifest_bytes, manifest_url) =
@@ -290,12 +303,9 @@ pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
     let manifest: UpdateManifest = serde_json::from_slice(&manifest_bytes)
         .map_err(|error| format!("Manifeste signé invalide : {error}"))?;
     validate_manifest(&manifest, &release.tag_name)?;
-    let current = parse_version(env!("CARGO_PKG_VERSION"))
-        .ok_or_else(|| "Version locale du launcher invalide.".to_owned())?;
-    let offered =
-        parse_version(&manifest.version).ok_or_else(|| "Version distante invalide.".to_owned())?;
-    if offered <= current {
-        return Ok(None);
+    let platform = current_platform()?;
+    if !manifest.downloads.contains_key(platform.manifest_key()) {
+        return Err("Aucun installateur n'est publié pour cette plateforme.".into());
     }
     Ok(Some(manifest))
 }
@@ -461,6 +471,47 @@ pub fn launch_installer(path: &Path) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn valid_test_manifest() -> UpdateManifest {
+        UpdateManifest {
+            schema_version: 1,
+            version: "0.3.7".to_owned(),
+            channel: "stable".to_owned(),
+            minimum_updater_version: "0.3.6".to_owned(),
+            release_notes_url:
+                "https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.3.7".to_owned(),
+            downloads: BTreeMap::from([(
+                "windows-x86_64-installer".to_owned(),
+                UpdateDownload {
+                    file_name: "setup.exe".to_owned(),
+                    url: "https://github.com/Likounsee/Amethys-Launcher/releases/download/v0.3.7/setup.exe".to_owned(),
+                    size_bytes: 1024,
+                    sha256: "a".repeat(64),
+                },
+            )]),
+        }
+    }
+
+    #[test]
+    fn validates_versioned_manifest_and_asset_identity() {
+        let manifest = valid_test_manifest();
+        assert!(validate_manifest(&manifest, "v0.3.7").is_ok());
+    }
+
+    #[test]
+    fn rejects_manifest_asset_name_mismatch() {
+        let mut manifest = valid_test_manifest();
+        manifest.downloads.get_mut("windows-x86_64-installer").unwrap().file_name =
+            "different.exe".to_owned();
+        assert!(validate_manifest(&manifest, "v0.3.7").is_err());
+    }
+
+    #[test]
+    fn rejects_manifest_requiring_a_newer_updater() {
+        let mut manifest = valid_test_manifest();
+        manifest.minimum_updater_version = "99.0.0".to_owned();
+        assert!(validate_manifest(&manifest, "v0.3.7").is_err());
+    }
 
     #[test]
     fn version_parser_accepts_only_three_numeric_components() {
