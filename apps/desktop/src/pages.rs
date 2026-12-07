@@ -3708,6 +3708,7 @@ pub struct AccountView<'a> {
     pub code_present: bool,
     pub focused: Option<AccountField>,
     pub totp_uri: Option<&'a str>,
+    pub onboarding_available: bool,
     pub status: Option<&'a str>,
     pub error: Option<&'a str>,
     pub loading: bool,
@@ -4771,10 +4772,19 @@ fn account_settings_content(
                 p.text_fit(inner_x, cy, 36, "Garde cette clé privée. Ne la partage jamais.", 11.0, W::Semi, AMBER, inner_w);
                 cy += 48;
                 account_button(p, inner_x, cy, inner_w, "J'ai ajouté le compte", Action::AccountProceedTotpConfirm, true, !view.loading);
-            } else {
+            } else if view.onboarding_available {
                 p.paragraph(inner_x, cy, inner_w, 18, "L'adresse e-mail est vérifiée. Génère maintenant le secret TOTP pour activer ton compte.", 12.0, W::Reg, SOFT, 3);
                 cy += 76;
                 account_button(p, inner_x, cy, inner_w, "Générer la configuration TOTP", Action::AccountBeginTotp, true, !view.loading);
+            } else {
+                p.paragraph(inner_x, cy, inner_w, 18, "Le jeton de configuration a expiré ou a été perdu. Renseigne ton mot de passe pour reprendre l'activation.", 11.5, W::Reg, SOFT, 3);
+                cy += 72;
+                cy += account_input(
+                    p, inner_x, cy, inner_w, "MOT DE PASSE DU COMPTE",
+                    if view.password_present { "••••••••••••" } else { "" },
+                    "Ton mot de passe", view.focused == Some(AccountField::Password), Action::FocusAccountPassword,
+                );
+                account_button(p, inner_x, cy, inner_w, "Reprendre la configuration TOTP", Action::AccountRecoverTotp, true, !view.loading);
             }
         }
         AccountStage::ConfirmTotp | AccountStage::LoginTotp => {
