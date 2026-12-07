@@ -1,8 +1,8 @@
 //! Typed HTTP client for the Amethys Account API.
 //!
-//! Authentication material is intentionally kept in process memory only in this
-//! first desktop integration slice. It is never written to launcher preferences
-//! or logs. Persistent sessions require an OS credential-store integration.
+//! Authentication material is never written to launcher preferences or logs.
+//! The desktop persists only the rotating refresh token in the OS credential vault;
+//! passwords, access tokens, MFA proofs and onboarding secrets remain transient.
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{io::Read, time::Duration};
 use url::{Host, Url};
@@ -35,13 +35,13 @@ pub struct Accepted {
     pub message_key: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct OnboardingToken {
     pub onboarding_token: String,
     pub expires_at_unix: i64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct TotpEnrollment {
     pub credential_id: String,
     pub otpauth_uri: String,
@@ -54,7 +54,7 @@ pub struct LoginFactor {
     pub display_name: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct LoginChallenge {
     pub challenge_id: String,
     pub pre_auth_session_id: String,
@@ -63,7 +63,7 @@ pub struct LoginChallenge {
     pub factors: Vec<LoginFactor>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct SessionTokens {
     pub session_id: String,
     pub access_token: String,
