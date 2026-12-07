@@ -314,15 +314,15 @@ pub async fn list_active_sessions(
     current_session_id: Uuid,
 ) -> Result<Vec<SessionSummary>, SessionError> {
     let rows = sqlx::query(
-        "SELECT id, device_name, \
-                EXTRACT(EPOCH FROM created_at)::BIGINT AS created_at_unix, \
-                EXTRACT(EPOCH FROM last_seen_at)::BIGINT AS last_seen_at_unix, \
-                EXTRACT(EPOCH FROM refresh_expires_at)::BIGINT AS refresh_expires_at_unix \
+        "SELECT s.id, s.device_name, \
+                EXTRACT(EPOCH FROM s.created_at)::BIGINT AS created_at_unix, \
+                EXTRACT(EPOCH FROM s.last_seen_at)::BIGINT AS last_seen_at_unix, \
+                EXTRACT(EPOCH FROM s.refresh_expires_at)::BIGINT AS refresh_expires_at_unix \
          FROM account_sessions AS s \
          INNER JOIN accounts AS a ON a.id = s.account_id AND a.status = 'active' \
          WHERE s.account_id = $1 AND s.revoked_at IS NULL \
            AND s.refresh_expires_at > NOW() \
-         ORDER BY last_seen_at DESC, id",
+         ORDER BY s.last_seen_at DESC, s.id",
     )
     .bind(account_id)
     .fetch_all(pool)
