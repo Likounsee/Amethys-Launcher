@@ -4687,7 +4687,7 @@ fn account_button(
     let foreground = if primary { VIO_DARK } else { SOFT };
     p.rrect(x, y, w, 42, 11, if enabled { background } else { PANEL });
     p.rrect_line(x, y, w, 42, 11, if enabled { alpha(VIO, 90) } else { LINE });
-    p.text_center(x, y + 10, w, 22, label, 12.5, W::Semi,
+    p.text_center(x, w, y + 10, 22, label, 12.5, W::Semi,
         if enabled { foreground } else { FAINT });
     if enabled { p.hit(x, y, w, 42, 11, action, false); }
     54
