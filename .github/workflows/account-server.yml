@@ -106,7 +106,7 @@ jobs:
 
       - name: Verify the runtime role can access account session data
         run: |
-          PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "SELECT COUNT(*) FROM account_sessions" >/dev/null
+          PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "SELECT (SELECT COUNT(*) FROM account_sessions) + (SELECT COUNT(*) FROM password_credentials)" >/dev/null
 
       - name: Verify the runtime role cannot alter the schema
         run: |
