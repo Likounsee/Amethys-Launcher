@@ -1,9 +1,14 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use amethys_account_server::{
-    auth::session::{
-        SessionError, authenticate_access_token, create_authenticated_session,
-        list_active_sessions, revoke_other_sessions, revoke_session, rotate_refresh_token,
+    auth::{
+        password::{
+            PasswordError, change_password, set_initial_password, verify_login_password,
+        },
+        session::{
+            SessionError, authenticate_access_token, create_authenticated_session,
+            list_active_sessions, revoke_other_sessions, revoke_session, rotate_refresh_token,
+        },
     },
     mfa::{
         enrollment::{begin_totp_enrollment, confirm_totp_enrollment},
@@ -595,6 +600,161 @@ async fn expired_enrollment_cannot_be_confirmed() {
             .expect("count expired enrollment");
     assert_eq!(expired_factor_count, 0);
     assert!(renewed.expires_at_unix > recent_reauthentication_time());
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("delete test account");
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
+async fn password_credentials_are_hashed_verified_and_changed_with_session_revocation() {
+    let pool = test_pool().await;
+    let account_id = create_active_account(&pool).await;
+    let email = format!("{account_id}@example.test");
+    let original_password = "a sufficiently long original password";
+    let replacement_password = "a sufficiently long replacement password";
+
+    set_initial_password(&pool, account_id, original_password)
+        .await
+        .expect("set initial password");
+    assert!(matches!(
+        set_initial_password(&pool, account_id, original_password).await,
+        Err(PasswordError::CredentialAlreadyExists)
+    ));
+
+    let stored_hash = sqlx::query_scalar::<_, String>(
+        "SELECT password_hash FROM password_credentials WHERE account_id = $1",
+    )
+    .bind(account_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read stored password hash");
+    assert!(stored_hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
+    assert!(!stored_hash.contains(original_password));
+
+    assert_eq!(
+        verify_login_password(&pool, &email, original_password)
+            .await
+            .expect("verify correct password"),
+        Some(account_id)
+    );
+    assert!(
+        verify_login_password(&pool, &email, "incorrect password")
+            .await
+            .expect("verify incorrect password")
+            .is_none()
+    );
+    assert!(
+        verify_login_password(&pool, "missing@example.test", original_password)
+            .await
+            .expect("verify missing account")
+            .is_none()
+    );
+
+    let factor_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO mfa_credentials \
+         (id, account_id, kind, display_name, status, verified_at) \
+         VALUES ($1, $2, 'totp', 'Test authenticator', 'active', NOW())",
+    )
+    .bind(factor_id)
+    .bind(account_id)
+    .execute(&pool)
+    .await
+    .expect("create active MFA factor");
+
+    let current_session = create_authenticated_session(
+        &pool,
+        account_id,
+        recent_reauthentication_time(),
+        Some("Current desktop"),
+    )
+    .await
+    .expect("create current session");
+    let other_session = create_authenticated_session(
+        &pool,
+        account_id,
+        recent_reauthentication_time(),
+        Some("Other desktop"),
+    )
+    .await
+    .expect("create other session");
+
+    assert!(matches!(
+        change_password(
+            &pool,
+            account_id,
+            "wrong current password",
+            replacement_password,
+            current_session.session_id,
+            recent_reauthentication_time(),
+        )
+        .await,
+        Err(PasswordError::CurrentPasswordInvalid)
+    ));
+    assert!(matches!(
+        change_password(
+            &pool,
+            account_id,
+            original_password,
+            original_password,
+            current_session.session_id,
+            recent_reauthentication_time(),
+        )
+        .await,
+        Err(PasswordError::PasswordReuse)
+    ));
+    assert!(matches!(
+        change_password(
+            &pool,
+            account_id,
+            original_password,
+            replacement_password,
+            current_session.session_id,
+            recent_reauthentication_time() - 301,
+        )
+        .await,
+        Err(PasswordError::RecentMfaAuthenticationRequired)
+    ));
+
+    change_password(
+        &pool,
+        account_id,
+        original_password,
+        replacement_password,
+        current_session.session_id,
+        recent_reauthentication_time(),
+    )
+    .await
+    .expect("change password after MFA reauthentication");
+
+    assert!(
+        verify_login_password(&pool, &email, original_password)
+            .await
+            .expect("verify old password after change")
+            .is_none()
+    );
+    assert_eq!(
+        verify_login_password(&pool, &email, replacement_password)
+            .await
+            .expect("verify replacement password"),
+        Some(account_id)
+    );
+    assert!(
+        authenticate_access_token(&pool, current_session.access_token.as_str())
+            .await
+            .expect("current session remains valid")
+            .is_some()
+    );
+    assert!(
+        authenticate_access_token(&pool, other_session.access_token.as_str())
+            .await
+            .expect("other session was revoked after password change")
+            .is_none()
+    );
 
     sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(account_id)
