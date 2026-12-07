@@ -19,7 +19,6 @@ use super::{
 };
 
 const TOTP_PERIOD_SECONDS: u64 = 30;
-const MAX_REAUTH_AGE_SECONDS: u64 = 5 * 60;
 const TOTP_ACCEPTED_WINDOW: u8 = 1;
 
 #[derive(Debug, Error)]
@@ -78,7 +77,9 @@ pub async fn begin_totp_enrollment(
     display_name: &str,
     account_label: &str,
 ) -> Result<TotpEnrollment, EnrollmentError> {
-    validate_recent_authentication(reauthenticated_at_unix)?;
+    if !super::has_recent_mfa_reauthentication(reauthenticated_at_unix) {
+        return Err(EnrollmentError::RecentAuthenticationRequired);
+    }
     let key_ring = key_ring.ok_or(EnrollmentError::KeyRingUnavailable)?;
     let display_name = display_name.trim();
     if display_name.is_empty() || display_name.chars().count() > 80 {
@@ -154,21 +155,6 @@ pub async fn begin_totp_enrollment(
         otpauth_uri: Zeroizing::new(otpauth_uri),
         expires_at_unix,
     })
-}
-
-fn validate_recent_authentication(reauthenticated_at_unix: i64) -> Result<(), EnrollmentError> {
-    let reauthenticated_at = u64::try_from(reauthenticated_at_unix)
-        .map_err(|_| EnrollmentError::RecentAuthenticationRequired)?;
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| EnrollmentError::InvalidSystemClock)?
-        .as_secs();
-
-    if reauthenticated_at > now || now - reauthenticated_at > MAX_REAUTH_AGE_SECONDS {
-        return Err(EnrollmentError::RecentAuthenticationRequired);
-    }
-
-    Ok(())
 }
 
 /// Confirm the first authenticator code and atomically activate the factor.
