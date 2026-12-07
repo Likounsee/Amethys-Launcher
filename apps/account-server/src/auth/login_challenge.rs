@@ -273,13 +273,13 @@ pub async fn list_login_totp_factors(
     };
 
     let factors = sqlx::query_as::<_, (Uuid, String)>(
-        "SELECT m.id, m.display_name \\
-         FROM mfa_credentials AS m \\
-         INNER JOIN mfa_challenges AS c ON c.account_id = m.account_id \\
-         WHERE c.id = $1 AND c.pre_auth_session_id = $2 AND c.purpose = 'login' \\
-           AND c.method = 'totp' AND c.challenge_hash = $3 \\
-           AND c.consumed_at IS NULL AND c.expires_at > NOW() \\
-           AND m.kind = 'totp' AND m.status = 'active' \\
+        "SELECT m.id, m.display_name \
+         FROM mfa_credentials AS m \
+         INNER JOIN mfa_challenges AS c ON c.account_id = m.account_id \
+         WHERE c.id = $1 AND c.pre_auth_session_id = $2 AND c.purpose = 'login' \
+           AND c.method = 'totp' AND c.challenge_hash = $3 \
+           AND c.consumed_at IS NULL AND c.expires_at > NOW() \
+           AND m.kind = 'totp' AND m.status = 'active' \
          ORDER BY m.created_at, m.id",
     )
     .bind(challenge_id)
