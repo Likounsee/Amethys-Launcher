@@ -2,9 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use amethys_account_server::mfa::{
     enrollment::{begin_totp_enrollment, confirm_totp_enrollment},
-    recovery_codes::{
-        RecoveryCodeError, consume_recovery_code, generate_recovery_codes,
-    },
+    recovery_codes::{RecoveryCodeError, consume_recovery_code, generate_recovery_codes},
     revocation::{TotpRevocationError, revoke_totp_factor},
     secret::{TotpKeyRing, TotpSecretKey},
     totp::{TotpAlgorithm, TotpDigits, generate_code},
@@ -209,21 +207,16 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .expect("cross-account verification is rejected")
     );
 
-    let stale_recovery_regeneration = generate_recovery_codes(
-        &pool,
-        account_id,
-        recent_reauthentication_time() - 301,
-    )
-    .await;
+    let stale_recovery_regeneration =
+        generate_recovery_codes(&pool, account_id, recent_reauthentication_time() - 301).await;
     assert!(matches!(
         stale_recovery_regeneration,
         Err(RecoveryCodeError::RecentAuthenticationRequired)
     ));
 
-    let recovery_codes =
-        generate_recovery_codes(&pool, account_id, recent_reauthentication_time())
-            .await
-            .expect("generate one-time recovery codes");
+    let recovery_codes = generate_recovery_codes(&pool, account_id, recent_reauthentication_time())
+        .await
+        .expect("generate one-time recovery codes");
     assert_eq!(recovery_codes.len(), 10);
     assert!(recovery_codes.iter().all(|code| code.len() == 26));
 
