@@ -2,7 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use amethys_account_server::{
     auth::session::{
-        SessionError, authenticate_access_token, create_authenticated_session,
+        SessionError, authenticate_access_token, create_authenticated_session, list_active_sessions,
         revoke_other_sessions, revoke_session, rotate_refresh_token,
     },
     mfa::{
@@ -399,6 +399,25 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     )
     .await
     .expect("create second session");
+
+    let active_sessions = list_active_sessions(
+        &pool,
+        account_id,
+        current_session.session_id,
+    )
+    .await
+    .expect("list active device sessions");
+    assert_eq!(active_sessions.len(), 2);
+    assert!(
+        active_sessions
+            .iter()
+            .any(|session| session.session_id == current_session.session_id && session.is_current)
+    );
+    assert!(
+        active_sessions
+            .iter()
+            .any(|session| session.session_id == other_session.session_id && !session.is_current)
+    );
 
     assert_eq!(
         revoke_other_sessions(
