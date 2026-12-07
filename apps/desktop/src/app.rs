@@ -2930,6 +2930,15 @@ impl App {
     }
 
     fn apply(&mut self, action: Action) {
+        if !matches!(
+            action,
+            Action::FocusAccountEmail
+                | Action::FocusAccountPassword
+                | Action::FocusAccountProof
+                | Action::FocusAccountCode
+        ) {
+            self.account_input = None;
+        }
         if !matches!(action, Action::FocusLibrarySearch) {
             self.search_focused = false;
         }
@@ -3232,6 +3241,164 @@ impl App {
                 self.desktop_settings.startup_page = page.min(1);
                 self.persist_desktop_settings();
                 self.render(false);
+            }
+            Action::FocusAccountEmail => {
+                self.account_input = Some(pages::AccountField::Email);
+                self.render(false);
+            }
+            Action::FocusAccountPassword => {
+                self.account_input = Some(pages::AccountField::Password);
+                self.render(false);
+            }
+            Action::FocusAccountProof => {
+                self.account_input = Some(pages::AccountField::Proof);
+                self.render(false);
+            }
+            Action::FocusAccountCode => {
+                self.account_input = Some(pages::AccountField::Code);
+                self.render(false);
+            }
+            Action::AccountSwitchLogin => {
+                self.account_stage = pages::AccountStage::Login;
+                self.account_password.clear();
+                self.account_proof.clear();
+                self.account_code.clear();
+                self.account_error = None;
+                self.account_status = None;
+                self.render(true);
+            }
+            Action::AccountSwitchRegistration => {
+                self.account_stage = pages::AccountStage::Register;
+                self.account_password.clear();
+                self.account_proof.clear();
+                self.account_code.clear();
+                self.account_error = None;
+                self.account_status = None;
+                self.render(true);
+            }
+            Action::AccountSubmitLogin => {
+                if self.account_email.trim().is_empty() || self.account_password.is_empty() {
+                    self.account_error = Some("Renseigne ton adresse e-mail et ton mot de passe.".to_owned());
+                    self.render(false);
+                } else {
+                    self.start_account_task(AccountTask::Login {
+                        email: self.account_email.trim().to_owned(),
+                        password: std::mem::take(&mut self.account_password),
+                    });
+                }
+            }
+            Action::AccountSubmitRegistration => {
+                if self.account_email.trim().is_empty() || self.account_password.is_empty() {
+                    self.account_error = Some("Renseigne ton adresse e-mail et un mot de passe.".to_owned());
+                    self.render(false);
+                } else {
+                    self.start_account_task(AccountTask::Register {
+                        email: self.account_email.trim().to_owned(),
+                        password: std::mem::take(&mut self.account_password),
+                    });
+                }
+            }
+            Action::AccountVerifyEmail => {
+                let proof = self.account_proof.trim();
+                let token = proof.rsplit_once('#').map_or(proof, |(_, fragment)| fragment).trim();
+                if token.is_empty() {
+                    self.account_error = Some("Colle le lien ou le jeton reçu par e-mail.".to_owned());
+                    self.render(false);
+                } else {
+                    self.start_account_task(AccountTask::VerifyEmail { token: token.to_owned() });
+                }
+            }
+            Action::AccountResendVerification => {
+                if self.account_email.trim().is_empty() {
+                    self.account_error = Some("Renseigne l'adresse utilisée lors de l'inscription.".to_owned());
+                    self.render(false);
+                } else {
+                    self.start_account_task(AccountTask::ResendVerification {
+                        email: self.account_email.trim().to_owned(),
+                    });
+                }
+            }
+            Action::AccountBeginTotp => {
+                if let Some(onboarding) = self.account_onboarding.as_ref() {
+                    self.start_account_task(AccountTask::BeginTotp {
+                        onboarding_token: onboarding.onboarding_token.clone(),
+                        email: self.account_email.trim().to_owned(),
+                    });
+                } else {
+                    self.account_error = Some("Le jeton de configuration a expiré. Recommence la vérification e-mail.".to_owned());
+                    self.render(false);
+                }
+            }
+            Action::AccountProceedTotpConfirm => {
+                self.account_stage = pages::AccountStage::ConfirmTotp;
+                self.account_code.clear();
+                self.render(false);
+            }
+            Action::AccountConfirmTotp => {
+                let Some(onboarding) = self.account_onboarding.as_ref() else {
+                    self.account_error = Some("Le jeton de configuration TOTP est indisponible.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                let Some(totp) = self.account_totp.as_ref() else {
+                    self.account_error = Some("Génère d'abord la configuration TOTP.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                if self.account_code.len() != 6 || !self.account_code.chars().all(|c| c.is_ascii_digit()) {
+                    self.account_error = Some("Saisis le code à six chiffres de ton application.".to_owned());
+                    self.render(false);
+                } else {
+                    self.start_account_task(AccountTask::ConfirmTotp {
+                        onboarding_token: onboarding.onboarding_token.clone(),
+                        credential_id: totp.credential_id.clone(),
+                        code: std::mem::take(&mut self.account_code),
+                    });
+                }
+            }
+            Action::AccountSelectFactor(index) => {
+                if index < self.account_factors.len() {
+                    self.account_selected_factor = index;
+                    self.render(false);
+                }
+            }
+            Action::AccountSubmitTotpLogin => {
+                let Some(challenge) = self.account_challenge.take() else {
+                    self.account_error = Some("La demande de connexion a expiré. Recommence.".to_owned());
+                    self.account_stage = pages::AccountStage::Login;
+                    self.render(false);
+                    return;
+                };
+                let Some((factor_id, _)) = self.account_factors.get(self.account_selected_factor) else {
+                    self.account_error = Some("Aucun authentificateur TOTP disponible.".to_owned());
+                    self.account_challenge = Some(challenge);
+                    self.render(false);
+                    return;
+                };
+                if self.account_code.len() != 6 || !self.account_code.chars().all(|c| c.is_ascii_digit()) {
+                    self.account_challenge = Some(challenge);
+                    self.account_error = Some("Saisis le code à six chiffres de ton application.".to_owned());
+                    self.render(false);
+                } else {
+                    self.start_account_task(AccountTask::VerifyLoginTotp {
+                        challenge,
+                        factor_id: factor_id.clone(),
+                        code: std::mem::take(&mut self.account_code),
+                    });
+                }
+            }
+            Action::AccountLogout => {
+                if let Some(tokens) = self.account_tokens.take() {
+                    self.account_stage = pages::AccountStage::Login;
+                    self.account_challenge = None;
+                    self.account_code.clear();
+                    self.start_account_task(AccountTask::Logout {
+                        access_token: tokens.access_token,
+                    });
+                } else {
+                    self.account_stage = pages::AccountStage::Login;
+                    self.render(false);
+                }
             }
             Action::SelectSettingsCategory(category) => {
                 self.settings_category = category.min(pages::SETTINGS_CATEGORY_COUNT - 1);
