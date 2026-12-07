@@ -11,7 +11,7 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::auth::password::{PasswordError, hash_password};
+use crate::auth::password::{PasswordError, hash_password, verify_password};
 
 const TOKEN_PREFIX: &str = "am_ev_";
 const TOKEN_BYTES: usize = 32;
@@ -178,6 +178,85 @@ pub async fn resend_email_verification(
     Ok(Some(PendingRegistration {
         account_id,
         verification_token: token,
+        expires_at_unix,
+    }))
+}
+
+
+/// Re-issue the initial-MFA bootstrap proof after email verification when the
+/// previous proof expired or the client lost it. Requires the pending account
+/// password; the old proof is invalidated atomically.
+pub async fn renew_initial_mfa_onboarding(
+    pool: &PgPool,
+    email: &str,
+    password: &str,
+) -> Result<Option<EmailVerification>, RegistrationError> {
+    let email = normalize_email(email)?;
+    let mut transaction = pool.begin().await?;
+    let row = sqlx::query(
+        "SELECT a.id, p.password_hash FROM accounts AS a \
+         INNER JOIN password_credentials AS p ON p.account_id = a.id \
+         WHERE a.email_normalized = $1 AND a.status = 'pending' \
+           AND a.email_verified_at IS NOT NULL FOR UPDATE OF a, p",
+    )
+    .bind(&email)
+    .fetch_optional(&mut *transaction)
+    .await?;
+
+    let Some(row) = row else {
+        transaction.rollback().await?;
+        let _dummy_hash = hash_password(password)?;
+        return Ok(None);
+    };
+
+    let account_id: Uuid = sqlx::Row::try_get(&row, "id")?;
+    let password_hash: String = sqlx::Row::try_get(&row, "password_hash")?;
+    if !verify_password(password, &password_hash) {
+        transaction.rollback().await?;
+        return Ok(None);
+    }
+
+    let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
+    getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
+    let onboarding_token = Zeroizing::new(format!(
+        "{ONBOARDING_TOKEN_PREFIX}{}",
+        BASE64URL_NOPAD.encode(&*random)
+    ));
+    let onboarding_hash = Sha256::digest(onboarding_token.as_bytes());
+
+    sqlx::query(
+        "UPDATE account_onboarding_tokens SET consumed_at = NOW() \
+         WHERE account_id = $1 AND consumed_at IS NULL",
+    )
+    .bind(account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    let expires_at_unix = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO account_onboarding_tokens (id, account_id, token_hash, expires_at) \
+         VALUES ($1, $2, $3, NOW() + make_interval(mins => $4)) \
+         RETURNING FLOOR(EXTRACT(EPOCH FROM expires_at))::BIGINT",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(onboarding_hash.as_slice())
+    .bind(ONBOARDING_TOKEN_LIFETIME_MINUTES)
+    .fetch_one(&mut *transaction)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type) \
+         VALUES ($1, $2, 'account.initial_mfa.onboarding_resent')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(Some(EmailVerification {
+        account_id,
+        onboarding_token,
         expires_at_unix,
     }))
 }
