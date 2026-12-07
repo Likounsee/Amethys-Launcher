@@ -232,13 +232,12 @@ async fn expired_enrollment_cannot_be_confirmed() {
     )
     .await
     .expect("a new enrollment removes expired pending factors");
-    let expired_factor_count = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM mfa_credentials WHERE id = $1",
-    )
-    .bind(enrollment.credential_id)
-    .fetch_one(&pool)
-    .await
-    .expect("count expired enrollment");
+    let expired_factor_count =
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM mfa_credentials WHERE id = $1")
+            .bind(enrollment.credential_id)
+            .fetch_one(&pool)
+            .await
+            .expect("count expired enrollment");
     assert_eq!(expired_factor_count, 0);
     assert!(renewed.expires_at_unix > enrollment.expires_at_unix);
 
