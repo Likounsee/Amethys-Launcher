@@ -2,6 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use amethys_account_server::{
     auth::{
+        login_challenge::{begin_totp_login_challenge, verify_totp_login_challenge},
         password::{PasswordError, change_password, set_initial_password, verify_login_password},
         session::{
             SessionError, authenticate_access_token, create_authenticated_session,
@@ -76,6 +77,20 @@ fn next_totp_code(secret: &[u8]) -> String {
         TotpDigits::Six,
     )
     .expect("generate next-step TOTP code")
+}
+
+fn next_next_totp_code(secret: &[u8]) -> String {
+    let unix_time = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock after Unix epoch")
+        .as_secs();
+    generate_code(
+        secret,
+        unix_time / 30 + 2,
+        TotpAlgorithm::Sha1,
+        TotpDigits::Six,
+    )
+    .expect("generate second-next-step TOTP code")
 }
 
 fn current_totp_code(secret_base32: &str) -> String {
@@ -343,15 +358,111 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         "session creation must reject stale MFA authentication"
     );
 
-    let first_session = create_authenticated_session(
+    let login_challenge = begin_totp_login_challenge(&pool, account_id)
+        .await
+        .expect("begin TOTP login challenge");
+    let stored_challenge_hash = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT challenge_hash FROM mfa_challenges WHERE id = $1",
+    )
+    .bind(login_challenge.challenge_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read pre-authentication challenge digest");
+    assert_eq!(stored_challenge_hash.len(), 32);
+    assert_ne!(
+        stored_challenge_hash.as_slice(),
+        login_challenge.pre_auth_token.as_bytes(),
+        "the pre-authentication token must never be stored in plaintext"
+    );
+
+    assert!(
+        verify_totp_login_challenge(
+            &pool,
+            &key_ring,
+            account_id,
+            login_challenge.challenge_id,
+            login_challenge.pre_auth_session_id,
+            login_challenge.pre_auth_token.as_str(),
+            second_enrollment.credential_id,
+            "not-a-code",
+            Some("Primary desktop"),
+        )
+        .await
+        .expect("reject malformed challenge code")
+        .is_none()
+    );
+    let failed_attempts = sqlx::query_scalar::<_, i16>(
+        "SELECT attempts FROM mfa_challenges WHERE id = $1",
+    )
+    .bind(login_challenge.challenge_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read failed challenge attempts");
+    assert_eq!(failed_attempts, 1);
+
+    let login_code = next_totp_code(&second_secret);
+    let first_session = verify_totp_login_challenge(
         &pool,
+        &key_ring,
         account_id,
+        login_challenge.challenge_id,
+        login_challenge.pre_auth_session_id,
+        login_challenge.pre_auth_token.as_str(),
         second_enrollment.credential_id,
-        recent_reauthentication_time(),
+        &login_code,
         Some("Primary desktop"),
     )
     .await
-    .expect("create authenticated session");
+    .expect("verify MFA login challenge")
+    .expect("successful MFA challenge creates a session");
+    assert!(
+        verify_totp_login_challenge(
+            &pool,
+            &key_ring,
+            account_id,
+            login_challenge.challenge_id,
+            login_challenge.pre_auth_session_id,
+            login_challenge.pre_auth_token.as_str(),
+            second_enrollment.credential_id,
+            &login_code,
+            Some("Primary desktop"),
+        )
+        .await
+        .expect("reject reused login challenge")
+        .is_none()
+    );
+
+    let exhausted_challenge = begin_totp_login_challenge(&pool, account_id)
+        .await
+        .expect("begin another TOTP challenge");
+    for _ in 0..5 {
+        assert!(
+            verify_totp_login_challenge(
+                &pool,
+                &key_ring,
+                account_id,
+                exhausted_challenge.challenge_id,
+                exhausted_challenge.pre_auth_session_id,
+                exhausted_challenge.pre_auth_token.as_str(),
+                second_enrollment.credential_id,
+                "not-a-code",
+                Some("Primary desktop"),
+            )
+            .await
+            .expect("reject invalid challenge attempt")
+            .is_none()
+        );
+    }
+    let exhausted_state = sqlx::query(
+        "SELECT attempts, consumed_at IS NOT NULL AS consumed \
+         FROM mfa_challenges WHERE id = $1",
+    )
+    .bind(exhausted_challenge.challenge_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read exhausted challenge");
+    assert_eq!(exhausted_state.try_get::<i16, _>("attempts").expect("attempt count"), 5);
+    assert!(exhausted_state.try_get::<bool, _>("consumed").expect("consumed state"));
     assert!(
         authenticate_access_token(&pool, first_session.access_token.as_str())
             .await
@@ -507,7 +618,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     .expect("count revoked TOTP secret rows");
     assert_eq!(revoked_secret_rows, 0);
 
-    let second_next_code = next_totp_code(&second_secret);
+    let second_next_code = next_next_totp_code(&second_secret);
     assert!(
         verify_active_totp(
             &pool,
