@@ -36,6 +36,17 @@ fn test_key_ring() -> TotpKeyRing {
         .expect("valid test key ring")
 }
 
+
+fn recent_reauthentication_time() -> i64 {
+    i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock after Unix epoch")
+            .as_secs(),
+    )
+    .expect("current Unix timestamp fits in BIGINT")
+}
+
 fn current_totp_code(secret_base32: &str) -> String {
     let secret = BASE32_NOPAD
         .decode(secret_base32.as_bytes())
@@ -63,6 +74,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         &pool,
         Some(&key_ring),
         account_id,
+        recent_reauthentication_time(),
         "Desktop authenticator",
         "player@example.test",
     )
@@ -140,6 +152,16 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     .expect("read enrollment expiry");
     assert!(expiry_is_cleared);
 
+    let audit_events = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM security_events WHERE account_id = $1 \
+         AND event_type IN ('mfa.totp.enrollment_started', 'mfa.totp.enrollment_activated')",
+    )
+    .bind(account_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read TOTP security audit events");
+    assert_eq!(audit_events, 2);
+
     sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(account_id)
         .execute(&pool)
@@ -156,6 +178,7 @@ async fn expired_enrollment_cannot_be_confirmed() {
         &pool,
         Some(&key_ring),
         account_id,
+        recent_reauthentication_time(),
         "Expired test factor",
         "expired@example.test",
     )
