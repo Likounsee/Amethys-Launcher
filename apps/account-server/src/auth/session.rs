@@ -257,7 +257,6 @@ pub async fn rotate_refresh_token(
 
     let now = unix_now()?;
     let access_expires_at_unix = now + ACCESS_TOKEN_TTL_SECONDS;
-    let refresh_expires_at_unix = now + REFRESH_TOKEN_TTL_SECONDS;
     let access_token = generate_token(ACCESS_TOKEN_PREFIX)?;
     let next_refresh_token = generate_token(REFRESH_TOKEN_PREFIX)?;
     let access_hash = hash_token(access_token.as_str());
