@@ -116,7 +116,6 @@ pub async fn register_pending_account(
     }))
 }
 
-
 /// Issue a fresh verification proof for an existing, still-pending account.
 /// Previous unconsumed proofs are invalidated in the same transaction.
 pub async fn resend_email_verification(
