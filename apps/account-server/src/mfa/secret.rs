@@ -1,0 +1,203 @@
+//! Authenticated encryption and generation for TOTP secrets.
+//!
+//! The 256-bit key is supplied by the deployment secret manager, never by
+//! PostgreSQL. Ciphertexts are bound to their credential UUID using AEAD AAD,
+//! preventing a valid encrypted secret from being copied to another row.
+
+use chacha20poly1305::{
+    aead::{Aead, KeyInit, Payload},
+    XChaCha20Poly1305, XNonce,
+};
+use data_encoding::BASE32_NOPAD;
+use thiserror::Error;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+const FORMAT_VERSION: u8 = 1;
+const NONCE_LEN: usize = 24;
+const SECRET_LEN: usize = 20;
+const AAD_PREFIX: &[u8] = b"amethys/account/totp/v1/";
+
+#[derive(Debug, Error)]
+pub enum SecretError {
+    #[error("cryptographic random number generation failed")]
+    Random,
+    #[error("encrypted TOTP secret has an unsupported or malformed format")]
+    InvalidCiphertext,
+    #[error("TOTP secret authentication failed")]
+    Authentication,
+    #[error("TOTP secret encryption failed")]
+    Encryption,
+}
+
+/// A versioned application encryption key.
+///
+/// Construct this from a secret manager or environment-injected secret.
+/// Never serialize this type, log it, or store it in the account database.
+pub struct TotpSecretKey {
+    version: String,
+    key: Zeroizing<[u8; 32]>,
+}
+
+impl TotpSecretKey {
+    pub fn new(version: impl Into<String>, key: [u8; 32]) -> Self {
+        Self {
+            version: version.into(),
+            key: Zeroizing::new(key),
+        }
+    }
+
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
+    /// Generate a 160-bit secret using the operating system CSPRNG.
+    /// Returns both raw bytes for TOTP and an unpadded Base32 value for setup.
+    pub fn generate_secret() -> Result<(Zeroizing<Vec<u8>>, String), SecretError> {
+        let mut secret = Zeroizing::new(vec![0_u8; SECRET_LEN]);
+        getrandom::fill(secret.as_mut_slice()).map_err(|_| SecretError::Random)?;
+        let encoded = BASE32_NOPAD.encode(secret.as_slice());
+        Ok((secret, encoded))
+    }
+
+    /// Encrypt a secret and bind it to its owning MFA credential.
+    /// Stored format: format-version || 24-byte nonce || AEAD ciphertext/tag.
+    pub fn encrypt(
+        &self,
+        credential_id: Uuid,
+        plaintext: &[u8],
+    ) -> Result<Vec<u8>, SecretError> {
+        if plaintext.is_empty() {
+            return Err(SecretError::InvalidCiphertext);
+        }
+
+        let cipher = XChaCha20Poly1305::new_from_slice(self.key.as_slice())
+            .map_err(|_| SecretError::Encryption)?;
+        let mut nonce = [0_u8; NONCE_LEN];
+        getrandom::fill(&mut nonce).map_err(|_| SecretError::Random)?;
+
+        let aad = associated_data(credential_id);
+        let ciphertext = cipher
+            .encrypt(
+                XNonce::from_slice(&nonce),
+                Payload {
+                    msg: plaintext,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| SecretError::Encryption)?;
+
+        let mut output = Vec::with_capacity(1 + NONCE_LEN + ciphertext.len());
+        output.push(FORMAT_VERSION);
+        output.extend_from_slice(&nonce);
+        output.extend_from_slice(&ciphertext);
+        Ok(output)
+    }
+
+    /// Decrypt only when the ciphertext authenticates for this credential ID.
+    pub fn decrypt(
+        &self,
+        credential_id: Uuid,
+        encrypted: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, SecretError> {
+        if encrypted.len() <= 1 + NONCE_LEN + 16 || encrypted[0] != FORMAT_VERSION {
+            return Err(SecretError::InvalidCiphertext);
+        }
+
+        let cipher = XChaCha20Poly1305::new_from_slice(self.key.as_slice())
+            .map_err(|_| SecretError::Authentication)?;
+        let nonce = XNonce::from_slice(&encrypted[1..1 + NONCE_LEN]);
+        let aad = associated_data(credential_id);
+        let plaintext = cipher
+            .decrypt(
+                nonce,
+                Payload {
+                    msg: &encrypted[1 + NONCE_LEN..],
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| SecretError::Authentication)?;
+
+        Ok(Zeroizing::new(plaintext))
+    }
+}
+
+fn associated_data(credential_id: Uuid) -> Vec<u8> {
+    let mut aad = Vec::with_capacity(AAD_PREFIX.len() + 16);
+    aad.extend_from_slice(AAD_PREFIX);
+    aad.extend_from_slice(credential_id.as_bytes());
+    aad
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SecretError, TotpSecretKey};
+    use uuid::Uuid;
+
+    fn test_key() -> TotpSecretKey {
+        TotpSecretKey::new("test-v1", [0x42; 32])
+    }
+
+    #[test]
+    fn generates_random_160_bit_base32_secret() {
+        let (first, encoded) = TotpSecretKey::generate_secret().expect("OS CSPRNG available");
+        assert_eq!(first.len(), 20);
+        assert_eq!(encoded.len(), 32);
+        assert!(encoded.bytes().all(|byte| byte.is_ascii_uppercase() || (b'2'..=b'7').contains(&byte)));
+    }
+
+    #[test]
+    fn encrypts_and_decrypts_for_same_credential() {
+        let key = test_key();
+        let credential_id = Uuid::new_v4();
+        let plaintext = b"private totp seed";
+        let encrypted = key.encrypt(credential_id, plaintext).expect("encryption succeeds");
+        let decrypted = key.decrypt(credential_id, &encrypted).expect("decryption succeeds");
+        assert_eq!(decrypted.as_slice(), plaintext);
+        assert_ne!(encrypted, plaintext);
+    }
+
+    #[test]
+    fn ciphertext_cannot_be_moved_to_another_credential() {
+        let key = test_key();
+        let encrypted = key
+            .encrypt(Uuid::new_v4(), b"private totp seed")
+            .expect("encryption succeeds");
+        assert!(matches!(
+            key.decrypt(Uuid::new_v4(), &encrypted),
+            Err(SecretError::Authentication)
+        ));
+    }
+
+    #[test]
+    fn detects_ciphertext_tampering_and_wrong_keys() {
+        let credential_id = Uuid::new_v4();
+        let encrypted = test_key()
+            .encrypt(credential_id, b"private totp seed")
+            .expect("encryption succeeds");
+        let mut tampered = encrypted.clone();
+        *tampered.last_mut().expect("ciphertext is non-empty") ^= 0x80;
+
+        assert!(matches!(
+            test_key().decrypt(credential_id, &tampered),
+            Err(SecretError::Authentication)
+        ));
+        assert!(matches!(
+            TotpSecretKey::new("test-v2", [0x24; 32]).decrypt(credential_id, &encrypted),
+            Err(SecretError::Authentication)
+        ));
+    }
+
+    #[test]
+    fn rejects_empty_plaintext_and_malformed_ciphertext() {
+        let key = test_key();
+        assert!(matches!(
+            key.encrypt(Uuid::new_v4(), b""),
+            Err(SecretError::InvalidCiphertext)
+        ));
+        assert!(matches!(
+            key.decrypt(Uuid::new_v4(), &[1, 2, 3]),
+            Err(SecretError::InvalidCiphertext)
+        ));
+    }
+}
