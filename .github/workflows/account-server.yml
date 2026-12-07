@@ -115,13 +115,20 @@ jobs:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/amethys
         run: cargo test --locked -p amethys-account-server --test registration -- --ignored
 
-      - name: Generate temporary desktop rustfmt patch for review
+      - name: Generate temporary desktop rustfmt output for review
         run: |
           cargo fmt --manifest-path apps/desktop/Cargo.toml --all
-          git diff --binary -- apps/desktop > /tmp/desktop-rustfmt.patch
-          echo "DESKTOP_RUSTFMT_PATCH_BEGIN"
-          base64 -w0 /tmp/desktop-rustfmt.patch | fold -w 120
-          echo "DESKTOP_RUSTFMT_PATCH_END"
+          for file in \
+            apps/desktop/src/account_client.rs \
+            apps/desktop/src/account_store.rs \
+            apps/desktop/src/app.rs \
+            apps/desktop/src/pages.rs \
+            apps/desktop/src/window_main.rs \
+            apps/desktop/tests/account_http_e2e.rs; do
+            echo "DESKTOP_RUSTFMT_FILE:$file"
+            base64 -w0 "$file"
+            echo
+          done
 
       - name: Check desktop HTTP test formatting
         run: cargo fmt --manifest-path apps/desktop/Cargo.toml --all -- --check

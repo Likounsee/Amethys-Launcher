@@ -24,7 +24,6 @@ path = "src/bin/gen_covers.rs"
 default = ["window"]
 # Interactive window (winit + softbuffer) built on the vendored GhostEngine native-window feature.
 window = ["ghostengine/native-window"]
-native-vault-tests = []
 
 [dependencies]
 ghostengine = { path = "../../vendor/ghostengine", features = ["image-decoding"] }
@@ -54,8 +53,3 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-r
 uuid = { version = "1", features = ["v4"] }
 
 [workspace]
-
-[[test]]
-name = "account_vault_native"
-path = "tests/account_vault_native.rs"
-required-features = ["native-vault-tests"]
