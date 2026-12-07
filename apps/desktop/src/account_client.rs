@@ -188,6 +188,16 @@ impl AccountClient {
     }
 
     pub fn new(base_url: &str) -> Result<Self, AccountApiError> {
+        let raw_authority_contains_userinfo = base_url
+            .split_once("://")
+            .and_then(|(_, rest)| rest.split('/').next())
+            .is_some_and(|authority| authority.contains('@'));
+        if raw_authority_contains_userinfo {
+            return Err(error(
+                None,
+                "L'adresse du service de compte ne doit contenir aucun identifiant.",
+            ));
+        }
         let base_url = Url::parse(base_url)
             .map_err(|_| error(None, "L'adresse du service de compte est invalide."))?;
         validate_base_url(&base_url)?;
@@ -493,13 +503,7 @@ fn validate_base_url(url: &Url) -> Result<(), AccountApiError> {
             "Le service de compte doit utiliser HTTPS (HTTP est réservé à localhost).",
         ));
     }
-    let authority_contains_userinfo = url
-        .as_str()
-        .split_once("://")
-        .and_then(|(_, rest)| rest.split('/').next())
-        .is_some_and(|authority| authority.contains('@'));
-    if authority_contains_userinfo
-        || url.username() != ""
+    if url.username() != ""
         || url.password().is_some()
         || url.query().is_some()
         || url.fragment().is_some()
