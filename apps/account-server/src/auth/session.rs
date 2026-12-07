@@ -181,7 +181,8 @@ pub async fn authenticate_access_token(
 
     let row = sqlx::query(
         "SELECT s.account_id, s.id AS session_id, \
-                EXTRACT(EPOCH FROM s.access_expires_at)::BIGINT AS access_expires_at_unix \
+                EXTRACT(EPOCH FROM s.access_expires_at)::BIGINT AS access_expires_at_unix, \
+                EXTRACT(EPOCH FROM s.mfa_authenticated_at)::BIGINT AS mfa_authenticated_at_unix \
          FROM account_sessions AS s \
          INNER JOIN accounts AS a ON a.id = s.account_id \
          WHERE s.access_token_hash = $1 AND s.revoked_at IS NULL \
