@@ -46,7 +46,6 @@ fn recent_reauthentication_time() -> i64 {
     .expect("current Unix timestamp fits in BIGINT")
 }
 
-
 fn provisioning_secret(uri: &str) -> &str {
     uri.split_once("?secret=")
         .and_then(|(_, parameters)| parameters.split('&').next())
