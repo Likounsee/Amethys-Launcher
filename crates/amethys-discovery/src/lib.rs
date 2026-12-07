@@ -43,15 +43,14 @@ fn find_xml_tag(contents: &str, element: &str, closing: bool, from: usize) -> Op
         }
         let name_start = start + 1 + usize::from(bytes.get(start + 1) == Some(&b'/'));
         let is_closing = name_start != start + 1;
-        if is_closing == closing {
-            if let Some(name) = contents.get(name_start..).and_then(|tail| {
+        if is_closing == closing
+            && let Some(name) = contents.get(name_start..).and_then(|tail| {
                 tail.split(|ch: char| ch.is_whitespace() || ch == '/' || ch == '>')
                     .next()
-            }) {
-                if name.eq_ignore_ascii_case(element) {
-                    return Some(start);
-                }
-            }
+            })
+            && name.eq_ignore_ascii_case(element)
+        {
+            return Some(start);
         }
         cursor = find_xml_tag_end(contents, start)? + 1;
     }
@@ -974,15 +973,13 @@ pub fn resolve_game_executable_for(
         return None;
     }
 
-    if platform.eq_ignore_ascii_case("Epic Games") {
-        if let Some(app_id) = platform_id {
-            if let Some(executable) = epic_manifest_roots()
-                .iter()
-                .find_map(|root| epic_launch_executable(root, app_id, install_path))
-            {
-                return Some(executable);
-            }
-        }
+    if platform.eq_ignore_ascii_case("Epic Games")
+        && let Some(app_id) = platform_id
+        && let Some(executable) = epic_manifest_roots()
+            .iter()
+            .find_map(|root| epic_launch_executable(root, app_id, install_path))
+    {
+        return Some(executable);
     }
 
     resolve_executable_from_files(install_path, game_name)
@@ -1032,10 +1029,11 @@ fn read_executable_metadata(path: &Path) -> ExecutableMetadata {
             } else {
                 None
             };
-            if let Some(target) = target {
-                if target.is_empty() && !value.trim().is_empty() {
-                    *target = value.trim().to_owned();
-                }
+            if let Some(target) = target
+                && target.is_empty()
+                && !value.trim().is_empty()
+            {
+                *target = value.trim().to_owned();
             }
         }
     }
@@ -1500,14 +1498,12 @@ fn resolve_executable_from_files(install_path: &Path, game_name: &str) -> Option
             .unwrap_or(i32::MIN);
         if *best_score < 55 || *best_score - second_score < 18 {
             let best_metadata = read_executable_metadata(best_path);
-            if best_metadata.product.eq_ignore_ascii_case(game_name)
-                || best_metadata.description.eq_ignore_ascii_case(game_name)
-            {
-                if let Some(launcher) =
+            if (best_metadata.product.eq_ignore_ascii_case(game_name)
+                || best_metadata.description.eq_ignore_ascii_case(game_name))
+                && let Some(launcher) =
                     find_root_game_launcher(&root, game_name, &best_metadata.company)
-                {
-                    return Some(launcher);
-                }
+            {
+                return Some(launcher);
             }
             return None;
         }
@@ -3140,12 +3136,11 @@ fn find_vdf_value(contents: &str, wanted_key: &str) -> Option<String> {
     let mut depth = 0usize;
 
     for line in contents.lines() {
-        if depth == target_depth {
-            if let Some((key, value)) = quoted_pair(line) {
-                if key.eq_ignore_ascii_case(wanted_key) {
-                    return Some(unescape_vdf(&value));
-                }
-            }
+        if depth == target_depth
+            && let Some((key, value)) = quoted_pair(line)
+            && key.eq_ignore_ascii_case(wanted_key)
+        {
+            return Some(unescape_vdf(&value));
         }
         depth = vdf_update_depth(depth, line);
     }
