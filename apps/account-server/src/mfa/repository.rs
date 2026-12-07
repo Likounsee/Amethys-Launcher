@@ -27,13 +27,7 @@ pub async fn consume_totp_step(
         .map_err(|_| sqlx::Error::Protocol("TOTP step exceeds PostgreSQL BIGINT".into()))?;
 
     let mut transaction = pool.begin().await?;
-    let accepted = update_step(
-        &mut transaction,
-        credential_id,
-        matched_step,
-        "active",
-    )
-    .await?;
+    let accepted = update_step(&mut transaction, credential_id, matched_step, "active").await?;
 
     if accepted {
         sqlx::query(
@@ -63,13 +57,7 @@ pub async fn activate_totp_enrollment(
         .map_err(|_| sqlx::Error::Protocol("TOTP step exceeds PostgreSQL BIGINT".into()))?;
 
     let mut transaction = pool.begin().await?;
-    let accepted = update_step(
-        &mut transaction,
-        credential_id,
-        matched_step,
-        "pending",
-    )
-    .await?;
+    let accepted = update_step(&mut transaction, credential_id, matched_step, "pending").await?;
 
     if !accepted {
         transaction.rollback().await?;
