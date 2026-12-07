@@ -158,7 +158,8 @@ pub async fn change_password(
 
     let current_session = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM account_sessions WHERE id = $1 AND account_id = $2 \
-         AND revoked_at IS NULL AND refresh_expires_at > NOW() FOR UPDATE",
+         AND revoked_at IS NULL AND access_expires_at > NOW() \
+         AND refresh_expires_at > NOW() FOR UPDATE",
     )
     .bind(current_session_id)
     .bind(account_id)
