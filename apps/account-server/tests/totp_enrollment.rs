@@ -262,6 +262,14 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
             .await
             .expect("read revoked factor status");
     assert_eq!(revoked_status, "revoked");
+    let revoked_secret_rows = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM totp_credentials WHERE mfa_credential_id = $1",
+    )
+    .bind(enrollment.credential_id)
+    .fetch_one(&pool)
+    .await
+    .expect("count revoked TOTP secret rows");
+    assert_eq!(revoked_secret_rows, 0);
 
     let second_next_code = next_totp_code(&second_secret);
     assert!(
