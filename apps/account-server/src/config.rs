@@ -25,10 +25,10 @@ impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
         let database_url =
             std::env::var("DATABASE_URL").map_err(|_| ConfigError::MissingDatabaseUrl)?;
-        let bind_addr = std::env::var("ACCOUNT_SERVER_BIND")
-            .unwrap_or_else(|_| "127.0.0.1:8081".to_owned());
-        let max_connections = std::env::var("ACCOUNT_DATABASE_MAX_CONNECTIONS")
-            .unwrap_or_else(|_| "10".to_owned());
+        let bind_addr =
+            std::env::var("ACCOUNT_SERVER_BIND").unwrap_or_else(|_| "127.0.0.1:8081".to_owned());
+        let max_connections =
+            std::env::var("ACCOUNT_DATABASE_MAX_CONNECTIONS").unwrap_or_else(|_| "10".to_owned());
 
         Self::from_values(&database_url, &bind_addr, &max_connections)
     }
