@@ -3488,7 +3488,7 @@ impl App {
                 }
             }
             Action::AccountSubmitTotpLogin => {
-                let Some(challenge) = self.account_challenge.take() else {
+                let Some(challenge) = self.account_challenge.as_ref().cloned() else {
                     self.account_error = Some("La demande de connexion a expiré. Recommence.".to_owned());
                     self.account_stage = pages::AccountStage::Login;
                     self.render(false);
@@ -3496,12 +3496,10 @@ impl App {
                 };
                 let Some((factor_id, _)) = self.account_factors.get(self.account_selected_factor) else {
                     self.account_error = Some("Aucun authentificateur TOTP disponible.".to_owned());
-                    self.account_challenge = Some(challenge);
                     self.render(false);
                     return;
                 };
                 if self.account_code.len() != 6 || !self.account_code.chars().all(|c| c.is_ascii_digit()) {
-                    self.account_challenge = Some(challenge);
                     self.account_error = Some("Saisis le code à six chiffres de ton application.".to_owned());
                     self.render(false);
                 } else {
