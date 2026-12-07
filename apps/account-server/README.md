@@ -49,6 +49,24 @@ $env:MFA_TOTP_KEYS = "key-2026-01=<64 hex characters>;key-2025-12=<64 hex charac
 
 The key ring is optional while the service exposes only health endpoints. If configured, it is parsed at startup and retained in memory; malformed or incomplete configuration aborts startup. Supply values through deployment secret injection, never source control or logs. Re-encryption of existing rows and external KMS/secret-manager adapters are not yet implemented.
 
+## Validate the account server
+
+Run unit tests and strict Clippy checks from the repository root:
+
+```powershell
+cargo test -p amethys-account-server --lib
+cargo clippy -p amethys-account-server --all-targets -- -D warnings
+```
+
+The PostgreSQL integration suite requires a migrated test database:
+
+```powershell
+$env:TEST_DATABASE_URL = "postgres://postgres:password@localhost/amethys_test"
+cargo test -p amethys-account-server --test totp_enrollment
+```
+
+The integration suite verifies encrypted seed persistence, five-minute expiry and cleanup, recent reauthentication, concurrent activation, active-factor replay prevention, account isolation, last-factor revocation protection, secret erasure after revocation, and security audit events. Use an isolated disposable database; the tests create and delete their own accounts.
+
 ## Health endpoints
 
 - `GET /health/live`: process liveness; does not depend on PostgreSQL.
