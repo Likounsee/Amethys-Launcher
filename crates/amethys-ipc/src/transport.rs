@@ -130,11 +130,12 @@ impl IpcListener {
             // The listener is still local to this function. Remove only the
             // inode we just bound, never a path that may have been replaced.
             use std::os::unix::fs::MetadataExt;
-            if let Ok(current) = std::fs::symlink_metadata(&socket_path) {
-                if current.dev() == metadata.dev() && current.ino() == metadata.ino() {
-                    drop(listener);
-                    let _ = std::fs::remove_file(&socket_path);
-                }
+            if let Ok(current) = std::fs::symlink_metadata(&socket_path)
+                && current.dev() == metadata.dev()
+                && current.ino() == metadata.ino()
+            {
+                drop(listener);
+                let _ = std::fs::remove_file(&socket_path);
             }
             return Err(io_error(error));
         }
