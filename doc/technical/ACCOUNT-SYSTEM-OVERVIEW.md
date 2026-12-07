@@ -51,7 +51,7 @@ Les handlers ne portent pas les règles métier. Les modules ne doivent pas acc�
 | Runtime | Tokio |
 | HTTP | Axum |
 | Sérialisation | Serde |
-| Base distante | PostgreSQL |
+| Base distante | PostgreSQL managé privé, Scaleway Paris |
 | DB access | SQLx + migrations |
 | Mot de passe | Argon2id |
 | MFA | WebAuthn/FIDO2 et TOTP via bibliothèques maintenues |
@@ -59,7 +59,7 @@ Les handlers ne portent pas les règles métier. Les modules ne doivent pas acc�
 | E-mail | Fournisseur transactionnel derrière un adapter |
 | Tâches différées | PostgreSQL outbox + worker Tokio |
 | Observabilité | tracing, métriques, health/readiness |
-| Déploiement | Conteneur OCI ou service système durci, à choisir |
+| Déploiement | Conteneurs OCI sur instances virtuelles Scaleway Paris |
 
 Les crates exactes seront sélectionnées lors de l'implémentation après vérification de leur maintenance, compatibilité, advisories et licence.
 
@@ -151,7 +151,7 @@ Redis, broker, moteur de recherche et microservices ne sont pas requis au dépar
 - Gestion distante appareils/sessions : à créer.
 - Worker/outbox : à créer.
 - Console d'administration : à créer.
-- Hébergement production : non choisi.
+- Hébergement de référence choisi : Scaleway Paris ; aucun environnement n'est encore créé ni déployé.
 
 
 ## 11. Politique SQL anti-injection
@@ -160,4 +160,4 @@ L'accès PostgreSQL est exclusivement réalisé par repositories SQLx. Les valeu
 
 Les macros SQLx vérifiables à la compilation sont privilégiées lorsque cela reste maintenable. Pour les requêtes dynamiques, seuls des fragments statiques contrôlés sont autorisés. Les migrations sont exécutées avec un rôle séparé ; le rôle runtime n'a que les permissions nécessaires aux opérations métier. Il n'est ni propriétaire des tables, ni superuser, ni autorisé à créer des rôles/bases ou à contourner RLS.
 
-La CI doit utiliser PostgreSQL réel pour tester les repositories, les frontières inter-comptes, les injections SQL classiques et les tentatives de contournement des filtres. La validation métier, les requêtes paramétrées et le moindre privilège se complètent : aucun de ces contrôles ne suffit seul.
+La CI doit utiliser PostgreSQL réel pour tester les repositories, les frontières inter-comptes, les injections SQL classiques et les tentatives de contournement des filtres. La validation métier, les requêtes paramétrées, l'autorisation par ressource et le moindre privilège se complètent : aucun de ces contrôles ne suffit seul. La politique détaillée et ses critères bloquants sont définis dans [l'architecture de sécurité des comptes](../security/ACCOUNT-SECURITY-ARCHITECTURE.md).
