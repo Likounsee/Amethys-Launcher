@@ -1,0 +1,215 @@
+//! Pending account registration and one-time email ownership proofs.
+//!
+//! The delivery layer receives the raw verification token exactly once. Only
+//! its SHA-256 digest is persisted. Email verification deliberately does not
+//! activate an account: initial MFA enrollment must be completed separately.
+
+use data_encoding::BASE64URL_NOPAD;
+use sha2::{Digest, Sha256};
+use sqlx::PgPool;
+use thiserror::Error;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::auth::password::{PasswordError, hash_password};
+
+const TOKEN_PREFIX: &str = "am_ev_";
+const TOKEN_BYTES: usize = 32;
+const TOKEN_LIFETIME_MINUTES: i64 = 30;
+
+#[derive(Debug, Error)]
+pub enum RegistrationError {
+    #[error("email address is invalid")]
+    InvalidEmail,
+    #[error("database operation failed")]
+    Database(#[from] sqlx::Error),
+    #[error("password credential operation failed")]
+    Password(#[from] PasswordError),
+    #[error("operating-system random generator failed")]
+    RandomFailure,
+}
+
+pub struct PendingRegistration {
+    pub account_id: Uuid,
+    pub verification_token: Zeroizing<String>,
+    pub expires_at_unix: i64,
+}
+
+/// Create a pending account and its first password credential atomically.
+/// Returns None when the normalized address is already registered; callers
+/// should return the same public response for both outcomes.
+pub async fn register_pending_account(
+    pool: &PgPool,
+    email: &str,
+    password: &str,
+) -> Result<Option<PendingRegistration>, RegistrationError> {
+    let email = normalize_email(email)?;
+    let password_hash = hash_password(password)?;
+    let account_id = Uuid::new_v4();
+
+    let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
+    getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
+    let token = Zeroizing::new(format!("{TOKEN_PREFIX}{}", BASE64URL_NOPAD.encode(&*random)));
+    let token_hash = Sha256::digest(token.as_bytes());
+
+    let mut transaction = pool.begin().await?;
+    let inserted_account = sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO accounts (id, email_normalized, status) \
+         VALUES ($1, $2, 'pending') \
+         ON CONFLICT (email_normalized) DO NOTHING RETURNING id",
+    )
+    .bind(account_id)
+    .bind(&email)
+    .fetch_optional(&mut *transaction)
+    .await?;
+
+    if inserted_account.is_none() {
+        transaction.rollback().await?;
+        return Ok(None);
+    }
+
+    sqlx::query(
+        "INSERT INTO password_credentials (account_id, password_hash) VALUES ($1, $2)",
+    )
+    .bind(account_id)
+    .bind(password_hash.as_str())
+    .execute(&mut *transaction)
+    .await?;
+
+    let expires_at_unix = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO account_email_verification_tokens (id, account_id, token_hash, expires_at) \
+         VALUES ($1, $2, $3, NOW() + make_interval(mins => $4)) \
+         RETURNING FLOOR(EXTRACT(EPOCH FROM expires_at))::BIGINT",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(token_hash.as_slice())
+    .bind(TOKEN_LIFETIME_MINUTES as i32)
+    .fetch_one(&mut *transaction)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type) \
+         VALUES ($1, $2, 'account.registration.started')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+
+    Ok(Some(PendingRegistration {
+        account_id,
+        verification_token: token,
+        expires_at_unix,
+    }))
+}
+
+/// Consume a valid email proof exactly once. The account remains pending until
+/// its first MFA factor is enrolled and confirmed.
+pub async fn verify_email_token(
+    pool: &PgPool,
+    token: &str,
+) -> Result<bool, RegistrationError> {
+    let Some(token_hash) = parse_and_hash_token(token) else {
+        return Ok(false);
+    };
+
+    let mut transaction = pool.begin().await?;
+    let account_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT account_id FROM account_email_verification_tokens \
+         WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW() FOR UPDATE",
+    )
+    .bind(token_hash.as_slice())
+    .fetch_optional(&mut *transaction)
+    .await?;
+
+    let Some(account_id) = account_id else {
+        transaction.rollback().await?;
+        return Ok(false);
+    };
+
+    let updated = sqlx::query(
+        "UPDATE accounts SET email_verified_at = NOW(), updated_at = NOW() \
+         WHERE id = $1 AND status = 'pending' AND email_verified_at IS NULL",
+    )
+    .bind(account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    if updated.rows_affected() != 1 {
+        transaction.rollback().await?;
+        return Ok(false);
+    }
+
+    let consumed = sqlx::query(
+        "UPDATE account_email_verification_tokens SET consumed_at = NOW() \
+         WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()",
+    )
+    .bind(token_hash.as_slice())
+    .execute(&mut *transaction)
+    .await?;
+    if consumed.rows_affected() != 1 {
+        transaction.rollback().await?;
+        return Ok(false);
+    }
+
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type) \
+         VALUES ($1, $2, 'account.email.verified')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(true)
+}
+
+fn normalize_email(email: &str) -> Result<String, RegistrationError> {
+    let normalized = email.trim().to_ascii_lowercase();
+    if normalized.is_empty()
+        || normalized.len() > 254
+        || !normalized.is_ascii()
+        || normalized.chars().any(char::is_control)
+        || normalized.matches('@').count() != 1
+        || normalized.starts_with('@')
+        || normalized.ends_with('@')
+        || !normalized.rsplit('@').next().is_some_and(|domain| domain.contains('.'))
+    {
+        return Err(RegistrationError::InvalidEmail);
+    }
+    Ok(normalized)
+}
+
+fn parse_and_hash_token(token: &str) -> Option<[u8; 32]> {
+    let encoded = token.strip_prefix(TOKEN_PREFIX)?;
+    let decoded = BASE64URL_NOPAD.decode(encoded.as_bytes()).ok()?;
+    let _: [u8; TOKEN_BYTES] = decoded.try_into().ok()?;
+    Some(Sha256::digest(token.as_bytes()).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{normalize_email, parse_and_hash_token, TOKEN_PREFIX};
+
+    #[test]
+    fn normalizes_email_without_accepting_malformed_addresses() {
+        assert_eq!(
+            normalize_email("  Player@Example.COM ").expect("valid address"),
+            "player@example.com"
+        );
+        assert!(normalize_email("not-an-email").is_err());
+        assert!(normalize_email("player@localhost").is_err());
+        assert!(normalize_email("player@@example.com").is_err());
+    }
+
+    #[test]
+    fn verification_tokens_require_exact_prefix_and_random_payload_size() {
+        assert!(parse_and_hash_token(&format!("{TOKEN_PREFIX}{}", "A".repeat(43))).is_some());
+        assert!(parse_and_hash_token("am_ev_short").is_none());
+        assert!(parse_and_hash_token("wrong_prefix").is_none());
+    }
+}
