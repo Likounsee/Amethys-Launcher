@@ -264,7 +264,7 @@ async fn verify_email(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<EmailVerificationRequest>,
-)-> Result<
+) -> Result<
     (
         StatusCode,
         [(axum::http::header::HeaderName, &'static str); 1],
@@ -276,7 +276,10 @@ async fn verify_email(
         return Err(ApiError::invalid_credentials());
     }
     let token = Zeroizing::new(request.token);
-    if !state.login_limiter.allow(token.as_str(), &peer.ip().to_string()) {
+    if !state
+        .login_limiter
+        .allow(token.as_str(), &peer.ip().to_string())
+    {
         return Err(ApiError::rate_limited());
     }
     let verification =
@@ -313,7 +316,7 @@ async fn begin_initial_totp(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<InitialTotpBeginRequest>,
-)-> Result<
+) -> Result<
     (
         StatusCode,
         [(axum::http::header::HeaderName, &'static str); 1],
@@ -332,7 +335,10 @@ async fn begin_initial_totp(
         .as_deref()
         .ok_or_else(ApiError::mfa_unavailable)?;
     let onboarding_token = Zeroizing::new(request.onboarding_token);
-    if !state.login_limiter.allow(onboarding_token.as_str(), &peer.ip().to_string()) {
+    if !state
+        .login_limiter
+        .allow(onboarding_token.as_str(), &peer.ip().to_string())
+    {
         return Err(ApiError::rate_limited());
     }
     let enrollment = crate::mfa::onboarding::begin_initial_totp_enrollment(
