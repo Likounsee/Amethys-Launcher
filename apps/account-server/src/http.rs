@@ -295,8 +295,8 @@ async fn mfa_factors(
 ) -> Result<Json<Vec<MfaFactorResponse>>, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
     let factors = sqlx::query_as::<_, (Uuid, String)>(
-        "SELECT id, display_name FROM mfa_credentials \\
-         WHERE account_id = $1 AND kind = 'totp' AND status = 'active' \\
+        "SELECT id, display_name FROM mfa_credentials \
+         WHERE account_id = $1 AND kind = 'totp' AND status = 'active' \
          ORDER BY created_at, id",
     )
     .bind(identity.account_id)
@@ -330,10 +330,12 @@ async fn reauthenticate_totp(
     Json(request): Json<TotpReauthenticationRequest>,
 ) -> Result<Json<TotpReauthenticationResponse>, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
-    if request.code.len() > 8
-        || !state
-            .login_limiter
-            .allow(&identity.account_id.to_string(), &peer.ip().to_string())
+    if request.code.len() > 8 {
+        return Err(ApiError::invalid_credentials());
+    }
+    if !state
+        .login_limiter
+        .allow(&identity.account_id.to_string(), &peer.ip().to_string())
     {
         return Err(ApiError::rate_limited());
     }
