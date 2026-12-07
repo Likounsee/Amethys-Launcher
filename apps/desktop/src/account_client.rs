@@ -486,6 +486,16 @@ impl AccountClient {
             }
         };
 
+        let status = response.status();
+        if (300..400).contains(&status) {
+            return Err(AccountApiError {
+                status: Some(status),
+                code: None,
+                message_key: None,
+                message: "Le service de compte a tenté une redirection non autorisée.".to_owned(),
+            });
+        }
+
         let mut bytes = Vec::new();
         response
             .into_reader()
@@ -573,8 +583,13 @@ mod tests {
     fn fake_api(status: &str, body: String) -> (AccountClient, JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake API");
         let address = listener.local_addr().expect("fake API address");
+        let location = if status.starts_with("3") {
+            "Location: http://127.0.0.1:9/should-not-be-followed\\r\\n"
+        } else {
+            ""
+        };
         let response = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "HTTP/1.1 {status}\\r\\n{location}Content-Type: application/json\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{body}",
             body.len()
         );
         let server = thread::spawn(move || {
@@ -687,7 +702,7 @@ mod tests {
     fn api_client_does_not_follow_redirects() {
         let (client, server) = fake_api(
             "302 Found",
-            r#"{"location":"must-not-be-followed"}"#.into(),
+            r#"{"status":"accepted","message_key":"account.verification_if_eligible"}"#.into(),
         );
         let error = client
             .register("person@example.test", "password")
