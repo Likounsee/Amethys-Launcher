@@ -1,6 +1,9 @@
 use std::{fmt, net::SocketAddr, num::NonZeroU32, sync::Arc};
 
-use amethys_account_server::{mailer::AccountMailer, mfa::secret::{TotpKeyRing, TotpSecretKey}};
+use amethys_account_server::{
+    mailer::AccountMailer,
+    mfa::secret::{TotpKeyRing, TotpSecretKey},
+};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
@@ -91,7 +94,6 @@ impl Config {
     }
 }
 
-
 fn load_account_mailer() -> Result<Option<Arc<AccountMailer>>, ConfigError> {
     let names = [
         "ACCOUNT_SMTP_HOST",
@@ -120,12 +122,10 @@ fn load_account_mailer() -> Result<Option<Arc<AccountMailer>>, ConfigError> {
         .filter(|port| *port != 0)
         .ok_or(ConfigError::InvalidAccountMailer)?;
     let username = std::env::var(names[2]).map_err(|_| ConfigError::InvalidAccountMailer)?;
-    let password = Zeroizing::new(
-        std::env::var(names[3]).map_err(|_| ConfigError::InvalidAccountMailer)?,
-    );
+    let password =
+        Zeroizing::new(std::env::var(names[3]).map_err(|_| ConfigError::InvalidAccountMailer)?);
     let sender = std::env::var(names[4]).map_err(|_| ConfigError::InvalidAccountMailer)?;
-    let public_base_url =
-        std::env::var(names[5]).map_err(|_| ConfigError::InvalidAccountMailer)?;
+    let public_base_url = std::env::var(names[5]).map_err(|_| ConfigError::InvalidAccountMailer)?;
 
     AccountMailer::from_values(
         &host,
