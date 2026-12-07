@@ -70,7 +70,13 @@ impl Config {
 fn load_totp_keyring() -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
     let encoded_keys = match std::env::var("MFA_TOTP_KEYS") {
         Ok(value) => Zeroizing::new(value),
-        Err(std::env::VarError::NotPresent) => return Ok(None),
+        Err(std::env::VarError::NotPresent) => {
+            return if std::env::var_os("MFA_TOTP_ACTIVE_KEY_VERSION").is_some() {
+                Err(ConfigError::InvalidTotpKeyring)
+            } else {
+                Ok(None)
+            };
+        },
         Err(std::env::VarError::NotUnicode(_)) => return Err(ConfigError::InvalidTotpKeyring),
     };
     let active_version = std::env::var("MFA_TOTP_ACTIVE_KEY_VERSION")
