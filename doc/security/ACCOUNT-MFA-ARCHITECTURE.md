@@ -147,6 +147,7 @@ Le domaine expose des opérations métier stables, par exemple :
 - `begin_totp_enrollment` / `confirm_totp_enrollment` ;
 - `generate_recovery_codes` / `consume_recovery_code` ;
 - `create_authenticated_session` / `authenticate_access_token` / `rotate_refresh_token` ;
+- `reauthenticate_session_with_totp` met à jour l'horodatage MFA de la session après vérification d'un nouveau code TOTP ;
 - `list_active_sessions` / `revoke_session` / `revoke_other_sessions` ;
 - `begin_webauthn_registration` / `finish_webauthn_registration` ;
 - `begin_webauthn_assertion` / `finish_webauthn_assertion` ;
@@ -184,6 +185,7 @@ Les réponses de listing ne renvoient jamais de secret, code, clé privée ou ma
 - Aucun plafond arbitraire sur les authentifications ou facteurs enregistrés.
 - Rotation refresh concurrente : une seule rotation gagne, la réutilisation révoque la session ; access token précédent invalide immédiatement.
 - Expiration absolue de trente jours non prolongée par les rotations ; liste et révocation des sessions isolées par compte.
+- Timestamp MFA persisté côté serveur, non renouvelé par refresh, et step-up TOTP qui le met à jour après vérification du facteur exact.
 - Rate limits anti-abus sans verrouillage permanent ni fuite d'existence de compte.
 - Isolation inter-comptes et opérations transactionnelles.
 - Remplacement du fournisseur e-mail sans changement de schéma MFA ni des facteurs existants.
