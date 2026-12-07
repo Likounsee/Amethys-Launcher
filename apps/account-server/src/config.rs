@@ -1,9 +1,8 @@
 use std::{net::SocketAddr, num::NonZeroU32, sync::Arc};
 
 use amethys_account_server::mfa::secret::{TotpKeyRing, TotpSecretKey};
-use zeroize::Zeroizing;
-
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -68,7 +67,6 @@ impl Config {
     }
 }
 
-
 fn load_totp_keyring() -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
     let encoded_keys = match std::env::var("MFA_TOTP_KEYS") {
         Ok(value) => Zeroizing::new(value),
@@ -125,25 +123,17 @@ fn hex_nibble(byte: u8) -> Option<u8> {
 mod tests {
     use super::{Config, ConfigError, decode_hex_key, parse_totp_keyring};
 
-
     #[test]
     fn parses_versioned_totp_key_ring_and_rejects_bad_material() {
         let key_v1 = "11".repeat(32);
         let key_v2 = "22".repeat(32);
-        let ring = parse_totp_keyring(
-            "key-v2",
-            &format!("key-v1={key_v1};key-v2={key_v2}"),
-        )
-        .expect("valid key ring");
+        let ring = parse_totp_keyring("key-v2", &format!("key-v1={key_v1};key-v2={key_v2}"))
+            .expect("valid key ring");
         assert_eq!(ring.active_version(), "key-v2");
 
         assert!(decode_hex_key("not-hex").is_err());
         assert!(parse_totp_keyring("missing", &format!("key-v1={key_v1}")).is_err());
-        assert!(parse_totp_keyring(
-            "key-v1",
-            &format!("key-v1={key_v1};key-v1={key_v2}")
-        )
-        .is_err());
+        assert!(parse_totp_keyring("key-v1", &format!("key-v1={key_v1};key-v1={key_v2}")).is_err());
     }
 
     #[test]
