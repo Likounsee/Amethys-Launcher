@@ -1,0 +1,251 @@
+//! One-time recovery-code generation, Argon2id hashing, and consumption.
+
+use argon2::Argon2;
+use data_encoding::BASE32_NOPAD;
+use sqlx::{PgPool, Row};
+use subtle::ConstantTimeEq;
+use thiserror::Error;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use super::has_recent_mfa_reauthentication;
+
+const RECOVERY_CODE_COUNT: usize = 10;
+const RECOVERY_CODE_BYTES: usize = 16;
+const RECOVERY_CODE_SALT_BYTES: usize = 16;
+const RECOVERY_CODE_HASH_BYTES: usize = 32;
+const RECOVERY_CODE_STORAGE_BYTES: usize =
+    RECOVERY_CODE_SALT_BYTES + RECOVERY_CODE_HASH_BYTES;
+const RECOVERY_CODE_CHARACTERS: usize = 26;
+
+#[derive(Debug, Error)]
+pub enum RecoveryCodeError {
+    #[error("recent MFA reauthentication is required")]
+    RecentAuthenticationRequired,
+    #[error("account is unavailable")]
+    AccountUnavailable,
+    #[error("at least one active MFA factor is required")]
+    ActiveFactorRequired,
+    #[error("operating-system random generator failed")]
+    Random(#[from] getrandom::Error),
+    #[error("Argon2id operation failed")]
+    Hash(#[from] argon2::Error),
+    #[error("database operation failed")]
+    Database(#[from] sqlx::Error),
+}
+
+/// Generate ten one-time recovery codes and atomically replace the previous set.
+///
+/// Codes contain 128 bits of random entropy, are returned only once, and are
+/// stored as a random salt followed by a 32-byte Argon2id hash. The caller must
+/// display them once to the account owner and must never log or persist the
+/// returned plaintext values.
+pub async fn generate_recovery_codes(
+    pool: &PgPool,
+    account_id: Uuid,
+    reauthenticated_at_unix: i64,
+) -> Result<Vec<Zeroizing<String>>, RecoveryCodeError> {
+    if !has_recent_mfa_reauthentication(reauthenticated_at_unix) {
+        return Err(RecoveryCodeError::RecentAuthenticationRequired);
+    }
+
+    let argon2 = Argon2::default();
+    let mut codes = Vec::with_capacity(RECOVERY_CODE_COUNT);
+    let mut stored_hashes = Vec::with_capacity(RECOVERY_CODE_COUNT);
+
+    while codes.len() < RECOVERY_CODE_COUNT {
+        let mut random = Zeroizing::new([0_u8; RECOVERY_CODE_BYTES]);
+        getrandom::fill(&mut *random)?;
+        let code = Zeroizing::new(BASE32_NOPAD.encode(&random[..]));
+
+        if codes.iter().any(|existing: &Zeroizing<String>| existing.as_str() == code.as_str()) {
+            continue;
+        }
+
+        stored_hashes.push(hash_recovery_code(&argon2, code.as_str())?);
+        codes.push(code);
+    }
+
+    let mut transaction = pool.begin().await?;
+
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if active_account.is_none() {
+        return Err(RecoveryCodeError::AccountUnavailable);
+    }
+
+    let has_active_factor = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM mfa_credentials \
+         WHERE account_id = $1 AND status = 'active')",
+    )
+    .bind(account_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if !has_active_factor {
+        return Err(RecoveryCodeError::ActiveFactorRequired);
+    }
+
+    sqlx::query("DELETE FROM mfa_recovery_codes WHERE account_id = $1")
+        .bind(account_id)
+        .execute(&mut *transaction)
+        .await?;
+
+    for code_hash in stored_hashes {
+        sqlx::query(
+            "INSERT INTO mfa_recovery_codes (id, account_id, code_hash) \
+             VALUES ($1, $2, $3)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(account_id)
+        .bind(code_hash)
+        .execute(&mut *transaction)
+        .await?;
+    }
+
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type, metadata) \
+         VALUES ($1, $2, 'mfa.recovery_codes.regenerated', \
+                 jsonb_build_object('count', $3))",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(i64::try_from(RECOVERY_CODE_COUNT).expect("10 fits in BIGINT"))
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(codes)
+}
+
+/// Consume a recovery code once. Concurrent submissions of the same code
+/// cannot both succeed, and no plaintext recovery code is ever stored.
+pub async fn consume_recovery_code(
+    pool: &PgPool,
+    account_id: Uuid,
+    submitted_code: &str,
+) -> Result<bool, RecoveryCodeError> {
+    let Some(normalized_code) = normalize_recovery_code(submitted_code) else {
+        return Ok(false);
+    };
+
+    let rows = sqlx::query(
+        "SELECT r.id, r.code_hash \
+         FROM mfa_recovery_codes AS r \
+         INNER JOIN accounts AS a ON a.id = r.account_id \
+         WHERE r.account_id = $1 AND r.consumed_at IS NULL AND a.status = 'active' \
+         ORDER BY r.created_at, r.id",
+    )
+    .bind(account_id)
+    .fetch_all(pool)
+    .await?;
+
+    let argon2 = Argon2::default();
+    let mut matched_id = None;
+    for row in rows {
+        let recovery_code_id: Uuid = row.try_get("id")?;
+        let stored_hash: Vec<u8> = row.try_get("code_hash")?;
+        if verify_recovery_code(&argon2, normalized_code.as_str(), &stored_hash)? {
+            matched_id = Some(recovery_code_id);
+        }
+    }
+
+    let Some(recovery_code_id) = matched_id else {
+        return Ok(false);
+    };
+
+    let mut transaction = pool.begin().await?;
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if active_account.is_none() {
+        transaction.rollback().await?;
+        return Ok(false);
+    }
+
+    let result = sqlx::query(
+        "UPDATE mfa_recovery_codes SET consumed_at = NOW() \
+         WHERE id = $1 AND account_id = $2 AND consumed_at IS NULL",
+    )
+    .bind(recovery_code_id)
+    .bind(account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    if result.rows_affected() != 1 {
+        transaction.rollback().await?;
+        return Ok(false);
+    }
+
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type, metadata) \
+         VALUES ($1, $2, 'mfa.recovery_code.consumed', \
+                 jsonb_build_object('recovery_code_id', $3::TEXT))",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(recovery_code_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(true)
+}
+
+fn hash_recovery_code(
+    argon2: &Argon2<'_>,
+    code: &str,
+) -> Result<Vec<u8>, RecoveryCodeError> {
+    let mut salt = [0_u8; RECOVERY_CODE_SALT_BYTES];
+    getrandom::fill(&mut salt)?;
+
+    let mut hash = Zeroizing::new([0_u8; RECOVERY_CODE_HASH_BYTES]);
+    argon2.hash_password_into(code.as_bytes(), &salt, &mut *hash)?;
+
+    let mut stored = Vec::with_capacity(RECOVERY_CODE_STORAGE_BYTES);
+    stored.extend_from_slice(&salt);
+    stored.extend_from_slice(&*hash);
+    Ok(stored)
+}
+
+fn verify_recovery_code(
+    argon2: &Argon2<'_>,
+    code: &str,
+    stored: &[u8],
+) -> Result<bool, RecoveryCodeError> {
+    if stored.len() != RECOVERY_CODE_STORAGE_BYTES {
+        return Ok(false);
+    }
+
+    let (salt, expected_hash) = stored.split_at(RECOVERY_CODE_SALT_BYTES);
+    let mut actual_hash = Zeroizing::new([0_u8; RECOVERY_CODE_HASH_BYTES]);
+    argon2.hash_password_into(code.as_bytes(), salt, &mut *actual_hash)?;
+
+    Ok(actual_hash.as_slice().ct_eq(expected_hash).unwrap_u8() == 1)
+}
+
+fn normalize_recovery_code(submitted: &str) -> Option<Zeroizing<String>> {
+    let normalized = Zeroizing::new(
+        submitted
+            .chars()
+            .filter(|character| !matches!(character, '-' | ' ' | '\t'))
+            .map(|character| character.to_ascii_uppercase())
+            .collect::<String>(),
+    );
+
+    if normalized.len() != RECOVERY_CODE_CHARACTERS
+        || !normalized
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || (b'2'..=b'7').contains(&byte))
+    {
+        return None;
+    }
+
+    Some(normalized)
+}
