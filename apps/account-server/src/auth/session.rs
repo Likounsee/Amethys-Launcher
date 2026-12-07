@@ -428,6 +428,48 @@ pub async fn list_active_sessions(
         .map_err(SessionError::Database)
 }
 
+/// Revoke the authenticated session without requiring step-up MFA.
+/// Logout must remain possible even when the session's MFA freshness has elapsed.
+pub async fn revoke_current_session(
+    pool: &PgPool,
+    account_id: Uuid,
+    current_session_id: Uuid,
+) -> Result<bool, SessionError> {
+    let mut transaction = pool.begin().await?;
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if active_account.is_none() {
+        transaction.rollback().await?;
+        return Ok(false);
+    }
+
+    let revoked = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE account_sessions SET revoked_at = NOW() \\
+         WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL \\
+         RETURNING id",
+    )
+    .bind(current_session_id)
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+
+    if revoked.is_some() {
+        insert_session_event(
+            &mut transaction,
+            account_id,
+            current_session_id,
+            "session.revoked",
+        )
+        .await?;
+    }
+    transaction.commit().await?;
+    Ok(revoked.is_some())
+}
+
 /// Revoke a session after a recent MFA reauthentication.
 pub async fn revoke_session(
     pool: &PgPool,
