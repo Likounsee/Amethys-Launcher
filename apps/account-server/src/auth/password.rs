@@ -134,6 +134,8 @@ pub async fn change_password(
     current_session_id: Uuid,
 ) -> Result<(), PasswordError> {
     let mut transaction = pool.begin().await?;
+    // Lock account -> current session -> password credential. This matches
+    // session security operations and keeps MFA freshness stable through commit.
     let active_account = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
     )
