@@ -3712,6 +3712,8 @@ pub struct AccountView<'a> {
     pub loading: bool,
     pub factors: &'a [(String, String)],
     pub selected_factor: usize,
+    pub sessions: &'a [crate::account_client::SessionSummary],
+    pub mfa_fresh: bool,
 }
 pub struct SettingsView<'a> {
     pub selected_category: usize,
@@ -4701,7 +4703,13 @@ fn account_settings_content(
     let card_w = w.min(620);
     let x = x + ((w - card_w).max(0) / 2);
     let mut cy = y;
-    panel(p, x, cy, card_w, 520, 18);
+    let visible_sessions = view.sessions.len().min(5);
+    let panel_height = if view.stage == AccountStage::SignedIn {
+        690 + visible_sessions as i32 * 52
+    } else {
+        520
+    };
+    panel(p, x, cy, card_w, panel_height, 18);
     let inner_x = x + 24;
     let inner_w = card_w - 48;
     cy += 24;
@@ -4783,18 +4791,78 @@ fn account_settings_content(
             p.rrect(inner_x, cy, inner_w, 64, 12, GREEN_DARK);
             p.text(inner_x + 16, cy + 12, 18, "Session authentifiée", 13.0, W::Semi, GREEN);
             p.text_fit(inner_x + 16, cy + 34, 18, view.email, 11.0, W::Reg, SOFT, inner_w - 32);
-            cy += 82;
+            cy += 78;
+
+            p.text(inner_x, cy, 18, "CONFIRMER TON IDENTITÉ", 11.0, W::Semi, SOFT);
+            cy += 24;
+            cy += account_input(
+                p, inner_x, cy, inner_w, "CODE TOTP À SIX CHIFFRES",
+                if view.code_present { "••••••" } else { "" }, "000000",
+                view.focused == Some(AccountField::Code), Action::FocusAccountCode,
+            );
+            cy += account_button(
+                p, inner_x, cy, inner_w, "Confirmer le code MFA",
+                Action::AccountReauthenticate, false, !view.loading,
+            );
+            p.text_fit(
+                inner_x, cy, 18,
+                if view.mfa_fresh {
+                    "Authentification récente : gestion des sessions autorisée."
+                } else {
+                    "La révocation des sessions nécessite une confirmation MFA récente."
+                },
+                10.5, W::Reg, if view.mfa_fresh { GREEN } else { MUT }, inner_w,
+            );
+            cy += 28;
+
+            p.text(inner_x, cy, 20, "APPAREILS CONNECTÉS", 12.0, W::Semi, SOFT);
+            cy += 26;
+            if view.sessions.is_empty() {
+                p.text(inner_x, cy, 18, "Chargement des sessions ou aucune session disponible.", 10.5, W::Reg, MUT);
+                cy += 26;
+            } else {
+                for (index, session) in view.sessions.iter().take(5).enumerate() {
+                    p.rrect(inner_x, cy, inner_w, 44, 9, PANEL_HI);
+                    let device = session.device_name.as_deref().filter(|name| !name.is_empty())
+                        .unwrap_or(if session.is_current { "Cet appareil" } else { "Autre appareil" });
+                    p.text_fit(inner_x + 10, cy + 6, 16, device, 10.5, W::Semi, SOFT, inner_w - 118);
+                    p.text(
+                        inner_x + 10, cy + 25, 14,
+                        if session.is_current { "Session actuelle" } else { "Session active" },
+                        9.0, W::Reg, MUT,
+                    );
+                    if !session.is_current {
+                        let bx = inner_x + inner_w - 100;
+                        p.rrect(bx, cy + 7, 90, 30, 7, if view.mfa_fresh { RED_DARK } else { PANEL });
+                        p.text_center(bx, 90, cy + 15, 14, "Révoquer", 9.0, W::Semi,
+                            if view.mfa_fresh { RED } else { MUT });
+                        if view.mfa_fresh && !view.loading {
+                            p.hit(bx, cy + 7, 90, 30, 7, Action::AccountRevokeSession(index), false);
+                        }
+                    }
+                    cy += 50;
+                }
+                if view.sessions.len() > visible_sessions {
+                    p.text(inner_x, cy, 18, "La liste est limitée aux cinq sessions les plus récentes.", 9.5, W::Reg, MUT);
+                    cy += 20;
+                }
+            }
+            cy += account_button(
+                p, inner_x, cy, inner_w, "Révoquer toutes les autres sessions",
+                Action::AccountRevokeOthers, false, view.mfa_fresh && !view.loading,
+            );
             account_button(p, inner_x, cy, inner_w, "Se déconnecter", Action::AccountLogout, false, !view.loading);
         }
     }
+    let status_y = y + panel_height - 42;
     if view.loading {
-        p.text(inner_x, y + 492, 18, "Communication avec le service de compte…", 10.5, W::Reg, MUT);
+        p.text(inner_x, status_y, 18, "Communication avec le service de compte…", 10.5, W::Reg, MUT);
     } else if let Some(error) = view.error {
-        p.paragraph(inner_x, y + 488, inner_w, 16, error, 10.5, W::Reg, RED, 2);
+        p.paragraph(inner_x, status_y, inner_w, 16, error, 10.5, W::Reg, RED, 2);
     } else if let Some(status) = view.status {
-        p.paragraph(inner_x, y + 488, inner_w, 16, status, 10.5, W::Reg, GREEN, 2);
+        p.paragraph(inner_x, status_y, inner_w, 16, status, 10.5, W::Reg, GREEN, 2);
     }
-    y + 544
+    y + panel_height + 24
 }
 
 /// Title, working preferences and footer. Returns the bottom edge.
