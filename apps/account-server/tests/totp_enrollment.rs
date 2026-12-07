@@ -818,6 +818,19 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
             .await
             .expect("authenticate before step-up")
             .expect("current session is active");
+    assert!(
+        reauthenticate_session_with_totp(
+            &pool,
+            &key_ring,
+            account_id,
+            current_session.session_id,
+            factor_id,
+            "not-a-code",
+        )
+        .await
+        .expect("reject invalid step-up code")
+        .is_none()
+    );
     let step_up_code = next_totp_code(&secret);
     let step_up_time = reauthenticate_session_with_totp(
         &pool,
