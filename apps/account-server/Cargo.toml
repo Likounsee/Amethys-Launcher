@@ -5,10 +5,15 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 description = "Amethys account and authentication service"
+default-run = "amethys-account-server"
 
 [[bin]]
 name = "amethys-account-server"
 path = "src/main.rs"
+
+[[bin]]
+name = "amethys-account-migrate"
+path = "src/bin/migrate.rs"
 
 [dependencies]
 axum = "0.8"
