@@ -1,6 +1,7 @@
 //! SMTP delivery for account ownership verification.
 //!
-//! The transport requires STARTTLS and never logs message bodies or tokens.
+//! The transport requires TLS (implicit TLS on port 465, STARTTLS otherwise)
+//! and never logs message bodies or tokens.
 
 use std::{sync::Arc, time::Duration};
 
@@ -182,13 +183,16 @@ mod tests {
             ));
         }
 
-        assert!(AccountMailer::from_values(
-            "smtp.example.test\r\nMAIL FROM:<attacker@example.test>",
-            587,
-            "mailer",
-            "secret",
-            "no-reply@example.test",
-            "https://accounts.example.test",
-        ).is_err());
+        assert!(
+            AccountMailer::from_values(
+                "smtp.example.test\r\nMAIL FROM:<attacker@example.test>",
+                587,
+                "mailer",
+                "secret",
+                "no-reply@example.test",
+                "https://accounts.example.test",
+            )
+            .is_err()
+        );
     }
 }
