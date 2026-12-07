@@ -2,6 +2,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use amethys_account_server::mfa::{
     enrollment::{begin_totp_enrollment, confirm_totp_enrollment},
+    recovery_codes::{
+        RecoveryCodeError, consume_recovery_code, generate_recovery_codes,
+    },
     revocation::{TotpRevocationError, revoke_totp_factor},
     secret::{TotpKeyRing, TotpSecretKey},
     totp::{TotpAlgorithm, TotpDigits, generate_code},
@@ -206,6 +209,67 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .expect("cross-account verification is rejected")
     );
 
+    let stale_recovery_regeneration = generate_recovery_codes(
+        &pool,
+        account_id,
+        recent_reauthentication_time() - 301,
+    )
+    .await;
+    assert!(matches!(
+        stale_recovery_regeneration,
+        Err(RecoveryCodeError::RecentAuthenticationRequired)
+    ));
+
+    let recovery_codes =
+        generate_recovery_codes(&pool, account_id, recent_reauthentication_time())
+            .await
+            .expect("generate one-time recovery codes");
+    assert_eq!(recovery_codes.len(), 10);
+    assert!(recovery_codes.iter().all(|code| code.len() == 26));
+
+    let stored_recovery_hashes = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT code_hash FROM mfa_recovery_codes WHERE account_id = $1",
+    )
+    .bind(account_id)
+    .fetch_all(&pool)
+    .await
+    .expect("read recovery-code hashes");
+    assert_eq!(stored_recovery_hashes.len(), 10);
+    assert!(
+        stored_recovery_hashes
+            .iter()
+            .all(|stored| stored.len() == 49)
+    );
+
+    let consumed_code = recovery_codes[0].as_str();
+    assert!(
+        consume_recovery_code(&pool, account_id, consumed_code)
+            .await
+            .expect("consume recovery code")
+    );
+    assert!(
+        !consume_recovery_code(&pool, account_id, consumed_code)
+            .await
+            .expect("reject consumed recovery code")
+    );
+
+    let old_unused_code = recovery_codes[1].as_str();
+    let regenerated_codes =
+        generate_recovery_codes(&pool, account_id, recent_reauthentication_time())
+            .await
+            .expect("regenerate and replace recovery codes");
+    assert_eq!(regenerated_codes.len(), 10);
+    assert!(
+        !consume_recovery_code(&pool, account_id, old_unused_code)
+            .await
+            .expect("reject invalidated recovery code")
+    );
+    assert!(
+        consume_recovery_code(&pool, account_id, regenerated_codes[0].as_str())
+            .await
+            .expect("consume replacement recovery code")
+    );
+
     let last_factor_revoke = revoke_totp_factor(
         &pool,
         account_id,
@@ -295,13 +359,13 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
 
     let audit_events = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM security_events WHERE account_id = $1 \
-         AND event_type IN ('mfa.totp.enrollment_started', 'mfa.totp.enrollment_activated', 'mfa.totp.revoked')",
+         AND event_type IN ('mfa.totp.enrollment_started', 'mfa.totp.enrollment_activated', 'mfa.totp.revoked', 'mfa.recovery_codes.regenerated', 'mfa.recovery_code.consumed')",
     )
     .bind(account_id)
     .fetch_one(&pool)
     .await
     .expect("read TOTP security audit events");
-    assert_eq!(audit_events, 5);
+    assert_eq!(audit_events, 9);
 
     sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(account_id)
