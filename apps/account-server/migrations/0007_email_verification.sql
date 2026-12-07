@@ -22,3 +22,9 @@ CREATE INDEX account_email_verification_pending_idx
 CREATE INDEX accounts_email_verified_idx
     ON accounts (email_verified_at)
     WHERE email_verified_at IS NOT NULL;
+
+-- The runtime role must be able to consume verification tokens, but never
+-- alter the schema. Keep this explicit even though migration 0004 also sets
+-- default table privileges for the migration owner.
+GRANT SELECT, INSERT, UPDATE, DELETE
+    ON account_email_verification_tokens TO account_runtime;
