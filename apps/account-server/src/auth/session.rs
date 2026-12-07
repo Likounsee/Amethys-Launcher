@@ -78,9 +78,6 @@ pub async fn create_authenticated_session(
         return Err(SessionError::InvalidDeviceName);
     }
 
-    let now = unix_now()?;
-    let access_expires_at_unix = now + ACCESS_TOKEN_TTL_SECONDS;
-    let refresh_expires_at_unix = now + REFRESH_TOKEN_TTL_SECONDS;
     let session_id = Uuid::new_v4();
     let access_token = generate_token(ACCESS_TOKEN_PREFIX)?;
     let refresh_token = generate_token(REFRESH_TOKEN_PREFIX)?;
@@ -109,17 +106,21 @@ pub async fn create_authenticated_session(
         return Err(SessionError::AccountNotReady);
     }
 
-    sqlx::query(
+    let expiry_row = sqlx::query(
         "INSERT INTO account_sessions \
          (id, account_id, device_name, access_token_hash, access_expires_at, refresh_expires_at) \
-         VALUES ($1, $2, $3, $4, NOW() + INTERVAL '10 minutes', NOW() + INTERVAL '30 days')",
+         VALUES ($1, $2, $3, $4, NOW() + INTERVAL '10 minutes', NOW() + INTERVAL '30 days') \
+         RETURNING EXTRACT(EPOCH FROM access_expires_at)::BIGINT AS access_expires_at_unix, \
+                   EXTRACT(EPOCH FROM refresh_expires_at)::BIGINT AS refresh_expires_at_unix",
     )
     .bind(session_id)
     .bind(account_id)
     .bind(device_name.map(str::trim).filter(|name| !name.is_empty()))
     .bind(access_hash.as_slice())
-    .execute(&mut *transaction)
+    .fetch_one(&mut *transaction)
     .await?;
+    let access_expires_at_unix: i64 = expiry_row.try_get("access_expires_at_unix")?;
+    let refresh_expires_at_unix: i64 = expiry_row.try_get("refresh_expires_at_unix")?;
 
     sqlx::query(
         "INSERT INTO account_session_refresh_tokens (token_hash, session_id) VALUES ($1, $2)",
@@ -255,8 +256,6 @@ pub async fn rotate_refresh_token(
         return Err(SessionError::SessionUnavailable);
     }
 
-    let now = unix_now()?;
-    let access_expires_at_unix = now + ACCESS_TOKEN_TTL_SECONDS;
     let access_token = generate_token(ACCESS_TOKEN_PREFIX)?;
     let next_refresh_token = generate_token(REFRESH_TOKEN_PREFIX)?;
     let access_hash = hash_token(access_token.as_str());
@@ -283,14 +282,15 @@ pub async fn rotate_refresh_token(
     .execute(&mut *transaction)
     .await?;
 
-    sqlx::query(
+    let access_expires_at_unix = sqlx::query_scalar::<_, i64>(
         "UPDATE account_sessions SET access_token_hash = $2, \
          access_expires_at = NOW() + INTERVAL '10 minutes', last_seen_at = NOW() \
-         WHERE id = $1",
+         WHERE id = $1 \
+         RETURNING EXTRACT(EPOCH FROM access_expires_at)::BIGINT",
     )
     .bind(session_id)
     .bind(access_hash.as_slice())
-    .execute(&mut *transaction)
+    .fetch_one(&mut *transaction)
     .await?;
 
     insert_session_event(&mut transaction, account_id, session_id, "session.refreshed")
