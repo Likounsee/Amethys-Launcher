@@ -8,7 +8,7 @@ Initial 0.4.0 backend foundation. This service is separate from the launcher's l
 - PostgreSQL.
 - Two PostgreSQL connection strings with different roles:
   - `MIGRATOR_DATABASE_URL`: schema owner/migration role, used only by the migration command.
-  - `DATABASE_URL`: restricted runtime role, used by the HTTP service.
+  - `DATABASE_URL`: restricted `account_runtime` role, used by the HTTP service.
 
 Do not use the schema-owner credential as the runtime database credential.
 
@@ -21,7 +21,7 @@ $env:MIGRATOR_DATABASE_URL = "postgres://migration_user:password@localhost/ameth
 cargo run -p amethys-account-server --bin amethys-account-migrate
 ```
 
-The migration command is explicit and separate from server startup. Production migrations must run in a controlled deployment step.
+The migration command is explicit and separate from server startup. Create the `account_runtime` PostgreSQL role before applying migrations; migration `0004` grants it only application-table SELECT/INSERT/UPDATE/DELETE and schema USAGE, while preserving the absence of DDL privileges. Production migrations must run in a controlled deployment step.
 
 ## Run the server
 
