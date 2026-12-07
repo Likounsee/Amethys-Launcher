@@ -226,6 +226,26 @@ async fn expired_enrollment_cannot_be_confirmed() {
     .expect("expired confirmation returns a safe rejection");
     assert!(!confirmed);
 
+    let renewed = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        recent_reauthentication_time(),
+        "Renewed test factor",
+        "renewed@example.test",
+    )
+    .await
+    .expect("a new enrollment removes expired pending factors");
+    let expired_factor_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM mfa_credentials WHERE id = $1",
+    )
+    .bind(enrollment.credential_id)
+    .fetch_one(&pool)
+    .await
+    .expect("count expired enrollment");
+    assert_eq!(expired_factor_count, 0);
+    assert!(renewed.expires_at_unix > enrollment.expires_at_unix);
+
     sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(account_id)
         .execute(&pool)
