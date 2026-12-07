@@ -135,6 +135,7 @@ enum AccountTask {
     Refresh { refresh_token: String, email: String, remember_me: bool },
     RestoreSession,
     LoadSessions { access_token: String },
+    LoadFactors { access_token: String },
     Reauthenticate { access_token: String, factor_id: String, code: String },
     RevokeSession { access_token: String, session_id: String },
     RevokeOthers { access_token: String },
@@ -157,6 +158,7 @@ enum AccountTaskResult {
     },
     Restored(Result<Option<(crate::account_client::SessionTokens, String, Option<String>)>, String>),
     SessionsLoaded(Result<Vec<crate::account_client::SessionSummary>, crate::account_client::AccountApiError>),
+    FactorsLoaded(Result<Vec<crate::account_client::MfaFactor>, crate::account_client::AccountApiError>),
     Reauthenticated(Result<i64, crate::account_client::AccountApiError>),
     SessionRevoked(Result<(), crate::account_client::AccountApiError>),
     OthersRevoked(Result<crate::account_client::RevokedSessions, crate::account_client::AccountApiError>),
@@ -1757,6 +1759,9 @@ impl App {
                 AccountTask::LoadSessions { access_token } => AccountTaskResult::SessionsLoaded(
                     AccountClient::from_env().and_then(|client| client.sessions(&access_token)),
                 ),
+                AccountTask::LoadFactors { access_token } => AccountTaskResult::FactorsLoaded(
+                    AccountClient::from_env().and_then(|client| client.factors(&access_token)),
+                ),
                 AccountTask::Reauthenticate { access_token, factor_id, code } => {
                     AccountTaskResult::Reauthenticated(AccountClient::from_env().and_then(|client| {
                         client.reauthenticate_totp(&access_token, &factor_id, &code)
@@ -1962,8 +1967,21 @@ impl App {
                 if let Some(warning) = self.account_persistence_warning.take() {
                     self.account_status = Some(warning);
                 }
+                if let Some(access_token) = self.account_tokens.as_ref().map(|tokens| tokens.access_token.clone()) {
+                    self.start_account_task(AccountTask::LoadFactors { access_token });
+                    return;
+                }
             }
             AccountTaskResult::SessionsLoaded(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
+            AccountTaskResult::FactorsLoaded(Ok(factors)) => {
+                self.account_factors = factors.into_iter()
+                    .map(|factor| (factor.id, factor.display_name))
+                    .collect();
+                self.account_selected_factor = self.account_selected_factor.min(self.account_factors.len().saturating_sub(1));
+            }
+            AccountTaskResult::FactorsLoaded(Err(error)) => {
                 self.account_error = Some(error.message);
             }
             AccountTaskResult::RememberedSessionCleared(Ok(())) => {
@@ -3701,7 +3719,7 @@ impl App {
                     self.render(false);
                     return;
                 };
-                let Some((factor_id, _)) = self.account_factors.first() else {
+                let Some((factor_id, _)) = self.account_factors.get(self.account_selected_factor) else {
                     self.account_error = Some("Aucun facteur MFA disponible.".to_owned());
                     self.render(false);
                     return;
