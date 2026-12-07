@@ -66,8 +66,9 @@ pub async fn activate_totp_enrollment(
 
     let result = sqlx::query(
         "UPDATE mfa_credentials \
-         SET status = 'active', verified_at = NOW(), last_used_at = NOW() \
-         WHERE id = $1 AND status = 'pending'",
+         SET status = 'active', verified_at = NOW(), last_used_at = NOW(), \
+             enrollment_expires_at = NULL \
+         WHERE id = $1 AND status = 'pending' AND enrollment_expires_at > NOW()",
     )
     .bind(credential_id)
     .execute(&mut *transaction)
@@ -91,7 +92,10 @@ async fn update_step(
     // Lock the parent credential first. This serializes TOTP consumption
     // against concurrent revocation/status changes until this transaction ends.
     let credential = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM mfa_credentials WHERE id = $1 AND status = $2 FOR UPDATE",
+        "SELECT id FROM mfa_credentials \
+         WHERE id = $1 AND status = $2 \
+           AND ($2 <> 'pending' OR enrollment_expires_at > NOW()) \
+         FOR UPDATE",
     )
     .bind(credential_id)
     .bind(required_status)
