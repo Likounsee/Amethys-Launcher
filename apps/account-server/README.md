@@ -65,7 +65,7 @@ $env:TEST_DATABASE_URL = "postgres://postgres:password@localhost/amethys_test"
 cargo test -p amethys-account-server --test totp_enrollment
 ```
 
-The integration suite verifies encrypted seed persistence, five-minute expiry and cleanup, recent reauthentication, concurrent activation, active-factor replay prevention, account isolation, last-factor revocation protection, secret erasure after revocation, and security audit events. Use an isolated disposable database; the tests create and delete their own accounts.
+The integration suite verifies encrypted TOTP seed persistence, five-minute expiry and cleanup, recent reauthentication, concurrent activation, active-factor replay prevention, account isolation, last-factor revocation protection, secret erasure after revocation, Argon2id recovery-code storage, concurrent one-time consumption, atomic regeneration, and security audit events. Use an isolated disposable database; the tests create and delete their own accounts.
 
 ## Health endpoints
 
