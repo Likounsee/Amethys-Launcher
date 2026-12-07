@@ -11,11 +11,12 @@ use zeroize::Zeroizing;
 use super::has_recent_mfa_reauthentication;
 
 const RECOVERY_CODE_COUNT: usize = 10;
+const RECOVERY_CODE_FORMAT_VERSION: u8 = 1;
 const RECOVERY_CODE_BYTES: usize = 16;
 const RECOVERY_CODE_SALT_BYTES: usize = 16;
 const RECOVERY_CODE_HASH_BYTES: usize = 32;
 const RECOVERY_CODE_STORAGE_BYTES: usize =
-    RECOVERY_CODE_SALT_BYTES + RECOVERY_CODE_HASH_BYTES;
+    1 + RECOVERY_CODE_SALT_BYTES + RECOVERY_CODE_HASH_BYTES;
 const RECOVERY_CODE_CHARACTERS: usize = 26;
 
 #[derive(Debug, Error)]
@@ -209,6 +210,7 @@ fn hash_recovery_code(
     argon2.hash_password_into(code.as_bytes(), &salt, &mut *hash)?;
 
     let mut stored = Vec::with_capacity(RECOVERY_CODE_STORAGE_BYTES);
+    stored.push(RECOVERY_CODE_FORMAT_VERSION);
     stored.extend_from_slice(&salt);
     stored.extend_from_slice(&*hash);
     Ok(stored)
@@ -219,11 +221,13 @@ fn verify_recovery_code(
     code: &str,
     stored: &[u8],
 ) -> Result<bool, RecoveryCodeError> {
-    if stored.len() != RECOVERY_CODE_STORAGE_BYTES {
+    if stored.len() != RECOVERY_CODE_STORAGE_BYTES
+        || stored[0] != RECOVERY_CODE_FORMAT_VERSION
+    {
         return Ok(false);
     }
 
-    let (salt, expected_hash) = stored.split_at(RECOVERY_CODE_SALT_BYTES);
+    let (salt, expected_hash) = stored[1..].split_at(RECOVERY_CODE_SALT_BYTES);
     let mut actual_hash = Zeroizing::new([0_u8; RECOVERY_CODE_HASH_BYTES]);
     argon2.hash_password_into(code.as_bytes(), salt, &mut *actual_hash)?;
 
