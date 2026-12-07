@@ -14,8 +14,7 @@ pub(crate) fn has_recent_mfa_reauthentication(authenticated_at_unix: i64) -> boo
     };
 
     let now = now.as_secs();
-    authenticated_at <= now
-        && now - authenticated_at <= MAX_RECENT_MFA_AUTHENTICATION_AGE_SECONDS
+    authenticated_at <= now && now - authenticated_at <= MAX_RECENT_MFA_AUTHENTICATION_AGE_SECONDS
 }
 
 pub mod enrollment;
