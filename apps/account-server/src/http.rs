@@ -368,7 +368,7 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Sta
     let identity = authenticated_identity(&state, &headers).await?;
     revoke_current_session(&state.database, identity.account_id, identity.session_id)
         .await
-    .map_err(map_session_error)?;
+        .map_err(map_session_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -402,7 +402,7 @@ async fn sessions(
     let identity = authenticated_identity(&state, &headers).await?;
     let sessions = list_active_sessions(&state.database, identity.account_id, identity.session_id)
         .await
-    .map_err(map_session_error)?;
+        .map_err(map_session_error)?;
     Ok(Json(sessions.into_iter().map(Into::into).collect()))
 }
 
