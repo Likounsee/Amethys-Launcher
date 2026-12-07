@@ -251,4 +251,3 @@ fn parse_and_hash_pre_auth_token(token: &str) -> Option<[u8; 32]> {
 fn hash_pre_auth_token(token: &str) -> [u8; 32] {
     Sha256::digest(token.as_bytes()).into()
 }
-
