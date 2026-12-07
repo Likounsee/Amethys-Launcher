@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use sqlx::{PgPool, Row};
 use thiserror::Error;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use super::{
     provisioning::{ProvisioningError, build_otpauth_uri},
@@ -75,11 +76,12 @@ pub async fn begin_totp_enrollment(
 
     let credential_id = Uuid::new_v4();
     let (secret, secret_base32) = TotpSecretKey::generate_secret()?;
+    let secret_base32 = Zeroizing::new(secret_base32);
     let (key_version, encrypted_secret) = key_ring.encrypt(credential_id, secret.as_slice())?;
     let otpauth_uri = build_otpauth_uri(
         "Amethys",
         account_label,
-        &secret_base32,
+        secret_base32.as_str(),
         TOTP_PERIOD_SECONDS,
         TotpAlgorithm::Sha1,
         TotpDigits::Six,
