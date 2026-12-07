@@ -6,12 +6,12 @@ use amethys_account_server::{
         revoke_other_sessions, revoke_session, rotate_refresh_token,
     },
     mfa::{
-    enrollment::{begin_totp_enrollment, confirm_totp_enrollment},
-    recovery_codes::{RecoveryCodeError, consume_recovery_code, generate_recovery_codes},
-    revocation::{TotpRevocationError, revoke_totp_factor},
-    secret::{TotpKeyRing, TotpSecretKey},
-    totp::{TotpAlgorithm, TotpDigits, generate_code},
-    verification::verify_active_totp,
+        enrollment::{begin_totp_enrollment, confirm_totp_enrollment},
+        recovery_codes::{RecoveryCodeError, consume_recovery_code, generate_recovery_codes},
+        revocation::{TotpRevocationError, revoke_totp_factor},
+        secret::{TotpKeyRing, TotpSecretKey},
+        totp::{TotpAlgorithm, TotpDigits, generate_code},
+        verification::verify_active_totp,
     },
 };
 use data_encoding::BASE32_NOPAD;
