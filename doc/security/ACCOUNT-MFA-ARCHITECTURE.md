@@ -1,6 +1,6 @@
 # Amethys MFA — architecture indépendante des fournisseurs
 
-> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets, un key ring versionné et le chargement des clés injectées dans l'environnement au démarrage sont implémentés ; le service de domaine d'enrôlement TOTP est désormais implémenté (secret chiffré, expiration de cinq minutes, confirmation et activation transactionnelle) et des tests d'intégration PostgreSQL couvrent son activation concurrente et l'expiration. Les endpoints authentifiés, WebAuthn et les tests de rejeu/révocation sous concurrence restent à réaliser. Le KMS externe et la ré-encryption automatisée des secrets lors d'une rotation restent à intégrer.
+> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets, un key ring versionné et le chargement des clés injectées dans l'environnement au démarrage sont implémentés ; le service de domaine d'enrôlement TOTP est désormais implémenté (réauthentification MFA récente, secret chiffré, expiration de cinq minutes, confirmation et activation transactionnelle, audit sans secret) et des tests d'intégration PostgreSQL couvrent son activation concurrente, l'expiration et le rejet d'une réauthentification trop ancienne. Les endpoints authentifiés, WebAuthn et les tests de rejeu/révocation sous concurrence restent à réaliser. Le KMS externe et la ré-encryption automatisée des secrets lors d'une rotation restent à intégrer.
 
 ## 1. Décision fondamentale
 
@@ -91,7 +91,7 @@ Les seuils définitifs sont configurables et doivent être calibrés par tests d
 
 ### Ajouter
 
-1. Exiger une session pleinement authentifiée et une réauthentification récente.
+1. Exiger une session pleinement authentifiée et une réauthentification MFA récente (le service actuel rejette une preuve temporelle de plus de cinq minutes ; le handler devra la dériver du contexte de session validé, jamais d'un champ libre fourni par le client).
 2. Créer une enrôlement temporaire lié au compte et à la méthode.
 3. Vérifier la preuve de possession (code TOTP ou cérémonie WebAuthn).
 4. Activer le facteur et enregistrer l'événement d'audit dans une transaction cohérente.
