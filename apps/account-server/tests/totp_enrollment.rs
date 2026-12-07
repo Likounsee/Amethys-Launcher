@@ -366,8 +366,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     assert!(replay_error);
     assert_eq!(rotated_session.session_id, first_session.session_id);
     assert_eq!(
-        rotated_session.refresh_expires_at_unix,
-        first_session.refresh_expires_at_unix,
+        rotated_session.refresh_expires_at_unix, first_session.refresh_expires_at_unix,
         "refresh rotation must not extend the absolute 30-day session lifetime"
     );
     assert!(
