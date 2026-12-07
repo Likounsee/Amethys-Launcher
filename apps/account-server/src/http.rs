@@ -68,8 +68,8 @@ impl AppState {
         mut self,
         account_mailer: Option<Arc<crate::mailer::AccountMailer>>,
     ) -> Self {
-        self.account_mailer = account_mailer
-            .map(|mailer| mailer as Arc<dyn crate::mailer::AccountMailDelivery>);
+        self.account_mailer =
+            account_mailer.map(|mailer| mailer as Arc<dyn crate::mailer::AccountMailDelivery>);
         self
     }
 

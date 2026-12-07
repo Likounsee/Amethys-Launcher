@@ -240,9 +240,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .sessions(&rotated.access_token)
         .expect_err("logged-out access token must no longer work");
     assert_eq!(unauthorized.status, Some(401));
-    let revoked_refresh = client
-        .refresh(&rotated.refresh_token)
-        .expect_err("logout must revoke the current refresh token");
+    let revoked_refresh = match client.refresh(&rotated.refresh_token) {
+        Err(error) => error,
+        Ok(_) => panic!("logout must revoke the current refresh token"),
+    };
     assert_eq!(revoked_refresh.status, Some(401));
 
     runtime.block_on(async {
