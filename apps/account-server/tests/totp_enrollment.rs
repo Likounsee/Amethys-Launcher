@@ -9,7 +9,8 @@ use amethys_account_server::{
         password::{PasswordError, change_password, set_initial_password, verify_login_password},
         session::{
             SessionError, authenticate_access_token, list_active_sessions,
-            reauthenticate_session_with_totp, revoke_other_sessions, revoke_session,
+            reauthenticate_session_with_totp, revoke_current_session, revoke_other_sessions,
+            revoke_session,
             rotate_refresh_token,
         },
     },
@@ -1016,6 +1017,30 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
             .await
             .expect("other session was revoked after password change")
             .is_none()
+    );
+
+    sqlx::query(
+        "UPDATE account_sessions SET mfa_authenticated_at = NOW() - INTERVAL '6 minutes' WHERE id = $1",
+    )
+    .bind(current_session.session_id)
+    .execute(&pool)
+    .await
+    .expect("age MFA timestamp before logout");
+    assert!(
+        revoke_current_session(&pool, account_id, current_session.session_id)
+            .await
+            .expect("logout current session")
+    );
+    assert!(
+        authenticate_access_token(&pool, current_session.access_token.as_str())
+            .await
+            .expect("check logged-out session")
+            .is_none()
+    );
+    assert!(
+        !revoke_current_session(&pool, account_id, current_session.session_id)
+            .await
+            .expect("repeated logout is idempotent")
     );
 
     sqlx::query("DELETE FROM accounts WHERE id = $1")
