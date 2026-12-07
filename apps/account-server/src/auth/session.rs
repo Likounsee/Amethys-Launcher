@@ -14,7 +14,7 @@ use zeroize::Zeroizing;
 use crate::mfa::{
     has_recent_mfa_reauthentication,
     secret::TotpKeyRing,
-    verification::{TotpVerificationError, verify_active_totp},
+    verification::{TotpVerificationError, VerifiedTotpAuthentication, verify_active_totp},
 };
 
 const ACCESS_TOKEN_PREFIX: &str = "am_at_";
@@ -75,17 +75,13 @@ pub struct SessionSummary {
 /// authentication state, never a timestamp supplied by the client.
 pub async fn create_authenticated_session(
     pool: &PgPool,
-    account_id: Uuid,
-    verified_factor_id: Uuid,
-    mfa_authenticated_at_unix: i64,
+    verified_totp: VerifiedTotpAuthentication,
     device_name: Option<&str>,
 ) -> Result<SessionTokens, SessionError> {
     let mut transaction = pool.begin().await?;
     let tokens = create_authenticated_session_in_transaction(
         &mut transaction,
-        account_id,
-        verified_factor_id,
-        mfa_authenticated_at_unix,
+        verified_totp,
         device_name,
     )
     .await?;
@@ -97,11 +93,12 @@ pub async fn create_authenticated_session(
 /// consumption and session issuance commit or roll back as one operation.
 pub(crate) async fn create_authenticated_session_in_transaction(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    account_id: Uuid,
-    verified_factor_id: Uuid,
-    mfa_authenticated_at_unix: i64,
+    verified_totp: VerifiedTotpAuthentication,
     device_name: Option<&str>,
 ) -> Result<SessionTokens, SessionError> {
+    let account_id = verified_totp.account_id;
+    let verified_factor_id = verified_totp.credential_id;
+    let mfa_authenticated_at_unix = verified_totp.authenticated_at_unix;
     if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
         return Err(SessionError::RecentMfaAuthenticationRequired);
     }

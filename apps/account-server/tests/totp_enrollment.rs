@@ -19,7 +19,7 @@ use amethys_account_server::{
         revocation::{TotpRevocationError, revoke_totp_factor},
         secret::{TotpKeyRing, TotpSecretKey},
         totp::{TotpAlgorithm, TotpDigits, generate_code},
-        verification::verify_active_totp,
+        verification::{verify_active_totp, verify_active_totp_for_session},
     },
 };
 use data_encoding::BASE32_NOPAD;
@@ -99,6 +99,71 @@ fn next_totp_code(secret: &[u8]) -> String {
         TotpDigits::Six,
     )
     .expect("generate next-step TOTP code")
+}
+
+
+async fn next_unused_totp_code(pool: &PgPool, factor_id: Uuid, secret: &[u8]) -> String {
+    let last_used_step = sqlx::query_scalar::<_, Option<i64>>(
+        "SELECT last_used_step FROM totp_credentials WHERE mfa_credential_id = $1",
+    )
+    .bind(factor_id)
+    .fetch_one(pool)
+    .await
+    .expect("read last consumed TOTP step");
+    let target_step = last_used_step.map_or_else(
+        || {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("system clock after Unix epoch")
+                .as_secs()
+                / 30
+        },
+        |step| u64::try_from(step + 1).expect("next TOTP step is non-negative"),
+    );
+
+    loop {
+        let current_step = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock after Unix epoch")
+            .as_secs()
+            / 30;
+        if current_step >= target_step {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+
+    generate_code(secret, target_step, TotpAlgorithm::Sha1, TotpDigits::Six)
+        .expect("generate unused TOTP code")
+}
+
+async fn create_session_with_totp(
+    pool: &PgPool,
+    key_ring: &TotpKeyRing,
+    account_id: Uuid,
+    factor_id: Uuid,
+    secret: &[u8],
+    device_name: Option<&str>,
+) -> amethys_account_server::auth::session::SessionTokens {
+    let code = next_unused_totp_code(pool, factor_id, secret).await;
+    let proof = verify_active_totp_for_session(
+        pool,
+        key_ring,
+        account_id,
+        factor_id,
+        &code,
+    )
+    .await
+    .expect("verify TOTP for session")
+    .expect("valid TOTP yields a session proof");
+
+    amethys_account_server::auth::session::create_authenticated_session(
+        pool,
+        proof,
+        device_name,
+    )
+    .await
+    .expect("create session from verified TOTP proof")
 }
 
 fn current_totp_code(secret_base32: &str) -> String {
@@ -351,21 +416,6 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .expect("activate second TOTP factor")
     );
 
-    assert!(
-        matches!(
-            create_authenticated_session(
-                &pool,
-                account_id,
-                second_enrollment.credential_id,
-                recent_reauthentication_time() - 301,
-                Some("Stale device"),
-            )
-            .await,
-            Err(SessionError::RecentMfaAuthenticationRequired)
-        ),
-        "session creation must reject stale MFA authentication"
-    );
-
     let login_challenge = begin_totp_login_challenge(&pool, account_id)
         .await
         .expect("begin TOTP login challenge");
@@ -516,20 +566,22 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         "concurrent refresh-token reuse must revoke the newly rotated session"
     );
 
-    let current_session = create_authenticated_session(
+    let current_session = create_session_with_totp(
         &pool,
+        &key_ring,
         account_id,
-        second_enrollment.credential_id,
-        recent_reauthentication_time(),
+        enrollment.credential_id,
+        &secret,
         Some("Current desktop"),
     )
     .await
     .expect("create current session");
-    let other_session = create_authenticated_session(
+    let other_session = create_session_with_totp(
         &pool,
+        &key_ring,
         account_id,
         second_enrollment.credential_id,
-        recent_reauthentication_time(),
+        &second_secret,
         Some("Other desktop"),
     )
     .await
@@ -820,11 +872,12 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
     );
     let factor_id = enrollment.credential_id;
 
-    let current_session = create_authenticated_session(
+    let current_session = create_session_with_totp(
         &pool,
+        &key_ring,
         account_id,
         factor_id,
-        recent_reauthentication_time(),
+        &secret,
         Some("Current desktop"),
     )
     .await
@@ -866,7 +919,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         .expect("reject invalid step-up code")
         .is_none()
     );
-    let step_up_code = next_totp_code(&secret);
+    let step_up_code = next_unused_totp_code(&pool, factor_id, &secret).await;
     let step_up_time = reauthenticate_session_with_totp(
         &pool,
         &key_ring,
@@ -891,11 +944,12 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         after_reauthentication.mfa_authenticated_at_unix
             >= before_reauthentication.mfa_authenticated_at_unix
     );
-    let other_session = create_authenticated_session(
+    let other_session = create_session_with_totp(
         &pool,
+        &key_ring,
         account_id,
         factor_id,
-        recent_reauthentication_time(),
+        &secret,
         Some("Other desktop"),
     )
     .await

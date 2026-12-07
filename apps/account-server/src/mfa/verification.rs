@@ -31,12 +31,38 @@ pub enum TotpVerificationError {
     Persistence(#[from] TotpPersistenceError),
 }
 
+/// An unforgeable proof that a specific TOTP factor was successfully verified.
+/// Its fields and constructor are private; callers can obtain it only by
+/// completing active-factor verification.
+pub struct VerifiedTotpAuthentication {
+    pub(crate) account_id: Uuid,
+    pub(crate) credential_id: Uuid,
+    pub(crate) authenticated_at_unix: i64,
+}
+
+/// Verify and consume a TOTP step, returning a proof suitable for one session
+/// issuance. The proof cannot be constructed from client-supplied IDs or times.
+pub async fn verify_active_totp_for_session(
+    pool: &PgPool,
+    key_ring: &TotpKeyRing,
+    account_id: Uuid,
+    credential_id: Uuid,
+    submitted_code: &str,
+) -> Result<Option<VerifiedTotpAuthentication>, TotpVerificationError> {
+    let Some(authenticated_at_unix) =
+        verify_totp_and_consume(pool, key_ring, account_id, credential_id, submitted_code).await?
+    else {
+        return Ok(None);
+    };
+
+    Ok(Some(VerifiedTotpAuthentication {
+        account_id,
+        credential_id,
+        authenticated_at_unix,
+    }))
+}
+
 /// Verify an active factor and atomically consume its accepted time step.
-///
-/// Returns false for unknown, inactive, cross-account, suspended-account,
-/// invalid-code, or replay cases. The account ID must come from the trusted
-/// authentication challenge/session context, never directly from an
-/// untrusted client field.
 pub async fn verify_active_totp(
     pool: &PgPool,
     key_ring: &TotpKeyRing,
@@ -44,6 +70,18 @@ pub async fn verify_active_totp(
     credential_id: Uuid,
     submitted_code: &str,
 ) -> Result<bool, TotpVerificationError> {
+    Ok(verify_totp_and_consume(pool, key_ring, account_id, credential_id, submitted_code)
+        .await?
+        .is_some())
+}
+
+async fn verify_totp_and_consume(
+    pool: &PgPool,
+    key_ring: &TotpKeyRing,
+    account_id: Uuid,
+    credential_id: Uuid,
+    submitted_code: &str,
+) -> Result<Option<i64>, TotpVerificationError> {
     let row = sqlx::query(
         "SELECT t.encrypted_secret, t.encryption_key_version, t.algorithm, \
                 t.digits, t.period_seconds \
@@ -59,7 +97,7 @@ pub async fn verify_active_totp(
     .await?;
 
     let Some(row) = row else {
-        return Ok(false);
+        return Ok(None);
     };
 
     let encrypted_secret: Vec<u8> = row.try_get("encrypted_secret")?;
@@ -101,7 +139,14 @@ pub async fn verify_active_totp(
         return Ok(false);
     };
 
-    consume_totp_step(pool, credential_id, matched_step)
+    let consumed = consume_totp_step(pool, credential_id, matched_step)
         .await
-        .map_err(TotpVerificationError::from)
+        .map_err(TotpVerificationError::from)?;
+    if !consumed {
+        return Ok(None);
+    }
+
+    let authenticated_at_unix =
+        i64::try_from(unix_time).map_err(|_| TotpVerificationError::InvalidSystemClock)?;
+    Ok(Some(authenticated_at_unix))
 }

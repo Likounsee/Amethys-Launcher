@@ -1,7 +1,5 @@
 //! Short-lived pre-authentication challenges bridging password checks to MFA.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use data_encoding::BASE64URL_NOPAD;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -13,7 +11,7 @@ use crate::{
     auth::session::{SessionError, SessionTokens, create_authenticated_session_in_transaction},
     mfa::{
         secret::TotpKeyRing,
-        verification::{TotpVerificationError, verify_active_totp},
+        verification::{TotpVerificationError, verify_active_totp_for_session},
     },
 };
 
@@ -27,8 +25,6 @@ pub enum LoginChallengeError {
     NoActiveTotpFactor,
     #[error("operating-system random generator failed")]
     RandomFailure,
-    #[error("system clock is before the Unix epoch")]
-    InvalidSystemClock,
     #[error("database operation failed")]
     Database(#[from] sqlx::Error),
     #[error("TOTP verification failed")]
@@ -165,9 +161,15 @@ pub async fn verify_totp_login_challenge(
         return Ok(None);
     }
 
-    let code_is_valid =
-        verify_active_totp(pool, key_ring, account_id, factor_id, submitted_code).await?;
-    if !code_is_valid {
+    let verified_totp = verify_active_totp_for_session(
+        pool,
+        key_ring,
+        account_id,
+        factor_id,
+        submitted_code,
+    )
+    .await?;
+    let Some(verified_totp) = verified_totp else {
         let attempts = sqlx::query_scalar::<_, i16>(
             "UPDATE mfa_challenges SET attempts = attempts + 1, \
              consumed_at = CASE WHEN attempts + 1 >= $5 THEN NOW() ELSE consumed_at END \
@@ -196,7 +198,7 @@ pub async fn verify_totp_login_challenge(
             .await?;
         }
         return Ok(None);
-    }
+    };
 
     let mut transaction = pool.begin().await?;
     let consumed = sqlx::query_scalar::<_, Uuid>(
@@ -218,12 +220,9 @@ pub async fn verify_totp_login_challenge(
         return Ok(None);
     }
 
-    let authenticated_at = unix_now()?;
     let session = create_authenticated_session_in_transaction(
         &mut transaction,
-        account_id,
-        factor_id,
-        authenticated_at,
+        verified_totp,
         device_name,
     )
     .await?;
@@ -261,10 +260,3 @@ fn hash_pre_auth_token(token: &str) -> [u8; 32] {
     Sha256::digest(token.as_bytes()).into()
 }
 
-fn unix_now() -> Result<i64, LoginChallengeError> {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| LoginChallengeError::InvalidSystemClock)?
-        .as_secs();
-    i64::try_from(seconds).map_err(|_| LoginChallengeError::InvalidSystemClock)
-}
