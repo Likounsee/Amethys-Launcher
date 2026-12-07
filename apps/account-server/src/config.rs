@@ -12,7 +12,6 @@ pub struct Config {
     pub mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
 }
 
-
 impl fmt::Debug for Config {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
