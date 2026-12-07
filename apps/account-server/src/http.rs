@@ -204,13 +204,12 @@ async fn register_account(
     .await
     .map_err(map_registration_error)?;
 
-    if let Some(registration) = registration {
-        if let Err(error) = mailer
+    if let Some(registration) = registration
+        && let Err(error) = mailer
             .send_verification(&email, &registration.verification_token)
             .await
-        {
-            warn!(account_id = %registration.account_id, error = %error, "verification email delivery failed");
-        }
+    {
+        warn!(account_id = %registration.account_id, error = %error, "verification email delivery failed");
     }
 
     Ok(registration_accepted())
@@ -237,13 +236,12 @@ async fn resend_email_verification(
         crate::auth::registration::resend_email_verification(&state.database, &email)
             .await
             .map_err(map_registration_error)?;
-    if let Some(registration) = registration {
-        if let Err(error) = mailer
+    if let Some(registration) = registration
+        && let Err(error) = mailer
             .send_verification(&email, &registration.verification_token)
             .await
-        {
-            warn!(account_id = %registration.account_id, error = %error, "verification email resend failed");
-        }
+    {
+        warn!(account_id = %registration.account_id, error = %error, "verification email resend failed");
     }
 
     Ok(registration_accepted())
