@@ -4,15 +4,16 @@
 //! MFA proofs, passwords and provisioning secrets are never persisted here.
 use keyring::{Entry, Error as KeyringError};
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 const SERVICE: &str = "com.amethys.launcher.account";
 const USER: &str = "primary-session";
 const MAX_REFRESH_TOKEN_BYTES: usize = 128;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct StoredAccountSession {
     pub email: String,
-    pub refresh_token: String,
+    pub refresh_token: Zeroizing<String>,
 }
 
 fn entry() -> Result<Entry, String> {
@@ -36,10 +37,12 @@ pub fn save(email: &str, refresh_token: &str) -> Result<(), String> {
 
     let stored = StoredAccountSession {
         email: email.to_owned(),
-        refresh_token: refresh_token.to_owned(),
+        refresh_token: Zeroizing::new(refresh_token.to_owned()),
     };
-    let serialized = serde_json::to_string(&stored)
-        .map_err(|_| "Impossible de préparer la session sécurisée.".to_owned())?;
+    let serialized = Zeroizing::new(
+        serde_json::to_string(&stored)
+            .map_err(|_| "Impossible de préparer la session sécurisée.".to_owned())?,
+    );
     entry()?
         .set_password(&serialized)
         .map_err(|_| "Impossible d'enregistrer la session dans le coffre-fort système.".to_owned())
@@ -48,7 +51,7 @@ pub fn save(email: &str, refresh_token: &str) -> Result<(), String> {
 pub fn load() -> Result<Option<StoredAccountSession>, String> {
     let entry = entry()?;
     let serialized = match entry.get_password() {
-        Ok(value) => value,
+        Ok(value) => Zeroizing::new(value),
         Err(KeyringError::NoEntry) => return Ok(None),
         Err(_) => {
             return Err("Impossible de lire le coffre-fort sécurisé du système.".to_owned());
