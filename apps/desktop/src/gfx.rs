@@ -129,6 +129,7 @@ pub enum Action {
     AccountVerifyEmail,
     AccountResendVerification,
     AccountBeginTotp,
+    AccountRecoverTotp,
     AccountProceedTotpConfirm,
     AccountConfirmTotp,
     AccountSelectFactor(usize),
