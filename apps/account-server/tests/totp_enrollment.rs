@@ -23,7 +23,7 @@ use amethys_account_server::{
     },
 };
 use data_encoding::BASE32_NOPAD;
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use uuid::Uuid;
 
 async fn test_pool() -> PgPool {
