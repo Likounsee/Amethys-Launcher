@@ -448,8 +448,8 @@ pub async fn revoke_current_session(
     }
 
     let revoked = sqlx::query_scalar::<_, Uuid>(
-        "UPDATE account_sessions SET revoked_at = NOW() \\
-         WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL \\
+        "UPDATE account_sessions SET revoked_at = NOW() \
+         WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL \
          RETURNING id",
     )
     .bind(current_session_id)
