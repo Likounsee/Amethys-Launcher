@@ -6,8 +6,7 @@
 use std::{sync::Arc, time::Duration};
 
 use lettre::{
-    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
-    message::Mailbox,
+    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::Mailbox,
     transport::smtp::authentication::Credentials,
 };
 use thiserror::Error;
@@ -40,8 +39,8 @@ impl AccountMailer {
         sender: &str,
         public_base_url: &str,
     ) -> Result<Arc<Self>, MailerError> {
-        let public_url = Url::parse(public_base_url)
-            .map_err(|_| MailerError::InvalidConfiguration)?;
+        let public_url =
+            Url::parse(public_base_url).map_err(|_| MailerError::InvalidConfiguration)?;
         let secure_public_url = public_url.scheme() == "https"
             || (public_url.scheme() == "http"
                 && matches!(
