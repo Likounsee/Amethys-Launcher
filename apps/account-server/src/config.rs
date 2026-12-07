@@ -1,15 +1,31 @@
-use std::{net::SocketAddr, num::NonZeroU32, sync::Arc};
+use std::{fmt, net::SocketAddr, num::NonZeroU32, sync::Arc};
 
 use amethys_account_server::mfa::secret::{TotpKeyRing, TotpSecretKey};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Config {
     pub database_url: String,
     pub bind_addr: SocketAddr,
     pub max_connections: NonZeroU32,
     pub mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
+}
+
+
+impl fmt::Debug for Config {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Config")
+            .field("database_url", &"[REDACTED]")
+            .field("bind_addr", &self.bind_addr)
+            .field("max_connections", &self.max_connections)
+            .field(
+                "mfa_totp_keyring",
+                &self.mfa_totp_keyring.as_ref().map(|ring| ring.active_version()),
+            )
+            .finish()
+    }
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
