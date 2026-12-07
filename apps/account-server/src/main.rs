@@ -37,9 +37,6 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .connect(&config.database_url)
         .await?;
 
-    sqlx::migrate!("./migrations").run(&database).await?;
-    info!("account database migrations are up to date");
-
     let state = AppState { database };
     let app = Router::new()
         .route("/health/live", get(liveness))
