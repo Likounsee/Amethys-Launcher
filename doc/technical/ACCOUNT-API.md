@@ -62,7 +62,7 @@ Aucun champ DOB n'est accepté dans la création de compte. La disponibilité fi
 | POST | /auth/password/reset/request | Démarrer récupération |
 | POST | /auth/password/reset/complete | Terminer récupération |
 
-Un mot de passe valide ne crée pas une session pleinement authentifiée avant réussite du second facteur. Le service de vérification Argon2id existe mais ne crée jamais de session ; il doit être suivi d'un challenge MFA de pré-authentification court, lié à la tentative et à usage unique. La création de session exige ensuite un état MFA fiable côté serveur et un facteur actif.
+Un mot de passe valide ne crée pas une session pleinement authentifiée avant réussite du second facteur. Le service de vérification Argon2id existe mais ne crée jamais de session ; il est suivi par un service de challenge TOTP de pré-authentification de cinq minutes, lié à une tentative et à usage unique. Le jeton de pré-authentification n'est stocké qu'en hash ; cinq codes incorrects épuisent ce challenge. La création de session exige ensuite un état MFA fiable côté serveur et le facteur précis qui vient d'être vérifié.
 
 Les routes d'enrôlement et de révocation exigent une session pleinement authentifiée et une réauthentification récente. L'API ne renvoie jamais de secret TOTP après l'enrôlement, de clé privée, de code de récupération déjà affiché ou de challenge réutilisable. Les opérations sensibles sont auditées.
 
