@@ -121,6 +121,11 @@ enum AccountTask {
         code: String,
     },
     Logout { access_token: String },
+    Refresh { refresh_token: String },
+    LoadSessions { access_token: String },
+    Reauthenticate { access_token: String, factor_id: String, code: String },
+    RevokeSession { access_token: String, session_id: String },
+    RevokeOthers { access_token: String },
 }
 
 enum AccountTaskResult {
@@ -132,6 +137,11 @@ enum AccountTaskResult {
     TotpConfirmed(Result<(), crate::account_client::AccountApiError>),
     LoginVerified(Result<crate::account_client::SessionTokens, crate::account_client::AccountApiError>),
     LoggedOut(Result<(), crate::account_client::AccountApiError>),
+    Refreshed(Result<crate::account_client::SessionTokens, crate::account_client::AccountApiError>),
+    SessionsLoaded(Result<Vec<crate::account_client::SessionSummary>, crate::account_client::AccountApiError>),
+    Reauthenticated(Result<i64, crate::account_client::AccountApiError>),
+    SessionRevoked(Result<(), crate::account_client::AccountApiError>),
+    OthersRevoked(Result<crate::account_client::RevokedSessions, crate::account_client::AccountApiError>),
 }
 
 enum CoreMutationResult {
@@ -1172,6 +1182,9 @@ pub struct App {
     account_totp: Option<crate::account_client::TotpEnrollment>,
     account_challenge: Option<crate::account_client::LoginChallenge>,
     account_tokens: Option<crate::account_client::SessionTokens>,
+    account_sessions: Vec<crate::account_client::SessionSummary>,
+    account_refresh_due_unix: Option<i64>,
+    account_mfa_fresh_until_unix: i64,
     account_factors: Vec<(String, String)>,
     account_selected_factor: usize,
     account_status: Option<String>,
@@ -1446,6 +1459,9 @@ impl App {
             account_totp: None,
             account_challenge: None,
             account_tokens: None,
+            account_sessions: Vec::new(),
+            account_refresh_due_unix: None,
+            account_mfa_fresh_until_unix: 0,
             account_factors: Vec::new(),
             account_selected_factor: 0,
             account_status: None,
@@ -1628,6 +1644,27 @@ impl App {
                 AccountTask::Logout { access_token } => AccountTaskResult::LoggedOut(
                     AccountClient::from_env().and_then(|client| client.logout(&access_token)),
                 ),
+                AccountTask::Refresh { refresh_token } => AccountTaskResult::Refreshed(
+                    AccountClient::from_env().and_then(|client| client.refresh(&refresh_token)),
+                ),
+                AccountTask::LoadSessions { access_token } => AccountTaskResult::SessionsLoaded(
+                    AccountClient::from_env().and_then(|client| client.sessions(&access_token)),
+                ),
+                AccountTask::Reauthenticate { access_token, factor_id, code } => {
+                    AccountTaskResult::Reauthenticated(AccountClient::from_env().and_then(|client| {
+                        client.reauthenticate_totp(&access_token, &factor_id, &code)
+                    }))
+                }
+                AccountTask::RevokeSession { access_token, session_id } => {
+                    AccountTaskResult::SessionRevoked(AccountClient::from_env().and_then(|client| {
+                        client.revoke_session(&access_token, &session_id)
+                    }))
+                }
+                AccountTask::RevokeOthers { access_token } => {
+                    AccountTaskResult::OthersRevoked(AccountClient::from_env().and_then(|client| {
+                        client.revoke_other_sessions(&access_token)
+                    }))
+                }
             };
             let _ = sender.send(result);
         });
@@ -1639,6 +1676,19 @@ impl App {
     }
 
     fn poll_account_task(&mut self) {
+        // Refresh rotating access/refresh tokens before the access token expires.
+        // The server remains authoritative; this local deadline is only a trigger.
+        if self.account_receiver.is_none() {
+            if let (Some(due), Some(tokens)) =
+                (self.account_refresh_due_unix, self.account_tokens.as_ref())
+            {
+                if unix_now() >= due {
+                    let refresh_token = tokens.refresh_token.clone();
+                    self.start_account_task(AccountTask::Refresh { refresh_token });
+                    return;
+                }
+            }
+        }
         let result = match self
             .account_receiver
             .as_ref()
@@ -1713,17 +1763,72 @@ impl App {
                 );
             }
             AccountTaskResult::LoginVerified(Ok(tokens)) => {
+                self.account_refresh_due_unix = Some(tokens.access_expires_at_unix.saturating_sub(60));
+                self.account_mfa_fresh_until_unix = unix_now().saturating_add(300);
+                let access_token = tokens.access_token.clone();
                 self.account_tokens = Some(tokens);
                 self.account_challenge = None;
                 self.account_code.clear();
                 self.account_stage = pages::AccountStage::SignedIn;
                 self.account_status = Some("Connexion sécurisée établie.".to_owned());
+                self.start_account_task(AccountTask::LoadSessions { access_token });
+                return;
             }
             AccountTaskResult::LoggedOut(Ok(())) => {
                 self.account_tokens = None;
+                self.account_sessions.clear();
+                self.account_refresh_due_unix = None;
+                self.account_mfa_fresh_until_unix = 0;
                 self.account_challenge = None;
                 self.account_stage = pages::AccountStage::Login;
                 self.account_status = Some("Session fermée.".to_owned());
+            }
+            AccountTaskResult::Refreshed(Ok(tokens)) => {
+                self.account_refresh_due_unix = Some(tokens.access_expires_at_unix.saturating_sub(60));
+                self.account_tokens = Some(tokens);
+                self.account_status = Some("Session sécurisée renouvelée.".to_owned());
+            }
+            AccountTaskResult::Refreshed(Err(error)) => {
+                if error.status == Some(401) {
+                    self.account_tokens = None;
+                    self.account_sessions.clear();
+                    self.account_refresh_due_unix = None;
+                    self.account_mfa_fresh_until_unix = 0;
+                    self.account_stage = pages::AccountStage::Login;
+                    self.account_status = Some("Ta session a expiré. Reconnecte-toi.".to_owned());
+                } else {
+                    self.account_refresh_due_unix = Some(unix_now().saturating_add(30));
+                    self.account_error = Some(error.message);
+                }
+            }
+            AccountTaskResult::SessionsLoaded(Ok(sessions)) => {
+                self.account_sessions = sessions;
+            }
+            AccountTaskResult::SessionsLoaded(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
+            AccountTaskResult::Reauthenticated(Ok(authenticated_at)) => {
+                self.account_mfa_fresh_until_unix = authenticated_at.saturating_add(300);
+                self.account_code.clear();
+                self.account_status = Some("Authentification MFA renouvelée. Tu peux gérer tes sessions pendant cinq minutes.".to_owned());
+            }
+            AccountTaskResult::SessionRevoked(Ok(())) => {
+                self.account_status = Some("Session révoquée.".to_owned());
+                if let Some(tokens) = self.account_tokens.as_ref() {
+                    self.start_account_task(AccountTask::LoadSessions {
+                        access_token: tokens.access_token.clone(),
+                    });
+                    return;
+                }
+            }
+            AccountTaskResult::OthersRevoked(Ok(result)) => {
+                self.account_status = Some(format!("{} autre(s) session(s) révoquée(s).", result.revoked_count));
+                if let Some(tokens) = self.account_tokens.as_ref() {
+                    self.start_account_task(AccountTask::LoadSessions {
+                        access_token: tokens.access_token.clone(),
+                    });
+                    return;
+                }
             }
             AccountTaskResult::Registered(Err(error))
             | AccountTaskResult::Login(Err(error))
@@ -1732,7 +1837,11 @@ impl App {
             | AccountTaskResult::TotpBegun(Err(error))
             | AccountTaskResult::TotpConfirmed(Err(error))
             | AccountTaskResult::LoginVerified(Err(error))
-            | AccountTaskResult::LoggedOut(Err(error)) => {
+            | AccountTaskResult::LoggedOut(Err(error))
+            | AccountTaskResult::SessionsLoaded(Err(error))
+            | AccountTaskResult::Reauthenticated(Err(error))
+            | AccountTaskResult::SessionRevoked(Err(error))
+            | AccountTaskResult::OthersRevoked(Err(error)) => {
                 self.account_error = Some(error.message);
             }
         }
@@ -2761,6 +2870,8 @@ impl App {
                         loading: self.account_loading,
                         factors: &self.account_factors,
                         selected_factor: self.account_selected_factor,
+                        sessions: &self.account_sessions,
+                        mfa_fresh: unix_now() < self.account_mfa_fresh_until_unix,
                     },
                 },
             ),
@@ -3391,6 +3502,53 @@ impl App {
                         challenge,
                         factor_id,
                         code,
+                    });
+                }
+            }
+            Action::AccountReauthenticate => {
+                let Some(tokens) = self.account_tokens.as_ref() else {
+                    self.account_error = Some("Aucune session active.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                let Some((factor_id, _)) = self.account_factors.first() else {
+                    self.account_error = Some("Aucun facteur MFA disponible.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                if self.account_code.len() != 6 || !self.account_code.chars().all(|c| c.is_ascii_digit()) {
+                    self.account_error = Some("Saisis le code à six chiffres de ton application.".to_owned());
+                    self.render(false);
+                } else {
+                    let access_token = tokens.access_token.clone();
+                    let factor_id = factor_id.clone();
+                    let code = std::mem::take(&mut self.account_code);
+                    self.start_account_task(AccountTask::Reauthenticate { access_token, factor_id, code });
+                }
+            }
+            Action::AccountRevokeSession(index) => {
+                if !self.account_mfa_fresh() {
+                    self.account_error = Some("Confirme d'abord ton authentificateur TOTP.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                let Some(session) = self.account_sessions.get(index) else { return };
+                if session.is_current { return; }
+                let Some(tokens) = self.account_tokens.as_ref() else { return };
+                self.start_account_task(AccountTask::RevokeSession {
+                    access_token: tokens.access_token.clone(),
+                    session_id: session.session_id.clone(),
+                });
+            }
+            Action::AccountRevokeOthers => {
+                if !self.account_mfa_fresh() {
+                    self.account_error = Some("Confirme d'abord ton authentificateur TOTP.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                if let Some(tokens) = self.account_tokens.as_ref() {
+                    self.start_account_task(AccountTask::RevokeOthers {
+                        access_token: tokens.access_token.clone(),
                     });
                 }
             }
