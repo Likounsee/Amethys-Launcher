@@ -73,7 +73,7 @@ pub async fn create_authenticated_session(
         return Err(SessionError::RecentMfaAuthenticationRequired);
     }
     if device_name.is_some_and(|name| {
-        name.chars().count() > 80 || name.chars().any(char::is_control)
+        name.chars().count() > 80 || name.chars().any(|character| character.is_control())
     }) {
         return Err(SessionError::InvalidDeviceName);
     }
