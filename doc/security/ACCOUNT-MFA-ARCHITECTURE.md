@@ -1,0 +1,167 @@
+# Amethys MFA — architecture indépendante des fournisseurs
+
+> Décision de conception pour 0.4.0. Ce document décrit le comportement attendu ; aucun moteur MFA ni endpoint distant n'est encore implémenté.
+
+## 1. Décision fondamentale
+
+Amethys possède et contrôle son moteur MFA. Il ne délègue pas la vérification des facteurs à un fournisseur SaaS.
+
+Les facteurs cryptographiques natifs sont vérifiés par le serveur Amethys :
+- TOTP : secret détenu par Amethys et vérification locale côté serveur ;
+- WebAuthn / passkeys / clés FIDO2 : challenge généré par Amethys et assertion vérifiée par le serveur ;
+- codes de récupération : générés, hachés et consommés par Amethys.
+
+Les prestataires externes ne sont nécessaires que pour des fonctions de transport facultatives (par exemple livrer un e-mail d'alerte ou de récupération). Ils sont placés derrière des adaptateurs interchangeables. Remplacer un prestataire de livraison ne doit modifier ni les facteurs enregistrés, ni les secrets, ni les règles de vérification MFA.
+
+Ne pas créer une abstraction artificielle qui ferait dépendre TOTP ou WebAuthn d'un fournisseur distant : ce sont des protocoles implémentés par Amethys avec des bibliothèques cryptographiques maintenues.
+
+## 2. Aucune limite produit sur les facteurs
+
+Amethys ne fixe pas de nombre maximal arbitraire :
+- de connexions MFA ;
+- d'utilisations TOTP ou WebAuthn ;
+- de facteurs enregistrés par compte ;
+- de clés de sécurité ou de passkeys enregistrées ;
+- d'appareils utilisant le compte.
+
+L'utilisateur peut ajouter plusieurs facteurs et en révoquer un sans devoir remplacer tous les autres. Une opération sensible (ajout, suppression, remplacement ou régénération) exige une authentification récente par un facteur déjà valide, puis produit un événement de sécurité.
+
+Cette absence de plafond produit ne supprime pas les limites techniques nécessaires contre le déni de service : taille maximale des requêtes, débit d'inscription de facteurs, concurrence bornée et quotas de stockage raisonnables par compte/IP peuvent protéger l'infrastructure. Ils doivent être transparents, proportionnés, configurables et ne jamais empêcher l'usage normal d'un facteur déjà enregistré.
+
+## 3. Facteurs et données persistées
+
+### TOTP
+
+- Génération d'un secret cryptographiquement aléatoire côté serveur.
+- Secret chiffré au repos par chiffrement authentifié ; clé maîtresse hors PostgreSQL, via une interface de gestion de clés.
+- Affichage du secret/QR uniquement pendant l'enrôlement, avec confirmation par un code valide avant activation.
+- Stocker l'algorithme, le nombre de chiffres et la période selon un profil compatible documenté ; ne pas accepter de paramètres arbitraires du client.
+- Fenêtre temporelle de tolérance minimale et configurable.
+- Enregistrer atomiquement le dernier pas de temps accepté afin de refuser le rejeu d'un même code, y compris en cas de requêtes concurrentes.
+- Ne jamais écrire secret, URI otpauth ou code soumis dans les logs, traces, analytics ou événements d'audit.
+
+### WebAuthn, passkeys et clés FIDO2
+
+- Le serveur génère et stocke un challenge aléatoire, à durée courte, lié au compte, à l'opération et à la session.
+- Vérifier strictement challenge, origine autorisée, RP ID, type d'opération, signature, credential ID, présence et vérification utilisateur selon la politique.
+- Enrôlement : la nouvelle credential reste en attente jusqu'à validation complète de l'attestation/credential ; elle n'est pas utilisable avant finalisation.
+- Persister le credential ID, la clé publique, les transports connus si utiles, les métadonnées nécessaires et les dates ; ne jamais stocker de clé privée.
+- Ne pas supposer que le compteur de signature est toujours strictement croissant : les passkeys synchronisées peuvent avoir des compteurs nuls ou non fiables. Appliquer la détection de clonage selon les signaux réellement disponibles, sans bloquer abusivement une passkey légitime.
+- La politique exige la vérification utilisateur (UV) pour les opérations où le facteur doit prouver l'intention de l'utilisateur. Une passkey n'est considérée comme facteur MFA satisfaisant que si les propriétés vérifiées correspondent à la politique du compte.
+
+### Codes de récupération
+
+- Générer un ensemble de codes aléatoires à forte entropie côté serveur.
+- Afficher les codes une seule fois ; ne jamais permettre de les relire.
+- Stocker uniquement un hash robuste avec sel/paramètres adaptés, et l'état de consommation.
+- Consommer un code une seule fois dans une transaction atomique.
+- Régénérer l'ensemble uniquement après authentification forte récente ; invalider les anciens codes dans la même transaction.
+- Les codes sont un mécanisme de secours, pas une méthode d'authentification permanente à privilégier.
+
+### E-mail et SMS
+
+- Un code envoyé par e-mail ou SMS n'est pas considéré comme un facteur fort autonome pour satisfaire l'exigence MFA du compte.
+- L'e-mail peut transporter une alerte, un lien de récupération ou une confirmation de sécurité selon le flux.
+- Le SMS n'est pas requis pour 0.4.0.
+- Tout service de livraison est derrière un adaptateur indépendant du domaine et peut être remplacé sans migration des facteurs cryptographiques.
+
+## 4. Défis et tentatives
+
+Chaque challenge est :
+- aléatoire et imprévisible ;
+- associé à un compte, une session de pré-authentification, une méthode et une opération précise ;
+- expirant rapidement ;
+- à usage unique ;
+- consommé atomiquement avant de délivrer une session pleinement authentifiée ;
+- invalidé après succès, expiration, révocation ou changement de contexte.
+
+Un challenge WebAuthn ne peut pas être réutilisé pour une autre origine, un autre compte, un autre facteur ou une autre opération. Les challenges de liaison d'appareil par QR (futur mobile) restent un flux distinct, avec leurs propres règles et une expiration maximale de cinq minutes.
+
+Les protections anti-abus portent sur les échecs et la génération de défis, pas sur l'utilisation normale d'un facteur :
+- rate limiting progressif par compte, IP et contexte de risque ;
+- délai croissant après erreurs répétées, sans verrouillage permanent exploitable pour bloquer le propriétaire ;
+- quotas séparés pour l'envoi d'e-mails/SMS et la création de challenges ;
+- réponses qui ne révèlent pas l'existence d'un compte ou d'un facteur ;
+- alertes agrégées pour éviter le spam ;
+- journalisation des métadonnées utiles sans enregistrer les secrets ou les valeurs de codes.
+
+Les seuils définitifs sont configurables et doivent être calibrés par tests de charge et d'abus avant ouverture publique. Ne pas coder des plafonds arbitraires permanents dans les handlers.
+
+## 5. Cycle de vie des facteurs
+
+### Ajouter
+
+1. Exiger une session pleinement authentifiée et une réauthentification récente.
+2. Créer une enrôlement temporaire lié au compte et à la méthode.
+3. Vérifier la preuve de possession (code TOTP ou cérémonie WebAuthn).
+4. Activer le facteur et enregistrer l'événement d'audit dans une transaction cohérente.
+5. Informer l'utilisateur par un canal de notification configuré.
+
+### Supprimer ou remplacer
+
+- Exiger une authentification récente avec un facteur existant.
+- Empêcher la suppression du dernier moyen de satisfaire MFA tant qu'un remplacement valide ou une procédure de récupération approuvée n'est pas en place.
+- Révoquer les challenges associés au facteur supprimé.
+- Émettre une alerte et un événement d'audit.
+- Ne jamais permettre au support de lire ou d'exporter un secret TOTP ou une clé privée.
+
+### Perte de tous les facteurs
+
+Passer par le processus de récupération de compte défini séparément : preuves graduées, contrôles anti-fraude, revue humaine pour les cas ambigus, délais de sécurité éventuels, audit et notification. Le support ne peut pas contourner directement la MFA ni ajouter un facteur à la place de l'utilisateur.
+
+## 6. Modèle de données logique
+
+Le modèle `mfa_credentials` existant reste l'entité de rattachement, mais l'implémentation SQL doit séparer les données propres à chaque protocole afin d'éviter une table polymorphe remplie de colonnes nulles :
+
+- `mfa_credentials` : id, account_id, kind, display_name, status, created_at, verified_at, last_used_at, revoked_at ;
+- `totp_credentials` : mfa_credential_id, encrypted_secret, encryption_key_version, algorithm, digits, period, last_accepted_step ;
+- `webauthn_credentials` : mfa_credential_id, credential_id, public_key, sign_count, transports, backup_eligible, backup_state, aaguid si nécessaire ;
+- `mfa_recovery_codes` : id, account_id, code_hash, created_at, consumed_at ;
+- `mfa_challenges` : id, account_id, pre_auth_session_id, purpose, method, challenge_hash, expires_at, consumed_at, attempts ;
+- `security_events` : événements minimisés d'enrôlement, révocation, échec agrégé et récupération.
+
+Les contraintes d'unicité doivent empêcher l'enregistrement deux fois du même credential WebAuthn. Les clés étrangères et transactions doivent empêcher toute lecture ou modification inter-comptes. Les secrets TOTP sont chiffrés avant persistance ; les codes de récupération et challenges sont stockés sous forme non réutilisable (hash ou représentation dérivée adaptée).
+
+## 7. Interfaces internes et indépendance
+
+Le domaine expose des opérations métier stables, par exemple :
+- `begin_totp_enrollment` / `confirm_totp_enrollment` ;
+- `begin_webauthn_registration` / `finish_webauthn_registration` ;
+- `begin_webauthn_assertion` / `finish_webauthn_assertion` ;
+- `verify_totp` ;
+- `consume_recovery_code` ;
+- `list_authenticators` / `revoke_authenticator`.
+
+Les handlers Axum traduisent HTTP vers ces opérations ; ils ne contiennent ni logique cryptographique ni règles métier.
+
+Une interface de chiffrement/gestion de clés permet de changer le KMS ou le secret manager. Une interface de notification permet de changer Brevo ou un autre fournisseur. Ces interfaces ne doivent pas masquer les différences de sécurité entre TOTP et WebAuthn, ni transformer un échec fournisseur en validation MFA.
+
+## 8. API cible
+
+Les routes de connexion déjà listées dans le contrat API sont complétées par :
+- `GET /auth/mfa/factors` : lister les facteurs du compte courant (métadonnées uniquement) ;
+- `POST /auth/mfa/totp/enroll` : commencer un enrôlement TOTP ;
+- `POST /auth/mfa/totp/confirm` : confirmer et activer TOTP ;
+- `POST /auth/mfa/webauthn/register/options` : options de création ;
+- `POST /auth/mfa/webauthn/register/verify` : vérifier et activer la credential ;
+- `DELETE /auth/mfa/factors/{factor_id}` : révoquer un facteur après réauthentification récente ;
+- `POST /auth/mfa/recovery-codes/regenerate` : régénérer les codes de secours après MFA forte.
+
+Les réponses de listing ne renvoient jamais de secret, code, clé privée ou matériel de challenge réutilisable.
+
+## 9. Tests bloquants
+
+- Vecteurs de test TOTP connus, périodes limites et dérive d'horloge.
+- Refus du rejeu TOTP, y compris deux validations concurrentes du même pas.
+- Chiffrement TOTP, rotation/version de clé et absence de secret dans logs.
+- WebAuthn : challenge, origine, RP ID, signature, type, credential, UV, expiration et rejeu invalides.
+- Passkeys synchronisées avec compteur nul/non monotone sans faux blocage systématique.
+- Enrôlement non finalisé inutilisable ; révocation immédiate.
+- Code de récupération consommé une seule fois même sous concurrence.
+- Challenge lié au bon compte, à la session et à l'opération.
+- Aucun plafond arbitraire sur les authentifications ou facteurs enregistrés.
+- Rate limits anti-abus sans verrouillage permanent ni fuite d'existence de compte.
+- Isolation inter-comptes et opérations transactionnelles.
+- Remplacement du fournisseur e-mail sans changement de schéma MFA ni des facteurs existants.
+
+Aucun service de compte ne doit être ouvert avant la réussite des tests de sécurité, de récupération et de restauration définis dans le plan 0.4.0.
