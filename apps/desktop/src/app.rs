@@ -1672,7 +1672,7 @@ impl App {
                         let persistence_error = if remember_me {
                             crate::account_store::save(&email, &tokens.refresh_token).err()
                         } else {
-                            None
+                            crate::account_store::delete().err()
                         };
                         (tokens, persistence_error)
                     });
