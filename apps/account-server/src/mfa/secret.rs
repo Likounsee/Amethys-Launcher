@@ -4,10 +4,7 @@
 //! PostgreSQL. Ciphertexts are bound to their credential UUID using AEAD AAD,
 //! preventing a valid encrypted secret from being copied to another row.
 
-use chacha20poly1305::{
-    aead::{Aead, KeyInit, Payload},
-    XChaCha20Poly1305, XNonce,
-};
+use chacha20poly1305::{XChaCha20Poly1305, XNonce, aead::{Aead, KeyInit, Payload}};
 use data_encoding::BASE32_NOPAD;
 use thiserror::Error;
 use uuid::Uuid;
@@ -62,11 +59,7 @@ impl TotpSecretKey {
 
     /// Encrypt a secret and bind it to its owning MFA credential.
     /// Stored format: format-version || 24-byte nonce || AEAD ciphertext/tag.
-    pub fn encrypt(
-        &self,
-        credential_id: Uuid,
-        plaintext: &[u8],
-    ) -> Result<Vec<u8>, SecretError> {
+    pub fn encrypt(&self, credential_id: Uuid, plaintext: &[u8]) -> Result<Vec<u8>, SecretError> {
         if plaintext.is_empty() {
             return Err(SecretError::InvalidCiphertext);
         }
@@ -143,7 +136,11 @@ mod tests {
         let (first, encoded) = TotpSecretKey::generate_secret().expect("OS CSPRNG available");
         assert_eq!(first.len(), 20);
         assert_eq!(encoded.len(), 32);
-        assert!(encoded.bytes().all(|byte| byte.is_ascii_uppercase() || (b'2'..=b'7').contains(&byte)));
+        assert!(
+            encoded
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase() || (b'2'..=b'7').contains(&byte))
+        );
     }
 
     #[test]
@@ -151,8 +148,12 @@ mod tests {
         let key = test_key();
         let credential_id = Uuid::new_v4();
         let plaintext = b"private totp seed";
-        let encrypted = key.encrypt(credential_id, plaintext).expect("encryption succeeds");
-        let decrypted = key.decrypt(credential_id, &encrypted).expect("decryption succeeds");
+        let encrypted = key
+            .encrypt(credential_id, plaintext)
+            .expect("encryption succeeds");
+        let decrypted = key
+            .decrypt(credential_id, &encrypted)
+            .expect("decryption succeeds");
         assert_eq!(decrypted.as_slice(), plaintext);
         assert_ne!(encrypted, plaintext);
     }
