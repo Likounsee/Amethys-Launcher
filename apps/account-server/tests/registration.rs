@@ -65,16 +65,32 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         "an existing address must not create another account"
     );
 
+    let email_verification = verify_email_token(&pool, registration.verification_token.as_str())
+        .await
+        .expect("consume email proof")
+        .expect("the first valid verification must succeed");
+    assert!(
+        email_verification.onboarding_token.starts_with("am_on_"),
+        "email verification must issue a distinct MFA bootstrap token"
+    );
+    let onboarding_hash = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT token_hash FROM account_onboarding_tokens WHERE account_id = $1",
+    )
+    .bind(registration.account_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read onboarding token digest");
+    assert_eq!(onboarding_hash.len(), 32);
+    assert_ne!(
+        onboarding_hash.as_slice(),
+        email_verification.onboarding_token.as_bytes(),
+        "the onboarding bearer token must not be stored in plaintext"
+    );
     assert!(
         verify_email_token(&pool, registration.verification_token.as_str())
             .await
-            .expect("consume email proof"),
-        "the first valid verification must succeed"
-    );
-    assert!(
-        !verify_email_token(&pool, registration.verification_token.as_str())
-            .await
-            .expect("reject consumed email proof"),
+            .expect("reject consumed email proof")
+            .is_none(),
         "a verification token must be one-time"
     );
 
