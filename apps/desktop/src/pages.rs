@@ -5295,7 +5295,7 @@ mod tests {
 
     #[test]
     fn settings_exposes_only_active_compact_categories() {
-        assert_eq!(SETTINGS_CATEGORIES.len(), 3);
+        assert_eq!(SETTINGS_CATEGORIES.len(), 4);
         assert_eq!(SETTINGS_CATEGORIES[0].title, "Général");
         assert_eq!(SETTINGS_CATEGORIES[1].title, "Apparence et langue");
         assert_eq!(SETTINGS_CATEGORIES[2].title, "Jeux & bibliothèque");
