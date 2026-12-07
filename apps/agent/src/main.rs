@@ -170,9 +170,7 @@ async fn load_or_sync_catalog_index(
                 .ok()
                 .is_some_and(|cached| cached_catalog_index_matches(&cached, &remote_manifest));
 
-            if cache_is_current
-                && let Ok(entries) = client.load_cached_index()
-            {
+            if cache_is_current && let Ok(entries) = client.load_cached_index() {
                 return Ok(entries);
             }
 
