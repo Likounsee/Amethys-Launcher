@@ -121,6 +121,7 @@ enum AccountTask {
     VerifyEmail { token: String },
     ResendVerification { email: String },
     BeginTotp { onboarding_token: String, email: String },
+    RecoverTotp { email: String, password: String },
     ConfirmTotp { onboarding_token: String, credential_id: String, code: String },
     VerifyLoginTotp {
         challenge: crate::account_client::LoginChallenge,
@@ -145,6 +146,7 @@ enum AccountTaskResult {
     EmailVerified(Result<crate::account_client::OnboardingToken, crate::account_client::AccountApiError>),
     VerificationResent(Result<crate::account_client::Accepted, crate::account_client::AccountApiError>),
     TotpBegun(Result<crate::account_client::TotpEnrollment, crate::account_client::AccountApiError>),
+    TotpBootstrapRenewed(Result<crate::account_client::OnboardingToken, crate::account_client::AccountApiError>),
     TotpConfirmed(Result<(), crate::account_client::AccountApiError>),
     LoginVerified(Result<(crate::account_client::SessionTokens, Option<String>), crate::account_client::AccountApiError>),
     LoggedOut(Result<(), crate::account_client::AccountApiError>, Option<String>),
@@ -1648,6 +1650,11 @@ impl App {
                         client.begin_initial_totp(&onboarding_token, "Amethys Desktop", &email)
                     }),
                 ),
+                AccountTask::RecoverTotp { email, password } => {
+                    AccountTaskResult::TotpBootstrapRenewed(AccountClient::from_env().and_then(|client| {
+                        client.renew_initial_mfa(&email, &password)
+                    }))
+                }
                 AccountTask::ConfirmTotp { onboarding_token, credential_id, code } => {
                     AccountTaskResult::TotpConfirmed(AccountClient::from_env().and_then(|client| {
                         client.confirm_initial_totp(&onboarding_token, &credential_id, &code)
@@ -1819,6 +1826,12 @@ impl App {
                         .to_owned(),
                 );
             }
+            AccountTaskResult::TotpBootstrapRenewed(Ok(onboarding)) => {
+                self.account_onboarding = Some(onboarding);
+                self.account_totp = None;
+                self.account_password.clear();
+                self.account_status = Some("Configuration récupérée. Tu peux générer un nouveau secret TOTP.".to_owned());
+            }
             AccountTaskResult::TotpBegun(Ok(enrollment)) => {
                 self.account_totp = Some(enrollment);
                 self.account_stage = pages::AccountStage::SetupTotp;
@@ -1953,6 +1966,7 @@ impl App {
             | AccountTaskResult::EmailVerified(Err(error))
             | AccountTaskResult::VerificationResent(Err(error))
             | AccountTaskResult::TotpBegun(Err(error))
+            | AccountTaskResult::TotpBootstrapRenewed(Err(error))
             | AccountTaskResult::TotpConfirmed(Err(error))
             | AccountTaskResult::LoginVerified(Err(error))
             | AccountTaskResult::LoggedOut(Err(error), _)
@@ -2982,6 +2996,8 @@ impl App {
                         code_present: !self.account_code.is_empty(),
                         focused: self.account_input,
                         totp_uri: self.account_totp.as_ref().map(|totp| totp.otpauth_uri.as_str()),
+                        onboarding_available: self.account_onboarding.as_ref()
+                            .is_some_and(|onboarding| onboarding.expires_at_unix > unix_now()),
                         status: self.account_status.as_deref(),
                         error: self.account_error.as_deref(),
                         loading: self.account_loading,
@@ -3537,7 +3553,8 @@ impl App {
             }
             Action::AccountVerifyEmail => {
                 let proof = self.account_proof.trim();
-                let token = proof.rsplit_once('#').map_or(proof, |(_, fragment)| fragment).trim();
+                let fragment = proof.rsplit_once('#').map_or(proof, |(_, fragment)| fragment).trim();
+                let token = fragment.strip_prefix("token=").unwrap_or(fragment).trim();
                 if token.is_empty() {
                     self.account_error = Some("Colle le lien ou le jeton reçu par e-mail.".to_owned());
                     self.render(false);
@@ -3559,6 +3576,7 @@ impl App {
                 if let Some(onboarding_token) = self
                     .account_onboarding
                     .as_ref()
+                    .filter(|onboarding| onboarding.expires_at_unix > unix_now())
                     .map(|onboarding| onboarding.onboarding_token.clone())
                 {
                     self.start_account_task(AccountTask::BeginTotp {
@@ -3566,8 +3584,20 @@ impl App {
                         email: self.account_email.trim().to_owned(),
                     });
                 } else {
-                    self.account_error = Some("Le jeton de configuration a expiré. Recommence la vérification e-mail.".to_owned());
+                    self.account_onboarding = None;
+                    self.account_totp = None;
+                    self.account_error = Some("Le jeton de configuration a expiré. Récupère l'accès avec ton mot de passe.".to_owned());
                     self.render(false);
+                }
+            }
+            Action::AccountRecoverTotp => {
+                if self.account_email.trim().is_empty() || self.account_password.is_empty() {
+                    self.account_error = Some("Renseigne ton mot de passe pour reprendre la configuration.".to_owned());
+                    self.render(false);
+                } else {
+                    let email = self.account_email.trim().to_owned();
+                    let password = std::mem::take(&mut self.account_password);
+                    self.start_account_task(AccountTask::RecoverTotp { email, password });
                 }
             }
             Action::AccountProceedTotpConfirm => {
