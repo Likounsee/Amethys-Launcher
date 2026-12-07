@@ -110,3 +110,5 @@ The account domain also contains RFC 6238 TOTP generation/verification, operatin
 See the [Account Server production deployment runbook](../../doc/deployment/account-server-production.md) for network boundaries, PostgreSQL role separation, secret injection, TOTP key rotation, backups, monitoring and release procedures. The runbook also documents current deployment limitations that must be addressed before public production exposure.
 
 The desktop HTTP end-to-end test starts the real Axum router on loopback, injects a capture-only mail delivery adapter, and drives registration, email verification, first-factor TOTP activation, desktop-client login, factor/session listing, refresh rotation and logout against the migrated PostgreSQL test database. It does not contact a real SMTP provider or require desktop OS-vault availability.
+
+The native desktop vault round-trip test is run separately on Windows Credential Manager, macOS Keychain and Linux Secret Service by `.github/workflows/desktop-vault.yml`. It verifies save/load/delete through the same `account_store` functions used by the launcher; it does not substitute a mock backend for the operating-system store.

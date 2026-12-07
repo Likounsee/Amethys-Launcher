@@ -1,0 +1,64 @@
+name: Native desktop credential vault
+
+'on':
+  push:
+    branches: [main]
+    paths:
+      - 'apps/desktop/Cargo.toml'
+      - 'apps/desktop/src/account_store.rs'
+      - 'apps/desktop/tests/account_vault_native.rs'
+      - '.github/workflows/desktop-vault.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/desktop/Cargo.toml'
+      - 'apps/desktop/src/account_store.rs'
+      - 'apps/desktop/tests/account_vault_native.rs'
+      - '.github/workflows/desktop-vault.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-vault-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-vault:
+    name: Native credential vault (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install Linux Secret Service test backend
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes dbus-x11 gnome-keyring
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
+        with:
+          toolchain: stable
+
+      - name: Test native vault round-trip on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          dbus-run-session -- bash -euc '
+            eval "$(printf "%s" "amethys-ci-keyring" | gnome-keyring-daemon --unlock --components=secrets)"
+            cargo test --manifest-path apps/desktop/Cargo.toml --no-default-features --test account_vault_native
+          '
+
+      - name: Test native vault round-trip on Windows and macOS
+        if: runner.os != 'Linux'
+        run: cargo test --manifest-path apps/desktop/Cargo.toml --no-default-features --test account_vault_native
