@@ -28,8 +28,15 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs().min(i64::MAX as u64) as i64)
+        .unwrap_or_default()
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrameOutcome {
@@ -1603,6 +1610,10 @@ impl App {
         self.update_download = None;
     }
 
+    fn account_mfa_fresh(&self) -> bool {
+        unix_now() < self.account_mfa_fresh_until_unix
+    }
+
     fn start_account_task(&mut self, task: AccountTask) {
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -1814,10 +1825,9 @@ impl App {
             }
             AccountTaskResult::SessionRevoked(Ok(())) => {
                 self.account_status = Some("Session révoquée.".to_owned());
-                if let Some(tokens) = self.account_tokens.as_ref() {
-                    self.start_account_task(AccountTask::LoadSessions {
-                        access_token: tokens.access_token.clone(),
-                    });
+                let access_token = self.account_tokens.as_ref().map(|tokens| tokens.access_token.clone());
+                if let Some(access_token) = access_token {
+                    self.start_account_task(AccountTask::LoadSessions { access_token });
                     return;
                 }
             }
@@ -1838,7 +1848,6 @@ impl App {
             | AccountTaskResult::TotpConfirmed(Err(error))
             | AccountTaskResult::LoginVerified(Err(error))
             | AccountTaskResult::LoggedOut(Err(error))
-            | AccountTaskResult::SessionsLoaded(Err(error))
             | AccountTaskResult::Reauthenticated(Err(error))
             | AccountTaskResult::SessionRevoked(Err(error))
             | AccountTaskResult::OthersRevoked(Err(error)) => {
