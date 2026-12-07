@@ -1,6 +1,6 @@
 # Amethys Account System — infrastructure et exploitation
 
-> Plan opérationnel cible. Aucun hébergeur, domaine ou fournisseur e-mail de production n'est encore sélectionné.
+> Plan opérationnel cible. Hébergeur de référence proposé : Scaleway, région Paris ; validation contractuelle, juridique, sécurité et budget encore requise. Aucun service de production n'est actuellement déployé.
 
 ## 1. Environnements
 
@@ -26,9 +26,30 @@ API et worker peuvent provenir du même artefact, avec des permissions DB adapt�
 
 ## 3. Choix hébergeur
 
-Critères : région UE pour le lancement européen sous réserve de l'analyse, DPA et sous-traitants transparents, chiffrement, contrôle d'accès, backups/restauration, disponibilité, support, portabilité, coûts prévisibles et sécurité d'administration.
+### Décision de référence : Scaleway Paris
 
-Le fournisseur final, le budget et le SLA restent à choisir. Aucun coût n'est présumé.
+Pour le premier déploiement européen, retenir **Scaleway en région Paris (`fr-par`) comme choix de référence**, sous réserve de validation finale du DPA, des sous-traitants, des lieux de traitement et de sauvegarde, du support, de la réversibilité, du SLA et du budget. Scaleway documente la disponibilité de PostgreSQL managé à Paris ainsi que des options de chiffrement au repos et de haute disponibilité. Ce choix est une décision d'architecture cible : aucun compte, domaine ou service de production n'est créé à ce stade.
+
+Déploiement cible :
+- API Rust/Axum sur Compute Instances ou Containers, derrière un ingress HTTPS ;
+- PostgreSQL managé privé en `fr-par`, sans accès Internet public ;
+- réseau privé entre API, worker et base ;
+- Secret Manager/KMS pour les secrets et clés, avec accès par identité de service ;
+- sauvegardes chiffrées et exportables, avec une copie indépendante du serveur primaire et tests de restauration ;
+- environnement de staging isolé de la production.
+
+Le chiffrement au repos fourni par l'hébergeur ne remplace pas le chiffrement indépendant des exports et sauvegardes logiques. Les sauvegardes doivent être chiffrées avant stockage externe, avec des clés séparées de la base et des permissions d'accès distinctes.
+
+Sources fournisseur à revalider avant achat :
+- Disponibilité par région : https://www.scaleway.com/fr/product-availability-by-region/
+- Concepts PostgreSQL managé et chiffrement : https://www.scaleway.com/en/docs/managed-databases-for-postgresql-and-mysql/concepts/
+- Tarifs Managed Databases : https://www.scaleway.com/fr/tarifs/managed-databases/
+
+### Conditions de validation
+
+Vérifier le DPA et la liste des sous-traitants, les lieux précis de stockage/réplication/backup, les conditions d'accès du support, les options et limites HA/PITR, les RPO/RTO réellement garantis, les coûts complets (compute, DB, stockage, trafic, sauvegardes), la procédure de sortie et un test de restauration complet. Ne pas annoncer une résidence exclusivement française avant d'avoir vérifié tous les flux et sous-traitants.
+
+L'architecture reste portable : conteneurs OCI, PostgreSQL standard, migrations SQL, stockage objet compatible et configuration par variables/secrets. Le choix du fournisseur ne doit pas introduire de dépendance propriétaire dans le domaine métier.
 
 ## 4. E-mails
 
@@ -89,7 +110,7 @@ Bibliothèque locale et jeux configurés restent accessibles. Le compte affiche 
 
 ## 10. Décisions avant production
 
-- Hébergeur et région.
+- Validation finale Scaleway Paris et région de secours éventuelle.
 - Domaine API et DNS.
 - Mode d'exploitation PostgreSQL.
 - Fournisseur e-mail.
