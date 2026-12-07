@@ -49,7 +49,10 @@ pub async fn register_pending_account(
 
     let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
-    let token = Zeroizing::new(format!("{TOKEN_PREFIX}{}", BASE64URL_NOPAD.encode(&*random)));
+    let token = Zeroizing::new(format!(
+        "{TOKEN_PREFIX}{}",
+        BASE64URL_NOPAD.encode(&*random)
+    ));
     let token_hash = Sha256::digest(token.as_bytes());
 
     let mut transaction = pool.begin().await?;
@@ -68,9 +71,7 @@ pub async fn register_pending_account(
         return Ok(None);
     }
 
-    sqlx::query(
-        "INSERT INTO password_credentials (account_id, password_hash) VALUES ($1, $2)",
-    )
+    sqlx::query("INSERT INTO password_credentials (account_id, password_hash) VALUES ($1, $2)")
     .bind(account_id)
     .bind(password_hash.as_str())
     .execute(&mut *transaction)
@@ -108,10 +109,7 @@ pub async fn register_pending_account(
 
 /// Consume a valid email proof exactly once. The account remains pending until
 /// its first MFA factor is enrolled and confirmed.
-pub async fn verify_email_token(
-    pool: &PgPool,
-    token: &str,
-) -> Result<bool, RegistrationError> {
+pub async fn verify_email_token(pool: &PgPool, token: &str) -> Result<bool, RegistrationError> {
     let Some(token_hash) = parse_and_hash_token(token) else {
         return Ok(false);
     };
@@ -177,7 +175,10 @@ fn normalize_email(email: &str) -> Result<String, RegistrationError> {
         || normalized.matches('@').count() != 1
         || normalized.starts_with('@')
         || normalized.ends_with('@')
-        || !normalized.rsplit('@').next().is_some_and(|domain| domain.contains('.'))
+        || !normalized
+            .rsplit('@')
+            .next()
+            .is_some_and(|domain| domain.contains('.'))
     {
         return Err(RegistrationError::InvalidEmail);
     }
@@ -193,7 +194,7 @@ fn parse_and_hash_token(token: &str) -> Option<[u8; 32]> {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_email, parse_and_hash_token, TOKEN_PREFIX};
+    use super::{TOKEN_PREFIX, normalize_email, parse_and_hash_token};
 
     #[test]
     fn normalizes_email_without_accepting_malformed_addresses() {
