@@ -48,13 +48,13 @@ pub struct TotpEnrollment {
     pub expires_at_unix: i64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct LoginFactor {
     pub id: String,
     pub display_name: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct LoginChallenge {
     pub challenge_id: String,
     pub pre_auth_session_id: String,
