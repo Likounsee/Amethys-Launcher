@@ -1,6 +1,6 @@
 # Amethys MFA — architecture indépendante des fournisseurs
 
-> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale des tables MFA existent ; les vérifications TOTP/WebAuthn, les enrôlements, les endpoints et les tests cryptographiques restent à implémenter.
+> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets et un key ring versionné sont implémentés ; le service d'enrôlement, le chargement opérationnel des clés, les endpoints authentifiés, WebAuthn et les tests d'intégration PostgreSQL restent à réaliser.
 
 ## 1. Décision fondamentale
 
@@ -33,11 +33,11 @@ Cette absence de plafond produit ne supprime pas les limites techniques nécessa
 ### TOTP
 
 - Génération d'un secret cryptographiquement aléatoire côté serveur.
-- Secret chiffré au repos par chiffrement authentifié ; clé maîtresse hors PostgreSQL, via une interface de gestion de clés.
+- Secret chiffré au repos par chiffrement authentifié XChaCha20-Poly1305, lié à l'identifiant du facteur ; un key ring en mémoire sélectionne la version active pour les nouvelles écritures et conserve les anciennes versions pour déchiffrer les facteurs existants. Les clés doivent provenir d'un gestionnaire de secrets ou d'une injection sécurisée, jamais de PostgreSQL.
 - Affichage du secret/QR uniquement pendant l'enrôlement, avec confirmation par un code valide avant activation.
 - Stocker l'algorithme, le nombre de chiffres et la période selon un profil compatible documenté ; ne pas accepter de paramètres arbitraires du client.
 - Fenêtre temporelle de tolérance minimale et configurable.
-- Enregistrer atomiquement le dernier pas de temps accepté afin de refuser le rejeu d'un même code, y compris en cas de requêtes concurrentes.
+- Enregistrer atomiquement le dernier pas de temps accepté afin de refuser le rejeu d'un même code, y compris en cas de requêtes concurrentes. Le verrouillage de la ligne `mfa_credentials` doit être pris avant la consommation pour sérialiser la validation avec une révocation concurrente.
 - Ne jamais écrire secret, URI otpauth ou code soumis dans les logs, traces, analytics ou événements d'audit.
 
 ### WebAuthn, passkeys et clés FIDO2
@@ -153,7 +153,7 @@ Les réponses de listing ne renvoient jamais de secret, code, clé privée ou ma
 
 - Vecteurs de test TOTP connus, périodes limites et dérive d'horloge.
 - Refus du rejeu TOTP, y compris deux validations concurrentes du même pas.
-- Chiffrement TOTP, rotation/version de clé et absence de secret dans logs.
+- Chiffrement TOTP, conservation des anciennes versions de clé pendant la rotation, rejet des versions inconnues et absence de secret dans les logs.
 - WebAuthn : challenge, origine, RP ID, signature, type, credential, UV, expiration et rejeu invalides.
 - Passkeys synchronisées avec compteur nul/non monotone sans faux blocage systématique.
 - Enrôlement non finalisé inutilisable ; révocation immédiate.
