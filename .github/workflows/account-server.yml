@@ -1,0 +1,120 @@
+name: Account server integration
+
+'on':
+  push:
+    branches: [main]
+    paths:
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'apps/account-server/**'
+      - '.github/workflows/account-server.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'apps/account-server/**'
+      - '.github/workflows/account-server.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: account-server-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  postgres-migration-and-health:
+    name: PostgreSQL migration and runtime-role smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: amethys
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d amethys"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install current stable Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+
+      - name: Record compiler version
+        run: rustc --version && cargo --version
+
+      - name: Generate workspace lockfile
+        run: cargo generate-lockfile --manifest-path Cargo.toml
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Create separated database roles
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql --host localhost --username postgres --dbname amethys --set ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE account_migrator LOGIN PASSWORD 'migrator_test_password';
+          CREATE ROLE account_runtime LOGIN PASSWORD 'runtime_test_password';
+          GRANT CONNECT ON DATABASE amethys TO account_migrator, account_runtime;
+          GRANT CREATE ON SCHEMA public TO account_migrator;
+          GRANT USAGE ON SCHEMA public TO account_runtime;
+          SQL
+
+      - name: Apply migrations with the privileged migration role
+        env:
+          MIGRATOR_DATABASE_URL: postgres://account_migrator:migrator_test_password@localhost:5432/amethys
+        run: cargo run --locked -p amethys-account-server --bin amethys-account-migrate
+
+      - name: Verify the runtime role can start and pass readiness without schema-owner privileges
+        env:
+          DATABASE_URL: postgres://account_runtime:runtime_test_password@localhost:5432/amethys
+          ACCOUNT_SERVER_BIND: 127.0.0.1:8081
+          ACCOUNT_DATABASE_MAX_CONNECTIONS: 4
+        run: |
+          cargo run --locked -p amethys-account-server > account-server.log 2>&1 &
+          server_pid=$!
+          cleanup() {
+            kill "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8081/health/ready >/dev/null; then
+              ready=true
+              break
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              cat account-server.log
+              exit 1
+            fi
+            sleep 1
+          done
+
+          if [ "$ready" != true ]; then
+            cat account-server.log
+            echo "Account server did not become ready."
+            exit 1
+          fi
+
+          curl --fail --silent http://127.0.0.1:8081/health/live
+          curl --fail --silent http://127.0.0.1:8081/health/ready
