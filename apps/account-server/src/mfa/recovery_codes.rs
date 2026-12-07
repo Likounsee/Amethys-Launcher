@@ -27,9 +27,9 @@ pub enum RecoveryCodeError {
     #[error("at least one active MFA factor is required")]
     ActiveFactorRequired,
     #[error("operating-system random generator failed")]
-    Random(#[from] getrandom::Error),
+    RandomFailure,
     #[error("Argon2id operation failed")]
-    Hash(#[from] argon2::Error),
+    HashFailure,
     #[error("database operation failed")]
     Database(#[from] sqlx::Error),
 }
@@ -55,7 +55,7 @@ pub async fn generate_recovery_codes(
 
     while codes.len() < RECOVERY_CODE_COUNT {
         let mut random = Zeroizing::new([0_u8; RECOVERY_CODE_BYTES]);
-        getrandom::fill(&mut *random)?;
+        getrandom::fill(&mut *random).map_err(|_| RecoveryCodeError::RandomFailure)?;
         let code = Zeroizing::new(BASE32_NOPAD.encode(&random[..]));
 
         if codes
@@ -203,10 +203,12 @@ pub async fn consume_recovery_code(
 
 fn hash_recovery_code(argon2: &Argon2<'_>, code: &str) -> Result<Vec<u8>, RecoveryCodeError> {
     let mut salt = [0_u8; RECOVERY_CODE_SALT_BYTES];
-    getrandom::fill(&mut salt)?;
+    getrandom::fill(&mut salt).map_err(|_| RecoveryCodeError::RandomFailure)?;
 
     let mut hash = Zeroizing::new([0_u8; RECOVERY_CODE_HASH_BYTES]);
-    argon2.hash_password_into(code.as_bytes(), &salt, &mut *hash)?;
+    argon2
+        .hash_password_into(code.as_bytes(), &salt, &mut *hash)
+        .map_err(|_| RecoveryCodeError::HashFailure)?;
 
     let mut stored = Vec::with_capacity(RECOVERY_CODE_STORAGE_BYTES);
     stored.push(RECOVERY_CODE_FORMAT_VERSION);
@@ -226,7 +228,9 @@ fn verify_recovery_code(
 
     let (salt, expected_hash) = stored[1..].split_at(RECOVERY_CODE_SALT_BYTES);
     let mut actual_hash = Zeroizing::new([0_u8; RECOVERY_CODE_HASH_BYTES]);
-    argon2.hash_password_into(code.as_bytes(), salt, &mut *actual_hash)?;
+    argon2
+        .hash_password_into(code.as_bytes(), salt, &mut *actual_hash)
+        .map_err(|_| RecoveryCodeError::HashFailure)?;
 
     Ok(actual_hash.as_slice().ct_eq(expected_hash).unwrap_u8() == 1)
 }
