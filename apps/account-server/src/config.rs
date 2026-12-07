@@ -1,4 +1,7 @@
-use std::{net::SocketAddr, num::NonZeroU32};
+use std::{net::SocketAddr, num::NonZeroU32, sync::Arc};
+
+use amethys_account_server::mfa::secret::{TotpKeyRing, TotpSecretKey};
+use zeroize::Zeroizing;
 
 use thiserror::Error;
 
@@ -7,6 +10,7 @@ pub struct Config {
     pub database_url: String,
     pub bind_addr: SocketAddr,
     pub max_connections: NonZeroU32,
+    pub mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -19,6 +23,8 @@ pub enum ConfigError {
     InvalidBindAddress(String),
     #[error("ACCOUNT_DATABASE_MAX_CONNECTIONS must be a positive integer")]
     InvalidMaxConnections,
+    #[error("MFA_TOTP_KEYS or MFA_TOTP_ACTIVE_KEY_VERSION is invalid or incomplete")]
+    InvalidTotpKeyring,
 }
 
 impl Config {
@@ -30,7 +36,9 @@ impl Config {
         let max_connections =
             std::env::var("ACCOUNT_DATABASE_MAX_CONNECTIONS").unwrap_or_else(|_| "10".to_owned());
 
-        Self::from_values(&database_url, &bind_addr, &max_connections)
+        let mut config = Self::from_values(&database_url, &bind_addr, &max_connections)?;
+        config.mfa_totp_keyring = load_totp_keyring()?;
+        Ok(config)
     }
 
     fn from_values(
@@ -55,13 +63,88 @@ impl Config {
             database_url: database_url.to_owned(),
             bind_addr,
             max_connections,
+            mfa_totp_keyring: None,
         })
+    }
+}
+
+
+fn load_totp_keyring() -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
+    let encoded_keys = match std::env::var("MFA_TOTP_KEYS") {
+        Ok(value) => Zeroizing::new(value),
+        Err(std::env::VarError::NotPresent) => return Ok(None),
+        Err(std::env::VarError::NotUnicode(_)) => return Err(ConfigError::InvalidTotpKeyring),
+    };
+    let active_version = std::env::var("MFA_TOTP_ACTIVE_KEY_VERSION")
+        .map_err(|_| ConfigError::InvalidTotpKeyring)?;
+    let keyring = parse_totp_keyring(&active_version, &encoded_keys)?;
+    Ok(Some(Arc::new(keyring)))
+}
+
+/// Parse key entries in version=64-hex-characters format, separated by semicolons.
+fn parse_totp_keyring(
+    active_version: &str,
+    encoded_keys: &str,
+) -> Result<TotpKeyRing, ConfigError> {
+    let mut keys = Vec::new();
+    for entry in encoded_keys.split(';') {
+        let (version, encoded_key) = entry
+            .split_once('=')
+            .ok_or(ConfigError::InvalidTotpKeyring)?;
+        let key = decode_hex_key(encoded_key)?;
+        keys.push(TotpSecretKey::new(version, key));
+    }
+
+    TotpKeyRing::new(active_version, keys).map_err(|_| ConfigError::InvalidTotpKeyring)
+}
+
+fn decode_hex_key(encoded: &str) -> Result<[u8; 32], ConfigError> {
+    if encoded.len() != 64 || !encoded.is_ascii() {
+        return Err(ConfigError::InvalidTotpKeyring);
+    }
+
+    let mut key = [0_u8; 32];
+    for (index, pair) in encoded.as_bytes().chunks_exact(2).enumerate() {
+        let high = hex_nibble(pair[0]).ok_or(ConfigError::InvalidTotpKeyring)?;
+        let low = hex_nibble(pair[1]).ok_or(ConfigError::InvalidTotpKeyring)?;
+        key[index] = (high << 4) | low;
+    }
+    Ok(key)
+}
+
+fn hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, ConfigError};
+    use super::{Config, ConfigError, decode_hex_key, parse_totp_keyring};
+
+
+    #[test]
+    fn parses_versioned_totp_key_ring_and_rejects_bad_material() {
+        let key_v1 = "11".repeat(32);
+        let key_v2 = "22".repeat(32);
+        let ring = parse_totp_keyring(
+            "key-v2",
+            &format!("key-v1={key_v1};key-v2={key_v2}"),
+        )
+        .expect("valid key ring");
+        assert_eq!(ring.active_version(), "key-v2");
+
+        assert!(decode_hex_key("not-hex").is_err());
+        assert!(parse_totp_keyring("missing", &format!("key-v1={key_v1}")).is_err());
+        assert!(parse_totp_keyring(
+            "key-v1",
+            &format!("key-v1={key_v1};key-v1={key_v2}")
+        )
+        .is_err());
+    }
 
     #[test]
     fn parses_valid_configuration() {
