@@ -89,3 +89,36 @@ Secrets fournis à l'exécution, jamais dans Git ou image ; dépendances et acti
 - Tests de sécurité du pipeline de déploiement.
 
 CI verte seule n'est pas une garantie de sécurité.
+
+
+## 13. Prévention des injections SQL — exigences bloquantes
+
+### Construction des requêtes
+
+- Utiliser SQLx avec paramètres liés (`.bind`) pour toute valeur variable.
+- Interdire concaténation, interpolation `format!`, assemblage de chaînes ou échappement manuel pour insérer des valeurs dans SQL.
+- Utiliser les macros vérifiables à la compilation (`query!`, `query_as!`) quand adaptées au schéma et à la CI.
+- Les noms de colonnes/tables, opérateurs et directions de tri ne sont pas des paramètres SQL : les choisir exclusivement depuis une liste blanche fermée définie dans le code.
+- Ne jamais accepter un fragment `WHERE`, `ORDER BY`, nom de table ou expression SQL depuis le client.
+- Si une requête dynamique est indispensable, utiliser un constructeur sûr avec fragments SQL statiques audités et valeurs liées séparément.
+- Ne pas considérer la validation, la normalisation ou l'échappement d'entrée comme un substitut au paramétrage.
+
+### Permissions PostgreSQL
+
+Séparer au minimum :
+- rôle propriétaire du schéma, non utilisé par le serveur ;
+- rôle de migration, fourni uniquement au pipeline contrôlé ;
+- rôle runtime, limité aux opérations nécessaires sur les tables et séquences utilisées.
+
+Le rôle runtime ne doit pas être superuser, propriétaire des tables, `CREATEDB`, `CREATEROLE`, `BYPASSRLS`, ni pouvoir modifier fonctions, extensions ou schéma. Les permissions sont explicites et revues. Les contrôles d'accès par utilisateur restent appliqués dans la couche métier ; RLS peut être ajoutée en défense en profondeur.
+
+### Vérifications CI obligatoires
+
+- Tests d'intégration contre une vraie instance PostgreSQL, pas uniquement des mocks.
+- Corpus de charges SQLi sur inscription, connexion, recherche de pseudo, récupération, filtres, pagination et administration.
+- Tests prouvant qu'une entrée hostile est traitée comme une valeur et ne modifie ni le plan ni la structure de la requête.
+- Tests des permissions runtime et impossibilité d'exécuter DDL/DCL avec ce rôle.
+- Revue des requêtes dynamiques et analyse statique ciblant interpolation/concaténation SQL.
+- Aucun secret ou payload sensible brut dans les logs de sécurité.
+
+Un test qui passe ne prouve pas l'absence absolue de vulnérabilité. La règle d'architecture est de rendre l'injection structurellement évitable, puis de vérifier les cas limites et les permissions.
