@@ -46,6 +46,13 @@ fn recent_reauthentication_time() -> i64 {
     .expect("current Unix timestamp fits in BIGINT")
 }
 
+
+fn provisioning_secret(uri: &str) -> &str {
+    uri.split_once("?secret=")
+        .and_then(|(_, parameters)| parameters.split('&').next())
+        .expect("provisioning URI contains secret")
+}
+
 fn current_totp_code(secret_base32: &str) -> String {
     let secret = BASE32_NOPAD
         .decode(secret_base32.as_bytes())
@@ -102,11 +109,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     let now = recent_reauthentication_time();
     assert!((now + 295..=now + 300).contains(&enrollment.expires_at_unix));
 
-    let secret_base32 = enrollment
-        .otpauth_uri()
-        .split('&')
-        .find_map(|parameter| parameter.strip_prefix("secret="))
-        .expect("provisioning URI contains secret");
+    let secret_base32 = provisioning_secret(enrollment.otpauth_uri());
     let secret = BASE32_NOPAD
         .decode(secret_base32.as_bytes())
         .expect("decode provisioning secret");
@@ -204,13 +207,7 @@ async fn expired_enrollment_cannot_be_confirmed() {
     .await
     .expect("expire test enrollment");
 
-    let code = current_totp_code(
-        enrollment
-            .otpauth_uri()
-            .split('&')
-            .find_map(|parameter| parameter.strip_prefix("secret="))
-            .expect("provisioning URI contains secret"),
-    );
+    let code = current_totp_code(provisioning_secret(enrollment.otpauth_uri()));
     let confirmed = confirm_totp_enrollment(
         &pool,
         &key_ring,
