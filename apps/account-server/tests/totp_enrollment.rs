@@ -815,7 +815,19 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
     .execute(&pool)
     .await
     .expect("age the session MFA timestamp for the stale-reauth test");
-    let before_reauthentication =
+        assert!(matches!(
+        change_password(
+            &pool,
+            account_id,
+            original_password,
+            replacement_password,
+            current_session.session_id,
+        )
+        .await,
+        Err(PasswordError::RecentMfaAuthenticationRequired)
+    ));
+
+let before_reauthentication =
         authenticate_access_token(&pool, current_session.access_token.as_str())
             .await
             .expect("authenticate before step-up")
@@ -890,18 +902,6 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         .await,
         Err(PasswordError::PasswordReuse)
     ));
-    assert!(matches!(
-        change_password(
-            &pool,
-            account_id,
-            original_password,
-            replacement_password,
-            current_session.session_id,
-        )
-        .await,
-        Err(PasswordError::RecentMfaAuthenticationRequired)
-    ));
-
     change_password(
         &pool,
         account_id,
