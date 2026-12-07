@@ -67,20 +67,20 @@ pub fn generate_code(
     let counter = time_step.to_be_bytes();
     let digest = match algorithm {
         TotpAlgorithm::Sha1 => {
-            let mut mac = Hmac::<Sha1>::new_from_slice(secret)
-                .expect("HMAC accepts keys of every length");
+            let mut mac =
+                Hmac::<Sha1>::new_from_slice(secret).expect("HMAC accepts keys of every length");
             mac.update(&counter);
             mac.finalize().into_bytes().to_vec()
         }
         TotpAlgorithm::Sha256 => {
-            let mut mac = Hmac::<Sha256>::new_from_slice(secret)
-                .expect("HMAC accepts keys of every length");
+            let mut mac =
+                Hmac::<Sha256>::new_from_slice(secret).expect("HMAC accepts keys of every length");
             mac.update(&counter);
             mac.finalize().into_bytes().to_vec()
         }
         TotpAlgorithm::Sha512 => {
-            let mut mac = Hmac::<Sha512>::new_from_slice(secret)
-                .expect("HMAC accepts keys of every length");
+            let mut mac =
+                Hmac::<Sha512>::new_from_slice(secret).expect("HMAC accepts keys of every length");
             mac.update(&counter);
             mac.finalize().into_bytes().to_vec()
         }
@@ -142,7 +142,7 @@ pub fn verify_code(
 
 #[cfg(test)]
 mod tests {
-    use super::{generate_code, verify_code, TotpAlgorithm, TotpDigits, TotpError};
+    use super::{TotpAlgorithm, TotpDigits, TotpError, generate_code, verify_code};
 
     const SHA1_SECRET: &[u8] = b"12345678901234567890";
     const SHA256_SECRET: &[u8] = b"12345678901234567890123456789012";
@@ -221,8 +221,8 @@ mod tests {
     #[test]
     fn verifies_current_step_and_configured_clock_window() {
         let secret = b"amethys-test-secret";
-        let code = generate_code(secret, 100, TotpAlgorithm::Sha1, TotpDigits::Six)
-            .expect("valid secret");
+        let code =
+            generate_code(secret, 100, TotpAlgorithm::Sha1, TotpDigits::Six).expect("valid secret");
 
         assert_eq!(
             verify_code(
