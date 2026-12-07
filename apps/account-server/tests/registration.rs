@@ -138,7 +138,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     .await
     .expect("begin first-factor onboarding");
     let (encrypted_secret, key_version) = sqlx::query_as::<_, (Vec<u8>, String)>(
-        "SELECT encrypted_secret, encryption_key_version FROM totp_credentials \\
+        "SELECT encrypted_secret, encryption_key_version FROM totp_credentials \
          WHERE mfa_credential_id = $1",
     )
     .bind(enrollment.credential_id)
