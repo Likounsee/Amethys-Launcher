@@ -4,10 +4,6 @@
 //! successful MFA challenge. Plaintext tokens are returned once; PostgreSQL
 //! stores only SHA-256 digests. Refresh-token reuse revokes the whole session.
 
-use std::{
-    time::{SystemTime, UNIX_EPOCH},
-};
-
 use data_encoding::BASE64URL_NOPAD;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
@@ -21,8 +17,6 @@ const ACCESS_TOKEN_PREFIX: &str = "am_at_";
 const REFRESH_TOKEN_PREFIX: &str = "am_rt_";
 const TOKEN_RANDOM_BYTES: usize = 32;
 const TOKEN_HASH_BYTES: usize = 32;
-const ACCESS_TOKEN_TTL_SECONDS: i64 = 10 * 60;
-const REFRESH_TOKEN_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
 
 #[derive(Debug, Error)]
 pub enum SessionError {
@@ -40,8 +34,6 @@ pub enum SessionError {
     RandomFailure,
     #[error("database operation failed")]
     Database(#[from] sqlx::Error),
-    #[error("system clock is before the Unix epoch")]
-    InvalidSystemClock,
 }
 
 pub struct SessionTokens {
@@ -425,14 +417,6 @@ fn parse_and_hash_token(token: &str, prefix: &str) -> Option<[u8; TOKEN_HASH_BYT
 
 fn hash_token(token: &str) -> [u8; TOKEN_HASH_BYTES] {
     Sha256::digest(token.as_bytes()).into()
-}
-
-fn unix_now() -> Result<i64, SessionError> {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| SessionError::InvalidSystemClock)?
-        .as_secs();
-    i64::try_from(seconds).map_err(|_| SessionError::InvalidSystemClock)
 }
 
 #[cfg(test)]
