@@ -89,7 +89,7 @@ The PostgreSQL integration suite requires a migrated test database:
 
 ```powershell
 $env:TEST_DATABASE_URL = "postgres://postgres:password@localhost/amethys_test"
-cargo test -p amethys-account-server --test totp_enrollment -- --ignored
+cargo test -p amethys-account-server --test totp_enrollment -- --ignored\ncargo test -p amethys-account-server --test registration -- --ignored
 ```
 
 The integration suite verifies encrypted TOTP seed persistence, five-minute expiry and cleanup, recent reauthentication, concurrent activation, active-factor replay prevention, account isolation, last-factor revocation protection, secret erasure after revocation, Argon2id recovery-code storage, concurrent one-time consumption, atomic regeneration, and security audit events. Use an isolated disposable database; the tests create and delete their own accounts.
@@ -100,3 +100,8 @@ The integration suite verifies encrypted TOTP seed persistence, five-minute expi
 - `GET /health/ready`: checks the PostgreSQL connection.
 
 The account domain also contains RFC 6238 TOTP generation/verification, operating-system CSPRNG secret generation, Base32 provisioning material, RFC-compatible otpauth URI generation with label escaping, XChaCha20-Poly1305 authenticated encryption bound to credential IDs, a versioned in-memory key ring, Argon2id password credentials, opaque rotating sessions, and PostgreSQL operations that serialize TOTP consumption against credential revocation and prevent replay. The services for TOTP enrollment, factor revocation, and recovery codes remain domain-only until their HTTP authorization and reauthentication contracts are completed.
+
+
+## Production deployment
+
+See the [Account Server production deployment runbook](../../doc/deployment/account-server-production.md) for network boundaries, PostgreSQL role separation, secret injection, TOTP key rotation, backups, monitoring and release procedures. The runbook also documents current deployment limitations that must be addressed before public production exposure.
