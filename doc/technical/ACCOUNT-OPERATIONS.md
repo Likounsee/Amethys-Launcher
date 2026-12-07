@@ -1,92 +1,103 @@
 # Amethys Account System — infrastructure et exploitation
 
-> Décision d'architecture : **Scaleway, région Paris (fr-par)**. Ce choix fixe le fournisseur de référence pour construire et tester l'infrastructure 0.4.0 ; il ne signifie pas qu'un compte cloud, un domaine ou un environnement de production existe déjà.
+> Décision pour démarrer à **0 € : Render Free pour l'API Rust/Axum + Neon Free pour PostgreSQL**. Scaleway n'est plus le choix de départ ; il reste une option future si Amethys a besoin de ressources et de garanties payantes. Cette architecture gratuite est réservée au développement, aux démonstrations et à une bêta limitée. Elle n'offre ni disponibilité garantie, ni sauvegardes de production complètes, ni SLA.
 
-## 1. Environnements
+## 1. Objectifs et limites
 
-- Local : PostgreSQL de développement et fournisseur e-mail simulé.
-- CI : base éphémère, données synthétiques, aucune clé production.
-- Staging : environnement Scaleway isolé de la production, avec données synthétiques.
-- Production : région Paris, activée uniquement après validation juridique, contractuelle, sécurité et budget.
+- Coût d'hébergement visé : 0 €/mois tant que les quotas gratuits suffisent.
+- Ne pas saisir de moyen de paiement ni activer de dépassement facturé sur les comptes gratuits.
+- Mettre des alertes de quota et arrêter proprement les opérations avant toute consommation payante.
+- Ne jamais confondre gratuité, disponibilité et fiabilité de production.
+- Ne pas stocker de données critiques d'utilisateurs réels tant que les sauvegardes/restaurations indépendantes et la conformité ne sont pas démontrées.
+
+Les offres gratuites peuvent changer, être suspendues, ou imposer des limites. Vérifier les conditions au moment de créer les comptes.
+
+## 2. Hébergement gratuit retenu
+
+### API Rust : Render Free
+
+- Service : Render Web Service Free, région Europe/Frankfurt si disponible au moment de la création.
+- Déploiement : dépôt GitHub et build natif Rust ou Dockerfile.
+- Runtime : binaire Rust/Axum/Tokio ; aucun port d'administration public.
+- HTTPS et certificat gérés par Render.
+- Quota documenté : 750 heures d'instance gratuites par workspace et par mois, suffisant pour un service unique ; veille après 15 minutes sans trafic ; redémarrage à la requête suivante avec environ une minute de réveil.
+- Ressources modestes : dimensionner l'application pour la mémoire/CPU de l'offre gratuite et tester les builds.
+- Système de fichiers éphémère : aucune donnée métier, SQLite, clé ou fichier uploadé ne doit y être conservé.
+- Pas de worker Render séparé, cron, disque persistant ni réseau privé sur l'offre gratuite.
+
+Source officielle : https://render.com/docs/free et https://render.com/hosting/rust.
+
+Conséquence : l'API peut être lente au premier appel après veille. Les clients doivent gérer timeout, retry borné et état « service en réveil ». Une disponibilité continue n'est pas promise.
+
+### Base de données : Neon Free
+
+- PostgreSQL managé sur l'offre Free.
+- Région européenne à choisir, de préférence Frankfurt (AWS eu-central-1) si proposée lors de la création.
+- Quota publié en décembre 2026 : 1 Go de stockage par projet, 100 CU-heures de calcul par mois et par projet, suspension automatique du compute lorsqu'il est inactif, fenêtre de restauration instantanée de six heures.
+- Utiliser le pooler/endpoint recommandé par Neon et SQLx avec TLS obligatoire et validation du certificat.
+- Utiliser une base et un projet distincts pour le développement et les tests lorsque les quotas le permettent.
+- Ne pas utiliser Render Postgres Free : la documentation Render indique que ces bases expirent 30 jours après leur création et ne fournissent pas de sauvegardes.
+- Neon reste un service externe : son infrastructure et ses opérateurs traitent les données selon leur contrat et leur politique. La région européenne ne signifie pas que tous les accès de support et sous-traitants sont nécessairement limités à cette région.
+
+Sources officielles : https://neon.com/pricing et https://neon.com/blog/neon-free-plan-1-gb-per-project.
+
+### Topologie gratuite
+
+1. Launcher Amethys → HTTPS → API Rust/Axum sur Render.
+2. API → PostgreSQL Neon via TLS strict ; aucun accès DB depuis le launcher.
+3. Les migrations sont exécutées depuis un job CI contrôlé avec un rôle dédié, jamais avec le rôle runtime.
+4. Le traitement outbox peut tourner comme tâche Tokio opportuniste dans le processus API, avec verrous/claims atomiques et idempotence ; il doit reprendre après redémarrage. Pas de worker indépendant sur Render Free.
+5. Les e-mails restent derrière un adapter ; en local/CI utiliser un faux fournisseur. Avant une bêta, choisir un service transactionnel proposant un quota gratuit et une API HTTPS. Render Free bloque les ports SMTP sortants 25, 465 et 587 ; ne pas dépendre de SMTP direct.
+6. Les sauvegardes indépendantes doivent être exportées périodiquement vers un emplacement distinct, chiffrées côté Amethys, et leur restauration testée. La fenêtre Neon de six heures n'est pas une stratégie de sauvegarde suffisante.
+
+## 3. Sécurité même sur une offre gratuite
+
+- PostgreSQL n'est jamais appelé directement par le client desktop/mobile.
+- SQLx avec paramètres liés pour toutes les valeurs ; aucun SQL construit à partir d'entrées externes.
+- TLS strict sur la connexion PostgreSQL ; secrets en variables sécurisées du fournisseur, jamais dans le dépôt.
+- Rôles DB séparés : migration et runtime. Le runtime n'est ni propriétaire, ni superuser, ni créateur de rôles/bases.
+- Rate limiting et contrôles d'autorisation dans l'API ; les quotas du fournisseur ne remplacent pas ces contrôles.
+- Journaux sans mots de passe, tokens, codes MFA ou données personnelles inutiles.
+- MFA résistante au phishing pour les consoles Render, Neon et GitHub.
+- Aucun secret de production dans les workflows CI exécutés sur des contributions non fiables.
+- Export de sauvegarde chiffré, accès distinct et exercice de restauration.
+- Pas de données réelles sensibles en staging ; données synthétiques uniquement.
+
+Render Free ne fournit pas de réseau privé pour le service web gratuit : la connexion DB traverse Internet et doit donc utiliser TLS avec validation stricte. Si le plan gratuit ne permet pas une restriction réseau côté DB, le risque résiduel doit être documenté ; les identifiants DB restent secrets et limités au rôle runtime.
+
+## 4. Architecture logicielle et portabilité
+
+- Monolithe modulaire Rust/Axum/Tokio.
+- PostgreSQL standard et SQLx/migrations.
+- Déploiement par conteneur OCI ou build Rust natif.
+- Aucun appel métier spécifique à Render ou Neon dans les modules de domaine.
+- Configuration par variables d'environnement et adapters.
+- Pas de Kubernetes, Redis ou microservices.
+- Outbox PostgreSQL et worker opportuniste idempotent.
+- La migration vers un serveur payant doit se limiter à la configuration, aux secrets, au DNS et à la procédure de migration/restauration, sans réécriture du domaine.
+
+## 5. Quand quitter le gratuit
+
+Migrer vers une offre payante ou un serveur maîtrisé avant :
+- ouverture publique avec comptes et données personnelles réelles à grande échelle ;
+- besoin de disponibilité 24/7, sans réveil à froid ;
+- dépassement régulier des quotas de calcul, stockage ou requêtes ;
+- nécessité de workers/cron dédiés, réseau privé ou stockage persistant ;
+- besoin de sauvegardes PITR, rétention longue, haute disponibilité et SLA ;
+- incident ou risque de perte de données que l'offre gratuite ne permet pas de maîtriser.
+
+La future cible payante sera comparée entre Scaleway Paris et d'autres fournisseurs européens. Aucun fournisseur payant n'est engagé aujourd'hui.
+
+## 6. Environnements
+
+- Local : PostgreSQL local en conteneur, fournisseur e-mail simulé.
+- CI : PostgreSQL éphémère, tests d'intégration et données synthétiques ; aucune clé de production.
+- Preview/staging : Render/Neon uniquement si les quotas le permettent ; données synthétiques et secrets séparés.
+- Production : pas de production critique sur les offres gratuites. Une éventuelle bêta gratuite doit être explicitement limitée, surveillée et annoncée comme telle.
 
 Aucun secret, compte de service ou DB n'est partagé entre environnements.
 
-## 2. Architecture d'hébergement retenue
-
-### Fournisseur et région
-
-- Fournisseur : **Scaleway**.
-- Région primaire : **Paris (fr-par)**.
-- API et worker : instances virtuelles Scaleway exécutant des conteneurs OCI.
-- Base : Managed PostgreSQL dans la région Paris.
-- Réseau : VPC privé entre API, worker et base ; endpoint public de PostgreSQL désactivé.
-- Entrée publique : DNS + ingress HTTPS, seul point d'entrée de l'API.
-- Sauvegardes : copies chiffrées et exportables, indépendantes du serveur primaire.
-- Secrets : Secret Manager/KMS ou solution équivalente, après validation de disponibilité régionale, droits IAM et conditions de récupération des clés.
-
-La documentation Scaleway confirme la disponibilité de PostgreSQL managé à Paris, la possibilité de endpoints privés VPC et le chiffrement au repos activable. Le chiffrement en transit doit aussi être configuré côté client PostgreSQL avec validation stricte du certificat (verify-full). Les accès administratifs du fournisseur existent dans le modèle de responsabilité partagée : il ne faut donc pas promettre que personne chez le fournisseur ne peut techniquement intervenir sur l'infrastructure.
-
-### Topologie initiale
-
-1. Une instance virtuelle pour le conteneur account-server et le worker (processus séparés, même image si pertinent).
-2. Un ingress HTTPS avec certificats renouvelés automatiquement.
-3. Une instance Managed PostgreSQL privée, sans endpoint public.
-4. Un VPC et des règles réseau n'autorisant que les flux nécessaires.
-5. Un service de secrets et des identités IAM dédiées par environnement.
-6. Une cible de sauvegarde distincte du serveur et des identifiants de production.
-7. Un environnement staging distinct, avec sa propre base, ses propres secrets et son propre domaine.
-
-Ce premier palier privilégie une architecture simple. Une seule instance applicative reste un point de défaillance : avant une ouverture à grande échelle, ajouter une seconde instance dans une zone distincte, un répartiteur et une stratégie de bascule DB si les objectifs de disponibilité l'exigent. Ne pas annoncer de haute disponibilité tant que cette topologie n'est pas effectivement déployée et testée.
-
-### Dimensionnement de départ à budgéter
-
-Les tarifs publics Scaleway consultés affichent notamment, à Paris :
-- Instance General Purpose BASIC3-X2C-4G : environ **28,79 € HT/mois** ;
-- PostgreSQL Production Optimized DB-POP2-2C-8G : environ **0,1434 €/heure**, soit environ **104,68 € HT pour 730 heures**.
-
-Soit un ordre de grandeur d'environ **133,47 € HT/mois (environ 134 €)** pour ces deux ressources seules. Ce n'est pas un devis complet : stockage, sauvegardes, adresses IP, trafic éventuel, ingress/load balancer, secrets, e-mail, taxes et options HA peuvent s'ajouter. Les prix et la disponibilité doivent être revérifiés dans la console avant commande. Pour le développement et le staging, utiliser des tailles inférieures et arrêter les ressources inutilisées.
-
-## 3. Sécurité d'exploitation
-
-- PostgreSQL n'est jamais directement accessible depuis Internet.
-- Activer le chiffrement au repos et TLS avec validation stricte du certificat pour chaque connexion DB.
-- Refuser les règles réseau larges comme 0.0.0.0/0.
-- Séparer les identités IAM humaines, CI, API, worker et sauvegardes.
-- Aucun secret dans le dépôt, les images, les variables en clair, les journaux ou les tickets.
-- Accès administrateur cloud protégé par MFA résistante au phishing et journalisé.
-- Patches système et images de conteneurs suivis ; images épinglées par digest en production.
-- Reverse proxy limité en taille de requête, connexions, débit et méthodes HTTP.
-- Pare-feu restrictif, ports d'administration non publics, accès d'urgence contrôlé.
-- Scanner les images, dépendances, secrets et configurations IaC dans la CI.
-
-Le chiffrement au repos fourni par l'hébergeur ne remplace pas le chiffrement indépendant des exports et sauvegardes logiques. Les clés de sauvegarde doivent être séparées de la base et des permissions d'accès distinctes.
-
-## 4. Choix d'exploitation
-
-- Monolithe modulaire Rust/Axum, pas de microservices au démarrage.
-- Conteneurs OCI sur instances virtuelles ; **pas de Kubernetes au départ**.
-- PostgreSQL managé pour déléguer patching, supervision de base et opérations DB courantes.
-- SQLx et migrations versionnées dans le dépôt.
-- Outbox PostgreSQL et worker Tokio ; Redis et broker externes non requis au départ.
-- Staging isolé et déploiement progressif.
-- Infrastructure décrite en code (IaC) avant la création de la production, avec revue des changements.
-
-L'architecture reste portable : conteneurs OCI, PostgreSQL standard, migrations SQL et stockage objet exportable. Le code métier ne doit pas dépendre d'une API propriétaire Scaleway.
-
-## 5. Conditions contractuelles et résidence des données
-
-Avant la production, vérifier et archiver :
-- DPA et liste actualisée des sous-traitants ;
-- lieux exacts de stockage, réplication, sauvegarde et support ;
-- accès administratifs possibles du fournisseur ;
-- conditions de transfert hors EEE et garanties associées ;
-- réversibilité, export et suppression à la fin du contrat ;
-- SLA, limites HA/PITR, RPO/RTO réellement garantis ;
-- coûts complets et conditions de facturation.
-
-Ne pas affirmer que toutes les données restent exclusivement en France avant d'avoir vérifié les flux de tous les sous-traitants, notamment e-mail, support, sauvegardes et observabilité.
-
-## 6. E-mails
+## 7. E-mails
 
 Fournisseur transactionnel derrière un adapter :
 - vérification d'adresse ;
@@ -96,46 +107,27 @@ Fournisseur transactionnel derrière un adapter :
 
 Configurer SPF, DKIM et DMARC ; liens courts, expirants et à usage unique ; jetons hashés ; templates localisés ; limitation d'envoi ; gestion des rebonds. Ne jamais considérer l'e-mail seul comme MFA forte.
 
-Le fournisseur traite nécessairement l'adresse et le contenu technique du message pour le délivrer ; il doit être encadré et ne pas réutiliser ces données pour sa propre publicité.
+Le fournisseur traite nécessairement l'adresse et le contenu technique du message pour le délivrer ; il doit être encadré et ne pas réutiliser ces données pour sa propre publicité. L'offre gratuite et les conditions commerciales doivent être vérifiées avant choix.
 
-## 7. Sauvegardes
+## 8. Sauvegardes et reprise
 
-Politique à finaliser après choix des objectifs RPO/RTO :
-- sauvegardes complètes régulières ;
-- WAL archiving/PITR si disponible et contractuellement adapté ;
-- copies chiffrées hors du compte ou domaine de production ;
-- rétention documentée et limitée ;
-- accès backups séparé ;
-- protection contre suppression accidentelle/ransomware ;
-- clés protégées séparément ;
-- alertes d'échec.
+- Export PostgreSQL régulier et chiffré côté client, vers une cible distincte.
+- Rétention documentée, accès distinct et protection contre suppression accidentelle.
+- Test de restauration complet avant toute bêta avec comptes réels.
+- Définir RPO/RTO et vérifier qu'ils sont compatibles avec les offres choisies.
+- La fenêtre de restauration Neon ne remplace ni export indépendant ni test de restauration.
 
-Une sauvegarde n'est valide qu'après un test de restauration complet. Ne pas confondre snapshots du fournisseur et sauvegarde indépendante.
-
-## 8. Reprise après incident
-
-1. Déclarer incident et geler les déploiements.
-2. Évaluer intégrité DB et secrets.
-3. Isoler les composants compromis.
-4. Choisir le point de restauration.
-5. Restaurer en environnement isolé.
-6. Vérifier schéma, migrations, comptes et sessions.
-7. Révoquer les sessions/credentials potentiellement compromis.
-8. Remettre en ligne progressivement.
-9. Informer les utilisateurs si nécessaire.
-10. Documenter cause, impact et corrections.
-
-RPO (perte de données acceptable) et RTO (temps de reprise) doivent être décidés après estimation des coûts, pas inventés.
+En cas d'incident : geler les déploiements, évaluer l'intégrité, isoler les secrets compromis, restaurer en environnement isolé, vérifier schéma/comptes/sessions, révoquer les sessions compromises, remettre en ligne progressivement et documenter.
 
 ## 9. Observabilité
 
-Métriques : disponibilité/latence API, erreurs par route, pool DB, retards outbox, e-mails, échecs auth agrégés, réutilisation refresh, récupération, CPU/mémoire/disque, âge de la dernière sauvegarde et résultat du dernier restore.
+Métriques : disponibilité/latence API, erreurs par route, pool DB, retards outbox, e-mails, échecs auth agrégés, réutilisation refresh, CPU/mémoire, quotas Render/Neon, âge de la dernière sauvegarde et résultat du dernier restore.
 
 Logs structurés UTC, request ID, aucune valeur de mot de passe/token/MFA, adresse complète ou contenu privé. IP minimisée. Accès logs contrôlé et audité.
 
 ## 10. Pipeline
 
-Format/lint/tests Rust, tests PostgreSQL, tests contrat API, scan dépendances/secrets, build artefact immuable, staging, smoke tests, validation migration, approbation production, déploiement progressif, health checks et rollback.
+Format/lint/tests Rust, tests PostgreSQL, tests contrat API, scan dépendances/secrets, build artefact immuable, déploiement staging, smoke tests, validation migration, approbation manuelle avant bêta, health checks et rollback.
 
 Migrations selon stratégie expand/contract pour permettre coexistence temporaire de versions serveur.
 
@@ -143,17 +135,17 @@ Migrations selon stratégie expand/contract pour permettre coexistence temporair
 
 Bibliothèque locale et jeux configurés restent accessibles. Le compte affiche service indisponible/session expirée. Les fonctions distantes sont désactivées. Les mutations non confirmées restent non confirmées. Retries avec backoff et idempotence.
 
-## 12. Décisions restant ouvertes avant production
+## 12. Décisions restant ouvertes
 
-- Domaine API et DNS.
-- Fournisseur e-mail et contrat de traitement.
-- Choix final du service de secrets/KMS.
-- Stockage de sauvegarde, rétention, RPO/RTO.
-- Besoin et coût de la seconde instance et de la HA DB.
-- Budget maximal et disponibilité cible.
+- Région Render exacte et disponibilité de Frankfurt au moment de la création.
+- Région Neon exacte et vérification contractuelle de résidence/sous-traitants.
+- Domaine API et DNS (un domaine personnalisé peut coûter de l'argent ; utiliser le sous-domaine fourni au départ).
+- Fournisseur e-mail HTTP et quota gratuit.
+- Procédure et destination des exports chiffrés.
+- RPO/RTO de bêta.
+- Critères et budget de migration vers une infrastructure payante.
 - Obligations légales par marché.
-- Prestataire de paiement uniquement si checkout Amethys décidé.
 
 ## 13. Runbooks
 
-Écrire et tester : API indisponible, DB indisponible, secret divulgué/rotation, admin compromis, vol de refresh tokens, e-mail bloqué, backup échoué, restauration complète, migration échouée, incident données personnelles et suspension d'intégration externe.
+Écrire et tester : API en veille/réveil, API indisponible, DB indisponible/quota dépassé, secret divulgué/rotation, admin compromis, vol de refresh tokens, e-mail bloqué, export échoué, restauration complète, migration échouée, incident données personnelles et suspension d'intégration externe.
