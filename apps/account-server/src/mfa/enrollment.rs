@@ -18,7 +18,6 @@ use super::{
     totp::{TotpAlgorithm, TotpDigits, TotpError, verify_code},
 };
 
-const ENROLLMENT_TTL_SECONDS: i64 = 5 * 60;
 const TOTP_PERIOD_SECONDS: u64 = 30;
 const TOTP_ACCEPTED_WINDOW: u8 = 1;
 
@@ -101,14 +100,13 @@ pub async fn begin_totp_enrollment(
     let expires_at_unix = sqlx::query_scalar::<_, i64>(
         "INSERT INTO mfa_credentials \
             (id, account_id, kind, display_name, status, enrollment_expires_at) \
-         SELECT $1, id, 'totp', $3, 'pending', NOW() + ($4 * INTERVAL '1 second') \
+         SELECT $1, id, 'totp', $3, 'pending', NOW() + INTERVAL '5 minutes' \
          FROM accounts WHERE id = $2 AND status = 'active' \
          RETURNING EXTRACT(EPOCH FROM enrollment_expires_at)::BIGINT",
     )
     .bind(credential_id)
     .bind(account_id)
     .bind(display_name)
-    .bind(ENROLLMENT_TTL_SECONDS)
     .fetch_optional(&mut *transaction)
     .await?
     .ok_or(EnrollmentError::AccountUnavailable)?;
