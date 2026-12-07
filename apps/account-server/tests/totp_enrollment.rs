@@ -104,7 +104,7 @@ fn next_totp_code(secret: &[u8]) -> String {
 
 async fn next_unused_totp_code(pool: &PgPool, factor_id: Uuid, secret: &[u8]) -> String {
     let last_used_step = sqlx::query_scalar::<_, Option<i64>>(
-        "SELECT last_used_step FROM totp_credentials WHERE mfa_credential_id = $1",
+        "SELECT last_accepted_step FROM totp_credentials WHERE mfa_credential_id = $1",
     )
     .bind(factor_id)
     .fetch_one(pool)
