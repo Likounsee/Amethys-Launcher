@@ -1,5 +1,8 @@
 use amethys_account_server::{
-    auth::registration::{register_pending_account, resend_email_verification, verify_email_token},
+    auth::registration::{
+        register_pending_account, renew_initial_mfa_onboarding, resend_email_verification,
+        verify_email_token,
+    },
     mfa::{
         onboarding::{begin_initial_totp_enrollment, confirm_initial_totp_enrollment},
         secret::{TotpKeyRing, TotpSecretKey},
