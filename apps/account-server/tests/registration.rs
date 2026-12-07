@@ -123,11 +123,8 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
             .expect("email verification state")
     );
 
-    let key_ring = TotpKeyRing::new(
-        "test-key",
-        [TotpSecretKey::new("test-key", [0x42; 32])],
-    )
-    .expect("construct test TOTP key ring");
+    let key_ring = TotpKeyRing::new("test-key", [TotpSecretKey::new("test-key", [0x42; 32])])
+        .expect("construct test TOTP key ring");
     let enrollment = begin_initial_totp_enrollment(
         &pool,
         Some(&key_ring),
@@ -185,20 +182,18 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         "the onboarding proof must be consumed atomically"
     );
 
-    let active_account_status = sqlx::query_scalar::<_, String>(
-        "SELECT status FROM accounts WHERE id = $1",
-    )
-    .bind(registration.account_id)
-    .fetch_one(&pool)
-    .await
-    .expect("read activated account");
-    let active_factor_status = sqlx::query_scalar::<_, String>(
-        "SELECT status FROM mfa_credentials WHERE id = $1",
-    )
-    .bind(enrollment.credential_id)
-    .fetch_one(&pool)
-    .await
-    .expect("read activated TOTP factor");
+    let active_account_status =
+        sqlx::query_scalar::<_, String>("SELECT status FROM accounts WHERE id = $1")
+            .bind(registration.account_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read activated account");
+    let active_factor_status =
+        sqlx::query_scalar::<_, String>("SELECT status FROM mfa_credentials WHERE id = $1")
+            .bind(enrollment.credential_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read activated TOTP factor");
     assert_eq!(active_account_status, "active");
     assert_eq!(active_factor_status, "active");
 
