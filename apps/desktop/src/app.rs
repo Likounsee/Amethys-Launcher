@@ -151,7 +151,10 @@ enum AccountTaskResult {
     LoginVerified(Result<(crate::account_client::SessionTokens, Option<String>), crate::account_client::AccountApiError>),
     LoggedOut(Result<(), crate::account_client::AccountApiError>, Option<String>),
     RememberedSessionCleared(Result<(), String>),
-    Refreshed(Result<(crate::account_client::SessionTokens, Option<String>), crate::account_client::AccountApiError>),
+    Refreshed {
+        result: Result<(crate::account_client::SessionTokens, Option<String>), crate::account_client::AccountApiError>,
+        rotation_attempted: bool,
+    },
     Restored(Result<Option<(crate::account_client::SessionTokens, String, Option<String>)>, String>),
     SessionsLoaded(Result<Vec<crate::account_client::SessionSummary>, crate::account_client::AccountApiError>),
     Reauthenticated(Result<i64, crate::account_client::AccountApiError>),
@@ -1694,20 +1697,37 @@ impl App {
                     AccountTaskResult::RememberedSessionCleared(crate::account_store::delete())
                 }
                 AccountTask::Refresh { refresh_token, email, remember_me } => {
-                    let result = AccountClient::from_env()
-                        .and_then(|client| client.refresh(&refresh_token));
-                    if remember_me && result.as_ref().err().is_some_and(|error| error.status == Some(401)) {
-                        let _ = crate::account_store::delete();
+                    match AccountClient::from_env() {
+                        Err(error) => AccountTaskResult::Refreshed {
+                            result: Err(error),
+                            rotation_attempted: false,
+                        },
+                        Ok(client) => match client.refresh(&refresh_token) {
+                            Ok(tokens) => {
+                                let persistence_error = if remember_me {
+                                    crate::account_store::save(&email, &tokens.refresh_token).err()
+                                } else {
+                                    None
+                                };
+                                AccountTaskResult::Refreshed {
+                                    result: Ok((tokens, persistence_error)),
+                                    rotation_attempted: true,
+                                }
+                            }
+                            Err(mut error) => {
+                                if remember_me {
+                                    if let Err(cleanup_error) = crate::account_store::delete() {
+                                        error.message.push_str(" Le jeton sauvegardé n'a pas pu être effacé : ");
+                                        error.message.push_str(&cleanup_error);
+                                    }
+                                }
+                                AccountTaskResult::Refreshed {
+                                    result: Err(error),
+                                    rotation_attempted: true,
+                                }
+                            }
+                        },
                     }
-                    let result = result.map(|tokens| {
-                        let persistence_error = if remember_me {
-                            crate::account_store::save(&email, &tokens.refresh_token).err()
-                        } else {
-                            None
-                        };
-                        (tokens, persistence_error)
-                    });
-                    AccountTaskResult::Refreshed(result)
                 }
                 AccountTask::RestoreSession => {
                     let result = crate::account_store::load().and_then(|stored| {
@@ -1723,7 +1743,13 @@ impl App {
                                 crate::account_store::delete()?;
                                 Ok(None)
                             }
-                            Err(error) => Err(error.message),
+                            Err(error) => {
+                                let cleanup_error = crate::account_store::delete().err();
+                                Err(cleanup_error.map_or_else(
+                                    || error.message.clone(),
+                                    |cleanup| format!("{} Le jeton sauvegardé n'a pas pu être effacé : {cleanup}", error.message),
+                                ))
+                            }
                         }
                     });
                     AccountTaskResult::Restored(result)
@@ -1906,26 +1932,30 @@ impl App {
                     |warning| format!("Session locale invalidée, mais le coffre-fort n'a pas pu être nettoyé : {warning}"),
                 ));
             }
-            AccountTaskResult::Refreshed(Ok((tokens, persistence_error))) => {
+            AccountTaskResult::Refreshed { result: Ok((tokens, persistence_error)), .. } => {
                 self.account_refresh_due_unix = Some(tokens.access_expires_at_unix.saturating_sub(60));
                 self.account_persistence_warning = persistence_error.clone();
                 self.account_tokens = Some(tokens);
                 self.account_status = persistence_error;
             }
-            AccountTaskResult::Refreshed(Err(error)) => {
-                if error.status == Some(401) {
-                    self.account_tokens = None;
-                    self.account_sessions.clear();
-                    self.account_refresh_due_unix = None;
-                    self.account_mfa_fresh_until_unix = 0;
+            AccountTaskResult::Refreshed { result: Err(error), rotation_attempted } => {
+                // Refresh tokens are one-time-use. After an ambiguous network/server
+                // failure, never replay the old token: the server may already have
+                // rotated it and would correctly treat a replay as token theft.
+                self.account_tokens = None;
+                self.account_sessions.clear();
+                self.account_refresh_due_unix = None;
+                self.account_mfa_fresh_until_unix = 0;
+                if rotation_attempted {
                     self.account_remember_me = false;
                     self.account_persistence_warning = None;
-                    self.account_stage = pages::AccountStage::Login;
-                    self.account_status = Some("Ta session a expiré. Reconnecte-toi.".to_owned());
-                } else {
-                    self.account_refresh_due_unix = Some(unix_now().saturating_add(30));
-                    self.account_error = Some(error.message);
                 }
+                self.account_stage = pages::AccountStage::Login;
+                self.account_status = Some(if rotation_attempted {
+                    format!("Le renouvellement de session n'a pas pu être confirmé. Reconnecte-toi. {}", error.message)
+                } else {
+                    format!("Le service de compte n'est pas configuré correctement. Reconnecte-toi après correction. {}", error.message)
+                });
             }
             AccountTaskResult::SessionsLoaded(Ok(sessions)) => {
                 self.account_sessions = sessions;
