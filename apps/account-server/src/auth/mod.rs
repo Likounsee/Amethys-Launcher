@@ -5,4 +5,5 @@
 
 pub mod login_challenge;
 pub mod password;
+pub mod registration;
 pub mod session;
