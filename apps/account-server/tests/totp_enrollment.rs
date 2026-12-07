@@ -2,7 +2,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use amethys_account_server::{
     auth::{
-        login_challenge::{begin_totp_login_challenge, verify_totp_login_challenge},
+        login_challenge::{
+            PreAuthChallenge, TotpLoginSubmission, begin_totp_login_challenge,
+            verify_totp_login_challenge,
+        },
         password::{PasswordError, change_password, set_initial_password, verify_login_password},
         session::{
             SessionError, authenticate_access_token, create_authenticated_session,
@@ -64,6 +67,24 @@ fn provisioning_secret(uri: &str) -> &str {
     uri.split_once("?secret=")
         .and_then(|(_, parameters)| parameters.split('&').next())
         .expect("provisioning URI contains secret")
+}
+
+fn totp_login_submission<'a>(
+    challenge: &'a PreAuthChallenge,
+    account_id: Uuid,
+    factor_id: Uuid,
+    submitted_code: &'a str,
+    device_name: Option<&'a str>,
+) -> TotpLoginSubmission<'a> {
+    TotpLoginSubmission {
+        account_id,
+        challenge_id: challenge.challenge_id,
+        pre_auth_session_id: challenge.pre_auth_session_id,
+        pre_auth_token: challenge.pre_auth_token.as_str(),
+        factor_id,
+        submitted_code,
+        device_name,
+    }
 }
 
 fn next_totp_code(secret: &[u8]) -> String {
@@ -365,13 +386,13 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         verify_totp_login_challenge(
             &pool,
             &key_ring,
-            account_id,
-            login_challenge.challenge_id,
-            login_challenge.pre_auth_session_id,
-            login_challenge.pre_auth_token.as_str(),
-            second_enrollment.credential_id,
-            "not-a-code",
-            Some("Primary desktop"),
+            totp_login_submission(
+                &login_challenge,
+                account_id,
+                second_enrollment.credential_id,
+                "not-a-code",
+                Some("Primary desktop"),
+            ),
         )
         .await
         .expect("reject malformed challenge code")
@@ -389,13 +410,13 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     let first_session = verify_totp_login_challenge(
         &pool,
         &key_ring,
-        account_id,
-        login_challenge.challenge_id,
-        login_challenge.pre_auth_session_id,
-        login_challenge.pre_auth_token.as_str(),
-        second_enrollment.credential_id,
-        &login_code,
-        Some("Primary desktop"),
+        totp_login_submission(
+            &login_challenge,
+            account_id,
+            second_enrollment.credential_id,
+            &login_code,
+            Some("Primary desktop"),
+        ),
     )
     .await
     .expect("verify MFA login challenge")
@@ -404,13 +425,13 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         verify_totp_login_challenge(
             &pool,
             &key_ring,
-            account_id,
-            login_challenge.challenge_id,
-            login_challenge.pre_auth_session_id,
-            login_challenge.pre_auth_token.as_str(),
-            second_enrollment.credential_id,
-            &login_code,
-            Some("Primary desktop"),
+            totp_login_submission(
+                &login_challenge,
+                account_id,
+                second_enrollment.credential_id,
+                &login_code,
+                Some("Primary desktop"),
+            ),
         )
         .await
         .expect("reject reused login challenge")
@@ -425,13 +446,13 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
             verify_totp_login_challenge(
                 &pool,
                 &key_ring,
-                account_id,
-                exhausted_challenge.challenge_id,
-                exhausted_challenge.pre_auth_session_id,
-                exhausted_challenge.pre_auth_token.as_str(),
-                second_enrollment.credential_id,
-                "not-a-code",
-                Some("Primary desktop"),
+                totp_login_submission(
+                    &exhausted_challenge,
+                    account_id,
+                    second_enrollment.credential_id,
+                    "not-a-code",
+                    Some("Primary desktop"),
+                ),
             )
             .await
             .expect("reject invalid challenge attempt")
