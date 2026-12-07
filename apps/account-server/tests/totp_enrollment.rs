@@ -833,7 +833,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
     assert!(stored_hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
     assert!(!stored_hash.contains(original_password));
 
-    assert_eq!(
+    assert!(
         verify_login_password(&pool, &email, original_password)
             .await
             .expect("verify correct password")
@@ -1001,7 +1001,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
             .expect("verify old password after change")
             .is_none()
     );
-    assert_eq!(
+    assert!(
         verify_login_password(&pool, &email, replacement_password)
             .await
             .expect("verify replacement password")
