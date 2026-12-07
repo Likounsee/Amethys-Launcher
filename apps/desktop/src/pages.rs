@@ -4665,6 +4665,7 @@ fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView<'_>)
     h
 }
 
+#[allow(clippy::too_many_arguments)] // Explicit field geometry keeps the GhostEngine painter API simple.
 fn account_input(
     p: &mut Painter, x: i32, y: i32, w: i32, label: &str, value: &str,
     placeholder: &str, focused: bool, action: Action,
@@ -4679,6 +4680,7 @@ fn account_input(
     78
 }
 
+#[allow(clippy::too_many_arguments)] // Explicit button geometry mirrors the shared painter helpers.
 fn account_button(
     p: &mut Painter, x: i32, y: i32, w: i32, label: &str,
     action: Action, primary: bool, enabled: bool,
