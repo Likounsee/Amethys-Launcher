@@ -1,6 +1,4 @@
-use amethys_account_server::auth::registration::{
-    register_pending_account, verify_email_token,
-};
+use amethys_account_server::auth::registration::{register_pending_account, verify_email_token};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use uuid::Uuid;
 
@@ -19,14 +17,11 @@ async fn test_pool() -> PgPool {
 async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     let pool = test_pool().await;
     let email = format!("registration-{}@example.test", Uuid::new_v4());
-    let registration = register_pending_account(
-        &pool,
-        &email,
-        "a sufficiently long registration password",
-    )
-    .await
-    .expect("create pending registration")
-    .expect("new address creates an account");
+    let registration =
+        register_pending_account(&pool, &email, "a sufficiently long registration password")
+            .await
+            .expect("create pending registration")
+            .expect("new address creates an account");
 
     let account = sqlx::query(
         "SELECT status, email_verified_at IS NULL AS email_unverified \
