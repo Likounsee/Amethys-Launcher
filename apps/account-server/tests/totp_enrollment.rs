@@ -354,9 +354,16 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
             .is_some()
     );
 
-    let rotated_session = rotate_refresh_token(&pool, first_session.refresh_token.as_str())
-        .await
-        .expect("rotate refresh token");
+    let (first_rotation, second_rotation) = tokio::join!(
+        rotate_refresh_token(&pool, first_session.refresh_token.as_str()),
+        rotate_refresh_token(&pool, first_session.refresh_token.as_str())
+    );
+    let (rotated_session, replay_error) = match (first_rotation, second_rotation) {
+        (Ok(tokens), Err(SessionError::RefreshTokenReuseDetected))
+        | (Err(SessionError::RefreshTokenReuseDetected), Ok(tokens)) => (tokens, true),
+        _ => panic!("concurrent refresh reuse must rotate once and revoke the session"),
+    };
+    assert!(replay_error);
     assert_eq!(rotated_session.session_id, first_session.session_id);
     assert_eq!(
         rotated_session.refresh_expires_at_unix,
@@ -373,20 +380,9 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     assert!(
         authenticate_access_token(&pool, rotated_session.access_token.as_str())
             .await
-            .expect("new access token check")
-            .is_some()
-    );
-
-    assert!(matches!(
-        rotate_refresh_token(&pool, first_session.refresh_token.as_str()).await,
-        Err(SessionError::RefreshTokenReuseDetected)
-    ));
-    assert!(
-        authenticate_access_token(&pool, rotated_session.access_token.as_str())
-            .await
-            .expect("access token after refresh reuse")
+            .expect("access token after concurrent refresh reuse")
             .is_none(),
-        "refresh-token reuse must revoke the whole session"
+        "concurrent refresh-token reuse must revoke the newly rotated session"
     );
 
     let current_session = create_authenticated_session(
@@ -446,6 +442,24 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
             .expect("revoked session access check")
             .is_none()
     );
+
+    let active_session_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM account_sessions WHERE account_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(account_id)
+    .fetch_one(&pool)
+    .await
+    .expect("count active account sessions");
+    assert_eq!(active_session_count, 0);
+
+    let session_audit_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM account_session_security_events WHERE account_id = $1",
+    )
+    .bind(account_id)
+    .fetch_one(&pool)
+    .await
+    .expect("count session security events");
+    assert_eq!(session_audit_count, 7);
 
     assert!(
         revoke_totp_factor(
