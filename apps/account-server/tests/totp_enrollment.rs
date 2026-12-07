@@ -8,7 +8,7 @@ use amethys_account_server::{
         },
         password::{PasswordError, change_password, set_initial_password, verify_login_password},
         session::{
-            SessionError, authenticate_access_token, create_authenticated_session,
+            SessionError, authenticate_access_token,
             list_active_sessions, reauthenticate_session_with_totp, revoke_other_sessions,
             revoke_session, rotate_refresh_token,
         },
