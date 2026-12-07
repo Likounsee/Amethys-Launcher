@@ -104,6 +104,10 @@ jobs:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/amethys
         run: cargo test --locked -p amethys-account-server --test totp_enrollment -- --ignored
 
+      - name: Verify the runtime role can access account session data
+        run: |
+          PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "SELECT COUNT(*) FROM account_sessions" >/dev/null
+
       - name: Verify the runtime role cannot alter the schema
         run: |
           if PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "CREATE TABLE forbidden_runtime_ddl (id integer)" >/dev/null 2>&1; then
