@@ -3754,7 +3754,7 @@ struct SettingRow {
 }
 
 /// Working preferences of a category. Categories without any return nothing.
-fn setting_rows(category: usize, view: &SettingsView<'_>) -> Vec<SettingRow> {
+fn setting_rows(category: usize, view: &SettingsView<'_><'_>) -> Vec<SettingRow> {
     match category {
         0 => vec![
             SettingRow {
@@ -4545,7 +4545,7 @@ fn settings_card(
 
 /// Version and update controls: identity on the left, actions on the right
 /// (stacked underneath on narrow windows). Returns the card height.
-fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView) -> i32 {
+fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView<'_>) -> i32 {
     let version = format!("Amethys Launcher {}", env!("CARGO_PKG_VERSION"));
     let mut buttons: Vec<(&str, Option<Icon>, Btn, Action)> = Vec::new();
     if !view.update_busy {
@@ -4802,7 +4802,7 @@ fn settings_content(
     y: i32,
     w: i32,
     view_h: i32,
-    view: &SettingsView,
+    view: &SettingsView<'_>,
 ) -> i32 {
     let selected = settings_category_index(view.selected_category);
     let category = &SETTINGS_CATEGORIES[selected];
@@ -4824,7 +4824,7 @@ fn settings_content(
     cy + 20
 }
 
-pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
+pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView<'_>) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
     let selected = settings_category_index(view.selected_category);
