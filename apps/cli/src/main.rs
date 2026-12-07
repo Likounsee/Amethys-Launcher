@@ -2070,23 +2070,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
         && action == "set-executable"
     {
         let response = request_core(IpcCommand::SetGameExecutable {
-                id: id.clone(),
-                executable: executable.clone(),
-            })
-            .await?;
-            return match response.result {
-                Ok(IpcResponsePayload::GameAdded { game }) => {
-                    println!("Exécutable configuré pour {}.", game.name);
-                    Ok(())
-                }
-                Err(error) => Err(format!(
-                    "Configuration impossible ({}): {}",
-                    error.code, error.message
-                )
-                .into()),
-                Ok(_) => Err("Réponse inattendue du cœur Amethys.".into()),
-            };
-        }
+            id: id.clone(),
+            executable: executable.clone(),
+        })
+        .await?;
+        return match response.result {
+            Ok(IpcResponsePayload::GameAdded { game }) => {
+                println!("Exécutable configuré pour {}.", game.name);
+                Ok(())
+            }
+            Err(error) => Err(format!(
+                "Configuration impossible ({}): {}",
+                error.code, error.message
+            )
+            .into()),
+            Ok(_) => Err("Réponse inattendue du cœur Amethys.".into()),
+        };
     }
     if let Some((dry_run, json_output)) = parse_import_all_arguments(&arguments)? {
         if dry_run {
