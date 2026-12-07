@@ -130,13 +130,7 @@ pub async fn change_password(
     current_password: &str,
     new_password: &str,
     current_session_id: Uuid,
-    mfa_authenticated_at_unix: i64,
 ) -> Result<(), PasswordError> {
-    if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
-        return Err(PasswordError::RecentMfaAuthenticationRequired);
-    }
-    let new_hash = hash_password(new_password)?;
-
     let mut transaction = pool.begin().await?;
     let active_account = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
@@ -148,6 +142,21 @@ pub async fn change_password(
         return Err(PasswordError::AccountUnavailable);
     }
 
+    let session_mfa_time = sqlx::query_scalar::<_, i64>(
+        "SELECT FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT \
+         FROM account_sessions WHERE id = $1 AND account_id = $2 \
+           AND revoked_at IS NULL AND access_expires_at > NOW() \
+           AND refresh_expires_at > NOW() FOR UPDATE",
+    )
+    .bind(current_session_id)
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or(PasswordError::AccountUnavailable)?;
+    if !has_recent_mfa_reauthentication(session_mfa_time) {
+        return Err(PasswordError::RecentMfaAuthenticationRequired);
+    }
+
     let current_hash = sqlx::query_scalar::<_, String>(
         "SELECT password_hash FROM password_credentials WHERE account_id = $1 FOR UPDATE",
     )
@@ -156,25 +165,13 @@ pub async fn change_password(
     .await?
     .ok_or(PasswordError::AccountUnavailable)?;
 
-    let current_session = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM account_sessions WHERE id = $1 AND account_id = $2 \
-         AND revoked_at IS NULL AND access_expires_at > NOW() \
-         AND refresh_expires_at > NOW() FOR UPDATE",
-    )
-    .bind(current_session_id)
-    .bind(account_id)
-    .fetch_optional(&mut *transaction)
-    .await?;
-    if current_session.is_none() {
-        return Err(PasswordError::AccountUnavailable);
-    }
-
     if !verify_password(current_password, &current_hash) {
         return Err(PasswordError::CurrentPasswordInvalid);
     }
     if verify_password(new_password, &current_hash) {
         return Err(PasswordError::PasswordReuse);
     }
+    let new_hash = hash_password(new_password)?;
 
     sqlx::query(
         "UPDATE password_credentials SET password_hash = $2, password_changed_at = NOW() \
