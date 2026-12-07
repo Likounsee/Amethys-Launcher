@@ -5299,9 +5299,10 @@ mod tests {
         assert_eq!(SETTINGS_CATEGORIES[0].title, "Général");
         assert_eq!(SETTINGS_CATEGORIES[1].title, "Apparence et langue");
         assert_eq!(SETTINGS_CATEGORIES[2].title, "Jeux & bibliothèque");
+        assert_eq!(SETTINGS_CATEGORIES[3].title, "Compte et sécurité");
         assert_eq!(settings_category_index(0), 0);
         assert_eq!(settings_category_index(1), 1);
-        assert_eq!(settings_category_index(99), 2);
+        assert_eq!(settings_category_index(99), 3);
     }
 
     #[test]
