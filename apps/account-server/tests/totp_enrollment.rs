@@ -425,9 +425,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .expect("activate second TOTP factor")
     );
 
-    let login_challenge = begin_password_login_challenge(&pool, account_id, login_password)
-        .await
-        .expect("begin TOTP login challenge");
+    let login_challenge = begin_password_login_challenge(&pool, account_id, login_password).await;
     let stored_challenge_hash =
         sqlx::query_scalar::<_, Vec<u8>>("SELECT challenge_hash FROM mfa_challenges WHERE id = $1")
             .bind(login_challenge.challenge_id)
@@ -497,9 +495,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .is_none()
     );
 
-    let exhausted_challenge = begin_password_login_challenge(&pool, account_id, login_password)
-        .await
-        .expect("begin another TOTP challenge");
+    let exhausted_challenge = begin_password_login_challenge(&pool, account_id, login_password).await;
     for _ in 0..5 {
         assert!(
             verify_totp_login_challenge(
@@ -957,6 +953,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         &pool,
         &key_ring,
         account_id,
+        original_password,
         factor_id,
         &secret,
         Some("Other desktop"),
