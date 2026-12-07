@@ -5,6 +5,10 @@
 //! it atomically in PostgreSQL.
 
 use hmac::{Hmac, Mac};
+// SHA-1 is retained only as the keyed HMAC primitive required by RFC 6238
+// interoperability. It is never used as an unkeyed digest for passwords,
+// tokens, signatures, or stored sensitive data; collision attacks against
+// plain SHA-1 do not translate into a practical HMAC-SHA1 forgery.
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
 use subtle::ConstantTimeEq;
