@@ -242,10 +242,15 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     );
 
     let consumed_code = recovery_codes[0].as_str();
-    assert!(
+    let (first_recovery_use, second_recovery_use) = tokio::join!(
+        consume_recovery_code(&pool, account_id, consumed_code),
         consume_recovery_code(&pool, account_id, consumed_code)
-            .await
-            .expect("consume recovery code")
+    );
+    let accepted_recovery_uses = u8::from(first_recovery_use.expect("first recovery use"))
+        + u8::from(second_recovery_use.expect("second recovery use"));
+    assert_eq!(
+        accepted_recovery_uses, 1,
+        "concurrent recovery-code consumption must succeed only once"
     );
     assert!(
         !consume_recovery_code(&pool, account_id, consumed_code)
