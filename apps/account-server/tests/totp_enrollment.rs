@@ -358,12 +358,11 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         rotate_refresh_token(&pool, first_session.refresh_token.as_str()),
         rotate_refresh_token(&pool, first_session.refresh_token.as_str())
     );
-    let (rotated_session, replay_error) = match (first_rotation, second_rotation) {
+    let rotated_session = match (first_rotation, second_rotation) {
         (Ok(tokens), Err(SessionError::RefreshTokenReuseDetected))
-        | (Err(SessionError::RefreshTokenReuseDetected), Ok(tokens)) => (tokens, true),
+        | (Err(SessionError::RefreshTokenReuseDetected), Ok(tokens)) => tokens,
         _ => panic!("concurrent refresh reuse must rotate once and revoke the session"),
     };
-    assert!(replay_error);
     assert_eq!(rotated_session.session_id, first_session.session_id);
     assert_eq!(
         rotated_session.refresh_expires_at_unix, first_session.refresh_expires_at_unix,
