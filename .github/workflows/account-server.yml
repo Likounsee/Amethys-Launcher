@@ -61,6 +61,15 @@ jobs:
       - name: Generate workspace lockfile
         run: cargo generate-lockfile --manifest-path Cargo.toml
 
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run account-server unit tests
+        run: cargo test -p amethys-account-server --lib
+
+      - name: Run account-server Clippy
+        run: cargo clippy -p amethys-account-server --all-targets -- -D warnings
+
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
