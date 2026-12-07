@@ -1,0 +1,300 @@
+//! Argon2id password credential primitives and persistence.
+
+use argon2::Argon2;
+use data_encoding::BASE64_NOPAD;
+use sqlx::{PgPool, Row};
+use subtle::ConstantTimeEq;
+use thiserror::Error;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::mfa::has_recent_mfa_reauthentication;
+
+const PASSWORD_MIN_CHARACTERS: usize = 12;
+const PASSWORD_MAX_CHARACTERS: usize = 128;
+const PASSWORD_MAX_BYTES: usize = 1024;
+const PASSWORD_SALT_BYTES: usize = 16;
+const PASSWORD_HASH_BYTES: usize = 32;
+const ARGON2_PHC_PREFIX: &str = "$argon2id$v=19$m=19456,t=2,p=1$";
+
+#[derive(Debug, Error)]
+pub enum PasswordError {
+    #[error("password must contain 12 to 128 characters and at most 1024 UTF-8 bytes")]
+    InvalidPassword,
+    #[error("operating-system random generator failed")]
+    RandomFailure,
+    #[error("Argon2id operation failed")]
+    HashFailure,
+    #[error("account is unavailable")]
+    AccountUnavailable,
+    #[error("a password credential already exists")]
+    CredentialAlreadyExists,
+    #[error("current password is invalid")]
+    CurrentPasswordInvalid,
+    #[error("new password must differ from the current password")]
+    PasswordReuse,
+    #[error("recent MFA authentication is required")]
+    RecentMfaAuthenticationRequired,
+    #[error("database operation failed")]
+    Database(#[from] sqlx::Error),
+}
+
+/// Store the first password for an existing pending or active account.
+pub async fn set_initial_password(
+    pool: &PgPool,
+    account_id: Uuid,
+    password: &str,
+) -> Result<(), PasswordError> {
+    let password_hash = hash_password(password)?;
+    let mut transaction = pool.begin().await?;
+
+    let account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status IN ('pending', 'active') FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if account.is_none() {
+        return Err(PasswordError::AccountUnavailable);
+    }
+
+    let inserted = sqlx::query(
+        "INSERT INTO password_credentials (account_id, password_hash) VALUES ($1, $2) \
+         ON CONFLICT (account_id) DO NOTHING",
+    )
+    .bind(account_id)
+    .bind(password_hash.as_str())
+    .execute(&mut *transaction)
+    .await?;
+    if inserted.rows_affected() != 1 {
+        return Err(PasswordError::CredentialAlreadyExists);
+    }
+
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type) \
+         VALUES ($1, $2, 'account.password.created')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// Verify credentials using a normalized email address. Missing, inactive, and
+/// incorrect credentials all return None; missing accounts still incur an
+/// Argon2id operation to reduce account-enumeration timing differences.
+///
+/// This function deliberately does not issue a session. The caller must create
+/// a short-lived MFA pre-authentication challenge and complete a strong factor.
+pub async fn verify_login_password(
+    pool: &PgPool,
+    email_normalized: &str,
+    password: &str,
+) -> Result<Option<Uuid>, PasswordError> {
+    if password.is_empty() || password.len() > PASSWORD_MAX_BYTES {
+        return Ok(None);
+    }
+
+    let row = sqlx::query(
+        "SELECT a.id, p.password_hash \
+         FROM accounts AS a \
+         INNER JOIN password_credentials AS p ON p.account_id = a.id \
+         WHERE a.email_normalized = $1 AND a.status = 'active'",
+    )
+    .bind(email_normalized)
+    .fetch_optional(pool)
+    .await?;
+
+    let Some(row) = row else {
+        burn_password_verification(password)?;
+        return Ok(None);
+    };
+
+    let account_id: Uuid = row.try_get("id")?;
+    let password_hash: String = row.try_get("password_hash")?;
+    if verify_password(password, &password_hash) {
+        Ok(Some(account_id))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Change a password after recent MFA reauthentication and current-password
+/// verification. The account row lock serializes concurrent credential edits.
+pub async fn change_password(
+    pool: &PgPool,
+    account_id: Uuid,
+    current_password: &str,
+    new_password: &str,
+    mfa_authenticated_at_unix: i64,
+) -> Result<(), PasswordError> {
+    if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
+        return Err(PasswordError::RecentMfaAuthenticationRequired);
+    }
+    let new_hash = hash_password(new_password)?;
+
+    let mut transaction = pool.begin().await?;
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if active_account.is_none() {
+        return Err(PasswordError::AccountUnavailable);
+    }
+
+    let current_hash = sqlx::query_scalar::<_, String>(
+        "SELECT password_hash FROM password_credentials WHERE account_id = $1 FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or(PasswordError::AccountUnavailable)?;
+
+    if !verify_password(current_password, &current_hash) {
+        return Err(PasswordError::CurrentPasswordInvalid);
+    }
+    if verify_password(new_password, &current_hash) {
+        return Err(PasswordError::PasswordReuse);
+    }
+
+    sqlx::query(
+        "UPDATE password_credentials SET password_hash = $2, password_changed_at = NOW() \
+         WHERE account_id = $1",
+    )
+    .bind(account_id)
+    .bind(new_hash.as_str())
+    .execute(&mut *transaction)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type) \
+         VALUES ($1, $2, 'account.password.changed')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// Hash a password using Argon2id v=19, m=19 MiB, t=2, p=1 and a random salt.
+pub fn hash_password(password: &str) -> Result<Zeroizing<String>, PasswordError> {
+    validate_password(password)?;
+
+    let mut salt = Zeroizing::new([0_u8; PASSWORD_SALT_BYTES]);
+    getrandom::fill(&mut *salt).map_err(|_| PasswordError::RandomFailure)?;
+
+    let mut hash = Zeroizing::new([0_u8; PASSWORD_HASH_BYTES]);
+    Argon2::default()
+        .hash_password_into(password.as_bytes(), &*salt, &mut *hash)
+        .map_err(|_| PasswordError::HashFailure)?;
+
+    let salt_encoded = BASE64_NOPAD.encode(&*salt);
+    let hash_encoded = BASE64_NOPAD.encode(&*hash);
+    Ok(Zeroizing::new(format!(
+        "{ARGON2_PHC_PREFIX}{salt_encoded}${hash_encoded}"
+    )))
+}
+
+/// Verify only the exact Argon2id parameter profile emitted by this module.
+/// Unknown or malformed stored formats fail closed instead of selecting
+/// attacker-controlled memory/time costs from the database value.
+pub fn verify_password(password: &str, encoded_hash: &str) -> bool {
+    if password.is_empty() || password.len() > PASSWORD_MAX_BYTES {
+        return false;
+    }
+
+    let Some((salt, expected_hash)) = parse_password_hash(encoded_hash) else {
+        return false;
+    };
+    let mut actual_hash = Zeroizing::new([0_u8; PASSWORD_HASH_BYTES]);
+    if Argon2::default()
+        .hash_password_into(password.as_bytes(), &salt, &mut *actual_hash)
+        .is_err()
+    {
+        return false;
+    }
+
+    bool::from(actual_hash.as_slice().ct_eq(expected_hash.as_slice()))
+}
+
+fn validate_password(password: &str) -> Result<(), PasswordError> {
+    let character_count = password.chars().count();
+    if !(PASSWORD_MIN_CHARACTERS..=PASSWORD_MAX_CHARACTERS).contains(&character_count)
+        || password.len() > PASSWORD_MAX_BYTES
+    {
+        return Err(PasswordError::InvalidPassword);
+    }
+    Ok(())
+}
+
+fn parse_password_hash(
+    encoded: &str,
+) -> Option<([u8; PASSWORD_SALT_BYTES], [u8; PASSWORD_HASH_BYTES])> {
+    let fields = encoded.split('$').collect::<Vec<_>>();
+    if fields.len() != 6
+        || !fields[0].is_empty()
+        || fields[1] != "argon2id"
+        || fields[2] != "v=19"
+        || fields[3] != "m=19456,t=2,p=1"
+    {
+        return None;
+    }
+
+    let salt = BASE64_NOPAD.decode(fields[4].as_bytes()).ok()?;
+    let hash = BASE64_NOPAD.decode(fields[5].as_bytes()).ok()?;
+    Some((salt.try_into().ok()?, hash.try_into().ok()?))
+}
+
+fn burn_password_verification(password: &str) -> Result<(), PasswordError> {
+    let mut output = Zeroizing::new([0_u8; PASSWORD_HASH_BYTES]);
+    let dummy_salt = [0xA5_u8; PASSWORD_SALT_BYTES];
+    Argon2::default()
+        .hash_password_into(password.as_bytes(), &dummy_salt, &mut *output)
+        .map_err(|_| PasswordError::HashFailure)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PasswordError, hash_password, verify_password};
+
+    #[test]
+    fn hashes_and_verifies_passwords_with_random_salts() {
+        let first = hash_password("a sufficiently long password").expect("hash password");
+        let second = hash_password("a sufficiently long password").expect("hash password");
+
+        assert_ne!(first.as_str(), second.as_str());
+        assert!(first.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
+        assert!(verify_password("a sufficiently long password", first.as_str()));
+        assert!(!verify_password("a different password", first.as_str()));
+    }
+
+    #[test]
+    fn rejects_invalid_password_lengths() {
+        assert!(matches!(
+            hash_password("short"),
+            Err(PasswordError::InvalidPassword)
+        ));
+        assert!(matches!(
+            hash_password(&"x".repeat(129)),
+            Err(PasswordError::InvalidPassword)
+        ));
+    }
+
+    #[test]
+    fn rejects_unknown_or_malformed_hash_profiles() {
+        assert!(!verify_password("a sufficiently long password", "not-a-phc-hash"));
+        assert!(!verify_password(
+            "a sufficiently long password",
+            "$argon2id$v=19$m=999999,t=99,p=99$AAAA$AAAA"
+        ));
+    }
+}
