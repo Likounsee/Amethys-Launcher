@@ -132,7 +132,7 @@ Routes séparées et protégées pour signalements, dossiers, sanctions, appels,
 - Le limiteur est local au processus et se réinitialise au redémarrage ; une protection distribuée et une limite à l'ingress restent nécessaires avant exposition publique.
 - Les en-têtes `X-Forwarded-For` et similaires ne sont pas considérés comme fiables.
 - Inscription, vérification d'e-mail, récupération de mot de passe, profil et gestion HTTP des facteurs MFA ne sont pas encore exposés.
-- Le domaine d'inscription possède désormais les primitives PostgreSQL pour créer un compte pending et consommer un jeton de vérification d'e-mail à usage unique (empreinte SHA-256 persistée, expiration 30 minutes). La vérification ne passe pas le compte à `active` : l'enrôlement initial MFA doit encore être réalisé. Aucune route HTTP d'inscription/vérification ni livraison SMTP n'est encore disponible.
+- Le domaine d'inscription possède les primitives PostgreSQL pour créer un compte pending, consommer un jeton e-mail à usage unique (empreinte SHA-256, expiration 30 minutes), puis émettre un jeton d'amorçage distinct (empreinte SHA-256, expiration 15 minutes). Le service d'enrôlement initial TOTP n'accepte que ce jeton ; la confirmation du premier code active atomiquement le facteur et le compte. Ces services restent domain-only : aucune route HTTP d'inscription/vérification/amorce MFA ni livraison SMTP n'est encore disponible.
 
 ## 11. OpenAPI
 
