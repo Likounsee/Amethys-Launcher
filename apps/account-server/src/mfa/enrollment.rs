@@ -101,6 +101,16 @@ pub async fn begin_totp_enrollment(
 
     let mut transaction = pool.begin().await?;
 
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if active_account.is_none() {
+        return Err(EnrollmentError::AccountUnavailable);
+    }
+
     sqlx::query(
         "DELETE FROM mfa_credentials \
          WHERE account_id = $1 AND kind = 'totp' AND status = 'pending' \
