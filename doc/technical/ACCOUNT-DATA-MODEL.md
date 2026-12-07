@@ -1,6 +1,6 @@
 # Amethys Account System — modèle de données cible
 
-> Modèle logique proposé, non encore traduit en migrations SQL ni déployé. Les types et contraintes seront validés pendant l'implémentation.
+> Modèle logique cible. Une première migration SQL est maintenant présente dans `apps/account-server/migrations/0001_account_mfa_foundation.sql` ; elle pose les tables initiales des comptes et facteurs MFA, sans constituer encore le schéma complet du modèle.
 
 ## 1. Principes
 
