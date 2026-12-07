@@ -499,7 +499,13 @@ async fn login(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<LoginRequest>,
-) -> Result<Json<LoginChallengeResponse>, ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<LoginChallengeResponse>,
+    ),
+    ApiError,
+> {
     if request.email.len() > 254
         || request.password.is_empty()
         || request.password.len() > 1024
@@ -542,13 +548,16 @@ async fn login(
         return Err(ApiError::invalid_credentials());
     }
 
-    Ok(Json(LoginChallengeResponse {
-        challenge_id: challenge.challenge_id,
-        pre_auth_session_id: challenge.pre_auth_session_id,
-        pre_auth_token: challenge.pre_auth_token.to_string(),
-        expires_at_unix: challenge.expires_at_unix,
-        factors: factors.into_iter().map(Into::into).collect(),
-    }))
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(LoginChallengeResponse {
+            challenge_id: challenge.challenge_id,
+            pre_auth_session_id: challenge.pre_auth_session_id,
+            pre_auth_token: challenge.pre_auth_token.to_string(),
+            expires_at_unix: challenge.expires_at_unix,
+            factors: factors.into_iter().map(Into::into).collect(),
+        }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -564,7 +573,13 @@ struct TotpLoginRequest {
 async fn verify_totp_login(
     State(state): State<AppState>,
     Json(request): Json<TotpLoginRequest>,
-) -> Result<Json<TokenResponse>, ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<TokenResponse>,
+    ),
+    ApiError,
+> {
     let key_ring = state
         .mfa_totp_keyring
         .as_deref()
@@ -597,7 +612,10 @@ async fn verify_totp_login(
     .map_err(map_login_challenge_error)?
     .ok_or_else(ApiError::invalid_credentials)?;
 
-    Ok(Json(TokenResponse::from(tokens)))
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(TokenResponse::from(tokens)),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -631,7 +649,13 @@ impl From<SessionTokens> for TokenResponse {
 async fn refresh(
     State(state): State<AppState>,
     Json(request): Json<RefreshRequest>,
-) -> Result<Json<TokenResponse>, ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<TokenResponse>,
+    ),
+    ApiError,
+> {
     if request.refresh_token.len() > 64 {
         return Err(ApiError::unauthorized());
     }
@@ -639,7 +663,10 @@ async fn refresh(
     let tokens = rotate_refresh_token(&state.database, refresh_token.as_str())
         .await
         .map_err(map_session_error)?;
-    Ok(Json(TokenResponse::from(tokens)))
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(TokenResponse::from(tokens)),
+    ))
 }
 
 #[derive(Serialize)]
