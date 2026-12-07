@@ -304,7 +304,6 @@ async fn verify_email(
     ))
 }
 
-
 #[derive(Deserialize)]
 struct InitialTotpBootstrapRequest {
     email: String,
