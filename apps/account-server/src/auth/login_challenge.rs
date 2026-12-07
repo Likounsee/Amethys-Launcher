@@ -10,7 +10,9 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
-    auth::session::{SessionError, SessionTokens, create_authenticated_session},
+    auth::session::{
+        SessionError, SessionTokens, create_authenticated_session_in_transaction,
+    },
     mfa::{
         secret::TotpKeyRing,
         verification::{TotpVerificationError, verify_active_totp},
@@ -183,6 +185,7 @@ pub async fn verify_totp_login_challenge(
         return Ok(None);
     }
 
+    let mut transaction = pool.begin().await?;
     let consumed = sqlx::query_scalar::<_, Uuid>(
         "UPDATE mfa_challenges SET consumed_at = NOW() \
          WHERE id = $1 AND account_id = $2 AND pre_auth_session_id = $3 \
@@ -195,21 +198,23 @@ pub async fn verify_totp_login_challenge(
     .bind(pre_auth_session_id)
     .bind(challenge_hash.as_slice())
     .bind(MAX_CHALLENGE_ATTEMPTS)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
     if consumed.is_none() {
+        transaction.rollback().await?;
         return Ok(None);
     }
 
     let authenticated_at = unix_now()?;
-    let session = create_authenticated_session(
-        pool,
+    let session = create_authenticated_session_in_transaction(
+        &mut transaction,
         account_id,
         factor_id,
         authenticated_at,
         device_name,
     )
     .await?;
+    transaction.commit().await?;
 
     Ok(Some(session))
 }
