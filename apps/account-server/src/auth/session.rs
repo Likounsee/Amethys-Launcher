@@ -68,6 +68,7 @@ pub struct SessionSummary {
 pub async fn create_authenticated_session(
     pool: &PgPool,
     account_id: Uuid,
+    verified_factor_id: Uuid,
     mfa_authenticated_at_unix: i64,
     device_name: Option<&str>,
 ) -> Result<SessionTokens, SessionError> {
@@ -97,14 +98,15 @@ pub async fn create_authenticated_session(
         return Err(SessionError::AccountNotReady);
     }
 
-    let has_active_factor = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM mfa_credentials \
-         WHERE account_id = $1 AND status = 'active')",
+    let verified_factor = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM mfa_credentials \
+         WHERE id = $1 AND account_id = $2 AND status = 'active' FOR UPDATE",
     )
+    .bind(verified_factor_id)
     .bind(account_id)
-    .fetch_one(&mut *transaction)
+    .fetch_optional(&mut *transaction)
     .await?;
-    if !has_active_factor {
+    if verified_factor.is_none() {
         return Err(SessionError::AccountNotReady);
     }
 
