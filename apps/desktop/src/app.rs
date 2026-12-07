@@ -5095,11 +5095,13 @@ impl App {
                     pages::AccountField::Email => Some(Action::FocusAccountPassword),
                     pages::AccountField::Password => Some(match self.account_stage {
                         pages::AccountStage::Register => Action::AccountSubmitRegistration,
+                        pages::AccountStage::SetupTotp => Action::AccountRecoverTotp,
                         _ => Action::AccountSubmitLogin,
                     }),
                     pages::AccountField::Proof => Some(Action::AccountVerifyEmail),
                     pages::AccountField::Code => Some(match self.account_stage {
                         pages::AccountStage::LoginTotp => Action::AccountSubmitTotpLogin,
+                        pages::AccountStage::SignedIn => Action::AccountReauthenticate,
                         _ => Action::AccountConfirmTotp,
                     }),
                 };
