@@ -72,10 +72,10 @@ pub async fn register_pending_account(
     }
 
     sqlx::query("INSERT INTO password_credentials (account_id, password_hash) VALUES ($1, $2)")
-    .bind(account_id)
-    .bind(password_hash.as_str())
-    .execute(&mut *transaction)
-    .await?;
+        .bind(account_id)
+        .bind(password_hash.as_str())
+        .execute(&mut *transaction)
+        .await?;
 
     let expires_at_unix = sqlx::query_scalar::<_, i64>(
         "INSERT INTO account_email_verification_tokens (id, account_id, token_hash, expires_at) \
