@@ -547,12 +547,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     );
 
     assert_eq!(
-        revoke_other_sessions(
-            &pool,
-            account_id,
-            current_session.session_id,
-            recent_reauthentication_time(),
-        )
+        revoke_other_sessions(&pool, account_id, current_session.session_id)
         .await
         .expect("revoke other sessions"),
         1
@@ -575,7 +570,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
             &pool,
             account_id,
             current_session.session_id,
-            recent_reauthentication_time(),
+            current_session.session_id,
         )
         .await
         .expect("revoke current session")
