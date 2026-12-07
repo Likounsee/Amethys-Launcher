@@ -83,6 +83,7 @@ pub fn router(state: AppState) -> Router {
             post(resend_email_verification),
         )
         .route("/api/v1/accounts/email/verify", post(verify_email))
+        .route("/api/v1/accounts/mfa/totp/bootstrap", post(renew_initial_totp_bootstrap))
         .route("/api/v1/accounts/mfa/totp/begin", post(begin_initial_totp))
         .route(
             "/api/v1/accounts/mfa/totp/confirm",
@@ -296,6 +297,64 @@ async fn verify_email(
         Json(EmailVerificationResponse {
             onboarding_token: verification.onboarding_token.to_string(),
             expires_at_unix: verification.expires_at_unix,
+        }),
+    ))
+}
+
+
+#[derive(Deserialize)]
+struct InitialTotpBootstrapRequest {
+    email: String,
+    password: String,
+}
+
+#[derive(Serialize)]
+struct InitialTotpBootstrapResponse {
+    onboarding_token: String,
+    expires_at_unix: i64,
+}
+
+async fn renew_initial_totp_bootstrap(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Json(request): Json<InitialTotpBootstrapRequest>,
+) -> Result<
+    (
+        StatusCode,
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<InitialTotpBootstrapResponse>,
+    ),
+    ApiError,
+> {
+    if state.mfa_totp_keyring.is_none() {
+        return Err(ApiError::registration_unavailable());
+    }
+    if request.email.len() > 254 || request.password.len() > 1024 {
+        return Err(ApiError::invalid_registration());
+    }
+    let email = request.email.trim().to_ascii_lowercase();
+    if !state
+        .login_limiter
+        .allow(&email, &peer.ip().to_string())
+    {
+        return Err(ApiError::rate_limited());
+    }
+    let password = Zeroizing::new(request.password);
+    let onboarding = crate::auth::registration::renew_initial_mfa_onboarding(
+        &state.database,
+        &email,
+        password.as_str(),
+    )
+    .await
+    .map_err(map_registration_error)?
+    .ok_or_else(ApiError::invalid_credentials)?;
+
+    Ok((
+        StatusCode::OK,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(InitialTotpBootstrapResponse {
+            onboarding_token: onboarding.onboarding_token.to_string(),
+            expires_at_unix: onboarding.expires_at_unix,
         }),
     ))
 }
