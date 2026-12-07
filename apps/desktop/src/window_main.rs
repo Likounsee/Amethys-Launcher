@@ -241,13 +241,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 })
                 .unwrap_or_default();
             let frame_started = Instant::now();
-            let outcome = app.frame(fb, &input);
+            let mut outcome = app.frame(fb, &input);
             if let Some(text) = app.take_account_clipboard_request() {
                 let result = clipboard
                     .resolve(&ClipboardAction::Copy(text))
                     .map(|_| ())
                     .map_err(|error| error.to_string());
                 app.report_account_clipboard_result(result);
+                let follow_up = app.frame(fb, &InputState::default());
+                outcome.redraw_soon |= follow_up.redraw_soon;
+                outcome.should_quit |= follow_up.should_quit;
             }
             if outcome.should_quit {
                 HostRunControl::Exit

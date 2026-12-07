@@ -4798,7 +4798,7 @@ fn account_settings_content(
                         }
                     }
                     Err(_) => {
-                        p.paragraph(inner_x, qr_y + 24, inner_w, 18, "Impossible de générer le QR code. Utilise la copie de l'URI ci-dessous.", 10.5, W::Reg, AMBER, 3);
+                        p.paragraph(inner_x, qr_y + 24, inner_w, 18, "Impossible de générer le QR code. Utilise le bouton de copie de l'URI.", 10.5, W::Reg, AMBER, 3);
                     }
                 }
                 cy += qr_size + 8;
