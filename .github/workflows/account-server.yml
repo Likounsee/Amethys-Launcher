@@ -2,7 +2,7 @@ name: Account server integration
 
 'on':
   push:
-    branches: [main]
+    branches: [main, 'feat/**']
     paths:
       - 'Cargo.toml'
       - 'rust-toolchain.toml'

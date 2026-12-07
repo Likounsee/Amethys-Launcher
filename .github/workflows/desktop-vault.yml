@@ -2,7 +2,7 @@ name: Native desktop credential vault
 
 'on':
   push:
-    branches: [main]
+    branches: [main, 'feat/**']
     paths:
       - 'apps/desktop/Cargo.toml'
       - 'apps/desktop/src/account_store.rs'
