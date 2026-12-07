@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use data_encoding::BASE64URL_NOPAD;
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -42,6 +42,16 @@ pub struct PreAuthChallenge {
     pub pre_auth_session_id: Uuid,
     pub pre_auth_token: Zeroizing<String>,
     pub expires_at_unix: i64,
+}
+
+pub struct TotpLoginSubmission<'a> {
+    pub account_id: Uuid,
+    pub challenge_id: Uuid,
+    pub pre_auth_session_id: Uuid,
+    pub pre_auth_token: &'a str,
+    pub factor_id: Uuid,
+    pub submitted_code: &'a str,
+    pub device_name: Option<&'a str>,
 }
 
 /// Start a five-minute TOTP challenge after password verification.
@@ -121,14 +131,18 @@ pub async fn begin_totp_login_challenge(
 pub async fn verify_totp_login_challenge(
     pool: &PgPool,
     key_ring: &TotpKeyRing,
-    account_id: Uuid,
-    challenge_id: Uuid,
-    pre_auth_session_id: Uuid,
-    pre_auth_token: &str,
-    factor_id: Uuid,
-    submitted_code: &str,
-    device_name: Option<&str>,
+    submission: TotpLoginSubmission<'_>,
 ) -> Result<Option<SessionTokens>, LoginChallengeError> {
+    let TotpLoginSubmission {
+        account_id,
+        challenge_id,
+        pre_auth_session_id,
+        pre_auth_token,
+        factor_id,
+        submitted_code,
+        device_name,
+    } = submission;
+
     let Some(challenge_hash) = parse_and_hash_pre_auth_token(pre_auth_token) else {
         return Ok(None);
     };
