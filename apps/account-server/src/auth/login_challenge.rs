@@ -44,6 +44,7 @@ pub struct PreAuthChallenge {
     pub expires_at_unix: i64,
 }
 
+/// Caller-provided proof material for one pre-authentication TOTP challenge.
 pub struct TotpLoginSubmission<'a> {
     pub account_id: Uuid,
     pub challenge_id: Uuid,
