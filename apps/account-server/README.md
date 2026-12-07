@@ -39,7 +39,7 @@ Configuration:
 - `RUST_LOG` controls tracing; it defaults to `info`.
 - `MFA_TOTP_KEYS` (optional): semicolon-separated `version=64_hex_characters` entries. Each key is exactly 32 bytes.
 - `MFA_TOTP_ACTIVE_KEY_VERSION` (required when `MFA_TOTP_KEYS` is set): version used to encrypt new TOTP secrets. All previous versions still needed for decryption must remain in the key ring.
-- Account email delivery is enabled only when all of `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM`, and `ACCOUNT_PUBLIC_BASE_URL` are configured. SMTP transport requires TLS (STARTTLS); public base URL must use HTTPS except localhost development. Secrets must be injected by a secret manager and never committed. If SMTP is not configured, public registration endpoints return service unavailable.
+- Account email delivery is enabled only when all of `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM`, and `ACCOUNT_PUBLIC_BASE_URL` are configured. SMTP transport requires TLS (STARTTLS); public base URL must use HTTPS except localhost development. Secrets must be injected by a secret manager and never committed. Registration also requires `MFA_TOTP_KEYS` and `MFA_TOTP_ACTIVE_KEY_VERSION`; without both the email verification flow is disabled before consuming any proof. If SMTP or the TOTP key ring is not configured, public registration endpoints return service unavailable. Port 465 uses implicit TLS; other configured ports use mandatory STARTTLS.
 
 Example format (replace placeholders using a secret manager; never commit real keys):
 
