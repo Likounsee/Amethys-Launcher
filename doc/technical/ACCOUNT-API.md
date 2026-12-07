@@ -31,8 +31,8 @@ Ne jamais renvoyer stack trace, SQL, existence de compte ou secret.
 
 | Méthode | Route | Fonction |
 |---|---|---|
-| POST | /accounts | Création en attente, rate-limited |
-| POST | /accounts/email/verify | Vérification du challenge |
+| POST | /accounts | **Active** — création pending et envoi du mail de vérification |
+| POST | /accounts/email/verify | **Active** — consommer le jeton e-mail et obtenir le jeton d’amorçage MFA |
 | POST | /accounts/email/resend | Renvoyer sans révéler l'existence |
 | GET | /profiles/me | Lire le profil courant |
 | PATCH | /profiles/me | Modifier champs autorisés |
@@ -42,6 +42,8 @@ Ne jamais renvoyer stack trace, SQL, existence de compte ou secret.
 Aucun champ DOB n'est accepté dans la création de compte. La disponibilité finale et les filtres de pseudo sont toujours contrôlés côté serveur.
 
 ## 3. Authentification et MFA
+
+Le bootstrap initial TOTP expose également `POST /accounts/mfa/totp/begin` et `POST /accounts/mfa/totp/confirm` (actives). Ces routes ne remplacent pas l’enrôlement MFA authentifié des comptes existants : elles exigent le jeton d’amorçage opaque, à usage unique et à durée limitée, délivré après vérification e-mail. La confirmation du premier code TOTP active atomiquement le facteur et le compte pending. Les réponses contenant le secret `otpauth://` ou le jeton d’amorçage portent `Cache-Control: no-store`.
 
 État HTTP : **actives** : `POST /auth/login`, `POST /auth/mfa/totp/verify`, `GET /auth/mfa/factors`, `POST /auth/mfa/totp/reauthenticate`, `POST /auth/refresh`, `POST /auth/logout`. Enrôlement TOTP, WebAuthn, liste/révocation des facteurs, codes de récupération et récupération de mot de passe : **non exposés**.
 
@@ -131,8 +133,9 @@ Routes séparées et protégées pour signalements, dossiers, sanctions, appels,
 - Login limité en mémoire par e-mail normalisé (8 tentatives) et IP du pair TCP (60 tentatives) sur 15 minutes.
 - Le limiteur est local au processus et se réinitialise au redémarrage ; une protection distribuée et une limite à l'ingress restent nécessaires avant exposition publique.
 - Les en-têtes `X-Forwarded-For` et similaires ne sont pas considérés comme fiables.
-- Inscription, vérification d'e-mail, récupération de mot de passe, profil et gestion HTTP des facteurs MFA ne sont pas encore exposés.
-- Le domaine d'inscription possède les primitives PostgreSQL pour créer un compte pending, consommer un jeton e-mail à usage unique (empreinte SHA-256, expiration 30 minutes), puis émettre un jeton d'amorçage distinct (empreinte SHA-256, expiration 15 minutes). Le service d'enrôlement initial TOTP n'accepte que ce jeton ; la confirmation du premier code active atomiquement le facteur et le compte. Ces services restent domain-only : aucune route HTTP d'inscription/vérification/amorce MFA ni livraison SMTP n'est encore disponible.
+- Les routes HTTP d’inscription, de renvoi et de vérification e-mail, ainsi que l’amorçage du premier facteur TOTP, sont actives. La récupération de mot de passe, le profil et la gestion HTTP des facteurs MFA des comptes déjà actifs ne sont pas encore exposés.
+- L’envoi d’e-mails requiert `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM` et `ACCOUNT_PUBLIC_BASE_URL`. Le transport SMTP impose TLS/STARTTLS ; l’URL publique doit être HTTPS hors localhost. Sans configuration SMTP complète, l’inscription est désactivée (503).
+- Les jetons e-mail et d’amorçage font 256 bits et seul leur hash SHA-256 est stocké. Le premier expire après 30 minutes, le second après 15 minutes. Le jeton e-mail est placé dans le fragment URL (`#token=`) afin de ne pas être transmis dans les requêtes HTTP ni les journaux d’accès classiques ; la page de vérification doit lire ce fragment puis le transmettre en POST.
 
 ## 11. OpenAPI
 
