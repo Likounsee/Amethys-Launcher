@@ -175,6 +175,21 @@ mod tests {
     }
 
     #[test]
+    fn debug_output_redacts_database_credentials() {
+        let config = Config::from_values(
+            "postgres://account:top-secret@localhost/amethys",
+            "127.0.0.1:8081",
+            "10",
+        )
+        .expect("valid configuration");
+
+        let debug = format!("{config:?}");
+        assert!(debug.contains("[REDACTED]"));
+        assert!(!debug.contains("top-secret"));
+        assert!(!debug.contains("account:"));
+    }
+
+    #[test]
     fn rejects_empty_database_url() {
         let error = Config::from_values("", "127.0.0.1:8081", "10")
             .expect_err("empty database URL must fail");
