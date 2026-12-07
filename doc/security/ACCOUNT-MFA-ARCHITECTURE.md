@@ -1,6 +1,6 @@
 # Amethys MFA — architecture indépendante des fournisseurs
 
-> Décision de conception pour 0.4.0. Ce document décrit le comportement attendu ; aucun moteur MFA ni endpoint distant n'est encore implémenté.
+> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale des tables MFA existent ; les vérifications TOTP/WebAuthn, les enrôlements, les endpoints et les tests cryptographiques restent à implémenter.
 
 ## 1. Décision fondamentale
 
