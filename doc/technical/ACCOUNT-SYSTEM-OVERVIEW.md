@@ -1,6 +1,6 @@
 # Amethys Account System — architecture serveur
 
-> Statut : architecture cible proposée. Le backend de comptes distant n'existe pas encore dans le workspace actuel.
+> Statut : première fondation du backend présente dans `apps/account-server` : serveur Axum, configuration validée, pool PostgreSQL, health/readiness et migration initiale MFA. Les endpoints métier d'identité, de connexion et de MFA restent à implémenter.
 
 ## 1. Rôle
 
@@ -148,9 +148,9 @@ Redis, broker, moteur de recherche et microservices ne sont pas requis au dépar
 - Backend de comptes distant : à créer.
 - PostgreSQL comptes : à créer.
 - API comptes et MFA serveur : à créer.
-- Gestion distante appareils/sessions : à créer.
-- Worker/outbox : à créer.
-- Console d'administration : à créer.
+- Gestion distante appareils/sessions : à implémenter.
+- Worker/outbox : à implémenter.
+- Console d'administration : à implémenter.
 - Hébergement de démarrage choisi : Render Free + Neon Free ; aucun environnement n'est encore créé ni déployé. Ce palier gratuit est destiné au développement/bêta limitée et ne garantit pas la disponibilité de production.
 
 
