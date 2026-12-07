@@ -92,10 +92,11 @@ async fn update_step(
     // Lock the parent credential first. This serializes TOTP consumption
     // against concurrent revocation/status changes until this transaction ends.
     let credential = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM mfa_credentials \
-         WHERE id = $1 AND status = $2 \
-           AND ($2 <> 'pending' OR enrollment_expires_at > NOW()) \
-         FOR UPDATE",
+        "SELECT m.id FROM mfa_credentials AS m \
+         INNER JOIN accounts AS a ON a.id = m.account_id \
+         WHERE m.id = $1 AND m.status = $2 AND a.status = 'active' \
+           AND ($2 <> 'pending' OR m.enrollment_expires_at > NOW()) \
+         FOR UPDATE OF m, a",
     )
     .bind(credential_id)
     .bind(required_status)
