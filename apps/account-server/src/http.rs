@@ -33,7 +33,8 @@ use crate::{
         password::{PasswordError, verify_login_password},
         session::{
             SessionError, SessionIdentity, SessionSummary, SessionTokens,
-            authenticate_access_token, list_active_sessions, revoke_current_session,
+            authenticate_access_token, list_active_sessions, reauthenticate_session_with_totp,
+            revoke_current_session,
             revoke_other_sessions, revoke_session, rotate_refresh_token,
         },
     },
@@ -68,6 +69,8 @@ pub fn router(state: AppState) -> Router {
         .route("/health/ready", get(readiness))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/mfa/totp/verify", post(verify_totp_login))
+        .route("/api/v1/auth/mfa/totp/reauthenticate", post(reauthenticate_totp))
+        .route("/api/v1/auth/mfa/factors", get(mfa_factors))
         .route("/api/v1/auth/refresh", post(refresh))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/sessions", get(sessions))
@@ -278,6 +281,83 @@ async fn refresh(
         .await
         .map_err(map_session_error)?;
     Ok(Json(TokenResponse::from(tokens)))
+}
+
+#[derive(Serialize)]
+struct MfaFactorResponse {
+    id: Uuid,
+    display_name: String,
+}
+
+async fn mfa_factors(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<MfaFactorResponse>>, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let factors = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT id, display_name FROM mfa_credentials \\
+         WHERE account_id = $1 AND kind = 'totp' AND status = 'active' \\
+         ORDER BY created_at, id",
+    )
+    .bind(identity.account_id)
+    .fetch_all(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?;
+
+    Ok(Json(
+        factors
+            .into_iter()
+            .map(|(id, display_name)| MfaFactorResponse { id, display_name })
+            .collect(),
+    ))
+}
+
+#[derive(Deserialize)]
+struct TotpReauthenticationRequest {
+    factor_id: Uuid,
+    code: String,
+}
+
+#[derive(Serialize)]
+struct TotpReauthenticationResponse {
+    mfa_authenticated_at_unix: i64,
+}
+
+async fn reauthenticate_totp(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(request): Json<TotpReauthenticationRequest>,
+) -> Result<Json<TotpReauthenticationResponse>, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if request.code.len() > 8
+        || !state
+            .login_limiter
+            .allow(&identity.account_id.to_string(), &peer.ip().to_string())
+    {
+        return Err(ApiError::rate_limited());
+    }
+
+    let key_ring = state
+        .mfa_totp_keyring
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+    let code = Zeroizing::new(request.code);
+    let authenticated_at = reauthenticate_session_with_totp(
+        &state.database,
+        key_ring,
+        identity.account_id,
+        identity.session_id,
+        request.factor_id,
+        code.as_str(),
+    )
+    .await
+    .map_err(map_session_error)?
+    .ok_or_else(ApiError::invalid_credentials)?;
+
+    Ok(Json(TotpReauthenticationResponse {
+        mfa_authenticated_at_unix: authenticated_at,
+    }))
 }
 
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
