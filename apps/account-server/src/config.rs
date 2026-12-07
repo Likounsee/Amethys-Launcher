@@ -1,6 +1,6 @@
 use std::{fmt, net::SocketAddr, num::NonZeroU32, sync::Arc};
 
-use amethys_account_server::mfa::secret::{TotpKeyRing, TotpSecretKey};
+use amethys_account_server::{mailer::AccountMailer, mfa::secret::{TotpKeyRing, TotpSecretKey}};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
@@ -9,6 +9,7 @@ pub struct Config {
     pub bind_addr: SocketAddr,
     pub max_connections: NonZeroU32,
     pub mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
+    pub account_mailer: Option<Arc<AccountMailer>>,
 }
 
 impl fmt::Debug for Config {
@@ -18,6 +19,7 @@ impl fmt::Debug for Config {
             .field("database_url", &"[REDACTED]")
             .field("bind_addr", &self.bind_addr)
             .field("max_connections", &self.max_connections)
+            .field("account_mailer_configured", &self.account_mailer.is_some())
             .field(
                 "mfa_totp_keyring",
                 &self
@@ -41,6 +43,8 @@ pub enum ConfigError {
     InvalidMaxConnections,
     #[error("MFA_TOTP_KEYS or MFA_TOTP_ACTIVE_KEY_VERSION is invalid or incomplete")]
     InvalidTotpKeyring,
+    #[error("ACCOUNT_SMTP_* and ACCOUNT_PUBLIC_BASE_URL configuration is invalid or incomplete")]
+    InvalidAccountMailer,
 }
 
 impl Config {
@@ -55,6 +59,7 @@ impl Config {
 
         let mut config = Self::from_values(database_url.as_str(), &bind_addr, &max_connections)?;
         config.mfa_totp_keyring = load_totp_keyring()?;
+        config.account_mailer = load_account_mailer()?;
         Ok(config)
     }
 
@@ -81,8 +86,57 @@ impl Config {
             bind_addr,
             max_connections,
             mfa_totp_keyring: None,
+            account_mailer: None,
         })
     }
+}
+
+
+fn load_account_mailer() -> Result<Option<Arc<AccountMailer>>, ConfigError> {
+    let names = [
+        "ACCOUNT_SMTP_HOST",
+        "ACCOUNT_SMTP_PORT",
+        "ACCOUNT_SMTP_USERNAME",
+        "ACCOUNT_SMTP_PASSWORD",
+        "ACCOUNT_SMTP_FROM",
+        "ACCOUNT_PUBLIC_BASE_URL",
+    ];
+    let present = names
+        .iter()
+        .filter(|name| std::env::var_os(name).is_some())
+        .count();
+    if present == 0 {
+        return Ok(None);
+    }
+    if present != names.len() {
+        return Err(ConfigError::InvalidAccountMailer);
+    }
+
+    let host = std::env::var(names[0]).map_err(|_| ConfigError::InvalidAccountMailer)?;
+    let port = std::env::var(names[1])
+        .map_err(|_| ConfigError::InvalidAccountMailer)?
+        .parse::<u16>()
+        .ok()
+        .filter(|port| *port != 0)
+        .ok_or(ConfigError::InvalidAccountMailer)?;
+    let username = std::env::var(names[2]).map_err(|_| ConfigError::InvalidAccountMailer)?;
+    let password = Zeroizing::new(
+        std::env::var(names[3]).map_err(|_| ConfigError::InvalidAccountMailer)?,
+    );
+    let sender = std::env::var(names[4]).map_err(|_| ConfigError::InvalidAccountMailer)?;
+    let public_base_url =
+        std::env::var(names[5]).map_err(|_| ConfigError::InvalidAccountMailer)?;
+
+    AccountMailer::from_values(
+        &host,
+        port,
+        &username,
+        password.as_str(),
+        &sender,
+        &public_base_url,
+    )
+    .map(Some)
+    .map_err(|_| ConfigError::InvalidAccountMailer)
 }
 
 fn load_totp_keyring() -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
