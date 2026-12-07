@@ -3541,13 +3541,12 @@ impl App {
                     self.render(false);
                     return;
                 }
-                let Some(session) = self.account_sessions.get(index) else { return };
-                if session.is_current { return; }
-                let Some(tokens) = self.account_tokens.as_ref() else { return };
-                self.start_account_task(AccountTask::RevokeSession {
-                    access_token: tokens.access_token.clone(),
-                    session_id: session.session_id.clone(),
-                });
+                let Some(session_id) = self.account_sessions.get(index)
+                    .filter(|session| !session.is_current)
+                    .map(|session| session.session_id.clone()) else { return };
+                let Some(access_token) = self.account_tokens.as_ref()
+                    .map(|tokens| tokens.access_token.clone()) else { return };
+                self.start_account_task(AccountTask::RevokeSession { access_token, session_id });
             }
             Action::AccountRevokeOthers => {
                 if !self.account_mfa_fresh() {
@@ -3555,10 +3554,10 @@ impl App {
                     self.render(false);
                     return;
                 }
-                if let Some(tokens) = self.account_tokens.as_ref() {
-                    self.start_account_task(AccountTask::RevokeOthers {
-                        access_token: tokens.access_token.clone(),
-                    });
+                let access_token = self.account_tokens.as_ref()
+                    .map(|tokens| tokens.access_token.clone());
+                if let Some(access_token) = access_token {
+                    self.start_account_task(AccountTask::RevokeOthers { access_token });
                 }
             }
             Action::AccountLogout => {
