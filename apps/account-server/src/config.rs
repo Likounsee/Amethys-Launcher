@@ -6,7 +6,7 @@ use zeroize::Zeroizing;
 
 #[derive(Clone)]
 pub struct Config {
-    pub database_url: String,
+    pub database_url: Zeroizing<String>,
     pub bind_addr: SocketAddr,
     pub max_connections: NonZeroU32,
     pub mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
@@ -46,14 +46,15 @@ pub enum ConfigError {
 
 impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
-        let database_url =
-            std::env::var("DATABASE_URL").map_err(|_| ConfigError::MissingDatabaseUrl)?;
+        let database_url = Zeroizing::new(
+            std::env::var("DATABASE_URL").map_err(|_| ConfigError::MissingDatabaseUrl)?,
+        );
         let bind_addr =
             std::env::var("ACCOUNT_SERVER_BIND").unwrap_or_else(|_| "127.0.0.1:8081".to_owned());
         let max_connections =
             std::env::var("ACCOUNT_DATABASE_MAX_CONNECTIONS").unwrap_or_else(|_| "10".to_owned());
 
-        let mut config = Self::from_values(&database_url, &bind_addr, &max_connections)?;
+        let mut config = Self::from_values(database_url.as_str(), &bind_addr, &max_connections)?;
         config.mfa_totp_keyring = load_totp_keyring()?;
         Ok(config)
     }
@@ -77,7 +78,7 @@ impl Config {
             .ok_or(ConfigError::InvalidMaxConnections)?;
 
         Ok(Self {
-            database_url: database_url.to_owned(),
+            database_url: Zeroizing::new(database_url.to_owned()),
             bind_addr,
             max_connections,
             mfa_totp_keyring: None,
