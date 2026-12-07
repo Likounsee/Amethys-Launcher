@@ -78,7 +78,7 @@ GitHub Actions workflows must remain in .github/workflows/ for GitHub to discove
 ## Documentation status
 
 - Account documents are design specifications.
-- Account server bootstrap and initial account/MFA schema migration are committed; authentication endpoints, full schema, OpenAPI, integration tests, hosting, production e-mail and deployment remain implementation work.
+- Account server bootstrap, initial account/MFA schema migration and the RFC 6238 TOTP cryptographic core with RFC test vectors are committed; account/MFA endpoints, secret generation and encryption, PostgreSQL replay protection, WebAuthn, full schema, OpenAPI, production e-mail, hosting and deployment remain implementation work.
 - Render Free + Neon Free are the selected zero-cost starting point, not deployed services. Free-tier limits make them unsuitable for critical production availability.
 - Legal requirements must be reviewed for each launch market before enabling relevant age, family, purchase and data-processing features.
 - Keep this index synchronized when adding or moving documentation.
