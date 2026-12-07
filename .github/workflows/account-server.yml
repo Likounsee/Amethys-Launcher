@@ -92,8 +92,8 @@ jobs:
           MIGRATOR_DATABASE_URL: postgres://account_migrator:migrator_test_password@localhost:5432/amethys
         run: |
           cargo run --locked -p amethys-account-server --bin amethys-account-migrate
-          table_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('accounts', 'mfa_credentials', 'totp_credentials', 'webauthn_credentials', 'mfa_recovery_codes', 'mfa_challenges', 'security_events', 'account_sessions', 'account_session_refresh_tokens', 'account_session_security_events')")"
-          test "$table_count" = "10"
+          table_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('accounts', 'mfa_credentials', 'totp_credentials', 'webauthn_credentials', 'mfa_recovery_codes', 'mfa_challenges', 'security_events', 'account_sessions', 'account_session_refresh_tokens', 'account_session_security_events', 'password_credentials')")"
+          test "$table_count" = "11"
           expiry_column_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'mfa_credentials' AND column_name = 'enrollment_expires_at'")"
           test "$expiry_column_count" = "1"
           expiry_constraint_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM pg_constraint WHERE conname IN ('mfa_pending_totp_requires_expiry', 'mfa_active_has_no_enrollment_expiry')")"
