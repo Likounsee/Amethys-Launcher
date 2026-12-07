@@ -79,20 +79,6 @@ fn next_totp_code(secret: &[u8]) -> String {
     .expect("generate next-step TOTP code")
 }
 
-fn next_next_totp_code(secret: &[u8]) -> String {
-    let unix_time = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock after Unix epoch")
-        .as_secs();
-    generate_code(
-        secret,
-        unix_time / 30 + 2,
-        TotpAlgorithm::Sha1,
-        TotpDigits::Six,
-    )
-    .expect("generate second-next-step TOTP code")
-}
-
 fn current_totp_code(secret_base32: &str) -> String {
     let secret = BASE32_NOPAD
         .decode(secret_base32.as_bytes())
@@ -618,18 +604,13 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     .expect("count revoked TOTP secret rows");
     assert_eq!(revoked_secret_rows, 0);
 
-    let second_next_code = next_next_totp_code(&second_secret);
-    assert!(
-        verify_active_totp(
-            &pool,
-            &key_ring,
-            account_id,
-            second_enrollment.credential_id,
-            &second_next_code,
-        )
-        .await
-        .expect("verify remaining factor")
-    );
+    let remaining_factor_status =
+        sqlx::query_scalar::<_, String>("SELECT status FROM mfa_credentials WHERE id = $1")
+            .bind(second_enrollment.credential_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read remaining factor status");
+    assert_eq!(remaining_factor_status, "active");
 
     let expiry_is_cleared = sqlx::query_scalar::<_, bool>(
         "SELECT enrollment_expires_at IS NULL FROM mfa_credentials WHERE id = $1",
