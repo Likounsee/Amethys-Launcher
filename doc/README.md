@@ -31,7 +31,7 @@ These documents define the proposed service architecture. They are specification
 - [Account data model](technical/ACCOUNT-DATA-MODEL.md) — PostgreSQL entities, relationships, privacy boundaries and migration rules.
 - [Account API contract](technical/ACCOUNT-API.md) — versioned REST route families, authentication and error conventions.
 - [Account security architecture](security/ACCOUNT-SECURITY-ARCHITECTURE.md) — SQL injection prevention, authorization boundaries, MFA, sessions, administration and required security tests.
-- [Account operations and infrastructure](technical/ACCOUNT-OPERATIONS.md) — selected Scaleway Paris hosting architecture, e-mail, backups, deployment, monitoring and disaster recovery.
+- [Account operations and infrastructure](technical/ACCOUNT-OPERATIONS.md) — zero-cost starter hosting architecture: Render Free + Neon Free, e-mail, backups, deployment, monitoring and disaster recovery.
 
 ## Completed technical preparation
 
@@ -76,6 +76,6 @@ GitHub Actions workflows must remain in .github/workflows/ for GitHub to discove
 
 - Account documents are design specifications.
 - Backend code, PostgreSQL schema, OpenAPI generation, hosting, production e-mail and deployment remain implementation work.
-- Scaleway Paris is the selected hosting reference, not a deployed service.
+- Render Free + Neon Free are the selected zero-cost starting point, not deployed services. Free-tier limits make them unsuitable for critical production availability.
 - Legal requirements must be reviewed for each launch market before enabling relevant age, family, purchase and data-processing features.
 - Keep this index synchronized when adding or moving documentation.
