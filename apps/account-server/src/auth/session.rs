@@ -144,8 +144,8 @@ pub(crate) async fn create_authenticated_session_in_transaction(
           mfa_authenticated_at) \
          VALUES ($1, $2, $3, $4, NOW() + INTERVAL '10 minutes', NOW() + INTERVAL '30 days', \
                  to_timestamp($5::BIGINT::DOUBLE PRECISION)) \
-         RETURNING EXTRACT(EPOCH FROM access_expires_at)::BIGINT AS access_expires_at_unix, \
-                   EXTRACT(EPOCH FROM refresh_expires_at)::BIGINT AS refresh_expires_at_unix",
+         RETURNING FLOOR(EXTRACT(EPOCH FROM access_expires_at))::BIGINT AS access_expires_at_unix, \
+                   FLOOR(EXTRACT(EPOCH FROM refresh_expires_at))::BIGINT AS refresh_expires_at_unix",
     )
     .bind(session_id)
     .bind(account_id)
@@ -187,8 +187,8 @@ pub async fn authenticate_access_token(
 
     let row = sqlx::query(
         "SELECT s.account_id, s.id AS session_id, \
-                EXTRACT(EPOCH FROM s.access_expires_at)::BIGINT AS access_expires_at_unix, \
-                EXTRACT(EPOCH FROM s.mfa_authenticated_at)::BIGINT AS mfa_authenticated_at_unix \
+                FLOOR(EXTRACT(EPOCH FROM s.access_expires_at))::BIGINT AS access_expires_at_unix, \
+                FLOOR(EXTRACT(EPOCH FROM s.mfa_authenticated_at))::BIGINT AS mfa_authenticated_at_unix \
          FROM account_sessions AS s \
          INNER JOIN accounts AS a ON a.id = s.account_id \
          WHERE s.access_token_hash = $1 AND s.revoked_at IS NULL \
@@ -255,7 +255,7 @@ pub async fn reauthenticate_session_with_totp(
         "UPDATE account_sessions SET mfa_authenticated_at = NOW() \
          WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL \
            AND access_expires_at > NOW() AND refresh_expires_at > NOW() \
-         RETURNING EXTRACT(EPOCH FROM mfa_authenticated_at)::BIGINT",
+         RETURNING FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT",
     )
     .bind(session_id)
     .bind(account_id)
@@ -329,7 +329,7 @@ pub async fn rotate_refresh_token(
 
     let session_row = sqlx::query(
         "SELECT account_id, refresh_expires_at > NOW() AS refresh_is_valid, \
-                EXTRACT(EPOCH FROM refresh_expires_at)::BIGINT AS refresh_expires_at_unix, \
+                FLOOR(EXTRACT(EPOCH FROM refresh_expires_at))::BIGINT AS refresh_expires_at_unix, \
                 revoked_at IS NULL AS is_active \
          FROM account_sessions WHERE id = $1 FOR UPDATE",
     )
@@ -388,7 +388,7 @@ pub async fn rotate_refresh_token(
         "UPDATE account_sessions SET access_token_hash = $2, \
          access_expires_at = NOW() + INTERVAL '10 minutes', last_seen_at = NOW() \
          WHERE id = $1 \
-         RETURNING EXTRACT(EPOCH FROM access_expires_at)::BIGINT",
+         RETURNING FLOOR(EXTRACT(EPOCH FROM access_expires_at))::BIGINT",
     )
     .bind(session_id)
     .bind(access_hash.as_slice())
@@ -421,9 +421,9 @@ pub async fn list_active_sessions(
 ) -> Result<Vec<SessionSummary>, SessionError> {
     let rows = sqlx::query(
         "SELECT s.id, s.device_name, \
-                EXTRACT(EPOCH FROM s.created_at)::BIGINT AS created_at_unix, \
-                EXTRACT(EPOCH FROM s.last_seen_at)::BIGINT AS last_seen_at_unix, \
-                EXTRACT(EPOCH FROM s.refresh_expires_at)::BIGINT AS refresh_expires_at_unix \
+                FLOOR(EXTRACT(EPOCH FROM s.created_at))::BIGINT AS created_at_unix, \
+                FLOOR(EXTRACT(EPOCH FROM s.last_seen_at))::BIGINT AS last_seen_at_unix, \
+                FLOOR(EXTRACT(EPOCH FROM s.refresh_expires_at))::BIGINT AS refresh_expires_at_unix \
          FROM account_sessions AS s \
          INNER JOIN accounts AS a ON a.id = s.account_id AND a.status = 'active' \
          WHERE s.account_id = $1 AND s.revoked_at IS NULL \
