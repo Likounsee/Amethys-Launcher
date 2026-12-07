@@ -316,11 +316,7 @@ impl AccountClient {
     }
 
     pub fn logout(&self, access_token: &str) -> Result<(), AccountApiError> {
-        self.post_empty(
-            "auth/logout",
-            &serde_json::json!({}),
-            Some(access_token),
-        )
+        self.post_empty("auth/logout", &serde_json::json!({}), Some(access_token))
     }
 
     pub fn factors(&self, access_token: &str) -> Result<Vec<MfaFactor>, AccountApiError> {
@@ -372,7 +368,12 @@ impl AccountClient {
         self.base_url
             .join(&format!("{API_PREFIX}{path}"))
             .map(|url| url.to_string())
-            .map_err(|_| error(None, "Impossible de construire l'adresse du service de compte."))
+            .map_err(|_| {
+                error(
+                    None,
+                    "Impossible de construire l'adresse du service de compte.",
+                )
+            })
     }
 
     fn post<T: DeserializeOwned, B: Serialize>(
@@ -430,9 +431,9 @@ impl AccountClient {
         let authorization = if let Some(token) = bearer {
             if token.is_empty()
                 || token.len() > 256
-                || !token.bytes().all(|byte| {
-                    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
-                })
+                || !token
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
             {
                 return Err(error(None, "La session de compte est invalide."));
             }
@@ -448,7 +449,10 @@ impl AccountClient {
             let encoded = serde_json::to_string(body)
                 .map_err(|_| error(None, "Impossible de préparer la requête de compte."))?;
             if encoded.len() > MAX_REQUEST_BYTES {
-                return Err(error(None, "La requête de compte dépasse la taille autorisée."));
+                return Err(error(
+                    None,
+                    "La requête de compte dépasse la taille autorisée.",
+                ));
             }
             request
                 .set("Content-Type", "application/json")
@@ -503,7 +507,10 @@ impl AccountClient {
             .read_to_end(&mut bytes)
             .map_err(|_| error(None, "Impossible de lire la réponse du service de compte."))?;
         if bytes.len() as u64 > MAX_RESPONSE_BYTES {
-            return Err(error(None, "La réponse du service de compte est trop volumineuse."));
+            return Err(error(
+                None,
+                "La réponse du service de compte est trop volumineuse.",
+            ));
         }
         String::from_utf8(bytes)
             .map_err(|_| error(None, "La réponse du service de compte n'est pas UTF-8."))
@@ -514,11 +521,9 @@ impl AccountClient {
 /// This prevents an untrusted session identifier from changing the DELETE route.
 fn is_canonical_session_id(value: &str) -> bool {
     value.len() == 36
-        && value.bytes().enumerate().all(|(index, byte)| {
-            match index {
-                8 | 13 | 18 | 23 => byte == b'-',
-                _ => byte.is_ascii_hexdigit(),
-            }
+        && value.bytes().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
         })
 }
 
@@ -656,7 +661,9 @@ mod tests {
             .expect("registration response");
         let request = server.join().expect("fake API thread");
         assert!(request.starts_with("POST /api/v1/accounts HTTP/1.1\r\n"));
-        assert!(request.to_ascii_lowercase().contains("content-type: application/json"));
+        assert!(request
+            .to_ascii_lowercase()
+            .contains("content-type: application/json"));
         assert!(!request.to_ascii_lowercase().contains("authorization:"));
         assert_eq!(
             json_body(&request),
@@ -733,8 +740,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_bearer_header_characters_before_network_access() {
-        let client = AccountClient::new("https://accounts.example.test")
-            .expect("valid API origin");
+        let client = AccountClient::new("https://accounts.example.test").expect("valid API origin");
         for token in [
             "am_at_valid token",
             "am_at_valid\ttoken",

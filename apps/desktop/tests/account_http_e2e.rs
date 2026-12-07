@@ -1,22 +1,22 @@
 use std::{
     net::SocketAddr,
-    sync::{Arc, Mutex, mpsc},
+    sync::{mpsc, Arc, Mutex},
     thread::{self, JoinHandle},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use amethys_account_server::{
-    http::{AppState, router},
+    http::{router, AppState},
     mailer::{AccountMailDelivery, MailerError},
     mfa::{
         secret::{TotpKeyRing, TotpSecretKey},
-        totp::{TotpAlgorithm, TotpDigits, generate_code},
+        totp::{generate_code, TotpAlgorithm, TotpDigits},
     },
 };
 use amethys_desktop::account_client::AccountClient;
 use axum::serve;
 use data_encoding::BASE32_NOPAD;
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::{postgres::PgPoolOptions, PgPool};
 use tokio::{net::TcpListener, runtime::Builder, sync::oneshot};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -151,17 +151,13 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     let mut encryption_key = Zeroizing::new([0_u8; 32]);
     getrandom::fill(&mut *encryption_key).expect("generate test encryption key");
     let key_ring = Arc::new(
-        TotpKeyRing::new(
-            "e2e-v1",
-            [TotpSecretKey::new("e2e-v1", *encryption_key)],
-        )
-        .expect("construct test TOTP key ring"),
+        TotpKeyRing::new("e2e-v1", [TotpSecretKey::new("e2e-v1", *encryption_key)])
+            .expect("construct test TOTP key ring"),
     );
     let mailer = Arc::new(CapturingMailer::default());
     let mail_delivery: Arc<dyn AccountMailDelivery> = mailer.clone();
     let app = router(
-        AppState::new(pool.clone(), Some(key_ring))
-            .with_account_mail_delivery(Some(mail_delivery)),
+        AppState::new(pool.clone(), Some(key_ring)).with_account_mail_delivery(Some(mail_delivery)),
     );
     let server = TestServer::start(app);
     let client = AccountClient::new(&format!("http://{}", server.address))
@@ -188,7 +184,9 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             &email,
         )
         .expect("begin first TOTP enrollment through HTTP");
-    assert!(enrollment.otpauth_uri.starts_with("otpauth://totp/Amethys:"));
+    assert!(enrollment
+        .otpauth_uri
+        .starts_with("otpauth://totp/Amethys:"));
     client
         .confirm_initial_totp(
             &onboarding.onboarding_token,

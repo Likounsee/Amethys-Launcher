@@ -15,7 +15,8 @@ use amethys_desktop::core_client;
 use amethys_desktop::covers::CoverStore;
 use amethys_desktop::gfx::{save_png, Action, Fonts, Page, BG};
 use ghostengine::prelude::{
-    ClipboardAction, DesktopHost, Framebuffer, HostEvent, HostRunControl, HostWindowConfig, InputState, Point,
+    ClipboardAction, DesktopHost, Framebuffer, HostEvent, HostRunControl, HostWindowConfig,
+    InputState, Point,
 };
 use std::{path::PathBuf, time::Instant};
 
