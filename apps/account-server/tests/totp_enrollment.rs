@@ -513,6 +513,23 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     .await
     .expect("create second session");
 
+    let current_identity = authenticate_access_token(&pool, current_session.access_token.as_str())
+        .await
+        .expect("authenticate current session")
+        .expect("current session is active");
+    let current_session = rotate_refresh_token(&pool, current_session.refresh_token.as_str())
+        .await
+        .expect("rotate current session refresh token");
+    let refreshed_identity = authenticate_access_token(&pool, current_session.access_token.as_str())
+        .await
+        .expect("authenticate refreshed current session")
+        .expect("refreshed current session is active");
+    assert_eq!(
+        refreshed_identity.mfa_authenticated_at_unix,
+        current_identity.mfa_authenticated_at_unix,
+        "refresh must not count as a new MFA authentication"
+    );
+
     let active_sessions = list_active_sessions(&pool, account_id, current_session.session_id)
         .await
         .expect("list active device sessions");
@@ -585,7 +602,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     .fetch_one(&pool)
     .await
     .expect("count session security events");
-    assert_eq!(session_audit_count, 7);
+    assert_eq!(session_audit_count, 8);
 
     assert!(
         revoke_totp_factor(
