@@ -2,9 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use amethys_account_server::{
     auth::{
-        password::{
-            PasswordError, change_password, set_initial_password, verify_login_password,
-        },
+        password::{PasswordError, change_password, set_initial_password, verify_login_password},
         session::{
             SessionError, authenticate_access_token, create_authenticated_session,
             list_active_sessions, revoke_other_sessions, revoke_session, rotate_refresh_token,
