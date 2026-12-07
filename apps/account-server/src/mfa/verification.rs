@@ -70,9 +70,11 @@ pub async fn verify_active_totp(
     credential_id: Uuid,
     submitted_code: &str,
 ) -> Result<bool, TotpVerificationError> {
-    Ok(verify_totp_and_consume(pool, key_ring, account_id, credential_id, submitted_code)
-        .await?
-        .is_some())
+    Ok(
+        verify_totp_and_consume(pool, key_ring, account_id, credential_id, submitted_code)
+            .await?
+            .is_some(),
+    )
 }
 
 async fn verify_totp_and_consume(

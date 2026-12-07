@@ -79,12 +79,9 @@ pub async fn create_authenticated_session(
     device_name: Option<&str>,
 ) -> Result<SessionTokens, SessionError> {
     let mut transaction = pool.begin().await?;
-    let tokens = create_authenticated_session_in_transaction(
-        &mut transaction,
-        verified_totp,
-        device_name,
-    )
-    .await?;
+    let tokens =
+        create_authenticated_session_in_transaction(&mut transaction, verified_totp, device_name)
+            .await?;
     transaction.commit().await?;
     Ok(tokens)
 }

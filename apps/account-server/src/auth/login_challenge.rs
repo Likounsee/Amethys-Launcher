@@ -161,14 +161,9 @@ pub async fn verify_totp_login_challenge(
         return Ok(None);
     }
 
-    let verified_totp = verify_active_totp_for_session(
-        pool,
-        key_ring,
-        account_id,
-        factor_id,
-        submitted_code,
-    )
-    .await?;
+    let verified_totp =
+        verify_active_totp_for_session(pool, key_ring, account_id, factor_id, submitted_code)
+            .await?;
     let Some(verified_totp) = verified_totp else {
         let attempts = sqlx::query_scalar::<_, i16>(
             "UPDATE mfa_challenges SET attempts = attempts + 1, \
@@ -220,12 +215,9 @@ pub async fn verify_totp_login_challenge(
         return Ok(None);
     }
 
-    let session = create_authenticated_session_in_transaction(
-        &mut transaction,
-        verified_totp,
-        device_name,
-    )
-    .await?;
+    let session =
+        create_authenticated_session_in_transaction(&mut transaction, verified_totp, device_name)
+            .await?;
     transaction.commit().await?;
 
     Ok(Some(session))

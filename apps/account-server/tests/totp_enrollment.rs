@@ -101,7 +101,6 @@ fn next_totp_code(secret: &[u8]) -> String {
     .expect("generate next-step TOTP code")
 }
 
-
 async fn next_unused_totp_code(pool: &PgPool, factor_id: Uuid, secret: &[u8]) -> String {
     let last_used_step = sqlx::query_scalar::<_, Option<i64>>(
         "SELECT last_accepted_step FROM totp_credentials WHERE mfa_credential_id = $1",
@@ -146,24 +145,14 @@ async fn create_session_with_totp(
     device_name: Option<&str>,
 ) -> amethys_account_server::auth::session::SessionTokens {
     let code = next_unused_totp_code(pool, factor_id, secret).await;
-    let proof = verify_active_totp_for_session(
-        pool,
-        key_ring,
-        account_id,
-        factor_id,
-        &code,
-    )
-    .await
-    .expect("verify TOTP for session")
-    .expect("valid TOTP yields a session proof");
+    let proof = verify_active_totp_for_session(pool, key_ring, account_id, factor_id, &code)
+        .await
+        .expect("verify TOTP for session")
+        .expect("valid TOTP yields a session proof");
 
-    amethys_account_server::auth::session::create_authenticated_session(
-        pool,
-        proof,
-        device_name,
-    )
-    .await
-    .expect("create session from verified TOTP proof")
+    amethys_account_server::auth::session::create_authenticated_session(pool, proof, device_name)
+        .await
+        .expect("create session from verified TOTP proof")
 }
 
 fn current_totp_code(secret_base32: &str) -> String {
