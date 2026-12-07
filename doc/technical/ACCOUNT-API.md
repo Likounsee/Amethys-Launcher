@@ -1,6 +1,6 @@
 # Amethys Account System — contrat API cible
 
-> Routes indicatives de conception, non implémentées en HTTP. Le domaine serveur contient désormais le hachage/vérification Argon2id des mots de passe et les services de sessions opaques/rotation/révocation ; le contrat final devra être stabilisé dans OpenAPI avant intégration du client.
+> Contrat partiellement implémenté. Les routes explicitement marquées « active » sont exposées par le serveur Rust. Les autres restent des cibles de conception et ne doivent pas être appelées par le client.
 
 ## 1. Conventions
 
@@ -43,10 +43,12 @@ Aucun champ DOB n'est accepté dans la création de compte. La disponibilité fi
 
 ## 3. Authentification et MFA
 
+État HTTP : **actives** : `POST /auth/login`, `POST /auth/mfa/totp/verify`, `POST /auth/refresh`, `POST /auth/logout`. Enrôlement TOTP, WebAuthn, liste/révocation des facteurs, codes de récupération et récupération de mot de passe : **non exposés**.
+
 | Méthode | Route | Fonction |
 |---|---|---|
-| POST | /auth/login | Mot de passe et début du challenge MFA |
-| POST | /auth/mfa/totp/verify | Valider TOTP |
+| POST | /auth/login | **Active** — mot de passe et début du challenge MFA |
+| POST | /auth/mfa/totp/verify | **Active** — valider TOTP et créer la session |
 | POST | /auth/mfa/totp/enroll | Commencer un enrôlement TOTP authentifié |
 | POST | /auth/mfa/totp/confirm | Vérifier le code d'enrôlement et activer TOTP |
 | POST | /auth/mfa/webauthn/options | Créer les options d'assertion WebAuthn |
@@ -56,8 +58,8 @@ Aucun champ DOB n'est accepté dans la création de compte. La disponibilité fi
 | GET | /auth/mfa/factors | Lister les facteurs du compte courant (métadonnées uniquement) |
 | DELETE | /auth/mfa/factors/{factor_id} | Révoquer un facteur après réauthentification récente |
 | POST | /auth/mfa/recovery-codes/regenerate | Régénérer les codes de secours après MFA forte |
-| POST | /auth/logout | Révoquer session courante |
-| POST | /auth/refresh | Rotation refresh token |
+| POST | /auth/logout | **Active** — révoquer la session courante |
+| POST | /auth/refresh | **Active** — rotation refresh token |
 | POST | /auth/password/change | Changement avec réauthentification |
 | POST | /auth/password/reset/request | Démarrer récupération |
 | POST | /auth/password/reset/complete | Terminer récupération |
@@ -68,16 +70,16 @@ Les routes d'enrôlement et de révocation exigent une session pleinement authen
 
 ## 4. Appareils et sessions
 
-Les services de domaine implémentés couvrent la création de session après MFA, access token opaque de dix minutes, refresh token rotatif à usage unique, échéance absolue de trente jours, détection de rejeu avec révocation de la session, liste des sessions actives, révocation individuelle et révocation des autres sessions. Les jetons ne sont stockés qu'en hash SHA-256. Ces services ne sont pas encore reliés à des handlers HTTP.
+Les services de domaine implémentés couvrent la création de session après MFA, access token opaque de dix minutes, refresh token rotatif à usage unique, échéance absolue de trente jours, détection de rejeu avec révocation de la session, liste des sessions actives, révocation individuelle et révocation des autres sessions. Les jetons ne sont stockés qu'en hash SHA-256. Les routes HTTP actives sont `GET /sessions`, `DELETE /sessions/{session_id}` et `POST /sessions/revoke-others`. La révocation d'une autre session et de toutes les autres sessions exige une MFA récente ; la déconnexion de la session courante reste possible sans step-up.
 
 | Méthode | Route | Fonction |
 |---|---|---|
 | GET | /devices | Lister appareils |
 | PATCH | /devices/{id} | Renommer ou modifier confiance |
 | DELETE | /devices/{id} | Révoquer appareil |
-| GET | /sessions | Lister sessions |
-| DELETE | /sessions/{id} | Révoquer session |
-| POST | /sessions/revoke-others | Révoquer autres sessions |
+| GET | /sessions | **Active** — lister sessions |
+| DELETE | /sessions/{session_id} | **Active** — révoquer session avec MFA récente |
+| POST | /sessions/revoke-others | **Active** — révoquer autres sessions avec MFA récente |
 | POST | /account/emergency-secure | Kill switch avec MFA récente |
 | GET | /security/events | Historique paginé |
 
@@ -122,6 +124,14 @@ Routes séparées et protégées pour signalements, dossiers, sanctions, appels,
 - Révocation idempotente.
 - Retries avec backoff ; pas de rejouement aveugle d'opérations non idempotentes.
 
-## 10. OpenAPI
+## 10. Limites de l'implémentation HTTP actuelle
+
+- Corps JSON limité à 16 KiB.
+- Login limité en mémoire par e-mail normalisé (8 tentatives) et IP du pair TCP (60 tentatives) sur 15 minutes.
+- Le limiteur est local au processus et se réinitialise au redémarrage ; une protection distribuée et une limite à l'ingress restent nécessaires avant exposition publique.
+- Les en-têtes `X-Forwarded-For` et similaires ne sont pas considérés comme fiables.
+- Inscription, vérification d'e-mail, récupération de mot de passe, profil et gestion HTTP des facteurs MFA ne sont pas encore exposés.
+
+## 11. OpenAPI
 
 Avant l'intégration UI : produire OpenAPI versionné, schémas complets, erreurs, événements temps réel éventuels, tests contractuels et tests négatifs d'autorisation. Ce document décrit les familles de routes, pas le fichier OpenAPI final.
