@@ -46,7 +46,7 @@ For architecture, page compatibility and validation details, see [DESKTOP-APPLIC
 
 The Settings > Compte screen is connected to the account service through `AMETHYS_ACCOUNT_API_URL`. HTTPS is required except for loopback development endpoints.
 
-The desktop flow supports registration, email verification, first-factor TOTP setup, password + TOTP login, TOTP step-up authentication, active-session listing, individual/other-session revocation and logout. HTTP work runs on worker threads and does not block GhostEngine's frame loop.
+The desktop flow supports registration, email verification, first-factor TOTP setup and recovery after an expired/lost onboarding token, password + TOTP login, TOTP step-up authentication, active-session listing, individual/other-session revocation and logout. HTTP work runs on worker threads and does not block GhostEngine's frame loop.
 
 “Rester connecté” is opt-in and disabled by default. When enabled, only the rotating refresh token and account email are stored in the operating system credential vault. The access token stays in memory; refresh rotation runs in the background before expiry. Logout removes the saved credential. If the OS vault is unavailable, normal non-persistent login remains usable and the UI reports that persistent storage could not be enabled.
 
