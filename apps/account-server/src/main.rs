@@ -21,8 +21,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .await?;
 
     let app = router(
-        AppState::new(database, config.mfa_totp_keyring)
-            .with_account_mailer(config.account_mailer),
+        AppState::new(database, config.mfa_totp_keyring).with_account_mailer(config.account_mailer),
     );
     run_server(app, config.bind_addr).await
 }
