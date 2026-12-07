@@ -4,6 +4,8 @@
 //! PostgreSQL. Ciphertexts are bound to their credential UUID using AEAD AAD,
 //! preventing a valid encrypted secret from being copied to another row.
 
+use std::collections::BTreeMap;
+
 use chacha20poly1305::{
     XChaCha20Poly1305, XNonce,
     aead::{Aead, KeyInit, Payload},
@@ -28,6 +30,14 @@ pub enum SecretError {
     Authentication,
     #[error("TOTP secret encryption failed")]
     Encryption,
+    #[error("TOTP encryption key version is unknown")]
+    UnknownKeyVersion,
+    #[error("TOTP encryption key version is invalid")]
+    InvalidKeyVersion,
+    #[error("TOTP encryption key version is duplicated")]
+    DuplicateKeyVersion,
+    #[error("active TOTP encryption key is missing")]
+    MissingActiveKey,
 }
 
 /// A versioned application encryption key.
@@ -118,6 +128,88 @@ impl TotpSecretKey {
     }
 }
 
+
+/// In-memory key ring supporting gradual encryption-key rotation.
+///
+/// Keep old keys available until every ciphertext using their version has
+/// been re-encrypted. The active key is used only for new enrollments.
+pub struct TotpKeyRing {
+    active_version: String,
+    keys: BTreeMap<String, TotpSecretKey>,
+}
+
+impl TotpKeyRing {
+    pub fn new(
+        active_version: impl Into<String>,
+        keys: impl IntoIterator<Item = TotpSecretKey>,
+    ) -> Result<Self, SecretError> {
+        let active_version = active_version.into();
+        if !valid_key_version(&active_version) {
+            return Err(SecretError::InvalidKeyVersion);
+        }
+
+        let mut indexed = BTreeMap::new();
+        for key in keys {
+            let version = key.version().to_owned();
+            if !valid_key_version(&version) {
+                return Err(SecretError::InvalidKeyVersion);
+            }
+            if indexed.insert(version, key).is_some() {
+                return Err(SecretError::DuplicateKeyVersion);
+            }
+        }
+
+        if !indexed.contains_key(&active_version) {
+            return Err(SecretError::MissingActiveKey);
+        }
+
+        Ok(Self {
+            active_version,
+            keys: indexed,
+        })
+    }
+
+    pub fn active_version(&self) -> &str {
+        &self.active_version
+    }
+
+    /// Encrypt with the active key and return its version for database storage.
+    pub fn encrypt(
+        &self,
+        credential_id: Uuid,
+        plaintext: &[u8],
+    ) -> Result<(String, Vec<u8>), SecretError> {
+        let key = self
+            .keys
+            .get(&self.active_version)
+            .ok_or(SecretError::MissingActiveKey)?;
+        let ciphertext = key.encrypt(credential_id, plaintext)?;
+        Ok((self.active_version.clone(), ciphertext))
+    }
+
+    /// Decrypt using the exact key version recorded alongside the ciphertext.
+    pub fn decrypt(
+        &self,
+        key_version: &str,
+        credential_id: Uuid,
+        ciphertext: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, SecretError> {
+        let key = self
+            .keys
+            .get(key_version)
+            .ok_or(SecretError::UnknownKeyVersion)?;
+        key.decrypt(credential_id, ciphertext)
+    }
+}
+
+fn valid_key_version(version: &str) -> bool {
+    !version.is_empty()
+        && version.len() <= 64
+        && version
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
 fn associated_data(credential_id: Uuid) -> Vec<u8> {
     let mut aad = Vec::with_capacity(AAD_PREFIX.len() + 16);
     aad.extend_from_slice(AAD_PREFIX);
@@ -132,6 +224,70 @@ mod tests {
 
     fn test_key() -> TotpSecretKey {
         TotpSecretKey::new("test-v1", [0x42; 32])
+    }
+
+
+    #[test]
+    fn key_ring_encrypts_with_active_key_and_keeps_old_keys_for_decryption() {
+        use super::TotpKeyRing;
+
+        let old_ring = TotpKeyRing::new(
+            "key-v1",
+            [TotpSecretKey::new("key-v1", [0x11; 32])],
+        )
+        .expect("valid old key ring");
+        let credential_id = Uuid::new_v4();
+        let (old_version, old_ciphertext) = old_ring
+            .encrypt(credential_id, b"rotating secret")
+            .expect("old key encrypts");
+
+        let rotated_ring = TotpKeyRing::new(
+            "key-v2",
+            [
+                TotpSecretKey::new("key-v1", [0x11; 32]),
+                TotpSecretKey::new("key-v2", [0x22; 32]),
+            ],
+        )
+        .expect("rotated key ring");
+        let plaintext = rotated_ring
+            .decrypt(&old_version, credential_id, &old_ciphertext)
+            .expect("old ciphertext remains decryptable");
+        assert_eq!(plaintext.as_slice(), b"rotating secret");
+
+        let (new_version, _) = rotated_ring
+            .encrypt(credential_id, b"new secret")
+            .expect("active key encrypts");
+        assert_eq!(new_version, "key-v2");
+    }
+
+    #[test]
+    fn key_ring_rejects_missing_duplicate_and_unknown_versions() {
+        use super::{SecretError, TotpKeyRing};
+
+        assert!(matches!(
+            TotpKeyRing::new("missing", [TotpSecretKey::new("key-v1", [0x11; 32])]),
+            Err(SecretError::MissingActiveKey)
+        ));
+        assert!(matches!(
+            TotpKeyRing::new(
+                "key-v1",
+                [
+                    TotpSecretKey::new("key-v1", [0x11; 32]),
+                    TotpSecretKey::new("key-v1", [0x22; 32]),
+                ],
+            ),
+            Err(SecretError::DuplicateKeyVersion)
+        ));
+
+        let ring = TotpKeyRing::new(
+            "key-v1",
+            [TotpSecretKey::new("key-v1", [0x11; 32])],
+        )
+        .expect("valid key ring");
+        assert!(matches!(
+            ring.decrypt("key-v0", Uuid::new_v4(), &[0; 64]),
+            Err(SecretError::UnknownKeyVersion)
+        ));
     }
 
     #[test]
