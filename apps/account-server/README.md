@@ -37,10 +37,21 @@ Configuration:
 - `ACCOUNT_SERVER_BIND` defaults to `127.0.0.1:8081`.
 - `ACCOUNT_DATABASE_MAX_CONNECTIONS` defaults to `10` and must be positive.
 - `RUST_LOG` controls tracing; it defaults to `info`.
+- `MFA_TOTP_KEYS` (optional): semicolon-separated `version=64_hex_characters` entries. Each key is exactly 32 bytes.
+- `MFA_TOTP_ACTIVE_KEY_VERSION` (required when `MFA_TOTP_KEYS` is set): version used to encrypt new TOTP secrets. All previous versions still needed for decryption must remain in the key ring.
+
+Example format (replace placeholders using a secret manager; never commit real keys):
+
+```powershell
+$env:MFA_TOTP_ACTIVE_KEY_VERSION = "key-2026-01"
+$env:MFA_TOTP_KEYS = "key-2026-01=<64 hex characters>;key-2025-12=<64 hex characters>"
+```
+
+The key ring is optional while the service exposes only health endpoints. If configured, it is parsed at startup and retained in memory; malformed or incomplete configuration aborts startup. Supply values through deployment secret injection, never source control or logs. Re-encryption of existing rows and external KMS/secret-manager adapters are not yet implemented.
 
 ## Health endpoints
 
 - `GET /health/live`: process liveness; does not depend on PostgreSQL.
 - `GET /health/ready`: checks the PostgreSQL connection.
 
-The service currently exposes only liveness/readiness endpoints; it has no authenticated account/session middleware, so MFA routes are intentionally not exposed yet. The account domain contains RFC 6238 TOTP generation/verification, operating-system CSPRNG secret generation, Base32 provisioning material, XChaCha20-Poly1305 authenticated encryption bound to credential IDs, a versioned in-memory key ring for rotation, and PostgreSQL operations that serialize TOTP consumption against credential revocation and prevent replay. The primitives are not yet wired to HTTP handlers. Secure runtime key loading, provisioning URI/QR delivery, expiry-managed enrollment, recovery codes, WebAuthn, and end-to-end PostgreSQL concurrency tests remain unimplemented.
+The service currently exposes only liveness/readiness endpoints; it has no authenticated account/session middleware, so MFA routes are intentionally not exposed yet. The account domain contains RFC 6238 TOTP generation/verification, operating-system CSPRNG secret generation, Base32 provisioning material, XChaCha20-Poly1305 authenticated encryption bound to credential IDs, a versioned in-memory key ring, environment-injected key loading, and PostgreSQL operations that serialize TOTP consumption against credential revocation and prevent replay. The primitives are not yet wired to HTTP handlers. Re-encryption of existing rows, external KMS/secret-manager adapters, provisioning URI/QR delivery, expiry-managed enrollment, recovery codes, WebAuthn, and end-to-end PostgreSQL concurrency tests remain unimplemented.
