@@ -78,10 +78,16 @@ pub fn router(state: AppState) -> Router {
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/v1/accounts", post(register_account))
-        .route("/api/v1/accounts/email/resend", post(resend_email_verification))
+        .route(
+            "/api/v1/accounts/email/resend",
+            post(resend_email_verification),
+        )
         .route("/api/v1/accounts/email/verify", post(verify_email))
         .route("/api/v1/accounts/mfa/totp/begin", post(begin_initial_totp))
-        .route("/api/v1/accounts/mfa/totp/confirm", post(confirm_initial_totp))
+        .route(
+            "/api/v1/accounts/mfa/totp/confirm",
+            post(confirm_initial_totp),
+        )
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/mfa/totp/verify", post(verify_totp_login))
         .route(
@@ -144,7 +150,6 @@ async fn readiness(
         }
     }
 }
-
 
 #[derive(Deserialize)]
 struct RegistrationRequest {
@@ -228,12 +233,10 @@ async fn resend_email_verification(
         return Err(ApiError::rate_limited());
     }
 
-    let registration = crate::auth::registration::resend_email_verification(
-        &state.database,
-        &email,
-    )
-    .await
-    .map_err(map_registration_error)?;
+    let registration =
+        crate::auth::registration::resend_email_verification(&state.database, &email)
+            .await
+            .map_err(map_registration_error)?;
     if let Some(registration) = registration {
         if let Err(error) = mailer
             .send_verification(&email, &registration.verification_token)
@@ -260,18 +263,23 @@ struct EmailVerificationResponse {
 async fn verify_email(
     State(state): State<AppState>,
     Json(request): Json<EmailVerificationRequest>,
-) -> Result<(StatusCode, [(axum::http::header::HeaderName, &'static str); 1], Json<EmailVerificationResponse>), ApiError> {
+)-> Result<
+    (
+        StatusCode,
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<EmailVerificationResponse>,
+    ),
+    ApiError,
+> {
     if request.token.len() > 64 {
         return Err(ApiError::invalid_credentials());
     }
     let token = Zeroizing::new(request.token);
-    let verification = crate::auth::registration::verify_email_token(
-        &state.database,
-        token.as_str(),
-    )
-    .await
-    .map_err(map_registration_error)?
-    .ok_or_else(ApiError::invalid_credentials)?;
+    let verification =
+        crate::auth::registration::verify_email_token(&state.database, token.as_str())
+            .await
+            .map_err(map_registration_error)?
+            .ok_or_else(ApiError::invalid_credentials)?;
 
     Ok((
         StatusCode::OK,
@@ -300,7 +308,14 @@ struct InitialTotpBeginResponse {
 async fn begin_initial_totp(
     State(state): State<AppState>,
     Json(request): Json<InitialTotpBeginRequest>,
-) -> Result<(StatusCode, [(axum::http::header::HeaderName, &'static str); 1], Json<InitialTotpBeginResponse>), ApiError> {
+)-> Result<
+    (
+        StatusCode,
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<InitialTotpBeginResponse>,
+    ),
+    ApiError,
+> {
     if request.onboarding_token.len() > 64
         || request.display_name.chars().count() > 80
         || request.account_label.chars().count() > 254
@@ -833,7 +848,6 @@ impl IntoResponse for ApiError {
         (self.status, body).into_response()
     }
 }
-
 
 fn map_registration_error(error: crate::auth::registration::RegistrationError) -> ApiError {
     use crate::auth::registration::RegistrationError;
