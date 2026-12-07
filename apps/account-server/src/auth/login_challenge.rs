@@ -10,9 +10,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
-    auth::session::{
-        SessionError, SessionTokens, create_authenticated_session_in_transaction,
-    },
+    auth::session::{SessionError, SessionTokens, create_authenticated_session_in_transaction},
     mfa::{
         secret::TotpKeyRing,
         verification::{TotpVerificationError, verify_active_totp},
@@ -224,7 +222,9 @@ fn generate_pre_auth_token() -> Result<Zeroizing<String>, LoginChallengeError> {
     getrandom::fill(&mut *random).map_err(|_| LoginChallengeError::RandomFailure)?;
 
     let encoded = BASE64URL_NOPAD.encode(&*random);
-    let mut token = Zeroizing::new(String::with_capacity(PRE_AUTH_TOKEN_PREFIX.len() + encoded.len()));
+    let mut token = Zeroizing::new(String::with_capacity(
+        PRE_AUTH_TOKEN_PREFIX.len() + encoded.len(),
+    ));
     token.push_str(PRE_AUTH_TOKEN_PREFIX);
     token.push_str(&encoded);
     Ok(token)
