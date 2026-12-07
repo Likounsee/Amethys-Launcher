@@ -152,3 +152,12 @@ Redis, broker, moteur de recherche et microservices ne sont pas requis au dépar
 - Worker/outbox : à créer.
 - Console d'administration : à créer.
 - Hébergement production : non choisi.
+
+
+## 11. Politique SQL anti-injection
+
+L'accès PostgreSQL est exclusivement réalisé par repositories SQLx. Les valeurs sont toujours liées comme paramètres (`.bind`) ; aucune entrée utilisateur n'est intégrée à une chaîne SQL. Les identifiants SQL non paramétrables (tri, colonne, table) sont sélectionnés par correspondance avec une liste blanche constante.
+
+Les macros SQLx vérifiables à la compilation sont privilégiées lorsque cela reste maintenable. Pour les requêtes dynamiques, seuls des fragments statiques contrôlés sont autorisés. Les migrations sont exécutées avec un rôle séparé ; le rôle runtime n'a que les permissions nécessaires aux opérations métier. Il n'est ni propriétaire des tables, ni superuser, ni autorisé à créer des rôles/bases ou à contourner RLS.
+
+La CI doit utiliser PostgreSQL réel pour tester les repositories, les frontières inter-comptes, les injections SQL classiques et les tentatives de contournement des filtres. La validation métier, les requêtes paramétrées et le moindre privilège se complètent : aucun de ces contrôles ne suffit seul.
