@@ -514,8 +514,10 @@ pub async fn revoke_other_sessions(
     Ok(result.rows_affected())
 }
 
+/// Enforce step-up from the timestamp persisted on the locked current session;
+/// never trust an MFA timestamp supplied by an HTTP client.
 async fn require_recent_session_mfa(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres'>,
     account_id: Uuid,
     current_session_id: Uuid,
 ) -> Result<(), SessionError> {
