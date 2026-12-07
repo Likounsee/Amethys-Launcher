@@ -96,14 +96,14 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
 
     assert!(
         enrollment
-            .otpauth_uri
+            .otpauth_uri()
             .starts_with("otpauth://totp/Amethys:")
     );
     let now = recent_reauthentication_time();
     assert!((now + 295..=now + 300).contains(&enrollment.expires_at_unix));
 
     let secret_base32 = enrollment
-        .otpauth_uri
+        .otpauth_uri()
         .split('&')
         .find_map(|parameter| parameter.strip_prefix("secret="))
         .expect("provisioning URI contains secret");
@@ -206,7 +206,7 @@ async fn expired_enrollment_cannot_be_confirmed() {
 
     let code = current_totp_code(
         enrollment
-            .otpauth_uri
+            .otpauth_uri()
             .split('&')
             .find_map(|parameter| parameter.strip_prefix("secret="))
             .expect("provisioning URI contains secret"),
