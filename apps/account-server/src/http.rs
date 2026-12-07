@@ -186,6 +186,7 @@ async fn register_account(
     let mailer = state
         .account_mailer
         .as_ref()
+        .filter(|_| state.mfa_totp_keyring.is_some())
         .ok_or_else(ApiError::registration_unavailable)?;
     if request.email.len() > 254 || request.password.len() > 1024 {
         return Err(ApiError::invalid_registration());
@@ -270,6 +271,9 @@ async fn verify_email(
     ),
     ApiError,
 > {
+    if state.mfa_totp_keyring.is_none() {
+        return Err(ApiError::registration_unavailable());
+    }
     if request.token.len() > 64 {
         return Err(ApiError::invalid_credentials());
     }
