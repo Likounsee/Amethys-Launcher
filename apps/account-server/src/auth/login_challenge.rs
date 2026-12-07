@@ -171,7 +171,7 @@ pub async fn verify_totp_login_challenge(
     let Some(verified_totp) = verified_totp else {
         let attempts = sqlx::query_scalar::<_, i16>(
             "UPDATE mfa_challenges SET attempts = attempts + 1, \
-             consumed_at = CASE WHEN attempts + 1 >= $5 THEN NOW() ELSE consumed_at END \
+             consumed_at = CASE WHEN attempts + 1 >= $4 THEN NOW() ELSE consumed_at END \
              WHERE id = $1 AND pre_auth_session_id = $2 AND challenge_hash = $3 \
                AND consumed_at IS NULL AND expires_at > NOW() AND attempts < $4 \
              RETURNING attempts",

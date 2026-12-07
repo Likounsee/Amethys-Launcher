@@ -497,7 +497,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .is_none()
     );
 
-    let exhausted_challenge = begin_totp_login_challenge(&pool, account_id)
+    let exhausted_challenge = begin_password_login_challenge(&pool, account_id, login_password)
         .await
         .expect("begin another TOTP challenge");
     for _ in 0..5 {
