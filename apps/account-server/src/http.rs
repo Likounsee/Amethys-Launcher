@@ -162,9 +162,8 @@ async fn login(
     }
 
     let password = Zeroizing::new(request.password);
-    let password_authentication =
-        verify_login_password(&state.database, &email, password.as_str())
-    .await
+    let password_authentication = verify_login_password(&state.database, &email, password.as_str())
+        .await
     .map_err(map_password_error)?
     .ok_or_else(ApiError::invalid_credentials)?;
 
@@ -214,9 +213,10 @@ async fn verify_totp_login(
 
     if request.pre_auth_token.len() > 64
         || request.code.len() > 8
-        || request.device_name.as_ref().is_some_and(|name| {
-            name.chars().count() > 80 || name.chars().any(char::is_control)
-        })
+        || request
+            .device_name
+            .as_ref()
+            .is_some_and(|name| name.chars().count() > 80 || name.chars().any(char::is_control))
     {
         return Err(ApiError::invalid_credentials());
     }
@@ -365,7 +365,7 @@ async fn reauthenticate_totp(
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
     revoke_current_session(&state.database, identity.account_id, identity.session_id)
-    .await
+        .await
     .map_err(map_session_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -398,9 +398,8 @@ async fn sessions(
     headers: HeaderMap,
 ) -> Result<Json<Vec<SessionResponse>>, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
-    let sessions =
-        list_active_sessions(&state.database, identity.account_id, identity.session_id)
-    .await
+    let sessions = list_active_sessions(&state.database, identity.account_id, identity.session_id)
+        .await
     .map_err(map_session_error)?;
     Ok(Json(sessions.into_iter().map(Into::into).collect()))
 }
