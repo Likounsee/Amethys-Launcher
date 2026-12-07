@@ -347,13 +347,12 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     let login_challenge = begin_totp_login_challenge(&pool, account_id)
         .await
         .expect("begin TOTP login challenge");
-    let stored_challenge_hash = sqlx::query_scalar::<_, Vec<u8>>(
-        "SELECT challenge_hash FROM mfa_challenges WHERE id = $1",
-    )
-    .bind(login_challenge.challenge_id)
-    .fetch_one(&pool)
-    .await
-    .expect("read pre-authentication challenge digest");
+    let stored_challenge_hash =
+        sqlx::query_scalar::<_, Vec<u8>>("SELECT challenge_hash FROM mfa_challenges WHERE id = $1")
+            .bind(login_challenge.challenge_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read pre-authentication challenge digest");
     assert_eq!(stored_challenge_hash.len(), 32);
     assert_ne!(
         stored_challenge_hash.as_slice(),
@@ -377,13 +376,12 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .expect("reject malformed challenge code")
         .is_none()
     );
-    let failed_attempts = sqlx::query_scalar::<_, i16>(
-        "SELECT attempts FROM mfa_challenges WHERE id = $1",
-    )
-    .bind(login_challenge.challenge_id)
-    .fetch_one(&pool)
-    .await
-    .expect("read failed challenge attempts");
+    let failed_attempts =
+        sqlx::query_scalar::<_, i16>("SELECT attempts FROM mfa_challenges WHERE id = $1")
+            .bind(login_challenge.challenge_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read failed challenge attempts");
     assert_eq!(failed_attempts, 1);
 
     let login_code = next_totp_code(&second_secret);
@@ -447,8 +445,17 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     .fetch_one(&pool)
     .await
     .expect("read exhausted challenge");
-    assert_eq!(exhausted_state.try_get::<i16, _>("attempts").expect("attempt count"), 5);
-    assert!(exhausted_state.try_get::<bool, _>("consumed").expect("consumed state"));
+    assert_eq!(
+        exhausted_state
+            .try_get::<i16, _>("attempts")
+            .expect("attempt count"),
+        5
+    );
+    assert!(
+        exhausted_state
+            .try_get::<bool, _>("consumed")
+            .expect("consumed state")
+    );
     assert!(
         authenticate_access_token(&pool, first_session.access_token.as_str())
             .await
