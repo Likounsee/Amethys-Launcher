@@ -49,6 +49,7 @@ pub struct SessionIdentity {
     pub account_id: Uuid,
     pub session_id: Uuid,
     pub access_expires_at_unix: i64,
+    pub mfa_authenticated_at_unix: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,8 +134,10 @@ pub(crate) async fn create_authenticated_session_in_transaction(
 
     let expiry_row = sqlx::query(
         "INSERT INTO account_sessions \
-         (id, account_id, device_name, access_token_hash, access_expires_at, refresh_expires_at) \
-         VALUES ($1, $2, $3, $4, NOW() + INTERVAL '10 minutes', NOW() + INTERVAL '30 days') \
+         (id, account_id, device_name, access_token_hash, access_expires_at, refresh_expires_at, \
+          mfa_authenticated_at) \
+         VALUES ($1, $2, $3, $4, NOW() + INTERVAL '10 minutes', NOW() + INTERVAL '30 days', \
+                 to_timestamp($5)) \
          RETURNING EXTRACT(EPOCH FROM access_expires_at)::BIGINT AS access_expires_at_unix, \
                    EXTRACT(EPOCH FROM refresh_expires_at)::BIGINT AS refresh_expires_at_unix",
     )
@@ -142,6 +145,7 @@ pub(crate) async fn create_authenticated_session_in_transaction(
     .bind(account_id)
     .bind(device_name.map(str::trim).filter(|name| !name.is_empty()))
     .bind(access_hash.as_slice())
+    .bind(mfa_authenticated_at_unix)
     .fetch_one(&mut **transaction)
     .await?;
     let access_expires_at_unix: i64 = expiry_row.try_get("access_expires_at_unix")?;
@@ -193,6 +197,7 @@ pub async fn authenticate_access_token(
             account_id: row.try_get("account_id")?,
             session_id: row.try_get("session_id")?,
             access_expires_at_unix: row.try_get("access_expires_at_unix")?,
+            mfa_authenticated_at_unix: row.try_get("mfa_authenticated_at_unix")?,
         })
     })
     .transpose()
