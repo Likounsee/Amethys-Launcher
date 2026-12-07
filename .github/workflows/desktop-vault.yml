@@ -56,7 +56,7 @@ jobs:
         run: |
           dbus-run-session -- bash -euc '
             eval "$(printf "%s" "amethys-ci-keyring" | gnome-keyring-daemon --unlock --components=secrets)"
-            cargo test --manifest-path apps/desktop/Cargo.toml --no-default-features --test account_vault_native
+            cargo test --manifest-path apps/desktop/Cargo.toml --no-default-features --features native-vault-tests --test account_vault_native
           '
 
       - name: Test native vault round-trip on Windows and macOS
