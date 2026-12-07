@@ -100,16 +100,32 @@ async fn update_step(
     matched_step: i64,
     required_status: &'static str,
 ) -> Result<bool, sqlx::Error> {
-    // Lock the parent credential first. This serializes TOTP consumption
-    // against concurrent revocation/status changes until this transaction ends.
-    let credential = sqlx::query_scalar::<_, Uuid>(
-        "SELECT m.id FROM mfa_credentials AS m \
-         INNER JOIN accounts AS a ON a.id = m.account_id \
+    // Lock in a consistent order: account first, then its factor. This
+    // serializes verification against account suspension and factor revocation.
+    let account_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT a.id FROM accounts AS a \
+         INNER JOIN mfa_credentials AS m ON m.account_id = a.id \
          WHERE m.id = $1 AND m.status = $2 AND a.status = 'active' \
            AND ($2 <> 'pending' OR m.enrollment_expires_at > NOW()) \
-         FOR UPDATE OF m, a",
+         FOR UPDATE OF a",
     )
     .bind(credential_id)
+    .bind(required_status)
+    .fetch_optional(&mut **transaction)
+    .await?;
+
+    let Some(account_id) = account_id else {
+        return Ok(false);
+    };
+
+    let credential = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM mfa_credentials \
+         WHERE id = $1 AND account_id = $2 AND status = $3 \
+           AND ($3 <> 'pending' OR enrollment_expires_at > NOW()) \
+         FOR UPDATE",
+    )
+    .bind(credential_id)
+    .bind(account_id)
     .bind(required_status)
     .fetch_optional(&mut **transaction)
     .await?;
