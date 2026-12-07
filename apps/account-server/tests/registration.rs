@@ -1,5 +1,5 @@
 use amethys_account_server::{
-    auth::registration::{register_pending_account, verify_email_token},
+    auth::registration::{register_pending_account, resend_email_verification, verify_email_token},
     mfa::{
         onboarding::{begin_initial_totp_enrollment, confirm_initial_totp_enrollment},
         secret::{TotpKeyRing, TotpSecretKey},
@@ -73,10 +73,28 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         "an existing address must not create another account"
     );
 
-    let email_verification = verify_email_token(&pool, registration.verification_token.as_str())
+    let old_email_token = registration.verification_token.to_string();
+    let resent = resend_email_verification(&pool, &email)
         .await
-        .expect("consume email proof")
-        .expect("the first valid verification must succeed");
+        .expect("resend email proof")
+        .expect("pending account can request a replacement proof");
+    assert_ne!(
+        old_email_token,
+        resent.verification_token.as_str(),
+        "resending must rotate the bearer token"
+    );
+    assert!(
+        verify_email_token(&pool, &old_email_token)
+            .await
+            .expect("reject invalidated email proof")
+            .is_none(),
+        "the previous proof must be invalidated atomically"
+    );
+
+    let email_verification = verify_email_token(&pool, resent.verification_token.as_str())
+        .await
+        .expect("consume replacement email proof")
+        .expect("the replacement proof must succeed");
     assert!(
         email_verification.onboarding_token.starts_with("am_on_"),
         "email verification must issue a distinct MFA bootstrap token"
