@@ -1,6 +1,6 @@
 # Amethys MFA — architecture indépendante des fournisseurs
 
-> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets, un key ring versionné et le chargement des clés injectées dans l'environnement au démarrage sont implémentés ; le service d'enrôlement, les endpoints authentifiés, WebAuthn et les tests d'intégration PostgreSQL restent à réaliser. Le KMS externe et la ré-encryption automatisée des secrets lors d'une rotation restent à intégrer.
+> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets, un key ring versionné et le chargement des clés injectées dans l'environnement au démarrage sont implémentés ; le service de domaine d'enrôlement TOTP est désormais implémenté (secret chiffré, expiration de cinq minutes, confirmation et activation transactionnelle) et des tests d'intégration PostgreSQL couvrent son activation concurrente et l'expiration. Les endpoints authentifiés, WebAuthn et les tests de rejeu/révocation sous concurrence restent à réaliser. Le KMS externe et la ré-encryption automatisée des secrets lors d'une rotation restent à intégrer.
 
 ## 1. Décision fondamentale
 
@@ -34,7 +34,7 @@ Cette absence de plafond produit ne supprime pas les limites techniques nécessa
 
 - Génération d'un secret cryptographiquement aléatoire côté serveur.
 - Secret chiffré au repos par chiffrement authentifié XChaCha20-Poly1305, lié à l'identifiant du facteur ; un key ring en mémoire sélectionne la version active pour les nouvelles écritures et conserve les anciennes versions pour déchiffrer les facteurs existants. Les clés doivent provenir d'un gestionnaire de secrets ou d'une injection sécurisée, jamais de PostgreSQL.
-- Génération de l'URI standard `otpauth://` avec encodage sûr du label et affichage du secret/QR uniquement pendant l'enrôlement ; confirmation par un code valide avant activation. Le générateur d'URI est implémenté, mais le rendu QR et son transport HTTP restent à intégrer.
+- Génération de l'URI standard `otpauth://` avec encodage sûr du label ; le secret Base32 temporaire est effacé après construction de l'URI. Le service de domaine crée le facteur en attente, conserve uniquement le secret chiffré, impose une expiration de cinq minutes et active le facteur après confirmation d'un premier code valide. Le rendu QR et le transport HTTP restent à intégrer.
 - Stocker l'algorithme, le nombre de chiffres et la période selon un profil compatible documenté ; ne pas accepter de paramètres arbitraires du client.
 - Fenêtre temporelle de tolérance minimale et configurable.
 - Enregistrer atomiquement le dernier pas de temps accepté afin de refuser le rejeu d'un même code, y compris en cas de requêtes concurrentes. Le verrouillage de la ligne `mfa_credentials` doit être pris avant la consommation pour sérialiser la validation avec une révocation concurrente.
@@ -113,7 +113,7 @@ Passer par le processus de récupération de compte défini séparément : preuv
 
 Le modèle `mfa_credentials` existant reste l'entité de rattachement, mais l'implémentation SQL doit séparer les données propres à chaque protocole afin d'éviter une table polymorphe remplie de colonnes nulles :
 
-- `mfa_credentials` : id, account_id, kind, display_name, status, created_at, verified_at, last_used_at, revoked_at ;
+- `mfa_credentials` : id, account_id, kind, display_name, status, created_at, verified_at, last_used_at, revoked_at, enrollment_expires_at (uniquement pendant un enrôlement temporaire) ;
 - `totp_credentials` : mfa_credential_id, encrypted_secret, encryption_key_version, algorithm, digits, period, last_accepted_step ;
 - `webauthn_credentials` : mfa_credential_id, credential_id, public_key, sign_count, transports, backup_eligible, backup_state, aaguid si nécessaire ;
 - `mfa_recovery_codes` : id, account_id, code_hash, created_at, consumed_at ;
@@ -156,7 +156,7 @@ Les réponses de listing ne renvoient jamais de secret, code, clé privée ou ma
 - Chiffrement TOTP, conservation des anciennes versions de clé pendant la rotation, rejet des versions inconnues et absence de secret dans les logs.
 - WebAuthn : challenge, origine, RP ID, signature, type, credential, UV, expiration et rejeu invalides.
 - Passkeys synchronisées avec compteur nul/non monotone sans faux blocage systématique.
-- Enrôlement non finalisé inutilisable ; révocation immédiate.
+- Enrôlement non finalisé inutilisable ; expiration TOTP après cinq minutes ; activation atomique face à deux confirmations concurrentes ; révocation immédiate.
 - Code de récupération consommé une seule fois même sous concurrence.
 - Challenge lié au bon compte, à la session et à l'opération.
 - Aucun plafond arbitraire sur les authentifications ou facteurs enregistrés.
