@@ -1651,8 +1651,7 @@ fn build_verify_report(games: &[amethys_ipc::IpcGameEntry]) -> serde_json::Value
                             && let Some(relative) =
                                 executable_relative_to_known_install(game, executable_path)
                         {
-                            candidate.executable =
-                                Some(relative.to_string_lossy().into_owned());
+                            candidate.executable = Some(relative.to_string_lossy().into_owned());
                         }
                     }
                     let directory_status = inspect_path(std::path::Path::new(install_path), true);
