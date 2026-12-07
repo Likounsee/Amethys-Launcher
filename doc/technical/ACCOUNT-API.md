@@ -1,6 +1,6 @@
 # Amethys Account System — contrat API cible
 
-> Routes indicatives de conception, non implémentées. Le contrat final devra être stabilisé dans OpenAPI avant intégration du client.
+> Routes indicatives de conception, non implémentées en HTTP. Le domaine serveur contient désormais le hachage/vérification Argon2id des mots de passe et les services de sessions opaques/rotation/révocation ; le contrat final devra être stabilisé dans OpenAPI avant intégration du client.
 
 ## 1. Conventions
 
@@ -62,11 +62,13 @@ Aucun champ DOB n'est accepté dans la création de compte. La disponibilité fi
 | POST | /auth/password/reset/request | Démarrer récupération |
 | POST | /auth/password/reset/complete | Terminer récupération |
 
-Un mot de passe valide ne crée pas une session pleinement authentifiée avant réussite du second facteur. Challenges courts, liés à la tentative et à usage unique.
+Un mot de passe valide ne crée pas une session pleinement authentifiée avant réussite du second facteur. Le service de vérification Argon2id existe mais ne crée jamais de session ; il doit être suivi d'un challenge MFA de pré-authentification court, lié à la tentative et à usage unique. La création de session exige ensuite un état MFA fiable côté serveur et un facteur actif.
 
 Les routes d'enrôlement et de révocation exigent une session pleinement authentifiée et une réauthentification récente. L'API ne renvoie jamais de secret TOTP après l'enrôlement, de clé privée, de code de récupération déjà affiché ou de challenge réutilisable. Les opérations sensibles sont auditées.
 
 ## 4. Appareils et sessions
+
+Les services de domaine implémentés couvrent la création de session après MFA, access token opaque de dix minutes, refresh token rotatif à usage unique, échéance absolue de trente jours, détection de rejeu avec révocation de la session, liste des sessions actives, révocation individuelle et révocation des autres sessions. Les jetons ne sont stockés qu'en hash SHA-256. Ces services ne sont pas encore reliés à des handlers HTTP.
 
 | Méthode | Route | Fonction |
 |---|---|---|
