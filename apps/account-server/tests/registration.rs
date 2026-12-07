@@ -164,6 +164,18 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
 
     let key_ring = TotpKeyRing::new("test-key", [TotpSecretKey::new("test-key", [0x42; 32])])
         .expect("construct test TOTP key ring");
+    assert!(
+        begin_initial_totp_enrollment(
+            &pool,
+            Some(&key_ring),
+            email_verification.onboarding_token.as_str(),
+            "Primary authenticator",
+            &email,
+        )
+        .await
+        .is_err(),
+        "the previous onboarding proof must be invalidated"
+    );
     let enrollment = begin_initial_totp_enrollment(
         &pool,
         Some(&key_ring),
