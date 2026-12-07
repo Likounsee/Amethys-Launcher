@@ -3661,7 +3661,7 @@ struct SettingsCategory {
     icon: Icon,
 }
 
-const SETTINGS_CATEGORIES: [SettingsCategory; 3] = [
+const SETTINGS_CATEGORIES: [SettingsCategory; 4] = [
     SettingsCategory {
         title: "Général",
         nav_label: "Général",
@@ -3680,6 +3680,12 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 3] = [
         description: "Organisation et gestion de ta bibliothèque locale.",
         icon: Icon::Library,
     },
+    SettingsCategory {
+        title: "Compte et sécurité",
+        nav_label: "Compte",
+        description: "Inscription, authentification à deux facteurs et session Amethys.",
+        icon: Icon::Info,
+    },
 ];
 
 /// Number of settings categories, used to clamp the selected one.
@@ -3689,7 +3695,25 @@ fn settings_category_index(index: usize) -> usize {
     index.min(SETTINGS_CATEGORY_COUNT - 1)
 }
 
-pub struct SettingsView {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountStage { Login, Register, VerifyEmail, SetupTotp, ConfirmTotp, LoginTotp, SignedIn }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountField { Email, Password, Proof, Code }
+pub struct AccountView<'a> {
+    pub stage: AccountStage,
+    pub email: &'a str,
+    pub password_present: bool,
+    pub proof_present: bool,
+    pub code_present: bool,
+    pub focused: Option<AccountField>,
+    pub totp_uri: Option<&'a str>,
+    pub status: Option<&'a str>,
+    pub error: Option<&'a str>,
+    pub loading: bool,
+    pub factors: &'a [(String, String)],
+    pub selected_factor: usize,
+}
+pub struct SettingsView<'a> {
     pub selected_category: usize,
     pub library_sort: usize,
     pub startup_page: usize,
@@ -3711,6 +3735,7 @@ pub struct SettingsView {
     pub update_busy: bool,
     pub update_available: bool,
     pub update_downloaded: bool,
+    pub account: AccountView<'a>,
 }
 
 /// The control shown by one working preference.
@@ -3729,7 +3754,7 @@ struct SettingRow {
 }
 
 /// Working preferences of a category. Categories without any return nothing.
-fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
+fn setting_rows(category: usize, view: &SettingsView<'_>) -> Vec<SettingRow> {
     match category {
         0 => vec![
             SettingRow {
@@ -4640,6 +4665,136 @@ fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView) -> 
     h
 }
 
+fn account_input(
+    p: &mut Painter, x: i32, y: i32, w: i32, label: &str, value: &str,
+    placeholder: &str, focused: bool, action: Action,
+) -> i32 {
+    p.text(x, y, 18, label, 11.5, W::Semi, SOFT);
+    p.rrect(x, y + 22, w, 44, 11, PANEL_HI);
+    p.rrect_line(x, y + 22, w, 44, 11, if focused { VIO } else { LINE });
+    let shown = if value.is_empty() { placeholder } else { value };
+    p.text_fit(x + 14, y + 34, 22, shown, 13.0, W::Reg,
+        if value.is_empty() { FAINT } else { TXT }, w - 28);
+    p.hit(x, y + 22, w, 44, 11, action, false);
+    78
+}
+
+fn account_button(
+    p: &mut Painter, x: i32, y: i32, w: i32, label: &str,
+    action: Action, primary: bool, enabled: bool,
+) -> i32 {
+    let background = if primary { VIO } else { PANEL_HI };
+    let foreground = if primary { VIO_DARK } else { SOFT };
+    p.rrect(x, y, w, 42, 11, if enabled { background } else { PANEL });
+    p.rrect_line(x, y, w, 42, 11, if enabled { alpha(VIO, 90) } else { LINE });
+    p.text_center(x, y + 10, w, 22, label, 12.5, W::Semi,
+        if enabled { foreground } else { FAINT });
+    if enabled { p.hit(x, y, w, 42, 11, action, false); }
+    54
+}
+
+fn account_settings_content(
+    p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountView<'_>,
+) -> i32 {
+    let card_w = w.min(620);
+    let x = x + ((w - card_w).max(0) / 2);
+    let mut cy = y;
+    panel(p, x, cy, card_w, 520, 18);
+    let inner_x = x + 24;
+    let inner_w = card_w - 48;
+    cy += 24;
+    let (heading, subtitle) = match view.stage {
+        AccountStage::Login => ("Connexion", "Connecte-toi à ton compte Amethys."),
+        AccountStage::Register => ("Créer un compte", "Ton compte sera protégé par une authentification à deux facteurs."),
+        AccountStage::VerifyEmail => ("Vérifier ton adresse e-mail", "Colle le lien ou le jeton reçu par e-mail. Pour un lien, le jeton se trouve après #."),
+        AccountStage::SetupTotp => ("Configurer la double authentification", "Ajoute Amethys à ton application d'authentification."),
+        AccountStage::ConfirmTotp => ("Confirmer l'authentificateur", "Saisis le code à six chiffres affiché par ton application."),
+        AccountStage::LoginTotp => ("Vérification en deux étapes", "Saisis le code de ton application pour terminer la connexion."),
+        AccountStage::SignedIn => ("Compte connecté", "Ta session est active sur cet appareil."),
+    };
+    p.text_fit(inner_x, cy, 30, heading, 21.0, W::Semi, TXT, inner_w);
+    cy += 34;
+    p.paragraph(inner_x, cy, inner_w, 18, subtitle, 12.0, W::Reg, MUT, 2);
+    cy += 58;
+    match view.stage {
+        AccountStage::Login | AccountStage::Register => {
+            cy += account_input(p, inner_x, cy, inner_w, "ADRESSE E-MAIL", view.email,
+                "nom@exemple.fr", view.focused == Some(AccountField::Email), Action::FocusAccountEmail);
+            cy += account_input(p, inner_x, cy, inner_w, "MOT DE PASSE",
+                if view.password_present { "••••••••••••" } else { "" },
+                "Ton mot de passe", view.focused == Some(AccountField::Password), Action::FocusAccountPassword);
+            if view.stage == AccountStage::Login {
+                cy += account_button(p, inner_x, cy, inner_w, "Se connecter", Action::AccountSubmitLogin, true, !view.loading);
+                cy += account_button(p, inner_x, cy, inner_w, "Créer un compte", Action::AccountSwitchRegistration, false, !view.loading);
+            } else {
+                cy += account_button(p, inner_x, cy, inner_w, "Créer mon compte", Action::AccountSubmitRegistration, true, !view.loading);
+                cy += account_button(p, inner_x, cy, inner_w, "J'ai déjà un compte", Action::AccountSwitchLogin, false, !view.loading);
+            }
+        }
+        AccountStage::VerifyEmail => {
+            p.text_fit(inner_x, cy, 36, "Vérifie ta boîte de réception.", 13.0, W::Semi, SOFT, inner_w);
+            cy += 48;
+            cy += account_input(p, inner_x, cy, inner_w, "LIEN OU JETON DE VÉRIFICATION",
+                if view.proof_present { "••••••••••••••••" } else { "" },
+                "Colle le lien reçu par e-mail", view.focused == Some(AccountField::Proof), Action::FocusAccountProof);
+            cy += account_button(p, inner_x, cy, inner_w, "Vérifier mon adresse", Action::AccountVerifyEmail, true, !view.loading);
+            cy += account_button(p, inner_x, cy, inner_w, "Renvoyer l'e-mail", Action::AccountResendVerification, false, !view.loading);
+        }
+        AccountStage::SetupTotp => {
+            if let Some(uri) = view.totp_uri {
+                p.text_fit(inner_x, cy, 28, "URI de configuration (à saisir dans ton application) :", 11.5, W::Semi, SOFT, inner_w);
+                cy += 34;
+                p.paragraph(inner_x, cy, inner_w, 16, uri, 10.0, W::Reg, VIO_HI, 7);
+                cy += 128;
+                p.text_fit(inner_x, cy, 36, "Garde cette clé privée. Ne la partage jamais.", 11.0, W::Semi, AMBER, inner_w);
+                cy += 48;
+                cy += account_button(p, inner_x, cy, inner_w, "J'ai ajouté le compte", Action::AccountConfirmTotp, true, !view.loading);
+            } else {
+                p.paragraph(inner_x, cy, inner_w, 18, "L'adresse e-mail est vérifiée. Génère maintenant le secret TOTP pour activer ton compte.", 12.0, W::Reg, SOFT, 3);
+                cy += 76;
+                cy += account_button(p, inner_x, cy, inner_w, "Générer la configuration TOTP", Action::AccountBeginTotp, true, !view.loading);
+            }
+        }
+        AccountStage::ConfirmTotp | AccountStage::LoginTotp => {
+            if view.stage == AccountStage::LoginTotp && !view.factors.is_empty() {
+                p.text(inner_x, cy, 18, "AUTHENTIFICATEUR", 11.5, W::Semi, SOFT);
+                cy += 24;
+                for (index, (_, name)) in view.factors.iter().enumerate() {
+                    let selected = index == view.selected_factor;
+                    p.rrect(inner_x, cy, inner_w, 36, 9, if selected { ACT } else { PANEL_HI });
+                    p.text_fit(inner_x + 12, cy + 9, 18, name, 11.5, W::Semi,
+                        if selected { ACT_TXT } else { SOFT }, inner_w - 24);
+                    p.hit(inner_x, cy, inner_w, 36, 9, Action::AccountSelectFactor(index), false);
+                    cy += 42;
+                }
+                cy += 8;
+            }
+            cy += account_input(p, inner_x, cy, inner_w, "CODE À SIX CHIFFRES",
+                if view.code_present { "••••••" } else { "" }, "000000",
+                view.focused == Some(AccountField::Code), Action::FocusAccountCode);
+            cy += account_button(p, inner_x, cy, inner_w,
+                if view.stage == AccountStage::LoginTotp { "Valider et se connecter" } else { "Activer mon compte" },
+                if view.stage == AccountStage::LoginTotp { Action::AccountSubmitTotpLogin } else { Action::AccountConfirmTotp },
+                true, !view.loading);
+        }
+        AccountStage::SignedIn => {
+            p.rrect(inner_x, cy, inner_w, 64, 12, GREEN_DARK);
+            p.text(inner_x + 16, cy + 12, 18, "Session authentifiée", 13.0, W::Semi, GREEN);
+            p.text_fit(inner_x + 16, cy + 34, 18, view.email, 11.0, W::Reg, SOFT, inner_w - 32);
+            cy += 82;
+            cy += account_button(p, inner_x, cy, inner_w, "Se déconnecter", Action::AccountLogout, false, !view.loading);
+        }
+    }
+    if view.loading {
+        p.text(inner_x, y + 492, 18, "Communication avec le service de compte…", 10.5, W::Reg, MUT);
+    } else if let Some(error) = view.error {
+        p.paragraph(inner_x, y + 488, inner_w, 16, error, 10.5, W::Reg, RED, 2);
+    } else if let Some(status) = view.status {
+        p.paragraph(inner_x, y + 488, inner_w, 16, status, 10.5, W::Reg, GREEN, 2);
+    }
+    y + 544
+}
+
 /// Title, working preferences and footer. Returns the bottom edge.
 fn settings_content(
     p: &mut Painter,
@@ -4656,7 +4811,9 @@ fn settings_content(
     let mut cy = y + 76;
 
     let rows = setting_rows(selected, view);
-    if !rows.is_empty() {
+    if selected == 3 {
+        cy += account_settings_content(p, x, cy, w, &view.account);
+    } else if !rows.is_empty() {
         cy += settings_heading(p, x, cy, "PRÉFÉRENCES");
         cy += settings_card(p, x, cy, w, view_h, rows) + 20;
     }
