@@ -350,6 +350,9 @@ impl AccountClient {
         access_token: &str,
         session_id: &str,
     ) -> Result<(), AccountApiError> {
+        if !is_canonical_session_id(session_id) {
+            return Err(error(None, "L'identifiant de session est invalide."));
+        }
         self.delete(&format!("sessions/{session_id}"), access_token)
     }
 
@@ -427,8 +430,9 @@ impl AccountClient {
         let authorization = if let Some(token) = bearer {
             if token.is_empty()
                 || token.len() > 256
-                || token.contains('\r')
-                || token.contains('\n')
+                || !token.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
+                })
             {
                 return Err(error(None, "La session de compte est invalide."));
             }
@@ -496,6 +500,18 @@ impl AccountClient {
     }
 }
 
+/// Accepts only the canonical UUID path segment returned by the account API.
+/// This prevents an untrusted session identifier from changing the DELETE route.
+fn is_canonical_session_id(value: &str) -> bool {
+    value.len() == 36
+        && value.bytes().enumerate().all(|(index, byte)| {
+            match index {
+                8 | 13 | 18 | 23 => byte == b'-',
+                _ => byte.is_ascii_hexdigit(),
+            }
+        })
+}
+
 fn validate_base_url(url: &Url) -> Result<(), AccountApiError> {
     let local = match url.host() {
         Some(Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
@@ -548,6 +564,43 @@ fn error(status: Option<u16>, message: &str) -> AccountApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_session_ids_that_could_escape_the_sessions_route() {
+        for value in [
+            "",
+            "../auth/logout",
+            "00000000-0000-0000-0000-000000000000/../../auth/logout",
+            "00000000-0000-0000-0000-000000000000?admin=true",
+            "00000000-0000-0000-0000-00000000000g",
+        ] {
+            assert!(
+                !is_canonical_session_id(value),
+                "accepted unsafe session id: {value}"
+            );
+        }
+        assert!(is_canonical_session_id(
+            "00000000-0000-0000-0000-000000000000"
+        ));
+    }
+
+    #[test]
+    fn rejects_invalid_bearer_header_characters_before_network_access() {
+        let client = AccountClient::new("https://accounts.example.test")
+            .expect("valid API origin");
+        for token in [
+            "am_at_valid token",
+            "am_at_valid\ttoken",
+            "am_at_valid\r\ntoken",
+            "am_at_é",
+        ] {
+            let error = client
+                .logout(token)
+                .expect_err("invalid bearer token must be rejected");
+            assert_eq!(error.status, None);
+            assert_eq!(error.message, "La session de compte est invalide.");
+        }
+    }
 
     #[test]
     fn production_api_requires_https() {
