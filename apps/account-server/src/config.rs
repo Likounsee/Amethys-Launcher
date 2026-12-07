@@ -75,8 +75,8 @@ fn load_totp_keyring() -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
                 Err(ConfigError::InvalidTotpKeyring)
             } else {
                 Ok(None)
-            }
-        },
+            };
+        }
         Err(std::env::VarError::NotUnicode(_)) => return Err(ConfigError::InvalidTotpKeyring),
     };
     let active_version = std::env::var("MFA_TOTP_ACTIVE_KEY_VERSION")
