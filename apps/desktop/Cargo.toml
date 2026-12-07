@@ -44,6 +44,7 @@ zeroize = { version = "1", features = ["serde"] }
 qrcode = "0.14"
 
 [dev-dependencies]
+getrandom = "0.3"
 amethys-account-server = { path = "../account-server" }
 async-trait = "0.1"
 axum = "0.8"

@@ -148,9 +148,14 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .build()
         .expect("build database test runtime");
     let pool = test_pool(&runtime);
+    let mut encryption_key = Zeroizing::new([0_u8; 32]);
+    getrandom::fill(&mut *encryption_key).expect("generate test encryption key");
     let key_ring = Arc::new(
-        TotpKeyRing::new("e2e-v1", [TotpSecretKey::new("e2e-v1", [0x42; 32])])
-            .expect("construct test TOTP key ring"),
+        TotpKeyRing::new(
+            "e2e-v1",
+            [TotpSecretKey::new("e2e-v1", *encryption_key)],
+        )
+        .expect("construct test TOTP key ring"),
     );
     let mailer = Arc::new(CapturingMailer::default());
     let mail_delivery: Arc<dyn AccountMailDelivery> = mailer.clone();
