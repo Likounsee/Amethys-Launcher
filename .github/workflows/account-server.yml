@@ -92,8 +92,8 @@ jobs:
           MIGRATOR_DATABASE_URL: postgres://account_migrator:migrator_test_password@localhost:5432/amethys
         run: |
           cargo run --locked -p amethys-account-server --bin amethys-account-migrate
-          table_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('accounts', 'mfa_credentials', 'totp_credentials', 'webauthn_credentials', 'mfa_recovery_codes', 'mfa_challenges', 'security_events', 'account_sessions', 'account_session_refresh_tokens', 'account_session_security_events', 'password_credentials')")"
-          test "$table_count" = "11"
+          table_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('accounts', 'mfa_credentials', 'totp_credentials', 'webauthn_credentials', 'mfa_recovery_codes', 'mfa_challenges', 'security_events', 'account_sessions', 'account_session_refresh_tokens', 'account_session_security_events', 'password_credentials', 'account_email_verification_tokens')")"
+          test "$table_count" = "12"
           expiry_column_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'mfa_credentials' AND column_name = 'enrollment_expires_at'")"
           test "$expiry_column_count" = "1"
           expiry_constraint_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM pg_constraint WHERE conname IN ('mfa_pending_totp_requires_expiry', 'mfa_active_has_no_enrollment_expiry')")"
@@ -108,7 +108,7 @@ jobs:
 
       - name: Verify the runtime role can access account session data
         run: |
-          PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "SELECT (SELECT COUNT(*) FROM account_sessions) + (SELECT COUNT(*) FROM password_credentials)" >/dev/null
+          PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "SELECT (SELECT COUNT(*) FROM account_sessions) + (SELECT COUNT(*) FROM password_credentials) + (SELECT COUNT(*) FROM account_email_verification_tokens)" >/dev/null
 
       - name: Verify the runtime role cannot alter the schema
         run: |
@@ -152,3 +152,10 @@ jobs:
 
           curl --fail --silent http://127.0.0.1:8081/health/live
           curl --fail --silent http://127.0.0.1:8081/health/ready
+
+      - name: Verify email verification schema constraints
+        run: |
+          token_hash_constraint_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM pg_constraint WHERE conrelid = 'account_email_verification_tokens'::regclass AND contype IN ('c', 'u', 'p')")"
+          test "$token_hash_constraint_count" -ge "4"
+          email_verified_column_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'accounts' AND column_name = 'email_verified_at'")"
+          test "$email_verified_column_count" = "1"
