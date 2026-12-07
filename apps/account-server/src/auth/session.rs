@@ -201,8 +201,8 @@ pub async fn rotate_refresh_token(
 
     if was_used {
         let account_id = sqlx::query_scalar::<_, Uuid>(
-            "UPDATE account_sessions SET revoked_at = COALESCE(revoked_at, NOW()) \
-             WHERE id = $1 RETURNING account_id",
+            "UPDATE account_sessions SET revoked_at = NOW() \
+             WHERE id = $1 AND revoked_at IS NULL RETURNING account_id",
         )
         .bind(session_id)
         .fetch_optional(&mut *transaction)
@@ -318,9 +318,10 @@ pub async fn list_active_sessions(
                 EXTRACT(EPOCH FROM created_at)::BIGINT AS created_at_unix, \
                 EXTRACT(EPOCH FROM last_seen_at)::BIGINT AS last_seen_at_unix, \
                 EXTRACT(EPOCH FROM refresh_expires_at)::BIGINT AS refresh_expires_at_unix \
-         FROM account_sessions \
-         WHERE account_id = $1 AND revoked_at IS NULL \
-           AND refresh_expires_at > NOW() \
+         FROM account_sessions AS s \
+         INNER JOIN accounts AS a ON a.id = s.account_id AND a.status = 'active' \
+         WHERE s.account_id = $1 AND s.revoked_at IS NULL \
+           AND s.refresh_expires_at > NOW() \
          ORDER BY last_seen_at DESC, id",
     )
     .bind(account_id)
@@ -385,7 +386,8 @@ pub async fn revoke_other_sessions(
     let mut transaction = pool.begin().await?;
     let current_session = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM account_sessions WHERE id = $1 AND account_id = $2 \
-         AND revoked_at IS NULL AND refresh_expires_at > NOW() FOR UPDATE",
+         AND revoked_at IS NULL AND access_expires_at > NOW() \
+         AND refresh_expires_at > NOW() FOR UPDATE",
     )
     .bind(current_session_id)
     .bind(account_id)
