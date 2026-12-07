@@ -81,7 +81,7 @@ impl AppState {
         self.account_mailer = account_mail_delivery;
         self
     }
-)
+}
 
 pub fn router(state: AppState) -> Router {
     Router::new()
