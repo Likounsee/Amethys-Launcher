@@ -7,9 +7,10 @@ use std::{sync::Arc, time::Duration};
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
     message::Mailbox,
-    transport::smtp::{authentication::Credentials, client::Tls},
+    transport::smtp::authentication::Credentials,
 };
 use thiserror::Error;
+use url::Url;
 use zeroize::Zeroizing;
 
 #[derive(Debug, Error)]
@@ -38,6 +39,14 @@ impl AccountMailer {
         sender: &str,
         public_base_url: &str,
     ) -> Result<Arc<Self>, MailerError> {
+        let public_url = Url::parse(public_base_url)
+            .map_err(|_| MailerError::InvalidConfiguration)?;
+        let secure_public_url = public_url.scheme() == "https"
+            || (public_url.scheme() == "http"
+                && matches!(
+                    public_url.host_str(),
+                    Some("localhost" | "127.0.0.1" | "[::1]")
+                ));
         if host.is_empty()
             || !host.is_ascii()
             || host
@@ -45,10 +54,13 @@ impl AccountMailer {
                 .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
             || username.is_empty()
             || password.is_empty()
+            || port == 0
             || public_base_url.len() > 2048
-            || !(public_base_url.starts_with("https://")
-                || public_base_url.starts_with("http://localhost")
-                || public_base_url.starts_with("http://127.0.0.1"))
+            || !secure_public_url
+            || !public_url.username().is_empty()
+            || public_url.password().is_some()
+            || public_url.query().is_some()
+            || public_url.fragment().is_some()
             || public_base_url.bytes().any(|byte| byte.is_ascii_control())
         {
             return Err(MailerError::InvalidConfiguration);
@@ -58,20 +70,21 @@ impl AccountMailer {
             .parse::<Mailbox>()
             .map_err(|_| MailerError::InvalidConfiguration)?;
         let credentials = Credentials::new(username.to_owned(), password.to_owned());
-        let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
-            .port(port)
-            .tls(Tls::Required(
-                lettre::transport::smtp::client::TlsParameters::new(host.to_owned())
-                    .map_err(|_| MailerError::InvalidConfiguration)?,
-            ))
-            .credentials(credentials)
-            .timeout(Some(Duration::from_secs(10)))
-            .build();
+        let builder = if port == 465 {
+            AsyncSmtpTransport::<Tokio1Executor>::relay(host)
+        } else {
+            AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host)
+        }
+        .map_err(|_| MailerError::InvalidConfiguration)?
+        .port(port)
+        .credentials(credentials)
+        .timeout(Some(Duration::from_secs(10)));
+        let transport = builder.build();
 
         Ok(Arc::new(Self {
             transport,
             sender,
-            public_base_url: public_base_url.trim_end_matches('/').to_owned(),
+            public_base_url: public_url.to_string().trim_end_matches('/').to_owned(),
         }))
     }
 
