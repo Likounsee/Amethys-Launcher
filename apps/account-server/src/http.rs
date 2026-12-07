@@ -90,9 +90,7 @@ async fn liveness() -> Json<HealthResponse> {
     })
 }
 
-async fn readiness(
-    State(state): State<AppState>,
-) -> Result<Json<HealthResponse>, ApiError> {
+async fn readiness(State(state): State<AppState>) -> Result<Json<HealthResponse>, ApiError> {
     sqlx::query_scalar::<_, i32>("SELECT 1")
         .fetch_one(&state.database)
         .await
@@ -143,9 +141,10 @@ async fn login(
     if request.email.len() > 254
         || request.password.is_empty()
         || request.password.len() > 1024
-        || request.device_name.as_ref().is_some_and(|name| {
-            name.chars().count() > 80 || name.chars().any(char::is_control)
-        })
+        || request
+            .device_name
+            .as_ref()
+            .is_some_and(|name| name.chars().count() > 80 || name.chars().any(char::is_control))
     {
         return Err(ApiError::invalid_credentials());
     }
@@ -160,11 +159,8 @@ async fn login(
     }
 
     let password = Zeroizing::new(request.password);
-    let password_authentication = verify_login_password(
-        &state.database,
-        &email,
-        password.as_str(),
-    )
+    let password_authentication =
+        verify_login_password(&state.database, &email, password.as_str())
     .await
     .map_err(map_password_error)?
     .ok_or_else(ApiError::invalid_credentials)?;
@@ -284,16 +280,9 @@ async fn refresh(
     Ok(Json(TokenResponse::from(tokens)))
 }
 
-async fn logout(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<StatusCode, ApiError> {
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
-    revoke_current_session(
-        &state.database,
-        identity.account_id,
-        identity.session_id,
-    )
+    revoke_current_session(&state.database, identity.account_id, identity.session_id)
     .await
     .map_err(map_session_error)?;
     Ok(StatusCode::NO_CONTENT)
@@ -327,11 +316,8 @@ async fn sessions(
     headers: HeaderMap,
 ) -> Result<Json<Vec<SessionResponse>>, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
-    let sessions = list_active_sessions(
-        &state.database,
-        identity.account_id,
-        identity.session_id,
-    )
+    let sessions =
+        list_active_sessions(&state.database, identity.account_id, identity.session_id)
     .await
     .map_err(map_session_error)?;
     Ok(Json(sessions.into_iter().map(Into::into).collect()))
@@ -362,11 +348,8 @@ async fn revoke_others(
     headers: HeaderMap,
 ) -> Result<Json<RevokedSessionsResponse>, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
-    let revoked_count = revoke_other_sessions(
-        &state.database,
-        identity.account_id,
-        identity.session_id,
-    )
+    let revoked_count =
+        revoke_other_sessions(&state.database, identity.account_id, identity.session_id)
     .await
     .map_err(map_session_error)?;
     Ok(Json(RevokedSessionsResponse { revoked_count }))
@@ -490,9 +473,7 @@ fn map_password_error(error: PasswordError) -> ApiError {
     }
 }
 
-fn map_login_challenge_error(
-    error: crate::auth::login_challenge::LoginChallengeError,
-) -> ApiError {
+fn map_login_challenge_error(error: crate::auth::login_challenge::LoginChallengeError) -> ApiError {
     use crate::auth::login_challenge::LoginChallengeError;
     match error {
         LoginChallengeError::NoActiveTotpFactor
@@ -522,9 +503,9 @@ fn map_session_error(error: SessionError) -> ApiError {
             "validation.invalid_device_name",
         ),
         SessionError::AccountNotReady => ApiError::unauthorized(),
-        SessionError::RandomFailure
-        | SessionError::Totp(_)
-        | SessionError::Database(_) => ApiError::internal(),
+        SessionError::RandomFailure | SessionError::Totp(_) | SessionError::Database(_) => {
+            ApiError::internal()
+        }
     }
 }
 
