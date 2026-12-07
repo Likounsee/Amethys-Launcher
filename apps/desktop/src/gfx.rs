@@ -117,6 +117,21 @@ pub enum Action {
     BackToStore,
     OpenCatalogStore(usize),
     OpenCatalogDetailPromotion(usize),
+    FocusAccountEmail,
+    FocusAccountPassword,
+    FocusAccountProof,
+    FocusAccountCode,
+    AccountSwitchLogin,
+    AccountSwitchRegistration,
+    AccountSubmitLogin,
+    AccountSubmitRegistration,
+    AccountVerifyEmail,
+    AccountResendVerification,
+    AccountBeginTotp,
+    AccountConfirmTotp,
+    AccountSelectFactor(usize),
+    AccountSubmitTotpLogin,
+    AccountLogout,
 }
 
 /// How a hit region reacts when the pointer (or keyboard focus) is on it.
