@@ -34,8 +34,7 @@ use crate::{
         session::{
             SessionError, SessionIdentity, SessionSummary, SessionTokens,
             authenticate_access_token, list_active_sessions, reauthenticate_session_with_totp,
-            revoke_current_session,
-            revoke_other_sessions, revoke_session, rotate_refresh_token,
+            revoke_current_session, revoke_other_sessions, revoke_session, rotate_refresh_token,
         },
     },
     mfa::secret::TotpKeyRing,
@@ -69,7 +68,10 @@ pub fn router(state: AppState) -> Router {
         .route("/health/ready", get(readiness))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/mfa/totp/verify", post(verify_totp_login))
-        .route("/api/v1/auth/mfa/totp/reauthenticate", post(reauthenticate_totp))
+        .route(
+            "/api/v1/auth/mfa/totp/reauthenticate",
+            post(reauthenticate_totp),
+        )
         .route("/api/v1/auth/mfa/factors", get(mfa_factors))
         .route("/api/v1/auth/refresh", post(refresh))
         .route("/api/v1/auth/logout", post(logout))
@@ -164,8 +166,8 @@ async fn login(
     let password = Zeroizing::new(request.password);
     let password_authentication = verify_login_password(&state.database, &email, password.as_str())
         .await
-    .map_err(map_password_error)?
-    .ok_or_else(ApiError::invalid_credentials)?;
+        .map_err(map_password_error)?
+        .ok_or_else(ApiError::invalid_credentials)?;
 
     let challenge = begin_totp_login_challenge(&state.database, password_authentication)
         .await
@@ -279,7 +281,7 @@ async fn refresh(
     let refresh_token = Zeroizing::new(request.refresh_token);
     let tokens = rotate_refresh_token(&state.database, refresh_token.as_str())
         .await
-        .map_err(map_session_error)?;
+            .map_err(map_session_error)?;
     Ok(Json(TokenResponse::from(tokens)))
 }
 
