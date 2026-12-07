@@ -4725,10 +4725,10 @@ fn account_settings_content(
                 "Ton mot de passe", view.focused == Some(AccountField::Password), Action::FocusAccountPassword);
             if view.stage == AccountStage::Login {
                 cy += account_button(p, inner_x, cy, inner_w, "Se connecter", Action::AccountSubmitLogin, true, !view.loading);
-                cy += account_button(p, inner_x, cy, inner_w, "Créer un compte", Action::AccountSwitchRegistration, false, !view.loading);
+                account_button(p, inner_x, cy, inner_w, "Créer un compte", Action::AccountSwitchRegistration, false, !view.loading);
             } else {
                 cy += account_button(p, inner_x, cy, inner_w, "Créer mon compte", Action::AccountSubmitRegistration, true, !view.loading);
-                cy += account_button(p, inner_x, cy, inner_w, "J'ai déjà un compte", Action::AccountSwitchLogin, false, !view.loading);
+                account_button(p, inner_x, cy, inner_w, "J'ai déjà un compte", Action::AccountSwitchLogin, false, !view.loading);
             }
         }
         AccountStage::VerifyEmail => {
@@ -4738,7 +4738,7 @@ fn account_settings_content(
                 if view.proof_present { "••••••••••••••••" } else { "" },
                 "Colle le lien reçu par e-mail", view.focused == Some(AccountField::Proof), Action::FocusAccountProof);
             cy += account_button(p, inner_x, cy, inner_w, "Vérifier mon adresse", Action::AccountVerifyEmail, true, !view.loading);
-            cy += account_button(p, inner_x, cy, inner_w, "Renvoyer l'e-mail", Action::AccountResendVerification, false, !view.loading);
+            account_button(p, inner_x, cy, inner_w, "Renvoyer l'e-mail", Action::AccountResendVerification, false, !view.loading);
         }
         AccountStage::SetupTotp => {
             if let Some(uri) = view.totp_uri {
@@ -4748,11 +4748,11 @@ fn account_settings_content(
                 cy += 128;
                 p.text_fit(inner_x, cy, 36, "Garde cette clé privée. Ne la partage jamais.", 11.0, W::Semi, AMBER, inner_w);
                 cy += 48;
-                cy += account_button(p, inner_x, cy, inner_w, "J'ai ajouté le compte", Action::AccountProceedTotpConfirm, true, !view.loading);
+                account_button(p, inner_x, cy, inner_w, "J'ai ajouté le compte", Action::AccountProceedTotpConfirm, true, !view.loading);
             } else {
                 p.paragraph(inner_x, cy, inner_w, 18, "L'adresse e-mail est vérifiée. Génère maintenant le secret TOTP pour activer ton compte.", 12.0, W::Reg, SOFT, 3);
                 cy += 76;
-                cy += account_button(p, inner_x, cy, inner_w, "Générer la configuration TOTP", Action::AccountBeginTotp, true, !view.loading);
+                account_button(p, inner_x, cy, inner_w, "Générer la configuration TOTP", Action::AccountBeginTotp, true, !view.loading);
             }
         }
         AccountStage::ConfirmTotp | AccountStage::LoginTotp => {
@@ -4772,7 +4772,7 @@ fn account_settings_content(
             cy += account_input(p, inner_x, cy, inner_w, "CODE À SIX CHIFFRES",
                 if view.code_present { "••••••" } else { "" }, "000000",
                 view.focused == Some(AccountField::Code), Action::FocusAccountCode);
-            cy += account_button(p, inner_x, cy, inner_w,
+            account_button(p, inner_x, cy, inner_w,
                 if view.stage == AccountStage::LoginTotp { "Valider et se connecter" } else { "Activer mon compte" },
                 if view.stage == AccountStage::LoginTotp { Action::AccountSubmitTotpLogin } else { Action::AccountConfirmTotp },
                 true, !view.loading);
@@ -4782,7 +4782,7 @@ fn account_settings_content(
             p.text(inner_x + 16, cy + 12, 18, "Session authentifiée", 13.0, W::Semi, GREEN);
             p.text_fit(inner_x + 16, cy + 34, 18, view.email, 11.0, W::Reg, SOFT, inner_w - 32);
             cy += 82;
-            cy += account_button(p, inner_x, cy, inner_w, "Se déconnecter", Action::AccountLogout, false, !view.loading);
+            account_button(p, inner_x, cy, inner_w, "Se déconnecter", Action::AccountLogout, false, !view.loading);
         }
     }
     if view.loading {
