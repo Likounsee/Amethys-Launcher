@@ -55,6 +55,8 @@ All API routes are under `/api/v1`. The service currently exposes:
 
 - `POST /auth/login`: verifies the password and creates a five-minute pre-authentication TOTP challenge. The response includes only active TOTP factor IDs and display names.
 - `POST /auth/mfa/totp/verify`: consumes the challenge and a valid TOTP step, then creates the authenticated session.
+- `GET /auth/mfa/factors`: lists the authenticated account's active TOTP factor metadata.
+- `POST /auth/mfa/totp/reauthenticate`: verifies a fresh TOTP step for the current session, enabling sensitive session operations.
 - `POST /auth/refresh`: atomically rotates a refresh token; reuse of a consumed token revokes the session.
 - `POST /auth/logout`: revokes the current bearer session, including when recent MFA has expired.
 - `GET /sessions`: lists active sessions for the authenticated account.
