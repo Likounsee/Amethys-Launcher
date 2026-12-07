@@ -83,7 +83,10 @@ pub fn router(state: AppState) -> Router {
             post(resend_email_verification),
         )
         .route("/api/v1/accounts/email/verify", post(verify_email))
-        .route("/api/v1/accounts/mfa/totp/bootstrap", post(renew_initial_totp_bootstrap))
+        .route(
+            "/api/v1/accounts/mfa/totp/bootstrap",
+            post(renew_initial_totp_bootstrap),
+        )
         .route("/api/v1/accounts/mfa/totp/begin", post(begin_initial_totp))
         .route(
             "/api/v1/accounts/mfa/totp/confirm",
