@@ -39,6 +39,7 @@ Configuration:
 - `RUST_LOG` controls tracing; it defaults to `info`.
 - `MFA_TOTP_KEYS` (optional): semicolon-separated `version=64_hex_characters` entries. Each key is exactly 32 bytes.
 - `MFA_TOTP_ACTIVE_KEY_VERSION` (required when `MFA_TOTP_KEYS` is set): version used to encrypt new TOTP secrets. All previous versions still needed for decryption must remain in the key ring.
+- Account email delivery is enabled only when all of `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM`, and `ACCOUNT_PUBLIC_BASE_URL` are configured. SMTP transport requires TLS (STARTTLS); public base URL must use HTTPS except localhost development. Secrets must be injected by a secret manager and never committed. If SMTP is not configured, public registration endpoints return service unavailable.
 
 Example format (replace placeholders using a secret manager; never commit real keys):
 
@@ -53,6 +54,11 @@ The TOTP key ring is optional for health checks and password-challenge creation,
 
 All API routes are under `/api/v1`. The service currently exposes:
 
+- `POST /accounts`: creates a pending account and sends a one-time email verification message. The response is deliberately generic and does not reveal whether the address is already registered.
+- `POST /accounts/email/resend`: rotates the pending account email proof and sends a replacement message, with the same generic response for unknown, verified, or eligible addresses.
+- `POST /accounts/email/verify`: consumes the email proof and returns a short-lived, one-time onboarding token.
+- `POST /accounts/mfa/totp/begin`: creates the first pending TOTP factor using only that onboarding token and returns a sensitive `otpauth://` URI with `Cache-Control: no-store`.
+- `POST /accounts/mfa/totp/confirm`: validates the first TOTP code and atomically activates the factor and account.
 - `POST /auth/login`: verifies the password and creates a five-minute pre-authentication TOTP challenge. The response includes only active TOTP factor IDs and display names.
 - `POST /auth/mfa/totp/verify`: consumes the challenge and a valid TOTP step, then creates the authenticated session.
 - `GET /auth/mfa/factors`: lists the authenticated account's active TOTP factor metadata.
@@ -65,9 +71,7 @@ All API routes are under `/api/v1`. The service currently exposes:
 
 Bearer identity is resolved only from the access token; clients cannot provide account IDs or MFA timestamps. Responses use stable error codes and opaque request IDs. Request bodies are capped at 16 KiB. Password login has an in-process rolling-window limiter (8 attempts per normalized email and 60 per peer IP per 15 minutes). This limiter is per process and resets on restart; it is defense-in-depth, not a substitute for a shared distributed limiter and edge/WAF protection. When deployed behind a proxy, enforce IP-based limits at the trusted ingress: the service intentionally uses the TCP peer address and does not trust arbitrary forwarded headers.
 
-Account creation, email verification, password reset, authenticated MFA enrollment/revocation routes, WebAuthn, recovery-code endpoints, device management, and profile routes are not exposed yet. They must not be presented as supported client features.
-
-The registration domain now has PostgreSQL-backed primitives for creating a pending account with an Argon2id password credential and issuing a 256-bit, 30-minute email-verification token. Only the token's SHA-256 digest is stored; verification is transactional and one-time. Successful verification issues a separate 256-bit, 15-minute onboarding proof, also stored only as a SHA-256 digest. The initial TOTP onboarding service accepts only this proof, and its confirmation atomically activates both the first TOTP factor and the account. This domain flow is not yet exposed over HTTP; SMTP delivery and the public registration/verification/onboarding routes are still required before registration is usable by the launcher.
+Password reset, authenticated MFA enrollment/revocation routes, WebAuthn, recovery-code endpoints, device management, and profile routes are not exposed yet. They must not be presented as supported client features. Email verification tokens and onboarding tokens are 256-bit opaque values; only SHA-256 digests are stored. Email proofs expire after 30 minutes and onboarding proofs after 15 minutes. The email proof is placed in the URL fragment so it is not sent in HTTP requests or normal access logs; the verification page must read the fragment and POST it to the API. Onboarding tokens and TOTP provisioning responses are returned with no-store caching. SMTP delivery failure is intentionally not reflected in the registration response to avoid address enumeration; users can request a resend.
 
 ## Validate the account server
 
