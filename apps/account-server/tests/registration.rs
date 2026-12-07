@@ -37,7 +37,9 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     .await
     .expect("read pending account");
     assert_eq!(
-        account.try_get::<String, _>("status").expect("account status"),
+        account
+            .try_get::<String, _>("status")
+            .expect("account status"),
         "pending"
     );
     assert!(
@@ -61,12 +63,8 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     );
 
     assert!(
-        register_pending_account(
-            &pool,
-            &email,
-            "a sufficiently long registration password",
-        )
-        .await
+        register_pending_account(&pool, &email, "a sufficiently long registration password",)
+            .await
         .expect("duplicate registration lookup")
         .is_none(),
         "an existing address must not create another account"
@@ -94,7 +92,9 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     .await
     .expect("read verified account");
     assert_eq!(
-        verified.try_get::<String, _>("status").expect("account status"),
+        verified
+            .try_get::<String, _>("status")
+            .expect("account status"),
         "pending",
         "email proof alone must not activate an account before initial MFA setup"
     );
