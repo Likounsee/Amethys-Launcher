@@ -122,7 +122,7 @@ mod tests {
         )
         .expect("valid provisioning details");
 
-        assert!(uri.starts_with("otpauth://totp/Amethys%20Studio:joueur%3A%C3%A9?secret="));
+        assert!(uri.starts_with("otpauth://totp/Amethys%20Studio:joueur%3A%C3%A9t%C3%A9?secret="));
         assert!(uri.contains("&issuer=Amethys%20Studio&algorithm=SHA256&digits=8&period=45"));
     }
 
