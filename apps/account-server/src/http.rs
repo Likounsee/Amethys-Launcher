@@ -281,7 +281,7 @@ async fn refresh(
     let refresh_token = Zeroizing::new(request.refresh_token);
     let tokens = rotate_refresh_token(&state.database, refresh_token.as_str())
         .await
-            .map_err(map_session_error)?;
+        .map_err(map_session_error)?;
     Ok(Json(TokenResponse::from(tokens)))
 }
 
@@ -433,8 +433,8 @@ async fn revoke_others(
     let identity = authenticated_identity(&state, &headers).await?;
     let revoked_count =
         revoke_other_sessions(&state.database, identity.account_id, identity.session_id)
-    .await
-    .map_err(map_session_error)?;
+            .await
+            .map_err(map_session_error)?;
     Ok(Json(RevokedSessionsResponse { revoked_count }))
 }
 
