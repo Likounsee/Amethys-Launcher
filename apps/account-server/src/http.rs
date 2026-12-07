@@ -50,6 +50,7 @@ const MAX_RATE_LIMIT_BUCKETS: usize = 10_000;
 pub struct AppState {
     database: PgPool,
     mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
+    account_mailer: Option<Arc<crate::mailer::AccountMailer>>,
     login_limiter: LoginRateLimiter,
 }
 
@@ -58,8 +59,17 @@ impl AppState {
         Self {
             database,
             mfa_totp_keyring,
+            account_mailer: None,
             login_limiter: LoginRateLimiter::default(),
         }
+    }
+
+    pub fn with_account_mailer(
+        mut self,
+        account_mailer: Option<Arc<crate::mailer::AccountMailer>>,
+    ) -> Self {
+        self.account_mailer = account_mailer;
+        self
     }
 }
 
@@ -67,6 +77,11 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
+        .route("/api/v1/accounts", post(register_account))
+        .route("/api/v1/accounts/email/resend", post(resend_email_verification))
+        .route("/api/v1/accounts/email/verify", post(verify_email))
+        .route("/api/v1/accounts/mfa/totp/begin", post(begin_initial_totp))
+        .route("/api/v1/accounts/mfa/totp/confirm", post(confirm_initial_totp))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/mfa/totp/verify", post(verify_totp_login))
         .route(
@@ -128,6 +143,229 @@ async fn readiness(
             ))
         }
     }
+}
+
+
+#[derive(Deserialize)]
+struct RegistrationRequest {
+    email: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+struct EmailResendRequest {
+    email: String,
+}
+
+#[derive(Serialize)]
+struct RegistrationAcceptedResponse {
+    status: &'static str,
+    message_key: &'static str,
+}
+
+fn registration_accepted() -> (StatusCode, Json<RegistrationAcceptedResponse>) {
+    (
+        StatusCode::ACCEPTED,
+        Json(RegistrationAcceptedResponse {
+            status: "accepted",
+            message_key: "account.verification_if_eligible",
+        }),
+    )
+}
+
+async fn register_account(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Json(request): Json<RegistrationRequest>,
+) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
+    let mailer = state
+        .account_mailer
+        .as_ref()
+        .ok_or_else(ApiError::registration_unavailable)?;
+    if request.email.len() > 254 || request.password.len() > 1024 {
+        return Err(ApiError::invalid_registration());
+    }
+    let email = request.email.trim().to_ascii_lowercase();
+    if !state.login_limiter.allow(&email, &peer.ip().to_string()) {
+        return Err(ApiError::rate_limited());
+    }
+
+    let password = Zeroizing::new(request.password);
+    let registration = crate::auth::registration::register_pending_account(
+        &state.database,
+        &email,
+        password.as_str(),
+    )
+    .await
+    .map_err(map_registration_error)?;
+
+    if let Some(registration) = registration {
+        if let Err(error) = mailer
+            .send_verification(&email, &registration.verification_token)
+            .await
+        {
+            warn!(account_id = %registration.account_id, error = %error, "verification email delivery failed");
+        }
+    }
+
+    Ok(registration_accepted())
+}
+
+async fn resend_email_verification(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Json(request): Json<EmailResendRequest>,
+) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
+    let mailer = state
+        .account_mailer
+        .as_ref()
+        .ok_or_else(ApiError::registration_unavailable)?;
+    if request.email.len() > 254 {
+        return Err(ApiError::invalid_registration());
+    }
+    let email = request.email.trim().to_ascii_lowercase();
+    if !state.login_limiter.allow(&email, &peer.ip().to_string()) {
+        return Err(ApiError::rate_limited());
+    }
+
+    let registration = crate::auth::registration::resend_email_verification(
+        &state.database,
+        &email,
+    )
+    .await
+    .map_err(map_registration_error)?;
+    if let Some(registration) = registration {
+        if let Err(error) = mailer
+            .send_verification(&email, &registration.verification_token)
+            .await
+        {
+            warn!(account_id = %registration.account_id, error = %error, "verification email resend failed");
+        }
+    }
+
+    Ok(registration_accepted())
+}
+
+#[derive(Deserialize)]
+struct EmailVerificationRequest {
+    token: String,
+}
+
+#[derive(Serialize)]
+struct EmailVerificationResponse {
+    onboarding_token: String,
+    expires_at_unix: i64,
+}
+
+async fn verify_email(
+    State(state): State<AppState>,
+    Json(request): Json<EmailVerificationRequest>,
+) -> Result<(StatusCode, [(axum::http::header::HeaderName, &'static str); 1], Json<EmailVerificationResponse>), ApiError> {
+    if request.token.len() > 64 {
+        return Err(ApiError::invalid_credentials());
+    }
+    let token = Zeroizing::new(request.token);
+    let verification = crate::auth::registration::verify_email_token(
+        &state.database,
+        token.as_str(),
+    )
+    .await
+    .map_err(map_registration_error)?
+    .ok_or_else(ApiError::invalid_credentials)?;
+
+    Ok((
+        StatusCode::OK,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(EmailVerificationResponse {
+            onboarding_token: verification.onboarding_token.to_string(),
+            expires_at_unix: verification.expires_at_unix,
+        }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct InitialTotpBeginRequest {
+    onboarding_token: String,
+    display_name: String,
+    account_label: String,
+}
+
+#[derive(Serialize)]
+struct InitialTotpBeginResponse {
+    credential_id: Uuid,
+    otpauth_uri: String,
+    expires_at_unix: i64,
+}
+
+async fn begin_initial_totp(
+    State(state): State<AppState>,
+    Json(request): Json<InitialTotpBeginRequest>,
+) -> Result<(StatusCode, [(axum::http::header::HeaderName, &'static str); 1], Json<InitialTotpBeginResponse>), ApiError> {
+    if request.onboarding_token.len() > 64
+        || request.display_name.chars().count() > 80
+        || request.account_label.chars().count() > 254
+    {
+        return Err(ApiError::invalid_credentials());
+    }
+    let key_ring = state
+        .mfa_totp_keyring
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+    let onboarding_token = Zeroizing::new(request.onboarding_token);
+    let enrollment = crate::mfa::onboarding::begin_initial_totp_enrollment(
+        &state.database,
+        Some(key_ring),
+        onboarding_token.as_str(),
+        &request.display_name,
+        &request.account_label,
+    )
+    .await
+    .map_err(map_onboarding_error)?;
+
+    Ok((
+        StatusCode::OK,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(InitialTotpBeginResponse {
+            credential_id: enrollment.credential_id,
+            otpauth_uri: enrollment.otpauth_uri().to_owned(),
+            expires_at_unix: enrollment.expires_at_unix,
+        }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct InitialTotpConfirmRequest {
+    onboarding_token: String,
+    credential_id: Uuid,
+    code: String,
+}
+
+async fn confirm_initial_totp(
+    State(state): State<AppState>,
+    Json(request): Json<InitialTotpConfirmRequest>,
+) -> Result<StatusCode, ApiError> {
+    if request.onboarding_token.len() > 64 || request.code.len() > 8 {
+        return Err(ApiError::invalid_credentials());
+    }
+    let key_ring = state
+        .mfa_totp_keyring
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+    let onboarding_token = Zeroizing::new(request.onboarding_token);
+    let code = Zeroizing::new(request.code);
+    let confirmed = crate::mfa::onboarding::confirm_initial_totp_enrollment(
+        &state.database,
+        key_ring,
+        onboarding_token.as_str(),
+        request.credential_id,
+        code.as_str(),
+    )
+    .await
+    .map_err(map_onboarding_error)?;
+    if !confirmed {
+        return Err(ApiError::invalid_credentials());
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -510,6 +748,30 @@ impl ApiError {
         }
     }
 
+    fn registration_unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ACCOUNT_REGISTRATION_UNAVAILABLE",
+            "account.registration_unavailable",
+        )
+    }
+
+    fn invalid_registration() -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "ACCOUNT_REGISTRATION_INVALID",
+            "account.registration_invalid",
+        )
+    }
+
+    fn conflict() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "ACCOUNT_ENROLLMENT_CONFLICT",
+            "account.enrollment_conflict",
+        )
+    }
+
     fn internal() -> Self {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -569,6 +831,37 @@ impl IntoResponse for ApiError {
             },
         });
         (self.status, body).into_response()
+    }
+}
+
+
+fn map_registration_error(error: crate::auth::registration::RegistrationError) -> ApiError {
+    use crate::auth::registration::RegistrationError;
+    match error {
+        RegistrationError::InvalidEmail
+        | RegistrationError::Password(PasswordError::InvalidPassword) => {
+            ApiError::invalid_registration()
+        }
+        RegistrationError::Database(_)
+        | RegistrationError::Password(_)
+        | RegistrationError::RandomFailure => ApiError::internal(),
+    }
+}
+
+fn map_onboarding_error(error: crate::mfa::onboarding::OnboardingError) -> ApiError {
+    use crate::mfa::onboarding::OnboardingError;
+    match error {
+        OnboardingError::InvalidProof => ApiError::invalid_credentials(),
+        OnboardingError::KeyRingUnavailable => ApiError::mfa_unavailable(),
+        OnboardingError::InvalidDisplayName => ApiError::invalid_registration(),
+        OnboardingError::EnrollmentAlreadyPending => ApiError::conflict(),
+        OnboardingError::InvalidSystemClock
+        | OnboardingError::InvalidStoredConfiguration
+        | OnboardingError::Database(_)
+        | OnboardingError::RandomFailure
+        | OnboardingError::Secret(_)
+        | OnboardingError::Provisioning(_)
+        | OnboardingError::Verification(_) => ApiError::internal(),
     }
 }
 
