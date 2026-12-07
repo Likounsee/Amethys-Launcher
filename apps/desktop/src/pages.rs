@@ -4764,7 +4764,7 @@ fn account_settings_content(
             account_button(p, inner_x, cy, inner_w, "Renvoyer l'e-mail", Action::AccountResendVerification, false, !view.loading);
         }
         AccountStage::SetupTotp => {
-            if let Some(uri) = view.totp_uri {
+            if let Some(uri) = view.totp_uri.filter(|_| view.onboarding_available) {
                 p.text_fit(inner_x, cy, 28, "URI de configuration (à saisir dans ton application) :", 11.5, W::Semi, SOFT, inner_w);
                 cy += 34;
                 p.paragraph(inner_x, cy, inner_w, 16, uri, 10.0, W::Reg, VIO_HI, 7);
