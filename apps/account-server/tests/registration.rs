@@ -1,5 +1,13 @@
-use amethys_account_server::auth::registration::{register_pending_account, verify_email_token};
+use amethys_account_server::{
+    auth::registration::{register_pending_account, verify_email_token},
+    mfa::{
+        onboarding::{begin_initial_totp_enrollment, confirm_initial_totp_enrollment},
+        secret::{TotpKeyRing, TotpSecretKey},
+        totp::{TotpAlgorithm, TotpDigits, generate_code},
+    },
+};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
+use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 async fn test_pool() -> PgPool {
@@ -114,6 +122,85 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
             .try_get::<bool, _>("email_verified")
             .expect("email verification state")
     );
+
+    let key_ring = TotpKeyRing::new(
+        "test-key",
+        [TotpSecretKey::new("test-key", [0x42; 32])],
+    )
+    .expect("construct test TOTP key ring");
+    let enrollment = begin_initial_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        email_verification.onboarding_token.as_str(),
+        "Primary authenticator",
+        &email,
+    )
+    .await
+    .expect("begin first-factor onboarding");
+    let (encrypted_secret, key_version) = sqlx::query_as::<_, (Vec<u8>, String)>(
+        "SELECT encrypted_secret, encryption_key_version FROM totp_credentials \\
+         WHERE mfa_credential_id = $1",
+    )
+    .bind(enrollment.credential_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read encrypted TOTP seed");
+    let secret = key_ring
+        .decrypt(&key_version, enrollment.credential_id, &encrypted_secret)
+        .expect("decrypt TOTP seed for test");
+    let unix_time = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock after Unix epoch")
+        .as_secs();
+    let code = generate_code(
+        secret.as_slice(),
+        unix_time / 30,
+        TotpAlgorithm::Sha1,
+        TotpDigits::Six,
+    )
+    .expect("generate first TOTP code");
+
+    assert!(
+        confirm_initial_totp_enrollment(
+            &pool,
+            &key_ring,
+            email_verification.onboarding_token.as_str(),
+            enrollment.credential_id,
+            &code,
+        )
+        .await
+        .expect("confirm first TOTP factor"),
+        "a valid first TOTP code must activate the factor and account"
+    );
+    assert!(
+        !confirm_initial_totp_enrollment(
+            &pool,
+            &key_ring,
+            email_verification.onboarding_token.as_str(),
+            enrollment.credential_id,
+            &code,
+        )
+        .await
+        .expect("reject consumed onboarding proof"),
+        "the onboarding proof must be consumed atomically"
+    );
+
+    let active_account_status = sqlx::query_scalar::<_, String>(
+        "SELECT status FROM accounts WHERE id = $1",
+    )
+    .bind(registration.account_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read activated account");
+    let active_factor_status = sqlx::query_scalar::<_, String>(
+        "SELECT status FROM mfa_credentials WHERE id = $1",
+    )
+    .bind(enrollment.credential_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read activated TOTP factor");
+    assert_eq!(active_account_status, "active");
+    assert_eq!(active_factor_status, "active");
 
     sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(registration.account_id)
