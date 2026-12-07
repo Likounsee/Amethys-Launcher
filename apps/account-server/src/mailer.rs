@@ -118,3 +118,77 @@ impl AccountMailer {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{AccountMailer, MailerError};
+
+    #[test]
+    fn accepts_secure_smtp_and_public_urls() {
+        assert!(
+            AccountMailer::from_values(
+                "smtp.example.test",
+                587,
+                "mailer",
+                "secret",
+                "Amethys <no-reply@example.test>",
+                "https://accounts.example.test",
+            )
+            .is_ok()
+        );
+        assert!(
+            AccountMailer::from_values(
+                "smtp.example.test",
+                465,
+                "mailer",
+                "secret",
+                "no-reply@example.test",
+                "https://accounts.example.test",
+            )
+            .is_ok()
+        );
+        assert!(
+            AccountMailer::from_values(
+                "localhost",
+                2525,
+                "mailer",
+                "secret",
+                "no-reply@example.test",
+                "http://localhost:3000",
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn rejects_insecure_or_ambiguous_mailer_configuration() {
+        for public_url in [
+            "http://accounts.example.test",
+            "http://localhost.attacker.test",
+            "https://user:password@accounts.example.test",
+            "https://accounts.example.test/?token=leak",
+            "https://accounts.example.test/#fragment",
+        ] {
+            assert!(matches!(
+                AccountMailer::from_values(
+                    "smtp.example.test",
+                    587,
+                    "mailer",
+                    "secret",
+                    "no-reply@example.test",
+                    public_url,
+                ),
+                Err(MailerError::InvalidConfiguration)
+            ));
+        }
+
+        assert!(AccountMailer::from_values(
+            "smtp.example.test\r\nMAIL FROM:<attacker@example.test>",
+            587,
+            "mailer",
+            "secret",
+            "no-reply@example.test",
+            "https://accounts.example.test",
+        ).is_err());
+    }
+}
