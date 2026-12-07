@@ -23,6 +23,7 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-r
 thiserror.workspace = true
 chacha20poly1305 = "0.10"
 data-encoding = "2.9"
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
 getrandom = "0.3"
 hmac = "0.12"
 sha1 = "0.10"
