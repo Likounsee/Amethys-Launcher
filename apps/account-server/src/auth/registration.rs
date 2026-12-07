@@ -182,7 +182,6 @@ pub async fn resend_email_verification(
     }))
 }
 
-
 /// Re-issue the initial-MFA bootstrap proof after email verification when the
 /// previous proof expired or the client lost it. Requires the pending account
 /// password; the old proof is invalidated atomically.
