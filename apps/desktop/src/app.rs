@@ -3395,13 +3395,17 @@ impl App {
                 }
             }
             Action::AccountLogout => {
-                if let Some(tokens) = self.account_tokens.take() {
-                    self.account_stage = pages::AccountStage::Login;
+                // Keep the live credentials until the server confirms revocation.
+                // If the request fails (offline, timeout, etc.), the user must be
+                // able to retry instead of being stranded with an unrevoked session.
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| tokens.access_token.clone())
+                {
                     self.account_challenge = None;
                     self.account_code.clear();
-                    self.start_account_task(AccountTask::Logout {
-                        access_token: tokens.access_token,
-                    });
+                    self.start_account_task(AccountTask::Logout { access_token });
                 } else {
                     self.account_stage = pages::AccountStage::Login;
                     self.render(false);
