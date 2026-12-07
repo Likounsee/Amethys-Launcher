@@ -3281,10 +3281,9 @@ impl App {
                     self.account_error = Some("Renseigne ton adresse e-mail et ton mot de passe.".to_owned());
                     self.render(false);
                 } else {
-                    self.start_account_task(AccountTask::Login {
-                        email: self.account_email.trim().to_owned(),
-                        password: std::mem::take(&mut self.account_password),
-                    });
+                    let email = self.account_email.trim().to_owned();
+                    let password = std::mem::take(&mut self.account_password);
+                    self.start_account_task(AccountTask::Login { email, password });
                 }
             }
             Action::AccountSubmitRegistration => {
@@ -3292,10 +3291,9 @@ impl App {
                     self.account_error = Some("Renseigne ton adresse e-mail et un mot de passe.".to_owned());
                     self.render(false);
                 } else {
-                    self.start_account_task(AccountTask::Register {
-                        email: self.account_email.trim().to_owned(),
-                        password: std::mem::take(&mut self.account_password),
-                    });
+                    let email = self.account_email.trim().to_owned();
+                    let password = std::mem::take(&mut self.account_password);
+                    self.start_account_task(AccountTask::Register { email, password });
                 }
             }
             Action::AccountVerifyEmail => {
@@ -3355,10 +3353,11 @@ impl App {
                 } else {
                     let onboarding_token = onboarding.onboarding_token.clone();
                     let credential_id = totp.credential_id.clone();
+                    let code = std::mem::take(&mut self.account_code);
                     self.start_account_task(AccountTask::ConfirmTotp {
                         onboarding_token,
                         credential_id,
-                        code: std::mem::take(&mut self.account_code),
+                        code,
                     });
                 }
             }
@@ -3387,10 +3386,11 @@ impl App {
                     self.render(false);
                 } else {
                     let factor_id = factor_id.clone();
+                    let code = std::mem::take(&mut self.account_code);
                     self.start_account_task(AccountTask::VerifyLoginTotp {
                         challenge,
                         factor_id,
-                        code: std::mem::take(&mut self.account_code),
+                        code,
                     });
                 }
             }
