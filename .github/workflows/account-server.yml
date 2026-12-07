@@ -16,6 +16,8 @@ name: Account server integration
       - 'Cargo.toml'
       - 'rust-toolchain.toml'
       - 'apps/account-server/**'
+      - 'apps/desktop/Cargo.toml'
+      - 'apps/desktop/tests/**'
       - '.github/workflows/account-server.yml'
   workflow_dispatch:
 
