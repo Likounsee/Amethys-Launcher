@@ -226,11 +226,12 @@ pub async fn confirm_initial_totp_enrollment(
         algorithm,
         digits,
         TOTP_ACCEPTED_WINDOW,
-    )? else {
+    )?
+    else {
         return Ok(false);
     };
-    let matched_step = i64::try_from(matched_step)
-        .map_err(|_| OnboardingError::InvalidSystemClock)?;
+    let matched_step =
+        i64::try_from(matched_step).map_err(|_| OnboardingError::InvalidSystemClock)?;
 
     let mut transaction = pool.begin().await?;
     let account_id = sqlx::query_scalar::<_, Uuid>(
