@@ -1696,7 +1696,7 @@ impl App {
             }
             AccountTaskResult::TotpBegun(Ok(enrollment)) => {
                 self.account_totp = Some(enrollment);
-                self.account_stage = pages::AccountStage::ConfirmTotp;
+                self.account_stage = pages::AccountStage::SetupTotp;
                 self.account_status = Some(
                     "Ajoute l'URI dans ton application TOTP, puis saisis le code courant."
                         .to_owned(),
@@ -3380,9 +3380,10 @@ impl App {
                     self.account_error = Some("Saisis le code à six chiffres de ton application.".to_owned());
                     self.render(false);
                 } else {
+                    let factor_id = factor_id.clone();
                     self.start_account_task(AccountTask::VerifyLoginTotp {
                         challenge,
-                        factor_id: factor_id.clone(),
+                        factor_id,
                         code: std::mem::take(&mut self.account_code),
                     });
                 }
