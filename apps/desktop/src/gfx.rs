@@ -123,6 +123,7 @@ pub enum Action {
     FocusAccountCode,
     AccountSwitchLogin,
     AccountSwitchRegistration,
+    AccountToggleRemember,
     AccountSubmitLogin,
     AccountSubmitRegistration,
     AccountVerifyEmail,
