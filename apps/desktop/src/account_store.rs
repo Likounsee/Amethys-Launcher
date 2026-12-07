@@ -16,6 +16,13 @@ pub struct StoredAccountSession {
     pub refresh_token: Zeroizing<String>,
 }
 
+fn valid_refresh_token(token: &str) -> bool {
+    token.starts_with("am_rt_")
+        && token.len() > "am_rt_".len()
+        && token.len() <= MAX_REFRESH_TOKEN_BYTES
+        && token.is_ascii()
+}
+
 fn entry() -> Result<Entry, String> {
     Entry::new(SERVICE, USER).map_err(|_| {
         "Le coffre-fort sécurisé du système n'est pas disponible.".to_owned()
@@ -35,11 +42,7 @@ pub fn save(email: &str, refresh_token: &str) -> Result<(), String> {
     if email.is_empty() || email.len() > 254 || email.chars().any(char::is_control) {
         return Err("L'adresse e-mail du compte est invalide.".to_owned());
     }
-    if !refresh_token.starts_with("am_rt_")
-        || refresh_token.len() <= "am_rt_".len()
-        || refresh_token.len() > MAX_REFRESH_TOKEN_BYTES
-        || !refresh_token.is_ascii()
-    {
+    if !valid_refresh_token(refresh_token) {
         return Err("Le jeton de session à enregistrer est invalide.".to_owned());
     }
 
@@ -70,9 +73,7 @@ pub fn load() -> Result<Option<StoredAccountSession>, String> {
     if stored.email.trim().is_empty()
         || stored.email.len() > 254
         || stored.email.chars().any(char::is_control)
-        || !stored.refresh_token.starts_with("am_rt_")
-        || stored.refresh_token.len() > MAX_REFRESH_TOKEN_BYTES
-        || !stored.refresh_token.is_ascii()
+        || !valid_refresh_token(&stored.refresh_token)
     {
         return Err("La session enregistrée dans le coffre-fort est invalide.".to_owned());
     }
@@ -96,5 +97,8 @@ mod tests {
         assert!(save("user@example.test", "am_at_not-a-refresh-token").is_err());
         assert!(save("user@example.test", "").is_err());
         assert!(save("bad\nemail@example.test", "am_rt_0123456789").is_err());
+        assert!(!valid_refresh_token("am_rt_"));
+        assert!(!valid_refresh_token("am_at_0123456789"));
+        assert!(valid_refresh_token("am_rt_0123456789"));
     }
 }
