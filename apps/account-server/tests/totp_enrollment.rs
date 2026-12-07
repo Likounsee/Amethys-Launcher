@@ -333,6 +333,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
             create_authenticated_session(
                 &pool,
                 account_id,
+                second_enrollment.credential_id,
                 recent_reauthentication_time() - 301,
                 Some("Stale device"),
             )
@@ -345,6 +346,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     let first_session = create_authenticated_session(
         &pool,
         account_id,
+        second_enrollment.credential_id,
         recent_reauthentication_time(),
         Some("Primary desktop"),
     )
@@ -389,6 +391,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     let current_session = create_authenticated_session(
         &pool,
         account_id,
+        second_enrollment.credential_id,
         recent_reauthentication_time(),
         Some("Current desktop"),
     )
@@ -397,6 +400,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     let other_session = create_authenticated_session(
         &pool,
         account_id,
+        second_enrollment.credential_id,
         recent_reauthentication_time(),
         Some("Other desktop"),
     )
@@ -667,6 +671,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
     let current_session = create_authenticated_session(
         &pool,
         account_id,
+        factor_id,
         recent_reauthentication_time(),
         Some("Current desktop"),
     )
@@ -675,6 +680,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
     let other_session = create_authenticated_session(
         &pool,
         account_id,
+        factor_id,
         recent_reauthentication_time(),
         Some("Other desktop"),
     )
