@@ -129,6 +129,7 @@ pub async fn change_password(
     account_id: Uuid,
     current_password: &str,
     new_password: &str,
+    current_session_id: Uuid,
     mfa_authenticated_at_unix: i64,
 ) -> Result<(), PasswordError> {
     if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
@@ -155,6 +156,18 @@ pub async fn change_password(
     .await?
     .ok_or(PasswordError::AccountUnavailable)?;
 
+    let current_session = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM account_sessions WHERE id = $1 AND account_id = $2 \
+         AND revoked_at IS NULL AND refresh_expires_at > NOW() FOR UPDATE",
+    )
+    .bind(current_session_id)
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if current_session.is_none() {
+        return Err(PasswordError::AccountUnavailable);
+    }
+
     if !verify_password(current_password, &current_hash) {
         return Err(PasswordError::CurrentPasswordInvalid);
     }
@@ -177,6 +190,25 @@ pub async fn change_password(
     )
     .bind(Uuid::new_v4())
     .bind(account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    sqlx::query(
+        "UPDATE account_sessions SET revoked_at = NOW() \
+         WHERE account_id = $1 AND id <> $2 AND revoked_at IS NULL",
+    )
+    .bind(account_id)
+    .bind(current_session_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO account_session_security_events (id, account_id, session_id, event_type) \
+         VALUES ($1, $2, $3, 'session.revoked_others')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(current_session_id)
     .execute(&mut *transaction)
     .await?;
 
