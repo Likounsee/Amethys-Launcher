@@ -326,9 +326,12 @@ fn parse_password_hash(
 
 fn burn_password_verification(password: &str) -> Result<(), PasswordError> {
     let mut output = Zeroizing::new([0_u8; PASSWORD_HASH_BYTES]);
-    let dummy_salt = [0xA5_u8; PASSWORD_SALT_BYTES];
+    // Use fresh CSPRNG material even for the dummy derivation. A fixed salt
+    // provides no security benefit and can trigger hard-coded-crypto findings.
+    let mut dummy_salt = Zeroizing::new([0_u8; PASSWORD_SALT_BYTES]);
+    getrandom::fill(&mut *dummy_salt).map_err(|_| PasswordError::RandomFailure)?;
     Argon2::default()
-        .hash_password_into(password.as_bytes(), &dummy_salt, &mut *output)
+        .hash_password_into(password.as_bytes(), &*dummy_salt, &mut *output)
         .map_err(|_| PasswordError::HashFailure)?;
     Ok(())
 }

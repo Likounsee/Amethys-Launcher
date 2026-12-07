@@ -142,8 +142,8 @@ async fn readiness(
                 }),
             ))
         }
-        Err(error) => {
-            warn!(error = %error, "database readiness check failed");
+        Err(_error) => {
+            warn!("database readiness check failed");
             Err((
                 StatusCode::SERVICE_UNAVAILABLE,
                 Json(HealthResponse {
@@ -210,11 +210,13 @@ async fn register_account(
     .map_err(map_registration_error)?;
 
     if let Some(registration) = registration
-        && let Err(error) = mailer
+        && mailer
             .send_verification(&email, &registration.verification_token)
             .await
+            .is_err()
     {
-        warn!(account_id = %registration.account_id, error = %error, "verification email delivery failed");
+        // SMTP diagnostics may contain peer-controlled details; never log them.
+        warn!("verification email delivery failed");
     }
 
     Ok(registration_accepted())
@@ -242,11 +244,13 @@ async fn resend_email_verification(
             .await
             .map_err(map_registration_error)?;
     if let Some(registration) = registration
-        && let Err(error) = mailer
+        && mailer
             .send_verification(&email, &registration.verification_token)
             .await
+            .is_err()
     {
-        warn!(account_id = %registration.account_id, error = %error, "verification email resend failed");
+        // Do not log transport errors or account identifiers on this path.
+        warn!("verification email resend failed");
     }
 
     Ok(registration_accepted())
