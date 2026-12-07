@@ -235,7 +235,7 @@ async fn expired_enrollment_cannot_be_confirmed() {
             .await
             .expect("count expired enrollment");
     assert_eq!(expired_factor_count, 0);
-    assert!(renewed.expires_at_unix > enrollment.expires_at_unix);
+    assert!(renewed.expires_at_unix > recent_reauthentication_time());
 
     sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(account_id)
