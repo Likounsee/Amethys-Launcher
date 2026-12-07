@@ -115,8 +115,8 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
             &code,
         )
     );
-    let accepted = usize::from(first.expect("first confirmation")) 
-        + usize::from(second.expect("second confirmation"));
+    let accepted = u8::from(first.expect("first confirmation"))
+        + u8::from(second.expect("second confirmation"));
     assert_eq!(accepted, 1, "concurrent confirmations must activate once");
 
     let status = sqlx::query_scalar::<_, String>(
@@ -128,14 +128,14 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     .expect("read factor status");
     assert_eq!(status, "active");
 
-    let expiry: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
-        "SELECT enrollment_expires_at FROM mfa_credentials WHERE id = $1",
+    let expiry_is_cleared = sqlx::query_scalar::<_, bool>(
+        "SELECT enrollment_expires_at IS NULL FROM mfa_credentials WHERE id = $1",
     )
     .bind(enrollment.credential_id)
     .fetch_one(&pool)
     .await
     .expect("read enrollment expiry");
-    assert!(expiry.is_none());
+    assert!(expiry_is_cleared);
 
     sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(account_id)
