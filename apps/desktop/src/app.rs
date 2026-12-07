@@ -1587,6 +1587,158 @@ impl App {
         self.update_download = None;
     }
 
+    fn start_account_task(&mut self, task: AccountTask) {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            use crate::account_client::AccountClient;
+            let result = match task {
+                AccountTask::Register { email, password } => AccountTaskResult::Registered(
+                    AccountClient::from_env().and_then(|client| client.register(&email, &password)),
+                ),
+                AccountTask::Login { email, password } => AccountTaskResult::Login(
+                    AccountClient::from_env()
+                        .and_then(|client| client.login(&email, &password, Some("Amethys Desktop"))),
+                ),
+                AccountTask::VerifyEmail { token } => AccountTaskResult::EmailVerified(
+                    AccountClient::from_env().and_then(|client| client.verify_email(&token)),
+                ),
+                AccountTask::ResendVerification { email } => AccountTaskResult::VerificationResent(
+                    AccountClient::from_env().and_then(|client| client.resend_verification(&email)),
+                ),
+                AccountTask::BeginTotp { onboarding_token, email } => AccountTaskResult::TotpBegun(
+                    AccountClient::from_env().and_then(|client| {
+                        client.begin_initial_totp(&onboarding_token, "Amethys Desktop", &email)
+                    }),
+                ),
+                AccountTask::ConfirmTotp { onboarding_token, credential_id, code } => {
+                    AccountTaskResult::TotpConfirmed(AccountClient::from_env().and_then(|client| {
+                        client.confirm_initial_totp(&onboarding_token, &credential_id, &code)
+                    }))
+                }
+                AccountTask::VerifyLoginTotp { challenge, factor_id, code } => {
+                    AccountTaskResult::LoginVerified(AccountClient::from_env().and_then(|client| {
+                        client.verify_login_totp(
+                            &challenge,
+                            &factor_id,
+                            &code,
+                            Some("Amethys Desktop"),
+                        )
+                    }))
+                }
+                AccountTask::Logout { access_token } => AccountTaskResult::LoggedOut(
+                    AccountClient::from_env().and_then(|client| client.logout(&access_token)),
+                ),
+            };
+            let _ = sender.send(result);
+        });
+        self.account_receiver = Some(receiver);
+        self.account_loading = true;
+        self.account_error = None;
+        self.account_status = None;
+        self.render(false);
+    }
+
+    fn poll_account_task(&mut self) {
+        let result = match self
+            .account_receiver
+            .as_ref()
+            .map(|receiver| receiver.try_recv())
+        {
+            Some(Ok(result)) => Some(result),
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+                self.account_receiver = None;
+                self.account_loading = false;
+                self.account_error = Some(
+                    "La requête du service de compte s'est interrompue.".to_owned(),
+                );
+                self.render(false);
+                return;
+            }
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => None,
+        };
+        let Some(result) = result else { return };
+        self.account_receiver = None;
+        self.account_loading = false;
+        match result {
+            AccountTaskResult::Registered(Ok(_)) => {
+                self.account_stage = pages::AccountStage::VerifyEmail;
+                self.account_password.clear();
+                self.account_status = Some(
+                    "Si cette adresse peut être inscrite, un e-mail de vérification va arriver."
+                        .to_owned(),
+                );
+            }
+            AccountTaskResult::Login(Ok(challenge)) => {
+                self.account_factors = challenge
+                    .factors
+                    .iter()
+                    .map(|factor| (factor.id.clone(), factor.display_name.clone()))
+                    .collect();
+                self.account_selected_factor = 0;
+                self.account_challenge = Some(challenge);
+                self.account_stage = pages::AccountStage::LoginTotp;
+                self.account_password.clear();
+                self.account_status = None;
+            }
+            AccountTaskResult::EmailVerified(Ok(onboarding)) => {
+                self.account_onboarding = Some(onboarding);
+                self.account_proof.clear();
+                self.account_stage = pages::AccountStage::SetupTotp;
+                self.account_status = Some(
+                    "Adresse vérifiée. La dernière étape est la configuration TOTP.".to_owned(),
+                );
+            }
+            AccountTaskResult::VerificationResent(Ok(_)) => {
+                self.account_status = Some(
+                    "Si cette adresse possède une inscription en attente, un nouvel e-mail a été envoyé."
+                        .to_owned(),
+                );
+            }
+            AccountTaskResult::TotpBegun(Ok(enrollment)) => {
+                self.account_totp = Some(enrollment);
+                self.account_stage = pages::AccountStage::ConfirmTotp;
+                self.account_status = Some(
+                    "Ajoute l'URI dans ton application TOTP, puis saisis le code courant."
+                        .to_owned(),
+                );
+            }
+            AccountTaskResult::TotpConfirmed(Ok(())) => {
+                self.account_onboarding = None;
+                self.account_totp = None;
+                self.account_code.clear();
+                self.account_stage = pages::AccountStage::Login;
+                self.account_status = Some(
+                    "Compte activé. Tu peux maintenant te connecter avec ton mot de passe et ton TOTP."
+                        .to_owned(),
+                );
+            }
+            AccountTaskResult::LoginVerified(Ok(tokens)) => {
+                self.account_tokens = Some(tokens);
+                self.account_challenge = None;
+                self.account_code.clear();
+                self.account_stage = pages::AccountStage::SignedIn;
+                self.account_status = Some("Connexion sécurisée établie.".to_owned());
+            }
+            AccountTaskResult::LoggedOut(Ok(())) => {
+                self.account_tokens = None;
+                self.account_challenge = None;
+                self.account_stage = pages::AccountStage::Login;
+                self.account_status = Some("Session fermée.".to_owned());
+            }
+            AccountTaskResult::Registered(Err(error))
+            | AccountTaskResult::Login(Err(error))
+            | AccountTaskResult::EmailVerified(Err(error))
+            | AccountTaskResult::VerificationResent(Err(error))
+            | AccountTaskResult::TotpBegun(Err(error))
+            | AccountTaskResult::TotpConfirmed(Err(error))
+            | AccountTaskResult::LoginVerified(Err(error))
+            | AccountTaskResult::LoggedOut(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
+        }
+        self.render(false);
+    }
+
     fn poll_update_task(&mut self) {
         let mut dirty = false;
         loop {
