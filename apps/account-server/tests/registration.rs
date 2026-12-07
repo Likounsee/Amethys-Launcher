@@ -1,7 +1,7 @@
 use amethys_account_server::auth::registration::{
     register_pending_account, verify_email_token,
 };
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use uuid::Uuid;
 
 async fn test_pool() -> PgPool {
