@@ -36,7 +36,6 @@ fn test_key_ring() -> TotpKeyRing {
         .expect("valid test key ring")
 }
 
-
 fn recent_reauthentication_time() -> i64 {
     i64::try_from(
         SystemTime::now()
@@ -100,10 +99,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
             .otpauth_uri
             .starts_with("otpauth://totp/Amethys:")
     );
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock after Unix epoch")
-        .as_secs() as i64;
+    let now = recent_reauthentication_time();
     assert!((now + 295..=now + 300).contains(&enrollment.expires_at_unix));
 
     let secret_base32 = enrollment
