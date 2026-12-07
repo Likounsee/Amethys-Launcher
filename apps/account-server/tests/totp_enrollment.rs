@@ -2,8 +2,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use amethys_account_server::mfa::{
     enrollment::{begin_totp_enrollment, confirm_totp_enrollment},
+    revocation::{TotpRevocationError, revoke_totp_factor},
     secret::{TotpKeyRing, TotpSecretKey},
     totp::{TotpAlgorithm, TotpDigits, generate_code},
+    verification::verify_active_totp,
 };
 use data_encoding::BASE32_NOPAD;
 use sqlx::{PgPool, postgres::PgPoolOptions};
@@ -50,6 +52,20 @@ fn provisioning_secret(uri: &str) -> &str {
     uri.split_once("?secret=")
         .and_then(|(_, parameters)| parameters.split('&').next())
         .expect("provisioning URI contains secret")
+}
+
+fn next_totp_code(secret: &[u8]) -> String {
+    let unix_time = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock after Unix epoch")
+        .as_secs();
+    generate_code(
+        secret,
+        unix_time / 30 + 1,
+        TotpAlgorithm::Sha1,
+        TotpDigits::Six,
+    )
+    .expect("generate next-step TOTP code")
 }
 
 fn current_totp_code(secret_base32: &str) -> String {
@@ -155,6 +171,111 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
             .expect("read factor status");
     assert_eq!(status, "active");
 
+    let next_code = next_totp_code(&secret);
+    assert!(
+        verify_active_totp(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &next_code,
+        )
+        .await
+        .expect("verify active factor")
+    );
+    assert!(
+        !verify_active_totp(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &next_code,
+        )
+        .await
+        .expect("replayed code is rejected")
+    );
+    assert!(
+        !verify_active_totp(
+            &pool,
+            &key_ring,
+            Uuid::new_v4(),
+            enrollment.credential_id,
+            &next_code,
+        )
+        .await
+        .expect("cross-account verification is rejected")
+    );
+
+    let last_factor_revoke = revoke_totp_factor(
+        &pool,
+        account_id,
+        enrollment.credential_id,
+        recent_reauthentication_time(),
+    )
+    .await;
+    assert!(matches!(
+        last_factor_revoke,
+        Err(TotpRevocationError::LastActiveFactorRequired)
+    ));
+
+    let second_enrollment = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        recent_reauthentication_time(),
+        "Backup authenticator",
+        "backup@example.test",
+    )
+    .await
+    .expect("begin second TOTP enrollment");
+    let second_secret_base32 = provisioning_secret(second_enrollment.otpauth_uri());
+    let second_secret = BASE32_NOPAD
+        .decode(second_secret_base32.as_bytes())
+        .expect("decode second provisioning secret");
+    let second_initial_code = current_totp_code(second_secret_base32);
+    assert!(
+        confirm_totp_enrollment(
+            &pool,
+            &key_ring,
+            account_id,
+            second_enrollment.credential_id,
+            &second_initial_code,
+        )
+        .await
+        .expect("activate second TOTP factor")
+    );
+
+    assert!(
+        revoke_totp_factor(
+            &pool,
+            account_id,
+            enrollment.credential_id,
+            recent_reauthentication_time(),
+        )
+        .await
+        .expect("revoke one factor while another remains active")
+    );
+    let revoked_status =
+        sqlx::query_scalar::<_, String>("SELECT status FROM mfa_credentials WHERE id = $1")
+            .bind(enrollment.credential_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read revoked factor status");
+    assert_eq!(revoked_status, "revoked");
+
+    let second_next_code = next_totp_code(&second_secret);
+    assert!(
+        verify_active_totp(
+            &pool,
+            &key_ring,
+            account_id,
+            second_enrollment.credential_id,
+            &second_next_code,
+        )
+        .await
+        .expect("verify remaining factor")
+    );
+
     let expiry_is_cleared = sqlx::query_scalar::<_, bool>(
         "SELECT enrollment_expires_at IS NULL FROM mfa_credentials WHERE id = $1",
     )
@@ -172,7 +293,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     .fetch_one(&pool)
     .await
     .expect("read TOTP security audit events");
-    assert_eq!(audit_events, 2);
+    assert_eq!(audit_events, 5);
 
     sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(account_id)
