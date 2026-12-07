@@ -246,6 +246,7 @@ pub fn verify_password(password: &str, encoded_hash: &str) -> bool {
     }
 
     let Some((salt, expected_hash)) = parse_password_hash(encoded_hash) else {
+        let _ = burn_password_verification(password);
         return false;
     };
     let mut actual_hash = Zeroizing::new([0_u8; PASSWORD_HASH_BYTES]);
