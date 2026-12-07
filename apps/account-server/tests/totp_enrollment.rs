@@ -173,7 +173,14 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     assert_eq!(status, "active");
 
     let next_code = next_totp_code(&secret);
-    assert!(
+    let (first_verification, second_verification) = tokio::join!(
+        verify_active_totp(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &next_code,
+        ),
         verify_active_totp(
             &pool,
             &key_ring,
@@ -181,8 +188,12 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
             enrollment.credential_id,
             &next_code,
         )
-        .await
-        .expect("verify active factor")
+    );
+    let accepted_verifications = u8::from(first_verification.expect("first verification"))
+        + u8::from(second_verification.expect("second verification"));
+    assert_eq!(
+        accepted_verifications, 1,
+        "concurrent TOTP verification must accept a time step only once"
     );
     assert!(
         !verify_active_totp(
