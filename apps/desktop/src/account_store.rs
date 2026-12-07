@@ -58,6 +58,7 @@ pub fn load() -> Result<Option<StoredAccountSession>, String> {
         .map_err(|_| "La session enregistrée dans le coffre-fort est invalide.".to_owned())?;
     if stored.email.trim().is_empty()
         || stored.email.len() > 254
+        || stored.email.chars().any(char::is_control)
         || !stored.refresh_token.starts_with("am_rt_")
         || stored.refresh_token.len() > MAX_REFRESH_TOKEN_BYTES
         || !stored.refresh_token.is_ascii()
