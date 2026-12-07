@@ -2,7 +2,7 @@
 
 use argon2::Argon2;
 use data_encoding::BASE64_NOPAD;
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use subtle::ConstantTimeEq;
 use thiserror::Error;
 use uuid::Uuid;
