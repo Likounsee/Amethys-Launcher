@@ -1833,10 +1833,9 @@ impl App {
             }
             AccountTaskResult::OthersRevoked(Ok(result)) => {
                 self.account_status = Some(format!("{} autre(s) session(s) révoquée(s).", result.revoked_count));
-                if let Some(tokens) = self.account_tokens.as_ref() {
-                    self.start_account_task(AccountTask::LoadSessions {
-                        access_token: tokens.access_token.clone(),
-                    });
+                let access_token = self.account_tokens.as_ref().map(|tokens| tokens.access_token.clone());
+                if let Some(access_token) = access_token {
+                    self.start_account_task(AccountTask::LoadSessions { access_token });
                     return;
                 }
             }
