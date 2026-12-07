@@ -51,6 +51,16 @@ pub struct SessionIdentity {
     pub access_expires_at_unix: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSummary {
+    pub session_id: Uuid,
+    pub device_name: Option<String>,
+    pub created_at_unix: i64,
+    pub last_seen_at_unix: i64,
+    pub refresh_expires_at_unix: i64,
+    pub is_current: bool,
+}
+
 /// Create a session after password verification and successful MFA.
 ///
 /// The caller must pass the MFA timestamp from trusted, server-side
@@ -295,6 +305,42 @@ pub async fn rotate_refresh_token(
         access_expires_at_unix,
         refresh_expires_at_unix,
     })
+}
+
+/// List active, unexpired sessions without exposing bearer tokens or token hashes.
+pub async fn list_active_sessions(
+    pool: &PgPool,
+    account_id: Uuid,
+    current_session_id: Uuid,
+) -> Result<Vec<SessionSummary>, SessionError> {
+    let rows = sqlx::query(
+        "SELECT id, device_name, \
+                EXTRACT(EPOCH FROM created_at)::BIGINT AS created_at_unix, \
+                EXTRACT(EPOCH FROM last_seen_at)::BIGINT AS last_seen_at_unix, \
+                EXTRACT(EPOCH FROM refresh_expires_at)::BIGINT AS refresh_expires_at_unix \
+         FROM account_sessions \
+         WHERE account_id = $1 AND revoked_at IS NULL \
+           AND refresh_expires_at > NOW() \
+         ORDER BY last_seen_at DESC, id",
+    )
+    .bind(account_id)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|row| {
+            let session_id: Uuid = row.try_get("id")?;
+            Ok(SessionSummary {
+                session_id,
+                device_name: row.try_get("device_name")?,
+                created_at_unix: row.try_get("created_at_unix")?,
+                last_seen_at_unix: row.try_get("last_seen_at_unix")?,
+                refresh_expires_at_unix: row.try_get("refresh_expires_at_unix")?,
+                is_current: session_id == current_session_id,
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()
+        .map_err(SessionError::Database)
 }
 
 /// Revoke a session after a recent MFA reauthentication.
