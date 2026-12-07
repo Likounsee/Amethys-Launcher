@@ -42,9 +42,9 @@ Ce premier palier privilégie une architecture simple. Une seule instance applic
 
 Les tarifs publics Scaleway consultés affichent notamment, à Paris :
 - Instance General Purpose BASIC3-X2C-4G : environ **28,79 € HT/mois** ;
-- PostgreSQL Production Optimized DB-POP2-2C-8G : environ **0,1434 €/heure**, soit environ **104,90 € HT pour 730 heures**.
+- PostgreSQL Production Optimized DB-POP2-2C-8G : environ **0,1434 €/heure**, soit environ **104,68 € HT pour 730 heures**.
 
-Soit un ordre de grandeur d'environ **134 € HT/mois** pour ces deux ressources seules. Ce n'est pas un devis complet : stockage, sauvegardes, adresses IP, trafic éventuel, ingress/load balancer, secrets, e-mail, taxes et options HA peuvent s'ajouter. Les prix et la disponibilité doivent être revérifiés dans la console avant commande. Pour le développement et le staging, utiliser des tailles inférieures et arrêter les ressources inutilisées.
+Soit un ordre de grandeur d'environ **133,47 € HT/mois (environ 134 €)** pour ces deux ressources seules. Ce n'est pas un devis complet : stockage, sauvegardes, adresses IP, trafic éventuel, ingress/load balancer, secrets, e-mail, taxes et options HA peuvent s'ajouter. Les prix et la disponibilité doivent être revérifiés dans la console avant commande. Pour le développement et le staging, utiliser des tailles inférieures et arrêter les ressources inutilisées.
 
 ## 3. Sécurité d'exploitation
 
