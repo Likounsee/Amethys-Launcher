@@ -251,3 +251,45 @@ fn parse_and_hash_pre_auth_token(token: &str) -> Option<[u8; 32]> {
 fn hash_pre_auth_token(token: &str) -> [u8; 32] {
     Sha256::digest(token.as_bytes()).into()
 }
+
+
+/// A non-secret factor description shown after successful password verification.
+#[derive(Debug, Clone)]
+pub struct LoginTotpFactor {
+    pub id: Uuid,
+    pub display_name: String,
+}
+
+/// List active TOTP factors only when the caller presents the exact live
+/// pre-authentication challenge and its bearer secret.
+pub async fn list_login_totp_factors(
+    pool: &PgPool,
+    challenge_id: Uuid,
+    pre_auth_session_id: Uuid,
+    pre_auth_token: &str,
+) -> Result<Vec<LoginTotpFactor>, LoginChallengeError> {
+    let Some(challenge_hash) = parse_and_hash_pre_auth_token(pre_auth_token) else {
+        return Ok(Vec::new());
+    };
+
+    let factors = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT m.id, m.display_name \\
+         FROM mfa_credentials AS m \\
+         INNER JOIN mfa_challenges AS c ON c.account_id = m.account_id \\
+         WHERE c.id = $1 AND c.pre_auth_session_id = $2 AND c.purpose = 'login' \\
+           AND c.method = 'totp' AND c.challenge_hash = $3 \\
+           AND c.consumed_at IS NULL AND c.expires_at > NOW() \\
+           AND m.kind = 'totp' AND m.status = 'active' \\
+         ORDER BY m.created_at, m.id",
+    )
+    .bind(challenge_id)
+    .bind(pre_auth_session_id)
+    .bind(challenge_hash.as_slice())
+    .fetch_all(pool)
+    .await?;
+
+    Ok(factors
+        .into_iter()
+        .map(|(id, display_name)| LoginTotpFactor { id, display_name })
+        .collect())
+}
