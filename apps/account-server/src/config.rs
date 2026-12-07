@@ -4,7 +4,6 @@ use amethys_account_server::mfa::secret::{TotpKeyRing, TotpSecretKey};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-#[derive(Clone)]
 pub struct Config {
     pub database_url: Zeroizing<String>,
     pub bind_addr: SocketAddr,
