@@ -141,14 +141,11 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
             .expect("email verification state")
     );
 
-    let renewed_onboarding = renew_initial_mfa_onboarding(
-        &pool,
-        &email,
-        "a sufficiently long registration password",
-    )
-    .await
-    .expect("renew initial MFA proof")
-    .expect("verified pending account can renew its bootstrap proof");
+    let renewed_onboarding =
+        renew_initial_mfa_onboarding(&pool, &email, "a sufficiently long registration password")
+            .await
+            .expect("renew initial MFA proof")
+            .expect("verified pending account can renew its bootstrap proof");
     assert_ne!(
         email_verification.onboarding_token.as_str(),
         renewed_onboarding.onboarding_token.as_str(),
