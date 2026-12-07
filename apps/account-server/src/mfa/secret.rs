@@ -4,7 +4,10 @@
 //! PostgreSQL. Ciphertexts are bound to their credential UUID using AEAD AAD,
 //! preventing a valid encrypted secret from being copied to another row.
 
-use chacha20poly1305::{XChaCha20Poly1305, XNonce, aead::{Aead, KeyInit, Payload}};
+use chacha20poly1305::{
+    XChaCha20Poly1305, XNonce,
+    aead::{Aead, KeyInit, Payload},
+};
 use data_encoding::BASE32_NOPAD;
 use thiserror::Error;
 use uuid::Uuid;
