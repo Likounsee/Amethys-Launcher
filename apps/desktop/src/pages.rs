@@ -4768,12 +4768,43 @@ fn account_settings_content(
         }
         AccountStage::SetupTotp => {
             if let Some(uri) = view.totp_uri.filter(|_| view.onboarding_available) {
-                p.text_fit(inner_x, cy, 28, "URI de configuration (à saisir dans ton application) :", 11.5, W::Semi, SOFT, inner_w);
-                cy += 34;
-                p.paragraph(inner_x, cy, inner_w, 16, uri, 10.0, W::Reg, VIO_HI, 7);
-                cy += 128;
-                p.text_fit(inner_x, cy, 36, "Garde cette clé privée. Ne la partage jamais.", 11.0, W::Semi, AMBER, inner_w);
-                cy += 48;
+                p.text_fit(inner_x, cy, 24, "Scanne ce QR code avec ton application TOTP :", 11.5, W::Semi, SOFT, inner_w);
+                cy += 30;
+                let qr_size = 168;
+                let qr_x = inner_x + (inner_w - qr_size) / 2;
+                let qr_y = cy;
+                match qrcode::QrCode::new(uri.as_bytes()) {
+                    Ok(code) => {
+                        let width = code.width();
+                        let quiet = 4usize;
+                        let module = (qr_size as usize / (width + quiet * 2)).max(1) as i32;
+                        let rendered = module * (width as i32 + quiet as i32 * 2);
+                        let origin_x = qr_x + (qr_size - rendered) / 2;
+                        let origin_y = qr_y + (qr_size - rendered) / 2;
+                        p.fill(qr_x, qr_y, qr_size, qr_size, Color::WHITE);
+                        let colors = code.to_colors();
+                        for row in 0..width {
+                            for column in 0..width {
+                                if colors[row * width + column] == qrcode::Color::Dark {
+                                    p.fill(
+                                        origin_x + (column as i32 + quiet as i32) * module,
+                                        origin_y + (row as i32 + quiet as i32) * module,
+                                        module,
+                                        module,
+                                        Color::BLACK,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    Err(_) => {
+                        p.paragraph(inner_x, qr_y + 24, inner_w, 18, "Impossible de générer le QR code. Utilise la copie de l'URI ci-dessous.", 10.5, W::Reg, AMBER, 3);
+                    }
+                }
+                cy += qr_size + 8;
+                cy += account_button(p, inner_x, cy, inner_w, "Copier l'URI de configuration", Action::AccountCopyTotpUri, false, !view.loading);
+                p.text_fit(inner_x, cy + 2, 36, "Garde cette clé privée. Ne la partage jamais.", 10.5, W::Semi, AMBER, inner_w);
+                cy += 38;
                 account_button(p, inner_x, cy, inner_w, "J'ai ajouté le compte", Action::AccountProceedTotpConfirm, true, !view.loading);
             } else if view.onboarding_available {
                 p.paragraph(inner_x, cy, inner_w, 18, "L'adresse e-mail est vérifiée. Génère maintenant le secret TOTP pour activer ton compte.", 12.0, W::Reg, SOFT, 3);
