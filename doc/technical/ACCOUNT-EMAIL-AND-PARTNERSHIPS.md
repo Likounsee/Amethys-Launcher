@@ -107,9 +107,42 @@ Comparer les deux approches sur des preuves actuelles :
 
 Ne pas considérer un quota annoncé comme une garantie de disponibilité. Ne pas héberger de comptes publics critiques sur une offre gratuite tant que sauvegardes indépendantes, restauration testée, surveillance et obligations légales ne sont pas démontrées.
 
-## 7. Demande de soutien aux partenaires
+## 7. Démarche combinée auprès de Valve / Steam
 
-Préparer un dossier de partenariat lorsque le backend est fonctionnel et qu'une démonstration vérifiable existe. Contacter d'abord Valve/Steam pour discuter d'une coopération technique et d'un éventuel soutien, puis les fournisseurs cloud et les autres plateformes concernées.
+La demande d'intégration Steam et la demande de soutien à l'infrastructure doivent être présentées **dans une même prise de contact**, au même moment. Il ne faut pas envoyer une demande d'intégration isolée puis revenir beaucoup plus tard demander un financement sans contexte.
+
+Préparer un dossier unique et structuré, avec deux volets clairement séparés :
+
+### Volet A — intégration Steam dans Amethys Launcher
+- Présenter les fonctionnalités Steam envisagées et les parcours utilisateur.
+- Demander les modalités officielles d'accès aux API, aux outils et à la documentation nécessaires.
+- Décrire précisément les données Steam qui seraient utilisées, leur finalité et les autorisations demandées.
+- Confirmer le respect des conditions Steamworks, des marques, des règles de sécurité et des limites d'utilisation des données.
+- Ne jamais demander ni collecter les mots de passe Steam ; utiliser uniquement les mécanismes officiels d'authentification/autorisation disponibles.
+
+### Volet B — soutien au fonctionnement d'Amethys
+Demander, sans le présenter comme une condition de l'intégration :
+1. des crédits d'hébergement ou d'infrastructure ;
+2. une prise en charge directe d'une partie des coûts serveur, base de données, sauvegardes et réseau ;
+3. une aide financière permettant de maintenir le launcher et ses services gratuits pour les joueurs ;
+4. à défaut, un échange avec l'équipe ou une orientation vers un programme de soutien pertinent.
+
+Présenter les deux volets dans la même proposition permet à Valve d'évaluer le projet dans son ensemble. L'intégration Steam reste une demande technique ; le financement reste une demande distincte et facultative. Aucun accès aux données personnelles des utilisateurs, exclusivité ou avantage commercial disproportionné ne doit être proposé en échange.
+
+### Moment d'envoi et preuves attendues
+
+Envoyer la demande lorsque :
+- le launcher dispose d'une version démontrable et stable ;
+- l'intégration Steam envisagée est spécifiée avec des parcours concrets ;
+- le backend de comptes et ses contrôles de sécurité ont atteint un état démontrable ;
+- l'architecture d'hébergement, le budget et les besoins réels sont documentés ;
+- une démonstration et un dossier technique peuvent être transmis à Valve.
+
+Ne pas attendre que tous les services soient en production si une démonstration crédible suffit à ouvrir une discussion, mais distinguer clairement ce qui est déjà implémenté de ce qui est planifié.
+
+## 8. Dossier de partenariat et autres fournisseurs
+
+Préparer des demandes de crédits cloud auprès d'Oracle et d'autres fournisseurs d'infrastructure, ainsi que des demandes de coopération auprès des autres plateformes concernées. Ces démarches peuvent être menées en parallèle, mais elles ne doivent pas être confondues avec la demande combinée adressée à Valve.
 
 La demande peut proposer plusieurs formes d'aide, sans supposer qu'elles seront acceptées :
 1. crédits cloud ou crédits d'infrastructure ;
@@ -130,7 +163,26 @@ Le dossier doit contenir :
 
 Ne jamais présenter le financement comme acquis, ni promettre une exclusivité ou un accès aux données utilisateurs. Aucun partenaire ne reçoit les données personnelles des comptes pour du ciblage publicitaire. Les intégrations Steam et autres plateformes doivent utiliser les API, autorisations et conditions officielles.
 
-## 8. Étapes de réalisation
+La demande peut proposer plusieurs formes d'aide, sans supposer qu'elles seront acceptées :
+1. crédits cloud ou crédits d'infrastructure ;
+2. prise en charge directe d'une partie des coûts d'hébergement, base de données, sauvegardes et réseau ;
+3. contribution financière au maintien d'un service gratuit pour les joueurs ;
+4. accompagnement technique, accès à des interlocuteurs et intégrations officielles.
+
+Le dossier doit contenir :
+- présentation et objectifs du launcher ;
+- état réel du développement, démonstration et feuille de route ;
+- nombre d'utilisateurs et hypothèses de croissance, clairement identifiés comme estimations ;
+- architecture et mesures de sécurité ;
+- politique de confidentialité, absence de vente des données et limites du partage avec les fournisseurs techniques ;
+- budget mensuel détaillé avec devis et hypothèses ;
+- montant ou volume de crédits demandé et durée ;
+- utilisation prévue de l'aide et indicateurs de suivi ;
+- bénéfices raisonnables pour le partenaire : intégration officielle, compatibilité, visibilité factuelle et retours techniques.
+
+Ne jamais présenter le financement comme acquis, ni promettre une exclusivité ou un accès aux données utilisateurs. Aucun partenaire ne reçoit les données personnelles des comptes pour du ciblage publicitaire. Les intégrations Steam et autres plateformes doivent utiliser les API, autorisations et conditions officielles.
+
+## 9. Étapes de réalisation
 
 ### Préparation
 - [ ] Garder l'envoi d'e-mails derrière un contrat applicatif indépendant.
@@ -150,11 +202,11 @@ Ne jamais présenter le financement comme acquis, ni promettre une exclusivité 
 ### Partenariats
 - [ ] Finaliser une démo réelle du backend et du système de comptes.
 - [ ] Préparer le budget d'exploitation avec hypothèses mesurées.
-- [ ] Rédiger une proposition spécifique à Valve/Steam.
+- [ ] Préparer une proposition unique à Valve combinant demande d'intégration Steam et demande facultative de crédits/hébergement/financement.
 - [ ] Préparer une demande de crédits cloud pour Oracle et d'autres fournisseurs.
 - [ ] Suivre les réponses et ne compter aucune aide avant confirmation écrite.
 
-## 9. Critères d'acceptation
+## 10. Critères d'acceptation
 
 - Changer de fournisseur e-mail ne nécessite aucune modification du domaine métier.
 - Les messages critiques sont priorisés et idempotents.
