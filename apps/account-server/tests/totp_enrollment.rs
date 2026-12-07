@@ -70,6 +70,20 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     let account_id = create_active_account(&pool).await;
     let key_ring = test_key_ring();
 
+    let stale_reauthentication = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        recent_reauthentication_time() - 301,
+        "Stale authenticator",
+        "stale@example.test",
+    )
+    .await;
+    assert!(matches!(
+        stale_reauthentication,
+        Err(amethys_account_server::mfa::enrollment::EnrollmentError::RecentAuthenticationRequired)
+    ));
+
     let enrollment = begin_totp_enrollment(
         &pool,
         Some(&key_ring),
