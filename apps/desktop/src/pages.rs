@@ -4708,6 +4708,7 @@ fn account_settings_content(
     let visible_sessions = view.sessions.len().min(5);
     let panel_height = if view.stage == AccountStage::SignedIn {
         690 + visible_sessions as i32 * 52
+            + if view.factors.len() > 1 { view.factors.len() as i32 * 42 + 24 } else { 0 }
     } else {
         520
     };
@@ -4817,6 +4818,19 @@ fn account_settings_content(
 
             p.text(inner_x, cy, 18, "CONFIRMER TON IDENTITÉ", 11.0, W::Semi, SOFT);
             cy += 24;
+            if view.factors.len() > 1 {
+                p.text(inner_x, cy, 18, "AUTHENTIFICATEUR", 10.5, W::Semi, SOFT);
+                cy += 22;
+                for (index, (_, name)) in view.factors.iter().enumerate() {
+                    let selected = index == view.selected_factor;
+                    p.rrect(inner_x, cy, inner_w, 34, 8, if selected { ACT } else { PANEL_HI });
+                    p.text_fit(inner_x + 10, cy + 8, 18, name, 10.5, W::Semi,
+                        if selected { ACT_TXT } else { SOFT }, inner_w - 20);
+                    p.hit(inner_x, cy, inner_w, 34, 8, Action::AccountSelectFactor(index), false);
+                    cy += 40;
+                }
+                cy += 4;
+            }
             cy += account_input(
                 p, inner_x, cy, inner_w, "CODE TOTP À SIX CHIFFRES",
                 if view.code_present { "••••••" } else { "" }, "000000",
