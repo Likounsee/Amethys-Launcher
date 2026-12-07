@@ -67,6 +67,8 @@ Bearer identity is resolved only from the access token; clients cannot provide a
 
 Account creation, email verification, password reset, authenticated MFA enrollment/revocation routes, WebAuthn, recovery-code endpoints, device management, and profile routes are not exposed yet. They must not be presented as supported client features.
 
+The registration domain now has PostgreSQL-backed primitives for creating a pending account with an Argon2id password credential and issuing a 256-bit, 30-minute email-verification token. Only the token's SHA-256 digest is stored; verification is transactional and one-time. Email verification deliberately leaves the account pending until its first MFA factor is enrolled. These primitives are not yet exposed over HTTP, and SMTP delivery plus the initial-MFA onboarding flow are still required before registration is usable by the launcher.
+
 ## Validate the account server
 
 Run unit tests and strict Clippy checks from the repository root:
