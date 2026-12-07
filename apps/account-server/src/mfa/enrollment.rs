@@ -54,8 +54,15 @@ pub enum EnrollmentError {
 /// into logs, persist it, or send it to any party other than the account owner.
 pub struct TotpEnrollment {
     pub credential_id: Uuid,
-    pub otpauth_uri: String,
+    otpauth_uri: Zeroizing<String>,
     pub expires_at_unix: i64,
+}
+
+impl TotpEnrollment {
+    /// Borrow the sensitive provisioning URI for one-time delivery.
+    pub fn otpauth_uri(&self) -> &str {
+        self.otpauth_uri.as_str()
+    }
 }
 
 /// Create a pending TOTP factor and return its one-time provisioning URI.
@@ -144,7 +151,7 @@ pub async fn begin_totp_enrollment(
 
     Ok(TotpEnrollment {
         credential_id,
-        otpauth_uri,
+        otpauth_uri: Zeroizing::new(otpauth_uri),
         expires_at_unix,
     })
 }
