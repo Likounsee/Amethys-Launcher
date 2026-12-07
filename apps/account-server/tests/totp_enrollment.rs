@@ -563,8 +563,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         &secret,
         Some("Current desktop"),
     )
-    .await
-    .expect("create current session");
+    .await;
     let other_session = create_session_with_totp(
         &pool,
         &key_ring,
@@ -573,8 +572,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         &second_secret,
         Some("Other desktop"),
     )
-    .await
-    .expect("create second session");
+    .await;
 
     let current_identity = authenticate_access_token(&pool, current_session.access_token.as_str())
         .await
@@ -869,8 +867,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         &secret,
         Some("Current desktop"),
     )
-    .await
-    .expect("create current session");
+    .await;
     sqlx::query(
         "UPDATE account_sessions SET mfa_authenticated_at = NOW() - INTERVAL '6 minutes' WHERE id = $1",
     )
@@ -941,8 +938,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         &secret,
         Some("Other desktop"),
     )
-    .await
-    .expect("create other session");
+    .await;
 
     assert!(matches!(
         change_password(
