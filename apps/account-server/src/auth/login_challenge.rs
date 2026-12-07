@@ -84,7 +84,7 @@ pub async fn begin_totp_login_challenge(
         "INSERT INTO mfa_challenges \
          (id, account_id, pre_auth_session_id, purpose, method, challenge_hash, expires_at) \
          VALUES ($1, $2, $3, 'login', 'totp', $4, NOW() + INTERVAL '5 minutes') \
-         RETURNING EXTRACT(EPOCH FROM expires_at)::BIGINT",
+         RETURNING FLOOR(EXTRACT(EPOCH FROM expires_at))::BIGINT",
     )
     .bind(challenge_id)
     .bind(account_id)
