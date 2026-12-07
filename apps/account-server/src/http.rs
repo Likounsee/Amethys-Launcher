@@ -382,7 +382,10 @@ async fn confirm_initial_totp(
         .as_deref()
         .ok_or_else(ApiError::mfa_unavailable)?;
     let onboarding_token = Zeroizing::new(request.onboarding_token);
-    if !state.login_limiter.allow(onboarding_token.as_str(), &peer.ip().to_string()) {
+    if !state
+        .login_limiter
+        .allow(onboarding_token.as_str(), &peer.ip().to_string())
+    {
         return Err(ApiError::rate_limited());
     }
     let code = Zeroizing::new(request.code);
