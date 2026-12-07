@@ -25,9 +25,9 @@ This directory contains the project's documentation. Start with the root [README
 
 ## Amethys account system — 0.4.0 technical design
 
-These documents define the proposed service architecture. They are specifications, not evidence that the backend is already implemented.
+These documents define the service architecture and implementation status. The first Rust/Axum server skeleton and initial PostgreSQL MFA migration now exist; account and MFA business endpoints are still under development.
 
-- [Account system overview](technical/ACCOUNT-SYSTEM-OVERVIEW.md) — server architecture, Rust modules, request flow and boundaries.
+- [Account system overview](technical/ACCOUNT-SYSTEM-OVERVIEW.md) — server architecture, Rust modules, request flow, implementation status and boundaries.\n- [Account server](../apps/account-server/README.md) — local PostgreSQL setup, separate migration/runtime roles and health endpoints.
 - [Account data model](technical/ACCOUNT-DATA-MODEL.md) — PostgreSQL entities, relationships, privacy boundaries and migration rules.
 - [Account API contract](technical/ACCOUNT-API.md) — versioned REST route families, authentication and error conventions.
 - [Account security architecture](security/ACCOUNT-SECURITY-ARCHITECTURE.md) — SQL injection prevention, authorization boundaries, MFA, sessions, administration and required security tests.
@@ -78,7 +78,7 @@ GitHub Actions workflows must remain in .github/workflows/ for GitHub to discove
 ## Documentation status
 
 - Account documents are design specifications.
-- Backend code, PostgreSQL schema, OpenAPI generation, hosting, production e-mail and deployment remain implementation work.
+- Account server bootstrap and initial account/MFA schema migration are committed; authentication endpoints, full schema, OpenAPI, integration tests, hosting, production e-mail and deployment remain implementation work.
 - Render Free + Neon Free are the selected zero-cost starting point, not deployed services. Free-tier limits make them unsuitable for critical production availability.
 - Legal requirements must be reviewed for each launch market before enabling relevant age, family, purchase and data-processing features.
 - Keep this index synchronized when adding or moving documentation.
