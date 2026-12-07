@@ -141,12 +141,33 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
             .expect("email verification state")
     );
 
+    let renewed_onboarding = renew_initial_mfa_onboarding(
+        &pool,
+        &email,
+        "a sufficiently long registration password",
+    )
+    .await
+    .expect("renew initial MFA proof")
+    .expect("verified pending account can renew its bootstrap proof");
+    assert_ne!(
+        email_verification.onboarding_token.as_str(),
+        renewed_onboarding.onboarding_token.as_str(),
+        "renewal must rotate the onboarding bearer token"
+    );
+    assert!(
+        renew_initial_mfa_onboarding(&pool, &email, "incorrect password")
+            .await
+            .expect("reject incorrect password")
+            .is_none(),
+        "renewal must require the pending account password"
+    );
+
     let key_ring = TotpKeyRing::new("test-key", [TotpSecretKey::new("test-key", [0x42; 32])])
         .expect("construct test TOTP key ring");
     let enrollment = begin_initial_totp_enrollment(
         &pool,
         Some(&key_ring),
-        email_verification.onboarding_token.as_str(),
+        renewed_onboarding.onboarding_token.as_str(),
         "Primary authenticator",
         &email,
     )
@@ -179,7 +200,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         confirm_initial_totp_enrollment(
             &pool,
             &key_ring,
-            email_verification.onboarding_token.as_str(),
+            renewed_onboarding.onboarding_token.as_str(),
             enrollment.credential_id,
             &code,
         )
@@ -191,7 +212,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         !confirm_initial_totp_enrollment(
             &pool,
             &key_ring,
-            email_verification.onboarding_token.as_str(),
+            renewed_onboarding.onboarding_token.as_str(),
             enrollment.credential_id,
             &code,
         )
