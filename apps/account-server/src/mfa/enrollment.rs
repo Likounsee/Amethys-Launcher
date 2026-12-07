@@ -149,7 +149,6 @@ pub async fn begin_totp_enrollment(
     })
 }
 
-
 fn validate_recent_authentication(reauthenticated_at_unix: i64) -> Result<(), EnrollmentError> {
     let reauthenticated_at = u64::try_from(reauthenticated_at_unix)
         .map_err(|_| EnrollmentError::RecentAuthenticationRequired)?;
