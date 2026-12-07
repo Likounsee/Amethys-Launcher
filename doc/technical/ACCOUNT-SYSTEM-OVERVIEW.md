@@ -51,7 +51,7 @@ Les handlers ne portent pas les règles métier. Les modules ne doivent pas acc�
 | Runtime | Tokio |
 | HTTP | Axum |
 | Sérialisation | Serde |
-| Base distante | PostgreSQL managé privé, Scaleway Paris |
+| Base distante | PostgreSQL managé Neon Free (région UE à confirmer) |
 | DB access | SQLx + migrations |
 | Mot de passe | Argon2id |
 | MFA | WebAuthn/FIDO2 et TOTP via bibliothèques maintenues |
@@ -59,7 +59,7 @@ Les handlers ne portent pas les règles métier. Les modules ne doivent pas acc�
 | E-mail | Fournisseur transactionnel derrière un adapter |
 | Tâches différées | PostgreSQL outbox + worker Tokio |
 | Observabilité | tracing, métriques, health/readiness |
-| Déploiement | Conteneurs OCI sur instances virtuelles Scaleway Paris |
+| Déploiement | Render Free Web Service (Rust/Axum natif ou conteneur) |
 
 Les crates exactes seront sélectionnées lors de l'implémentation après vérification de leur maintenance, compatibilité, advisories et licence.
 
@@ -151,7 +151,7 @@ Redis, broker, moteur de recherche et microservices ne sont pas requis au dépar
 - Gestion distante appareils/sessions : à créer.
 - Worker/outbox : à créer.
 - Console d'administration : à créer.
-- Hébergement de référence choisi : Scaleway Paris ; aucun environnement n'est encore créé ni déployé.
+- Hébergement de démarrage choisi : Render Free + Neon Free ; aucun environnement n'est encore créé ni déployé. Ce palier gratuit est destiné au développement/bêta limitée et ne garantit pas la disponibilité de production.
 
 
 ## 11. Politique SQL anti-injection
