@@ -193,7 +193,7 @@ pub async fn change_password(
     .execute(&mut *transaction)
     .await?;
 
-    sqlx::query(
+    let revoked_sessions = sqlx::query(
         "UPDATE account_sessions SET revoked_at = NOW() \
          WHERE account_id = $1 AND id <> $2 AND revoked_at IS NULL",
     )
@@ -202,15 +202,17 @@ pub async fn change_password(
     .execute(&mut *transaction)
     .await?;
 
-    sqlx::query(
-        "INSERT INTO account_session_security_events (id, account_id, session_id, event_type) \
-         VALUES ($1, $2, $3, 'session.revoked_others')",
-    )
-    .bind(Uuid::new_v4())
-    .bind(account_id)
-    .bind(current_session_id)
-    .execute(&mut *transaction)
-    .await?;
+    if revoked_sessions.rows_affected() > 0 {
+        sqlx::query(
+            "INSERT INTO account_session_security_events (id, account_id, session_id, event_type) \
+             VALUES ($1, $2, $3, 'session.revoked_others')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(account_id)
+        .bind(current_session_id)
+        .execute(&mut *transaction)
+        .await?;
+    }
 
     transaction.commit().await?;
     Ok(())
