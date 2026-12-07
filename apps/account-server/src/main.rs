@@ -13,6 +13,7 @@ use tracing_subscriber::EnvFilter;
 #[derive(Clone)]
 struct AppState {
     database: PgPool,
+    _mfa_totp_keyring: Option<std::sync::Arc<amethys_account_server::mfa::secret::TotpKeyRing>>,
 }
 
 #[derive(Serialize)]
@@ -32,7 +33,10 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .connect(&config.database_url)
         .await?;
 
-    let state = AppState { database };
+    let state = AppState {
+        database,
+        _mfa_totp_keyring: config.mfa_totp_keyring,
+    };
     let app = Router::new()
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
