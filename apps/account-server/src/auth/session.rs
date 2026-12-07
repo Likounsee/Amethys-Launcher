@@ -122,13 +122,7 @@ pub async fn create_authenticated_session(
     .execute(&mut *transaction)
     .await?;
 
-    insert_session_event(
-        &mut transaction,
-        account_id,
-        session_id,
-        "session.created",
-    )
-    .await?;
+    insert_session_event(&mut transaction, account_id, session_id, "session.created").await?;
 
     transaction.commit().await?;
 
@@ -285,8 +279,13 @@ pub async fn rotate_refresh_token(
     .fetch_one(&mut *transaction)
     .await?;
 
-    insert_session_event(&mut transaction, account_id, session_id, "session.refreshed")
-        .await?;
+    insert_session_event(
+        &mut transaction,
+        account_id,
+        session_id,
+        "session.refreshed",
+    )
+    .await?;
     transaction.commit().await?;
 
     Ok(SessionTokens {
