@@ -21,6 +21,7 @@ use data_encoding::BASE64URL_NOPAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
+use tracing::warn;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -95,16 +96,38 @@ async fn liveness() -> Json<HealthResponse> {
     })
 }
 
-async fn readiness(State(state): State<AppState>) -> Result<Json<HealthResponse>, ApiError> {
-    sqlx::query_scalar::<_, i32>("SELECT 1")
+async fn readiness(
+    State(state): State<AppState>,
+) -> Result<Json<HealthResponse>, (StatusCode, Json<HealthResponse>)> {
+    match sqlx::query_scalar::<_, i32>("SELECT 1")
         .fetch_one(&state.database)
         .await
-        .map_err(|_| ApiError::internal())?;
-
-    Ok(Json(HealthResponse {
-        status: "ready",
-        service: "amethys-account-server",
-    }))
+    {
+        Ok(1) => Ok(Json(HealthResponse {
+            status: "ready",
+            service: "amethys-account-server",
+        })),
+        Ok(_) => {
+            warn!("database readiness query returned an unexpected value");
+            Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(HealthResponse {
+                    status: "not_ready",
+                    service: "amethys-account-server",
+                }),
+            ))
+        }
+        Err(error) => {
+            warn!(error = %error, "database readiness check failed");
+            Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(HealthResponse {
+                    status: "not_ready",
+                    service: "amethys-account-server",
+                }),
+            ))
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -551,7 +574,10 @@ impl IntoResponse for ApiError {
 
 fn map_password_error(error: PasswordError) -> ApiError {
     match error {
-        PasswordError::Database(_) => ApiError::internal(),
+        PasswordError::Database(_)
+        | PasswordError::HashFailure
+        | PasswordError::RandomFailure
+        | PasswordError::InvalidSystemClock => ApiError::internal(),
         _ => ApiError::invalid_credentials(),
     }
 }
