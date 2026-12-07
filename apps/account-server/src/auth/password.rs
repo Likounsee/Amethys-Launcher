@@ -308,7 +308,10 @@ mod tests {
 
         assert_ne!(first.as_str(), second.as_str());
         assert!(first.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
-        assert!(verify_password("a sufficiently long password", first.as_str()));
+        assert!(verify_password(
+            "a sufficiently long password",
+            first.as_str()
+        ));
         assert!(!verify_password("a different password", first.as_str()));
     }
 
@@ -326,7 +329,10 @@ mod tests {
 
     #[test]
     fn rejects_unknown_or_malformed_hash_profiles() {
-        assert!(!verify_password("a sufficiently long password", "not-a-phc-hash"));
+        assert!(!verify_password(
+            "a sufficiently long password",
+            "not-a-phc-hash"
+        ));
         assert!(!verify_password(
             "a sufficiently long password",
             "$argon2id$v=19$m=999999,t=99,p=99$AAAA$AAAA"
