@@ -495,7 +495,8 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .is_none()
     );
 
-    let exhausted_challenge = begin_password_login_challenge(&pool, account_id, login_password).await;
+    let exhausted_challenge =
+        begin_password_login_challenge(&pool, account_id, login_password).await;
     for _ in 0..5 {
         assert!(
             verify_totp_login_challenge(
