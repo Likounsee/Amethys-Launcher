@@ -1,6 +1,6 @@
 # Amethys Account Server
 
-Initial 0.4.0 backend foundation. This service is separate from the launcher's local Core and SQLite library.
+0.4.0 account backend foundation. This service is separate from the launcher's local Core and SQLite library.
 
 ## Requirements
 
@@ -47,13 +47,30 @@ $env:MFA_TOTP_ACTIVE_KEY_VERSION = "key-2026-01"
 $env:MFA_TOTP_KEYS = "key-2026-01=<64 hex characters>;key-2025-12=<64 hex characters>"
 ```
 
-The key ring is optional while the service exposes only health endpoints. If configured, it is parsed at startup and retained in memory; malformed or incomplete configuration aborts startup. Supply values through deployment secret injection, never source control or logs. Re-encryption of existing rows and external KMS/secret-manager adapters are not yet implemented.
+The TOTP key ring is optional for health checks and password-challenge creation, but required to verify a TOTP login. If configured, it is parsed at startup and retained in memory; malformed or incomplete configuration aborts startup. Supply values through deployment secret injection, never source control or logs. Re-encryption of existing rows and external KMS/secret-manager adapters are not yet implemented.
+
+## HTTP API currently exposed
+
+All API routes are under `/api/v1`. The service currently exposes:
+
+- `POST /auth/login`: verifies the password and creates a five-minute pre-authentication TOTP challenge. The response includes only active TOTP factor IDs and display names.
+- `POST /auth/mfa/totp/verify`: consumes the challenge and a valid TOTP step, then creates the authenticated session.
+- `POST /auth/refresh`: atomically rotates a refresh token; reuse of a consumed token revokes the session.
+- `POST /auth/logout`: revokes the current bearer session, including when recent MFA has expired.
+- `GET /sessions`: lists active sessions for the authenticated account.
+- `DELETE /sessions/{session_id}`: revokes a session after recent MFA reauthentication.
+- `POST /sessions/revoke-others`: revokes other sessions after recent MFA reauthentication.
+
+Bearer identity is resolved only from the access token; clients cannot provide account IDs or MFA timestamps. Responses use stable error codes and opaque request IDs. Request bodies are capped at 16 KiB. Password login has an in-process rolling-window limiter (8 attempts per normalized email and 60 per peer IP per 15 minutes). This limiter is per process and resets on restart; it is defense-in-depth, not a substitute for a shared distributed limiter and edge/WAF protection. When deployed behind a proxy, enforce IP-based limits at the trusted ingress: the service intentionally uses the TCP peer address and does not trust arbitrary forwarded headers.
+
+Account creation, email verification, password reset, authenticated MFA enrollment/revocation routes, WebAuthn, recovery-code endpoints, device management, and profile routes are not exposed yet. They must not be presented as supported client features.
 
 ## Validate the account server
 
 Run unit tests and strict Clippy checks from the repository root:
 
 ```powershell
+cargo fmt --all -- --check
 cargo test -p amethys-account-server --lib
 cargo clippy -p amethys-account-server --all-targets -- -D warnings
 ```
@@ -72,4 +89,4 @@ The integration suite verifies encrypted TOTP seed persistence, five-minute expi
 - `GET /health/live`: process liveness; does not depend on PostgreSQL.
 - `GET /health/ready`: checks the PostgreSQL connection.
 
-The service currently exposes only liveness/readiness endpoints; authenticated HTTP middleware and account routes are intentionally not exposed yet. The account domain contains RFC 6238 TOTP generation/verification, operating-system CSPRNG secret generation, Base32 provisioning material, RFC-compatible otpauth URI generation with label escaping, XChaCha20-Poly1305 authenticated encryption bound to credential IDs, a versioned in-memory key ring, environment-injected key loading, and PostgreSQL operations that serialize TOTP consumption against credential revocation and prevent replay. The domain services now require a recent MFA reauthentication timestamp from trusted session state for enrollment and revocation; create encrypted pending TOTP factors; return a one-time otpauth URI; enforce a five-minute enrollment expiry; confirm the first code; activate factors atomically; verify active factors with replay prevention; and revoke factors without allowing removal of the last active MFA factor. Enrollment, activation, revocation, recovery-code regeneration, and successful recovery-code consumption are recorded in the security audit table without plaintext secrets. Recovery codes contain 128 bits of randomness, are returned once, and are stored as versioned salt-plus-Argon2id hashes. Regeneration requires recent MFA reauthentication and atomically invalidates the previous set; each code can be consumed only once. PostgreSQL integration tests cover expiry, encrypted persistence, stale reauthentication rejection, cleanup, concurrent confirmation and recovery-code consumption, TOTP replay rejection, recovery-code replacement, and last-factor protection. These operations are not exposed over HTTP because authenticated session middleware does not exist yet. QR rendering/delivery, re-encryption of existing TOTP rows, external KMS/secret-manager adapters, WebAuthn, authenticated session middleware, HTTP factor routes, and rate limiting remain unimplemented.
+The account domain also contains RFC 6238 TOTP generation/verification, operating-system CSPRNG secret generation, Base32 provisioning material, RFC-compatible otpauth URI generation with label escaping, XChaCha20-Poly1305 authenticated encryption bound to credential IDs, a versioned in-memory key ring, Argon2id password credentials, opaque rotating sessions, and PostgreSQL operations that serialize TOTP consumption against credential revocation and prevent replay. The services for TOTP enrollment, factor revocation, and recovery codes remain domain-only until their HTTP authorization and reauthentication contracts are completed.
