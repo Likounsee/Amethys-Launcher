@@ -22,14 +22,12 @@ async fn test_pool() -> PgPool {
 async fn create_active_account(pool: &PgPool) -> Uuid {
     let account_id = Uuid::new_v4();
     let email = format!("{account_id}@example.test");
-    sqlx::query(
-        "INSERT INTO accounts (id, email_normalized, status) VALUES ($1, $2, 'active')",
-    )
-    .bind(account_id)
-    .bind(email)
-    .execute(pool)
-    .await
-    .expect("create active test account");
+    sqlx::query("INSERT INTO accounts (id, email_normalized, status) VALUES ($1, $2, 'active')")
+        .bind(account_id)
+        .bind(email)
+        .execute(pool)
+        .await
+        .expect("create active test account");
     account_id
 }
 
@@ -71,7 +69,11 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     .await
     .expect("begin TOTP enrollment");
 
-    assert!(enrollment.otpauth_uri.starts_with("otpauth://totp/Amethys:"));
+    assert!(
+        enrollment
+            .otpauth_uri
+            .starts_with("otpauth://totp/Amethys:")
+    );
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("system clock after Unix epoch")
@@ -94,9 +96,11 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     .fetch_one(&pool)
     .await
     .expect("read encrypted TOTP seed");
-    assert!(!encrypted_secret
-        .windows(secret.len())
-        .any(|window| window == secret.as_slice()));
+    assert!(
+        !encrypted_secret
+            .windows(secret.len())
+            .any(|window| window == secret.as_slice())
+    );
 
     let code = current_totp_code(secret_base32);
     let (first, second) = tokio::join!(
@@ -119,13 +123,12 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         + u8::from(second.expect("second confirmation"));
     assert_eq!(accepted, 1, "concurrent confirmations must activate once");
 
-    let status = sqlx::query_scalar::<_, String>(
-        "SELECT status FROM mfa_credentials WHERE id = $1",
-    )
-    .bind(enrollment.credential_id)
-    .fetch_one(&pool)
-    .await
-    .expect("read factor status");
+    let status =
+        sqlx::query_scalar::<_, String>("SELECT status FROM mfa_credentials WHERE id = $1")
+            .bind(enrollment.credential_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read factor status");
     assert_eq!(status, "active");
 
     let expiry_is_cleared = sqlx::query_scalar::<_, bool>(
