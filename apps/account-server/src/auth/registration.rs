@@ -116,6 +116,73 @@ pub async fn register_pending_account(
     }))
 }
 
+
+/// Issue a fresh verification proof for an existing, still-pending account.
+/// Previous unconsumed proofs are invalidated in the same transaction.
+pub async fn resend_email_verification(
+    pool: &PgPool,
+    email: &str,
+) -> Result<Option<PendingRegistration>, RegistrationError> {
+    let email = normalize_email(email)?;
+    let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
+    getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
+    let token = Zeroizing::new(format!(
+        "{TOKEN_PREFIX}{}",
+        BASE64URL_NOPAD.encode(&*random)
+    ));
+    let token_hash = Sha256::digest(token.as_bytes());
+
+    let mut transaction = pool.begin().await?;
+    let account_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE email_normalized = $1 \
+         AND status = 'pending' AND email_verified_at IS NULL FOR UPDATE",
+    )
+    .bind(&email)
+    .fetch_optional(&mut *transaction)
+    .await?;
+
+    let Some(account_id) = account_id else {
+        transaction.rollback().await?;
+        return Ok(None);
+    };
+
+    sqlx::query(
+        "UPDATE account_email_verification_tokens SET consumed_at = NOW() \
+         WHERE account_id = $1 AND consumed_at IS NULL",
+    )
+    .bind(account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    let expires_at_unix = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO account_email_verification_tokens (id, account_id, token_hash, expires_at) \
+         VALUES ($1, $2, $3, NOW() + make_interval(mins => $4)) \
+         RETURNING FLOOR(EXTRACT(EPOCH FROM expires_at))::BIGINT",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(token_hash.as_slice())
+    .bind(TOKEN_LIFETIME_MINUTES as i32)
+    .fetch_one(&mut *transaction)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type) \
+         VALUES ($1, $2, 'account.email.verification_resent')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(Some(PendingRegistration {
+        account_id,
+        verification_token: token,
+        expires_at_unix,
+    }))
+}
+
 /// Consume an email proof once and issue a separate, short-lived token
 /// restricted to initial MFA enrollment. The account remains pending.
 pub async fn verify_email_token(
