@@ -1,6 +1,6 @@
 # Amethys MFA — architecture indépendante des fournisseurs
 
-> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets, un key ring versionné et le chargement des clés injectées dans l'environnement au démarrage sont implémentés ; les services de domaine couvrent maintenant l'enrôlement TOTP avec réauthentification récente, la confirmation/activation transactionnelle, la vérification active avec anti-rejeu, la révocation auditée avec protection du dernier facteur et les codes de récupération Argon2id à usage unique avec régénération atomique. Des tests PostgreSQL couvrent expiration, activation concurrente, rejeu, révocation, réauthentification ancienne et consommation concurrente des codes de récupération. Les endpoints authentifiés, WebAuthn et les tests de concurrence avancés restent à réaliser. Le KMS externe et la ré-encryption automatisée des secrets lors d'une rotation restent à intégrer.
+> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets, un key ring versionné et le chargement des clés injectées dans l'environnement au démarrage sont implémentés ; les services de domaine couvrent maintenant l'enrôlement TOTP avec réauthentification récente, la confirmation/activation transactionnelle, la vérification active avec anti-rejeu, la révocation auditée avec protection du dernier facteur et les codes de récupération Argon2id à usage unique avec régénération atomique. Des tests PostgreSQL couvrent expiration, activation concurrente, rejeu, révocation, réauthentification ancienne et consommation concurrente des codes de récupération. Le domaine de sessions opaques est également implémenté : access tokens de dix minutes, durée absolue de session de trente jours, rotation atomique des refresh tokens, détection de réutilisation avec révocation de la session, liste des appareils actifs et révocation individuelle ou globale des autres sessions. Les endpoints authentifiés, WebAuthn et les tests HTTP restent à réaliser. Le KMS externe et la ré-encryption automatisée des secrets lors d'une rotation restent à intégrer.
 
 ## 1. Décision fondamentale
 
@@ -65,7 +65,24 @@ Cette absence de plafond produit ne supprime pas les limites techniques nécessa
 - Le SMS n'est pas requis pour 0.4.0.
 - Tout service de livraison est derrière un adaptateur indépendant du domaine et peut être remplacé sans migration des facteurs cryptographiques.
 
-## 4. Défis et tentatives
+## 4. Sessions et jetons
+
+La couche de domaine de sessions utilise des jetons opaques aléatoires de 256 bits :
+- access token valable dix minutes ;
+- refresh token à usage unique, renouvelé à chaque rotation ;
+- durée absolue de session de trente jours : la rotation ne prolonge pas cette échéance ;
+- seuls les condensats SHA-256 des jetons sont stockés en base ;
+- une rotation invalide immédiatement l'ancien access token ;
+- la réutilisation d'un refresh token déjà consommé révoque toute la session, y compris les jetons nouvellement émis ;
+- liste des sessions actives avec nom d'appareil et marqueur de session courante ;
+- révocation d'une session ou de toutes les autres sessions, avec réauthentification MFA récente ;
+- événements d'audit séparés pour création, rotation, révocation et détection de rejeu.
+
+La création d'une session pleinement authentifiée exige une preuve MFA récente issue d'un état serveur fiable et au moins un facteur actif. Elle ne doit jamais être appelée directement à partir d'un account_id ou d'un timestamp reçu du client. L'amorçage de la première session limitée à l'enrôlement MFA devra être un flux de pré-authentification distinct.
+
+Les fonctions de session sont actuellement des services de domaine et ne sont pas exposées par Axum. Les routes devront extraire l'identité exclusivement depuis l'access token validé, et jamais depuis un identifiant de compte fourni dans le corps ou les paramètres HTTP.
+
+## 5. Défis et tentatives
 
 Chaque challenge est :
 - aléatoire et imprévisible ;
@@ -87,7 +104,7 @@ Les protections anti-abus portent sur les échecs et la génération de défis, 
 
 Les seuils définitifs sont configurables et doivent être calibrés par tests de charge et d'abus avant ouverture publique. Ne pas coder des plafonds arbitraires permanents dans les handlers.
 
-## 5. Cycle de vie des facteurs
+## 6. Cycle de vie des facteurs
 
 ### Ajouter
 
@@ -109,7 +126,7 @@ Les seuils définitifs sont configurables et doivent être calibrés par tests d
 
 Passer par le processus de récupération de compte défini séparément : preuves graduées, contrôles anti-fraude, revue humaine pour les cas ambigus, délais de sécurité éventuels, audit et notification. Le support ne peut pas contourner directement la MFA ni ajouter un facteur à la place de l'utilisateur.
 
-## 6. Modèle de données logique
+## 7. Modèle de données logique
 
 Le modèle `mfa_credentials` existant reste l'entité de rattachement, mais l'implémentation SQL doit séparer les données propres à chaque protocole afin d'éviter une table polymorphe remplie de colonnes nulles :
 
@@ -122,11 +139,13 @@ Le modèle `mfa_credentials` existant reste l'entité de rattachement, mais l'im
 
 Les contraintes d'unicité doivent empêcher l'enregistrement deux fois du même credential WebAuthn. Les clés étrangères et transactions doivent empêcher toute lecture ou modification inter-comptes. Les secrets TOTP sont chiffrés avant persistance ; les codes de récupération et challenges sont stockés sous forme non réutilisable (hash ou représentation dérivée adaptée).
 
-## 7. Interfaces internes et indépendance
+## 8. Interfaces internes et indépendance
 
 Le domaine expose des opérations métier stables, par exemple :
 - `begin_totp_enrollment` / `confirm_totp_enrollment` ;
 - `generate_recovery_codes` / `consume_recovery_code` ;
+- `create_authenticated_session` / `authenticate_access_token` / `rotate_refresh_token` ;
+- `list_active_sessions` / `revoke_session` / `revoke_other_sessions` ;
 - `begin_webauthn_registration` / `finish_webauthn_registration` ;
 - `begin_webauthn_assertion` / `finish_webauthn_assertion` ;
 - `verify_totp` ;
@@ -137,7 +156,7 @@ Les handlers Axum traduisent HTTP vers ces opérations ; ils ne contiennent ni l
 
 Le key ring accepte plusieurs versions : la version active chiffre les nouveaux secrets et les anciennes versions restent disponibles pour déchiffrer les facteurs existants. Au démarrage, `MFA_TOTP_KEYS` reçoit des entrées `version=hex` séparées par des points-virgules et `MFA_TOTP_ACTIVE_KEY_VERSION` désigne la version active. Les clés doivent être injectées par le gestionnaire de secrets du déploiement, jamais commitées ni journalisées. La rotation cryptographique est amorcée, mais la tâche de ré-encryption des lignes existantes et l'adaptateur KMS externe restent à développer. Une interface de notification permet de changer Brevo ou un autre fournisseur. Ces interfaces ne doivent pas masquer les différences de sécurité entre TOTP et WebAuthn, ni transformer un échec fournisseur en validation MFA.
 
-## 8. API cible
+## 9. API cible
 
 Les routes de connexion déjà listées dans le contrat API sont complétées par :
 - `GET /auth/mfa/factors` : lister les facteurs du compte courant (métadonnées uniquement) ;
@@ -150,7 +169,7 @@ Les routes de connexion déjà listées dans le contrat API sont complétées pa
 
 Les réponses de listing ne renvoient jamais de secret, code, clé privée ou matériel de challenge réutilisable.
 
-## 9. Tests bloquants
+## 10. Tests bloquants
 
 - Vecteurs de test TOTP connus, périodes limites et dérive d'horloge ; URI otpauth, encodage UTF-8/labels et paramètres d'algorithme.
 - Refus du rejeu TOTP, y compris deux validations concurrentes du même pas ; vérification d'un facteur actif, rejet d'un autre compte et révocation protégée du dernier facteur.
@@ -161,6 +180,8 @@ Les réponses de listing ne renvoient jamais de secret, code, clé privée ou ma
 - Code de récupération consommé une seule fois même sous concurrence ; régénération invalidant atomiquement l'ancien ensemble et ne renvoyant jamais les codes déjà générés.
 - Challenge lié au bon compte, à la session et à l'opération.
 - Aucun plafond arbitraire sur les authentifications ou facteurs enregistrés.
+- Rotation refresh concurrente : une seule rotation gagne, la réutilisation révoque la session ; access token précédent invalide immédiatement.
+- Expiration absolue de trente jours non prolongée par les rotations ; liste et révocation des sessions isolées par compte.
 - Rate limits anti-abus sans verrouillage permanent ni fuite d'existence de compte.
 - Isolation inter-comptes et opérations transactionnelles.
 - Remplacement du fournisseur e-mail sans changement de schéma MFA ni des facteurs existants.
