@@ -548,8 +548,8 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
 
     assert_eq!(
         revoke_other_sessions(&pool, account_id, current_session.session_id)
-        .await
-        .expect("revoke other sessions"),
+            .await
+            .expect("revoke other sessions"),
         1
     );
     assert!(
@@ -827,7 +827,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         Err(PasswordError::RecentMfaAuthenticationRequired)
     ));
 
-    let before_reauthentication =
+        let before_reauthentication =
         authenticate_access_token(&pool, current_session.access_token.as_str())
             .await
             .expect("authenticate before step-up")
