@@ -1,6 +1,6 @@
 # Amethys MFA — architecture indépendante des fournisseurs
 
-> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets et un key ring versionné sont implémentés ; le service d'enrôlement, le chargement opérationnel des clés, les endpoints authentifiés, WebAuthn et les tests d'intégration PostgreSQL restent à réaliser.
+> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets, un key ring versionné et le chargement des clés injectées dans l'environnement au démarrage sont implémentés ; le service d'enrôlement, les endpoints authentifiés, WebAuthn et les tests d'intégration PostgreSQL restent à réaliser. Le KMS externe et la ré-encryption automatisée des secrets lors d'une rotation restent à intégrer.
 
 ## 1. Décision fondamentale
 
@@ -134,7 +134,7 @@ Le domaine expose des opérations métier stables, par exemple :
 
 Les handlers Axum traduisent HTTP vers ces opérations ; ils ne contiennent ni logique cryptographique ni règles métier.
 
-Une interface de chiffrement/gestion de clés permet de changer le KMS ou le secret manager. Une interface de notification permet de changer Brevo ou un autre fournisseur. Ces interfaces ne doivent pas masquer les différences de sécurité entre TOTP et WebAuthn, ni transformer un échec fournisseur en validation MFA.
+Le key ring accepte plusieurs versions : la version active chiffre les nouveaux secrets et les anciennes versions restent disponibles pour déchiffrer les facteurs existants. Au démarrage, `MFA_TOTP_KEYS` reçoit des entrées `version=hex` séparées par des points-virgules et `MFA_TOTP_ACTIVE_KEY_VERSION` désigne la version active. Les clés doivent être injectées par le gestionnaire de secrets du déploiement, jamais commitées ni journalisées. La rotation cryptographique est amorcée, mais la tâche de ré-encryption des lignes existantes et l'adaptateur KMS externe restent à développer. Une interface de notification permet de changer Brevo ou un autre fournisseur. Ces interfaces ne doivent pas masquer les différences de sécurité entre TOTP et WebAuthn, ni transformer un échec fournisseur en validation MFA.
 
 ## 8. API cible
 
