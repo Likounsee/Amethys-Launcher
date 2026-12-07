@@ -136,7 +136,7 @@ async fn verify_totp_and_consume(
         TOTP_ACCEPTED_WINDOW,
     )?
     else {
-        return Ok(false);
+        return Ok(None);
     };
 
     let consumed = consume_totp_step(pool, credential_id, matched_step)
