@@ -1514,10 +1514,10 @@ fn executable_relative_to_known_install(
         if let Ok(relative) = executable.strip_prefix(known_root) {
             return Some(relative.to_path_buf());
         }
-        if let Ok(canonical_root) = known_root.canonicalize() {
-            if let Ok(relative) = resolved.strip_prefix(&canonical_root) {
-                return Some(relative.to_path_buf());
-            }
+        if let Ok(canonical_root) = known_root.canonicalize()
+            && let Ok(relative) = resolved.strip_prefix(&canonical_root)
+        {
+            return Some(relative.to_path_buf());
         }
     }
     None
@@ -1647,13 +1647,12 @@ fn build_verify_report(games: &[amethys_ipc::IpcGameEntry]) -> serde_json::Value
                     // lets each secondary copy reuse the same safe relative path.
                     if let Some(executable) = game.executable.as_deref() {
                         let executable_path = std::path::Path::new(executable);
-                        if executable_path.is_absolute() {
-                            if let Some(relative) =
+                        if executable_path.is_absolute()
+                            && let Some(relative) =
                                 executable_relative_to_known_install(game, executable_path)
-                            {
-                                candidate.executable =
-                                    Some(relative.to_string_lossy().into_owned());
-                            }
+                        {
+                            candidate.executable =
+                                Some(relative.to_string_lossy().into_owned());
                         }
                     }
                     let directory_status = inspect_path(std::path::Path::new(install_path), true);
@@ -2025,10 +2024,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     {
         return search_catalog(&query, limit, json, genre.as_deref(), sort_by_name).await;
     }
-    if let [group, action, id] = arguments.as_slice() {
-        if group == "games" && action == "launch" {
-            return launch_saved_game(id).await;
-        }
+    if let [group, action, id] = arguments.as_slice()
+        && group == "games"
+        && action == "launch"
+    {
+        return launch_saved_game(id).await;
     }
     if let [group, action, id, path] = arguments.as_slice() {
         let command = if group == "games" && action == "set-primary-location" {
@@ -2065,9 +2065,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
             };
         }
     }
-    if let [group, action, id, executable] = arguments.as_slice() {
-        if group == "games" && action == "set-executable" {
-            let response = request_core(IpcCommand::SetGameExecutable {
+    if let [group, action, id, executable] = arguments.as_slice()
+        && group == "games"
+        && action == "set-executable"
+    {
+        let response = request_core(IpcCommand::SetGameExecutable {
                 id: id.clone(),
                 executable: executable.clone(),
             })
@@ -2102,16 +2104,18 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if arguments.as_slice() == ["games", "verify", "--json"] {
         return verify_saved_games(true).await;
     }
-    if let [group, action, app_id] = arguments.as_slice() {
-        if group == "games" && action == "import" {
-            // Backward-compatible shorthand: a single identifier means Steam.
-            return import_detected_game("Steam", app_id).await;
-        }
+    if let [group, action, app_id] = arguments.as_slice()
+        && group == "games"
+        && action == "import"
+    {
+        // Backward-compatible shorthand: a single identifier means Steam.
+        return import_detected_game("Steam", app_id).await;
     }
-    if let [group, action, platform, platform_id] = arguments.as_slice() {
-        if group == "games" && action == "import" {
-            return import_detected_game(platform, platform_id).await;
-        }
+    if let [group, action, platform, platform_id] = arguments.as_slice()
+        && group == "games"
+        && action == "import"
+    {
+        return import_detected_game(platform, platform_id).await;
     }
     if arguments.as_slice() == ["games", "scan"]
         || arguments.as_slice() == ["games", "scan", "--verbose"]
