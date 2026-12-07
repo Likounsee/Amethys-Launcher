@@ -1,0 +1,451 @@
+//! Opaque bearer sessions with short-lived access tokens and rotating refresh tokens.
+//!
+//! Call `create_authenticated_session` only after password verification and a
+//! successful MFA challenge. Plaintext tokens are returned once; PostgreSQL
+//! stores only SHA-256 digests. Refresh-token reuse revokes the whole session.
+
+use std::{
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use data_encoding::BASE64URL_NOPAD;
+use sha2::{Digest, Sha256};
+use sqlx::{PgPool, Row};
+use thiserror::Error;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::mfa::has_recent_mfa_reauthentication;
+
+const ACCESS_TOKEN_PREFIX: &str = "am_at_";
+const REFRESH_TOKEN_PREFIX: &str = "am_rt_";
+const TOKEN_RANDOM_BYTES: usize = 32;
+const TOKEN_HASH_BYTES: usize = 32;
+const ACCESS_TOKEN_TTL_SECONDS: i64 = 10 * 60;
+const REFRESH_TOKEN_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
+
+#[derive(Debug, Error)]
+pub enum SessionError {
+    #[error("recent MFA authentication is required")]
+    RecentMfaAuthenticationRequired,
+    #[error("account is unavailable or has no active MFA factor")]
+    AccountNotReady,
+    #[error("session is unavailable, expired, or revoked")]
+    SessionUnavailable,
+    #[error("refresh-token reuse was detected; the session has been revoked")]
+    RefreshTokenReuseDetected,
+    #[error("operating-system random generator failed")]
+    RandomFailure,
+    #[error("database operation failed")]
+    Database(#[from] sqlx::Error),
+    #[error("system clock is before the Unix epoch")]
+    InvalidSystemClock,
+}
+
+pub struct SessionTokens {
+    pub session_id: Uuid,
+    pub access_token: Zeroizing<String>,
+    pub refresh_token: Zeroizing<String>,
+    pub access_expires_at_unix: i64,
+    pub refresh_expires_at_unix: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionIdentity {
+    pub account_id: Uuid,
+    pub session_id: Uuid,
+    pub access_expires_at_unix: i64,
+}
+
+/// Create a session after password verification and successful MFA.
+///
+/// The caller must pass the MFA timestamp from trusted, server-side
+/// authentication state, never a timestamp supplied by the client.
+pub async fn create_authenticated_session(
+    pool: &PgPool,
+    account_id: Uuid,
+    mfa_authenticated_at_unix: i64,
+    device_name: Option<&str>,
+) -> Result<SessionTokens, SessionError> {
+    if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
+        return Err(SessionError::RecentMfaAuthenticationRequired);
+    }
+
+    let now = unix_now()?;
+    let access_expires_at_unix = now + ACCESS_TOKEN_TTL_SECONDS;
+    let refresh_expires_at_unix = now + REFRESH_TOKEN_TTL_SECONDS;
+    let session_id = Uuid::new_v4();
+    let access_token = generate_token(ACCESS_TOKEN_PREFIX)?;
+    let refresh_token = generate_token(REFRESH_TOKEN_PREFIX)?;
+    let access_hash = hash_token(access_token.as_str());
+    let refresh_hash = hash_token(refresh_token.as_str());
+
+    let mut transaction = pool.begin().await?;
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if active_account.is_none() {
+        return Err(SessionError::AccountNotReady);
+    }
+
+    let has_active_factor = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM mfa_credentials \
+         WHERE account_id = $1 AND status = 'active')",
+    )
+    .bind(account_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if !has_active_factor {
+        return Err(SessionError::AccountNotReady);
+    }
+
+    sqlx::query(
+        "INSERT INTO account_sessions \
+         (id, account_id, device_name, access_token_hash, access_expires_at, refresh_expires_at) \
+         VALUES ($1, $2, $3, $4, NOW() + INTERVAL '10 minutes', NOW() + INTERVAL '30 days')",
+    )
+    .bind(session_id)
+    .bind(account_id)
+    .bind(device_name.map(str::trim).filter(|name| !name.is_empty()))
+    .bind(access_hash.as_slice())
+    .execute(&mut *transaction)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO account_session_refresh_tokens (token_hash, session_id) VALUES ($1, $2)",
+    )
+    .bind(refresh_hash.as_slice())
+    .bind(session_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    insert_session_event(
+        &mut transaction,
+        account_id,
+        session_id,
+        "session.created",
+    )
+    .await?;
+
+    transaction.commit().await?;
+
+    Ok(SessionTokens {
+        session_id,
+        access_token,
+        refresh_token,
+        access_expires_at_unix,
+        refresh_expires_at_unix,
+    })
+}
+
+/// Validate an access token and return its server-resolved identity.
+pub async fn authenticate_access_token(
+    pool: &PgPool,
+    access_token: &str,
+) -> Result<Option<SessionIdentity>, SessionError> {
+    let Some(token_hash) = parse_and_hash_token(access_token, ACCESS_TOKEN_PREFIX) else {
+        return Ok(None);
+    };
+
+    let row = sqlx::query(
+        "SELECT s.account_id, s.id AS session_id, \
+                EXTRACT(EPOCH FROM s.access_expires_at)::BIGINT AS access_expires_at_unix \
+         FROM account_sessions AS s \
+         INNER JOIN accounts AS a ON a.id = s.account_id \
+         WHERE s.access_token_hash = $1 AND s.revoked_at IS NULL \
+           AND s.access_expires_at > NOW() AND s.refresh_expires_at > NOW() \
+           AND a.status = 'active'",
+    )
+    .bind(token_hash.as_slice())
+    .fetch_optional(pool)
+    .await?;
+
+    row.map(|row| {
+        Ok(SessionIdentity {
+            account_id: row.try_get("account_id")?,
+            session_id: row.try_get("session_id")?,
+            access_expires_at_unix: row.try_get("access_expires_at_unix")?,
+        })
+    })
+    .transpose()
+}
+
+/// Rotate a refresh token. A previously consumed token is treated as replay
+/// and revokes the associated session, including any newly issued access token.
+pub async fn rotate_refresh_token(
+    pool: &PgPool,
+    refresh_token: &str,
+) -> Result<SessionTokens, SessionError> {
+    let token_hash = parse_and_hash_token(refresh_token, REFRESH_TOKEN_PREFIX)
+        .ok_or(SessionError::SessionUnavailable)?;
+
+    let mut transaction = pool.begin().await?;
+    let token_row = sqlx::query(
+        "SELECT session_id, used_at IS NOT NULL AS was_used \
+         FROM account_session_refresh_tokens WHERE token_hash = $1 FOR UPDATE",
+    )
+    .bind(token_hash.as_slice())
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or(SessionError::SessionUnavailable)?;
+
+    let session_id: Uuid = token_row.try_get("session_id")?;
+    let was_used: bool = token_row.try_get("was_used")?;
+
+    if was_used {
+        let account_id = sqlx::query_scalar::<_, Uuid>(
+            "UPDATE account_sessions SET revoked_at = COALESCE(revoked_at, NOW()) \
+             WHERE id = $1 RETURNING account_id",
+        )
+        .bind(session_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+
+        if let Some(account_id) = account_id {
+            insert_session_event(
+                &mut transaction,
+                account_id,
+                session_id,
+                "session.refresh_reuse_detected",
+            )
+            .await?;
+        }
+        transaction.commit().await?;
+        return Err(SessionError::RefreshTokenReuseDetected);
+    }
+
+    let session_row = sqlx::query(
+        "SELECT account_id, refresh_expires_at > NOW() AS refresh_is_valid, \
+                revoked_at IS NULL AS is_active \
+         FROM account_sessions WHERE id = $1 FOR UPDATE",
+    )
+    .bind(session_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or(SessionError::SessionUnavailable)?;
+
+    let account_id: Uuid = session_row.try_get("account_id")?;
+    let refresh_is_valid: bool = session_row.try_get("refresh_is_valid")?;
+    let is_active: bool = session_row.try_get("is_active")?;
+    if !refresh_is_valid || !is_active {
+        transaction.rollback().await?;
+        return Err(SessionError::SessionUnavailable);
+    }
+
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active'",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if active_account.is_none() {
+        transaction.rollback().await?;
+        return Err(SessionError::SessionUnavailable);
+    }
+
+    let now = unix_now()?;
+    let access_expires_at_unix = now + ACCESS_TOKEN_TTL_SECONDS;
+    let refresh_expires_at_unix = now + REFRESH_TOKEN_TTL_SECONDS;
+    let access_token = generate_token(ACCESS_TOKEN_PREFIX)?;
+    let next_refresh_token = generate_token(REFRESH_TOKEN_PREFIX)?;
+    let access_hash = hash_token(access_token.as_str());
+    let next_refresh_hash = hash_token(next_refresh_token.as_str());
+
+    let consumed = sqlx::query(
+        "UPDATE account_session_refresh_tokens SET used_at = NOW(), replaced_by_hash = $2 \
+         WHERE token_hash = $1 AND used_at IS NULL",
+    )
+    .bind(token_hash.as_slice())
+    .bind(next_refresh_hash.as_slice())
+    .execute(&mut *transaction)
+    .await?;
+    if consumed.rows_affected() != 1 {
+        transaction.rollback().await?;
+        return Err(SessionError::SessionUnavailable);
+    }
+
+    sqlx::query(
+        "INSERT INTO account_session_refresh_tokens (token_hash, session_id) VALUES ($1, $2)",
+    )
+    .bind(next_refresh_hash.as_slice())
+    .bind(session_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    sqlx::query(
+        "UPDATE account_sessions SET access_token_hash = $2, \
+         access_expires_at = NOW() + INTERVAL '10 minutes', \
+         refresh_expires_at = NOW() + INTERVAL '30 days', last_seen_at = NOW() \
+         WHERE id = $1",
+    )
+    .bind(session_id)
+    .bind(access_hash.as_slice())
+    .execute(&mut *transaction)
+    .await?;
+
+    insert_session_event(&mut transaction, account_id, session_id, "session.refreshed")
+        .await?;
+    transaction.commit().await?;
+
+    Ok(SessionTokens {
+        session_id,
+        access_token,
+        refresh_token: next_refresh_token,
+        access_expires_at_unix,
+        refresh_expires_at_unix,
+    })
+}
+
+/// Revoke a session after a recent MFA reauthentication.
+pub async fn revoke_session(
+    pool: &PgPool,
+    account_id: Uuid,
+    session_id: Uuid,
+    mfa_authenticated_at_unix: i64,
+) -> Result<bool, SessionError> {
+    if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
+        return Err(SessionError::RecentMfaAuthenticationRequired);
+    }
+
+    let mut transaction = pool.begin().await?;
+    let result = sqlx::query(
+        "UPDATE account_sessions SET revoked_at = NOW() \
+         WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL",
+    )
+    .bind(session_id)
+    .bind(account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    if result.rows_affected() == 1 {
+        insert_session_event(&mut transaction, account_id, session_id, "session.revoked").await?;
+    }
+    transaction.commit().await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// Revoke every other session while preserving the currently authenticated one.
+pub async fn revoke_other_sessions(
+    pool: &PgPool,
+    account_id: Uuid,
+    current_session_id: Uuid,
+    mfa_authenticated_at_unix: i64,
+) -> Result<u64, SessionError> {
+    if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
+        return Err(SessionError::RecentMfaAuthenticationRequired);
+    }
+
+    let mut transaction = pool.begin().await?;
+    let current_session = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM account_sessions WHERE id = $1 AND account_id = $2 \
+         AND revoked_at IS NULL AND refresh_expires_at > NOW() FOR UPDATE",
+    )
+    .bind(current_session_id)
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if current_session.is_none() {
+        transaction.rollback().await?;
+        return Err(SessionError::SessionUnavailable);
+    }
+
+    let result = sqlx::query(
+        "UPDATE account_sessions SET revoked_at = NOW() \
+         WHERE account_id = $1 AND id <> $2 AND revoked_at IS NULL",
+    )
+    .bind(account_id)
+    .bind(current_session_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    if result.rows_affected() > 0 {
+        insert_session_event(
+            &mut transaction,
+            account_id,
+            current_session_id,
+            "session.revoked_others",
+        )
+        .await?;
+    }
+    transaction.commit().await?;
+    Ok(result.rows_affected())
+}
+
+async fn insert_session_event(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+    session_id: Uuid,
+    event_type: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO account_session_security_events (id, account_id, session_id, event_type) \
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(session_id)
+    .bind(event_type)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+fn generate_token(prefix: &str) -> Result<Zeroizing<String>, SessionError> {
+    let mut random = Zeroizing::new([0_u8; TOKEN_RANDOM_BYTES]);
+    getrandom::fill(&mut *random).map_err(|_| SessionError::RandomFailure)?;
+
+    let encoded = BASE64URL_NOPAD.encode(&*random);
+    let mut token = Zeroizing::new(String::with_capacity(prefix.len() + encoded.len()));
+    token.push_str(prefix);
+    token.push_str(&encoded);
+    Ok(token)
+}
+
+fn parse_and_hash_token(token: &str, prefix: &str) -> Option<[u8; TOKEN_HASH_BYTES]> {
+    let encoded = token.strip_prefix(prefix)?;
+    if encoded.len() != 43
+        || !encoded
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    {
+        return None;
+    }
+    Some(hash_token(token))
+}
+
+fn hash_token(token: &str) -> [u8; TOKEN_HASH_BYTES] {
+    Sha256::digest(token.as_bytes()).into()
+}
+
+fn unix_now() -> Result<i64, SessionError> {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| SessionError::InvalidSystemClock)?
+        .as_secs();
+    i64::try_from(seconds).map_err(|_| SessionError::InvalidSystemClock)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ACCESS_TOKEN_PREFIX, REFRESH_TOKEN_PREFIX, generate_token, parse_and_hash_token};
+
+    #[test]
+    fn tokens_are_opaque_well_formed_and_type_separated() {
+        let access = generate_token(ACCESS_TOKEN_PREFIX).expect("access token");
+        let refresh = generate_token(REFRESH_TOKEN_PREFIX).expect("refresh token");
+
+        assert_eq!(access.len(), ACCESS_TOKEN_PREFIX.len() + 43);
+        assert_eq!(refresh.len(), REFRESH_TOKEN_PREFIX.len() + 43);
+        assert!(parse_and_hash_token(access.as_str(), ACCESS_TOKEN_PREFIX).is_some());
+        assert!(parse_and_hash_token(refresh.as_str(), REFRESH_TOKEN_PREFIX).is_some());
+        assert!(parse_and_hash_token(access.as_str(), REFRESH_TOKEN_PREFIX).is_none());
+        assert!(parse_and_hash_token("am_at_invalid", ACCESS_TOKEN_PREFIX).is_none());
+        assert_ne!(
+            parse_and_hash_token(access.as_str(), ACCESS_TOKEN_PREFIX),
+            parse_and_hash_token(refresh.as_str(), REFRESH_TOKEN_PREFIX)
+        );
+    }
+}
