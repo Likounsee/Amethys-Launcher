@@ -81,7 +81,17 @@ jobs:
       - name: Apply migrations with the privileged migration role
         env:
           MIGRATOR_DATABASE_URL: postgres://account_migrator:migrator_test_password@localhost:5432/amethys
-        run: cargo run --locked -p amethys-account-server --bin amethys-account-migrate
+        run: |
+          cargo run --locked -p amethys-account-server --bin amethys-account-migrate
+          table_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('accounts', 'mfa_credentials', 'totp_credentials', 'webauthn_credentials', 'mfa_recovery_codes', 'mfa_challenges', 'security_events')")"
+          test "$table_count" = "7"
+
+      - name: Verify the runtime role cannot alter the schema
+        run: |
+          if PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "CREATE TABLE forbidden_runtime_ddl (id integer)" >/dev/null 2>&1; then
+            echo "The runtime role unexpectedly created a table."
+            exit 1
+          fi
 
       - name: Verify the runtime role can start and pass readiness without schema-owner privileges
         env:
