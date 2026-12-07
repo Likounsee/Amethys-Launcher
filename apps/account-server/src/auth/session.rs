@@ -55,6 +55,7 @@ pub struct SessionIdentity {
     pub account_id: Uuid,
     pub session_id: Uuid,
     pub access_expires_at_unix: i64,
+    /// Trusted time of the last successful MFA verification; refresh does not change it.
     pub mfa_authenticated_at_unix: i64,
 }
 
