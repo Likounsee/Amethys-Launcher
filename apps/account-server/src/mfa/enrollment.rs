@@ -102,7 +102,7 @@ pub async fn begin_totp_enrollment(
             (id, account_id, kind, display_name, status, enrollment_expires_at) \
          SELECT $1, id, 'totp', $3, 'pending', NOW() + INTERVAL '5 minutes' \
          FROM accounts WHERE id = $2 AND status = 'active' \
-         RETURNING EXTRACT(EPOCH FROM enrollment_expires_at)::BIGINT",
+         RETURNING FLOOR(EXTRACT(EPOCH FROM enrollment_expires_at))::BIGINT",
     )
     .bind(credential_id)
     .bind(account_id)
