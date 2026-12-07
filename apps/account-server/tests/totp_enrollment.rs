@@ -1,12 +1,18 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use amethys_account_server::mfa::{
+use amethys_account_server::{
+    auth::session::{
+        SessionError, authenticate_access_token, create_authenticated_session,
+        revoke_other_sessions, revoke_session, rotate_refresh_token,
+    },
+    mfa::{
     enrollment::{begin_totp_enrollment, confirm_totp_enrollment},
     recovery_codes::{RecoveryCodeError, consume_recovery_code, generate_recovery_codes},
     revocation::{TotpRevocationError, revoke_totp_factor},
     secret::{TotpKeyRing, TotpSecretKey},
     totp::{TotpAlgorithm, TotpDigits, generate_code},
     verification::verify_active_totp,
+    },
 };
 use data_encoding::BASE32_NOPAD;
 use sqlx::{PgPool, postgres::PgPoolOptions};
@@ -317,6 +323,123 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         )
         .await
         .expect("activate second TOTP factor")
+    );
+
+    assert!(
+        matches!(
+            create_authenticated_session(
+                &pool,
+                account_id,
+                recent_reauthentication_time() - 301,
+                Some("Stale device"),
+            )
+            .await,
+            Err(SessionError::RecentMfaAuthenticationRequired)
+        ),
+        "session creation must reject stale MFA authentication"
+    );
+
+    let first_session = create_authenticated_session(
+        &pool,
+        account_id,
+        recent_reauthentication_time(),
+        Some("Primary desktop"),
+    )
+    .await
+    .expect("create authenticated session");
+    assert!(
+        authenticate_access_token(&pool, first_session.access_token.as_str())
+            .await
+            .expect("authenticate initial access token")
+            .is_some()
+    );
+
+    let rotated_session = rotate_refresh_token(&pool, first_session.refresh_token.as_str())
+        .await
+        .expect("rotate refresh token");
+    assert_eq!(rotated_session.session_id, first_session.session_id);
+    assert!(
+        authenticate_access_token(&pool, first_session.access_token.as_str())
+            .await
+            .expect("old access token check")
+            .is_none(),
+        "rotation must invalidate the previous access token"
+    );
+    assert!(
+        authenticate_access_token(&pool, rotated_session.access_token.as_str())
+            .await
+            .expect("new access token check")
+            .is_some()
+    );
+
+    assert!(matches!(
+        rotate_refresh_token(&pool, first_session.refresh_token.as_str()).await,
+        Err(SessionError::RefreshTokenReuseDetected)
+    ));
+    assert!(
+        authenticate_access_token(&pool, rotated_session.access_token.as_str())
+            .await
+            .expect("access token after refresh reuse")
+            .is_none(),
+        "refresh-token reuse must revoke the whole session"
+    );
+
+    let current_session = create_authenticated_session(
+        &pool,
+        account_id,
+        recent_reauthentication_time(),
+        Some("Current desktop"),
+    )
+    .await
+    .expect("create current session");
+    let other_session = create_authenticated_session(
+        &pool,
+        account_id,
+        recent_reauthentication_time(),
+        Some("Other desktop"),
+    )
+    .await
+    .expect("create second session");
+
+    assert_eq!(
+        revoke_other_sessions(
+            &pool,
+            account_id,
+            current_session.session_id,
+            recent_reauthentication_time(),
+        )
+        .await
+        .expect("revoke other sessions"),
+        1
+    );
+    assert!(
+        authenticate_access_token(&pool, other_session.access_token.as_str())
+            .await
+            .expect("other session access check")
+            .is_none()
+    );
+    assert!(
+        authenticate_access_token(&pool, current_session.access_token.as_str())
+            .await
+            .expect("current session access check")
+            .is_some()
+    );
+
+    assert!(
+        revoke_session(
+            &pool,
+            account_id,
+            current_session.session_id,
+            recent_reauthentication_time(),
+        )
+        .await
+        .expect("revoke current session")
+    );
+    assert!(
+        authenticate_access_token(&pool, current_session.access_token.as_str())
+            .await
+            .expect("revoked session access check")
+            .is_none()
     );
 
     assert!(
