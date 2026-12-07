@@ -146,6 +146,8 @@ pub async fn change_password(
         return Err(PasswordError::AccountUnavailable);
     }
 
+    // The row lock prevents another request from changing the MFA freshness
+    // state while the password and other sessions are updated below.
     let session_mfa_time = sqlx::query_scalar::<_, i64>(
         "SELECT FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT \
          FROM account_sessions WHERE id = $1 AND account_id = $2 \
