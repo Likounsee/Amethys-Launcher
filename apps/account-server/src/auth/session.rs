@@ -143,7 +143,7 @@ pub(crate) async fn create_authenticated_session_in_transaction(
          (id, account_id, device_name, access_token_hash, access_expires_at, refresh_expires_at, \
           mfa_authenticated_at) \
          VALUES ($1, $2, $3, $4, NOW() + INTERVAL '10 minutes', NOW() + INTERVAL '30 days', \
-                 to_timestamp($5)) \
+                 to_timestamp($5::BIGINT::DOUBLE PRECISION)) \
          RETURNING EXTRACT(EPOCH FROM access_expires_at)::BIGINT AS access_expires_at_unix, \
                    EXTRACT(EPOCH FROM refresh_expires_at)::BIGINT AS refresh_expires_at_unix",
     )
