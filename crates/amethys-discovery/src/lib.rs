@@ -257,10 +257,10 @@ fn parse_ea_registry_output(contents: &str) -> Vec<DetectedGame> {
         if !insert_unique_install_path(&mut seen_paths, &game.install_path) {
             continue;
         }
-        if let Some(platform_id) = game.platform_id.as_deref() {
-            if !seen_platform_ids.insert(platform_id.to_ascii_lowercase()) {
-                continue;
-            }
+        if let Some(platform_id) = game.platform_id.as_deref()
+            && !seen_platform_ids.insert(platform_id.to_ascii_lowercase())
+        {
+            continue;
         }
         games.push(game);
     }
@@ -2621,14 +2621,12 @@ fn scan_riot_client_installs(installs_json: &Path) -> Vec<DetectedGame> {
                             | "install_path"
                             | "install_dir"
                             | "install_location"
-                    ) {
-                        if let Some(path) = value
-                            .as_str()
-                            .map(str::trim)
-                            .filter(|path| !path.is_empty())
-                        {
-                            output.push(PathBuf::from(path));
-                        }
+                    ) && let Some(path) = value
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|path| !path.is_empty())
+                    {
+                        output.push(PathBuf::from(path));
                     }
                     collect_paths(value, output);
                 }
