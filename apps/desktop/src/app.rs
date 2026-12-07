@@ -152,7 +152,7 @@ enum AccountTaskResult {
     LoggedOut(Result<(), crate::account_client::AccountApiError>, Option<String>),
     RememberedSessionCleared(Result<(), String>),
     Refreshed(Result<(crate::account_client::SessionTokens, Option<String>), crate::account_client::AccountApiError>),
-    Restored(Result<Option<(crate::account_client::SessionTokens, String)>, String>),
+    Restored(Result<Option<(crate::account_client::SessionTokens, String, Option<String>)>, String>),
     SessionsLoaded(Result<Vec<crate::account_client::SessionSummary>, crate::account_client::AccountApiError>),
     Reauthenticated(Result<i64, crate::account_client::AccountApiError>),
     SessionRevoked(Result<(), crate::account_client::AccountApiError>),
@@ -1715,8 +1715,9 @@ impl App {
                         let client = AccountClient::from_env().map_err(|error| error.message)?;
                         match client.refresh(&stored.refresh_token) {
                             Ok(tokens) => {
-                                crate::account_store::save(&stored.email, &tokens.refresh_token)?;
-                                Ok(Some((tokens, stored.email)))
+                                let persistence_error =
+                                    crate::account_store::save(&stored.email, &tokens.refresh_token).err();
+                                Ok(Some((tokens, stored.email, persistence_error)))
                             }
                             Err(error) if error.status == Some(401) => {
                                 crate::account_store::delete()?;
@@ -1850,9 +1851,10 @@ impl App {
                         .to_owned(),
                 );
             }
-            AccountTaskResult::Restored(Ok(Some((tokens, email)))) => {
+            AccountTaskResult::Restored(Ok(Some((tokens, email, persistence_error)))) => {
                 self.account_email = email;
                 self.account_remember_me = true;
+                self.account_persistence_warning = persistence_error;
                 self.account_refresh_due_unix = Some(tokens.access_expires_at_unix.saturating_sub(60));
                 let access_token = tokens.access_token.clone();
                 self.account_tokens = Some(tokens);
