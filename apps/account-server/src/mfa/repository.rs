@@ -88,31 +88,29 @@ async fn update_step(
     matched_step: i64,
     required_status: &'static str,
 ) -> Result<bool, sqlx::Error> {
-    // required_status is selected only by the two internal callers above;
-    // it is not user input. Keep it as a static SQL fragment.
-    let query = match required_status {
-        "active" => {
-            "UPDATE totp_credentials SET last_accepted_step = $2 \
-             WHERE mfa_credential_id = $1 \
-               AND (last_accepted_step IS NULL OR last_accepted_step < $2) \
-               AND EXISTS (SELECT 1 FROM mfa_credentials \
-                           WHERE id = $1 AND status = 'active')"
-        }
-        "pending" => {
-            "UPDATE totp_credentials SET last_accepted_step = $2 \
-             WHERE mfa_credential_id = $1 \
-               AND (last_accepted_step IS NULL OR last_accepted_step < $2) \
-               AND EXISTS (SELECT 1 FROM mfa_credentials \
-                           WHERE id = $1 AND status = 'pending')"
-        }
-        _ => unreachable!("only fixed internal status values are allowed"),
-    };
+    // Lock the parent credential first. This serializes TOTP consumption
+    // against concurrent revocation/status changes until this transaction ends.
+    let credential = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM mfa_credentials WHERE id = $1 AND status = $2 FOR UPDATE",
+    )
+    .bind(credential_id)
+    .bind(required_status)
+    .fetch_optional(&mut **transaction)
+    .await?;
 
-    let result = sqlx::query(query)
-        .bind(credential_id)
-        .bind(matched_step)
-        .execute(&mut **transaction)
-        .await?;
+    if credential.is_none() {
+        return Ok(false);
+    }
+
+    let result = sqlx::query(
+        "UPDATE totp_credentials SET last_accepted_step = $2 \
+         WHERE mfa_credential_id = $1 \
+           AND (last_accepted_step IS NULL OR last_accepted_step < $2)",
+    )
+    .bind(credential_id)
+    .bind(matched_step)
+    .execute(&mut **transaction)
+    .await?;
 
     Ok(result.rows_affected() == 1)
 }
