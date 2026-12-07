@@ -40,7 +40,9 @@ impl AccountMailer {
     ) -> Result<Arc<Self>, MailerError> {
         if host.is_empty()
             || !host.is_ascii()
-            || host.bytes().any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
+            || host
+                .bytes()
+                .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
             || username.is_empty()
             || password.is_empty()
             || public_base_url.len() > 2048
@@ -52,7 +54,9 @@ impl AccountMailer {
             return Err(MailerError::InvalidConfiguration);
         }
 
-        let sender = sender.parse::<Mailbox>().map_err(|_| MailerError::InvalidConfiguration)?;
+        let sender = sender
+            .parse::<Mailbox>()
+            .map_err(|_| MailerError::InvalidConfiguration)?;
         let credentials = Credentials::new(username.to_owned(), password.to_owned());
         let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
             .port(port)
@@ -76,7 +80,9 @@ impl AccountMailer {
         recipient: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
-        let recipient = recipient.parse::<Mailbox>().map_err(|_| MailerError::InvalidMessage)?;
+        let recipient = recipient
+            .parse::<Mailbox>()
+            .map_err(|_| MailerError::InvalidMessage)?;
         let url = format!("{}/verify-email#token={}", self.public_base_url, token.as_str());
         let message = Message::builder()
             .from(self.sender.clone())
