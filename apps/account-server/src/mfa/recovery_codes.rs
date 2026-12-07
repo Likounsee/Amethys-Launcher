@@ -15,8 +15,7 @@ const RECOVERY_CODE_FORMAT_VERSION: u8 = 1;
 const RECOVERY_CODE_BYTES: usize = 16;
 const RECOVERY_CODE_SALT_BYTES: usize = 16;
 const RECOVERY_CODE_HASH_BYTES: usize = 32;
-const RECOVERY_CODE_STORAGE_BYTES: usize =
-    1 + RECOVERY_CODE_SALT_BYTES + RECOVERY_CODE_HASH_BYTES;
+const RECOVERY_CODE_STORAGE_BYTES: usize = 1 + RECOVERY_CODE_SALT_BYTES + RECOVERY_CODE_HASH_BYTES;
 const RECOVERY_CODE_CHARACTERS: usize = 26;
 
 #[derive(Debug, Error)]
@@ -59,7 +58,10 @@ pub async fn generate_recovery_codes(
         getrandom::fill(&mut *random)?;
         let code = Zeroizing::new(BASE32_NOPAD.encode(&random[..]));
 
-        if codes.iter().any(|existing: &Zeroizing<String>| existing.as_str() == code.as_str()) {
+        if codes
+            .iter()
+            .any(|existing: &Zeroizing<String>| existing.as_str() == code.as_str())
+        {
             continue;
         }
 
@@ -199,10 +201,7 @@ pub async fn consume_recovery_code(
     Ok(true)
 }
 
-fn hash_recovery_code(
-    argon2: &Argon2<'_>,
-    code: &str,
-) -> Result<Vec<u8>, RecoveryCodeError> {
+fn hash_recovery_code(argon2: &Argon2<'_>, code: &str) -> Result<Vec<u8>, RecoveryCodeError> {
     let mut salt = [0_u8; RECOVERY_CODE_SALT_BYTES];
     getrandom::fill(&mut salt)?;
 
@@ -221,9 +220,7 @@ fn verify_recovery_code(
     code: &str,
     stored: &[u8],
 ) -> Result<bool, RecoveryCodeError> {
-    if stored.len() != RECOVERY_CODE_STORAGE_BYTES
-        || stored[0] != RECOVERY_CODE_FORMAT_VERSION
-    {
+    if stored.len() != RECOVERY_CODE_STORAGE_BYTES || stored[0] != RECOVERY_CODE_FORMAT_VERSION {
         return Ok(false);
     }
 
