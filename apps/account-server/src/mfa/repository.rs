@@ -79,6 +79,17 @@ pub async fn activate_totp_enrollment(
         return Ok(false);
     }
 
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type, metadata) \
+         SELECT $1, account_id, 'mfa.totp.enrollment_activated', \
+                jsonb_build_object('credential_id', $2::TEXT) \
+         FROM mfa_credentials WHERE id = $2",
+    )
+    .bind(Uuid::new_v4())
+    .bind(credential_id)
+    .execute(&mut *transaction)
+    .await?;
+
     transaction.commit().await?;
     Ok(true)
 }
