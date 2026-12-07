@@ -227,17 +227,38 @@ pub async fn reauthenticate_session_with_totp(
     }
 
     let mut transaction = pool.begin().await?;
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if active_account.is_none() {
+        transaction.rollback().await?;
+        return Ok(None);
+    }
+
+    let active_factor = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM mfa_credentials \
+         WHERE id = $1 AND account_id = $2 AND status = 'active' FOR UPDATE",
+    )
+    .bind(factor_id)
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if active_factor.is_none() {
+        transaction.rollback().await?;
+        return Ok(None);
+    }
+
     let authenticated_at = sqlx::query_scalar::<_, i64>(
-        "UPDATE account_sessions AS s SET mfa_authenticated_at = NOW() \
-         WHERE s.id = $1 AND s.account_id = $2 AND s.revoked_at IS NULL \
-           AND s.access_expires_at > NOW() AND s.refresh_expires_at > NOW() \
-           AND EXISTS (SELECT 1 FROM mfa_credentials AS m \
-                       WHERE m.id = $3 AND m.account_id = $2 AND m.status = 'active') \
-         RETURNING EXTRACT(EPOCH FROM s.mfa_authenticated_at)::BIGINT",
+        "UPDATE account_sessions SET mfa_authenticated_at = NOW() \
+         WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL \
+           AND access_expires_at > NOW() AND refresh_expires_at > NOW() \
+         RETURNING EXTRACT(EPOCH FROM mfa_authenticated_at)::BIGINT",
     )
     .bind(session_id)
     .bind(account_id)
-    .bind(factor_id)
     .fetch_optional(&mut *transaction)
     .await?;
 
