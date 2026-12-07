@@ -252,7 +252,6 @@ fn hash_pre_auth_token(token: &str) -> [u8; 32] {
     Sha256::digest(token.as_bytes()).into()
 }
 
-
 /// A non-secret factor description shown after successful password verification.
 #[derive(Debug, Clone)]
 pub struct LoginTotpFactor {
