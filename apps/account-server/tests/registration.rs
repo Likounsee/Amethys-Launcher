@@ -65,8 +65,8 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     assert!(
         register_pending_account(&pool, &email, "a sufficiently long registration password",)
             .await
-        .expect("duplicate registration lookup")
-        .is_none(),
+            .expect("duplicate registration lookup")
+            .is_none(),
         "an existing address must not create another account"
     );
 
