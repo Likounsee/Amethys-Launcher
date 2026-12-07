@@ -113,6 +113,17 @@ jobs:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/amethys
         run: cargo test --locked -p amethys-account-server --test registration -- --ignored
 
+      - name: Check desktop HTTP test formatting
+        run: cargo fmt --manifest-path apps/desktop/Cargo.toml --all -- --check
+
+      - name: Lint desktop HTTP integration test
+        run: cargo clippy --manifest-path apps/desktop/Cargo.toml --no-default-features --test account_http_e2e -- -D warnings
+
+      - name: Run desktop-to-account HTTP end-to-end flow
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/amethys
+        run: cargo test --manifest-path apps/desktop/Cargo.toml --no-default-features --test account_http_e2e -- --ignored
+
       - name: Verify the runtime role can access account session data
         run: |
           PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "SELECT (SELECT COUNT(*) FROM account_sessions) + (SELECT COUNT(*) FROM password_credentials) + (SELECT COUNT(*) FROM account_email_verification_tokens) + (SELECT COUNT(*) FROM account_onboarding_tokens)" >/dev/null

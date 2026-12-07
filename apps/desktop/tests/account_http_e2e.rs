@@ -27,13 +27,15 @@ struct CapturingMailer {
 }
 
 impl CapturingMailer {
-    fn take_verification_token(&self) -> String {
-        self.messages
+    fn take_verification_token(&self, expected_recipient: &str) -> String {
+        let (recipient, token) = self
+            .messages
             .lock()
             .expect("lock captured mail")
             .pop()
-            .expect("registration sent a verification email")
-            .1
+            .expect("registration sent a verification email");
+        assert_eq!(recipient, expected_recipient);
+        token
     }
 }
 
@@ -47,7 +49,7 @@ impl AccountMailDelivery for CapturingMailer {
         self.messages
             .lock()
             .expect("lock captured mail")
-            .push((recipient.to_owned(), token.to_string()));
+            .push((recipient.to_owned(), token.as_str().to_owned()));
         Ok(())
     }
 }
@@ -140,7 +142,8 @@ fn totp_code(uri: &str, step_offset: u64) -> String {
 #[test]
 #[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
 fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http() {
-    let runtime = Builder::new_current_thread()
+    let runtime = Builder::new_multi_thread()
+        .worker_threads(2)
         .enable_all()
         .build()
         .expect("build database test runtime");
@@ -150,9 +153,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             .expect("construct test TOTP key ring"),
     );
     let mailer = Arc::new(CapturingMailer::default());
+    let mail_delivery: Arc<dyn AccountMailDelivery> = mailer.clone();
     let app = router(
         AppState::new(pool.clone(), Some(key_ring))
-            .with_account_mail_delivery(Some(mailer.clone())),
+            .with_account_mail_delivery(Some(mail_delivery)),
     );
     let server = TestServer::start(app);
     let client = AccountClient::new(&format!("http://{}", server.address))
@@ -165,7 +169,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .register(&email, password)
         .expect("register account through desktop HTTP client");
     assert_eq!(accepted.status, "accepted");
-    let verification_token = mailer.take_verification_token();
+    let verification_token = mailer.take_verification_token(&email);
 
     let onboarding = client
         .verify_email(&verification_token)
