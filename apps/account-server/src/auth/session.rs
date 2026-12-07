@@ -72,6 +72,28 @@ pub async fn create_authenticated_session(
     mfa_authenticated_at_unix: i64,
     device_name: Option<&str>,
 ) -> Result<SessionTokens, SessionError> {
+    let mut transaction = pool.begin().await?;
+    let tokens = create_authenticated_session_in_transaction(
+        &mut transaction,
+        account_id,
+        verified_factor_id,
+        mfa_authenticated_at_unix,
+        device_name,
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok(tokens)
+}
+
+/// Create a session inside a caller-owned transaction. This lets login challenge
+/// consumption and session issuance commit or roll back as one operation.
+pub(crate) async fn create_authenticated_session_in_transaction(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+    verified_factor_id: Uuid,
+    mfa_authenticated_at_unix: i64,
+    device_name: Option<&str>,
+) -> Result<SessionTokens, SessionError> {
     if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
         return Err(SessionError::RecentMfaAuthenticationRequired);
     }
@@ -87,12 +109,11 @@ pub async fn create_authenticated_session(
     let access_hash = hash_token(access_token.as_str());
     let refresh_hash = hash_token(refresh_token.as_str());
 
-    let mut transaction = pool.begin().await?;
     let active_account = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
     )
     .bind(account_id)
-    .fetch_optional(&mut *transaction)
+    .fetch_optional(&mut **transaction)
     .await?;
     if active_account.is_none() {
         return Err(SessionError::AccountNotReady);
@@ -104,7 +125,7 @@ pub async fn create_authenticated_session(
     )
     .bind(verified_factor_id)
     .bind(account_id)
-    .fetch_optional(&mut *transaction)
+    .fetch_optional(&mut **transaction)
     .await?;
     if verified_factor.is_none() {
         return Err(SessionError::AccountNotReady);
@@ -121,7 +142,7 @@ pub async fn create_authenticated_session(
     .bind(account_id)
     .bind(device_name.map(str::trim).filter(|name| !name.is_empty()))
     .bind(access_hash.as_slice())
-    .fetch_one(&mut *transaction)
+    .fetch_one(&mut **transaction)
     .await?;
     let access_expires_at_unix: i64 = expiry_row.try_get("access_expires_at_unix")?;
     let refresh_expires_at_unix: i64 = expiry_row.try_get("refresh_expires_at_unix")?;
@@ -131,12 +152,10 @@ pub async fn create_authenticated_session(
     )
     .bind(refresh_hash.as_slice())
     .bind(session_id)
-    .execute(&mut *transaction)
+    .execute(&mut **transaction)
     .await?;
 
-    insert_session_event(&mut transaction, account_id, session_id, "session.created").await?;
-
-    transaction.commit().await?;
+    insert_session_event(transaction, account_id, session_id, "session.created").await?;
 
     Ok(SessionTokens {
         session_id,
