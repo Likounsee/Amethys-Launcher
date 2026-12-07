@@ -336,10 +336,7 @@ async fn renew_initial_totp_bootstrap(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state
-        .login_limiter
-        .allow(&email, &peer.ip().to_string())
-    {
+    if !state.login_limiter.allow(&email, &peer.ip().to_string()) {
         return Err(ApiError::rate_limited());
     }
     let password = Zeroizing::new(request.password);
