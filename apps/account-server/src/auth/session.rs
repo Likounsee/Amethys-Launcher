@@ -32,6 +32,8 @@ pub enum SessionError {
     AccountNotReady,
     #[error("session is unavailable, expired, or revoked")]
     SessionUnavailable,
+    #[error("device name must contain at most 80 printable characters")]
+    InvalidDeviceName,
     #[error("refresh-token reuse was detected; the session has been revoked")]
     RefreshTokenReuseDetected,
     #[error("operating-system random generator failed")]
@@ -69,6 +71,11 @@ pub async fn create_authenticated_session(
 ) -> Result<SessionTokens, SessionError> {
     if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
         return Err(SessionError::RecentMfaAuthenticationRequired);
+    }
+    if device_name.is_some_and(|name| {
+        name.chars().count() > 80 || name.chars().any(char::is_control)
+    }) {
+        return Err(SessionError::InvalidDeviceName);
     }
 
     let now = unix_now()?;
@@ -219,6 +226,7 @@ pub async fn rotate_refresh_token(
 
     let session_row = sqlx::query(
         "SELECT account_id, refresh_expires_at > NOW() AS refresh_is_valid, \
+                EXTRACT(EPOCH FROM refresh_expires_at)::BIGINT AS refresh_expires_at_unix, \
                 revoked_at IS NULL AS is_active \
          FROM account_sessions WHERE id = $1 FOR UPDATE",
     )
@@ -229,6 +237,7 @@ pub async fn rotate_refresh_token(
 
     let account_id: Uuid = session_row.try_get("account_id")?;
     let refresh_is_valid: bool = session_row.try_get("refresh_is_valid")?;
+    let refresh_expires_at_unix: i64 = session_row.try_get("refresh_expires_at_unix")?;
     let is_active: bool = session_row.try_get("is_active")?;
     if !refresh_is_valid || !is_active {
         transaction.rollback().await?;
@@ -277,8 +286,7 @@ pub async fn rotate_refresh_token(
 
     sqlx::query(
         "UPDATE account_sessions SET access_token_hash = $2, \
-         access_expires_at = NOW() + INTERVAL '10 minutes', \
-         refresh_expires_at = NOW() + INTERVAL '30 days', last_seen_at = NOW() \
+         access_expires_at = NOW() + INTERVAL '10 minutes', last_seen_at = NOW() \
          WHERE id = $1",
     )
     .bind(session_id)
