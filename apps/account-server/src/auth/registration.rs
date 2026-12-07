@@ -205,7 +205,11 @@ pub async fn renew_initial_mfa_onboarding(
 
     let Some(row) = row else {
         transaction.rollback().await?;
-        let _dummy_hash = hash_password(password)?;
+        match hash_password(password) {
+            Ok(_dummy_hash) => {}
+            Err(PasswordError::InvalidPassword) => return Ok(None),
+            Err(error) => return Err(RegistrationError::Password(error)),
+        }
         return Ok(None);
     };
 
