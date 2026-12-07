@@ -456,11 +456,13 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
             .try_get::<bool, _>("consumed")
             .expect("consumed state")
     );
+    let first_identity = authenticate_access_token(&pool, first_session.access_token.as_str())
+        .await
+        .expect("authenticate initial access token")
+        .expect("initial access token is valid");
     assert!(
-        authenticate_access_token(&pool, first_session.access_token.as_str())
-            .await
-            .expect("authenticate initial access token")
-            .is_some()
+        first_identity.mfa_authenticated_at_unix >= recent_reauthentication_time() - 5,
+        "session must retain the trusted MFA authentication time"
     );
 
     let (first_rotation, second_rotation) = tokio::join!(
