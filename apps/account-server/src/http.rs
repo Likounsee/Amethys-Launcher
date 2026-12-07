@@ -262,6 +262,7 @@ struct EmailVerificationResponse {
 
 async fn verify_email(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<EmailVerificationRequest>,
 )-> Result<
     (
@@ -275,6 +276,9 @@ async fn verify_email(
         return Err(ApiError::invalid_credentials());
     }
     let token = Zeroizing::new(request.token);
+    if !state.login_limiter.allow(token.as_str(), &peer.ip().to_string()) {
+        return Err(ApiError::rate_limited());
+    }
     let verification =
         crate::auth::registration::verify_email_token(&state.database, token.as_str())
             .await
@@ -307,6 +311,7 @@ struct InitialTotpBeginResponse {
 
 async fn begin_initial_totp(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<InitialTotpBeginRequest>,
 )-> Result<
     (
@@ -327,6 +332,9 @@ async fn begin_initial_totp(
         .as_deref()
         .ok_or_else(ApiError::mfa_unavailable)?;
     let onboarding_token = Zeroizing::new(request.onboarding_token);
+    if !state.login_limiter.allow(onboarding_token.as_str(), &peer.ip().to_string()) {
+        return Err(ApiError::rate_limited());
+    }
     let enrollment = crate::mfa::onboarding::begin_initial_totp_enrollment(
         &state.database,
         Some(key_ring),
@@ -357,6 +365,7 @@ struct InitialTotpConfirmRequest {
 
 async fn confirm_initial_totp(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<InitialTotpConfirmRequest>,
 ) -> Result<StatusCode, ApiError> {
     if request.onboarding_token.len() > 64 || request.code.len() > 8 {
@@ -367,6 +376,9 @@ async fn confirm_initial_totp(
         .as_deref()
         .ok_or_else(ApiError::mfa_unavailable)?;
     let onboarding_token = Zeroizing::new(request.onboarding_token);
+    if !state.login_limiter.allow(onboarding_token.as_str(), &peer.ip().to_string()) {
+        return Err(ApiError::rate_limited());
+    }
     let code = Zeroizing::new(request.code);
     let confirmed = crate::mfa::onboarding::confirm_initial_totp_enrollment(
         &state.database,
