@@ -34,7 +34,7 @@ pub enum TotpVerificationError {
 /// An unforgeable proof that a specific TOTP factor was successfully verified.
 /// Its fields and constructor are private; callers can obtain it only by
 /// completing active-factor verification.
-pub struct VerifiedTotpAuthentication {
+pub(crate) struct VerifiedTotpAuthentication {
     pub(crate) account_id: Uuid,
     pub(crate) credential_id: Uuid,
     pub(crate) authenticated_at_unix: i64,
@@ -42,7 +42,7 @@ pub struct VerifiedTotpAuthentication {
 
 /// Verify and consume a TOTP step, returning a proof suitable for one session
 /// issuance. The proof cannot be constructed from client-supplied IDs or times.
-pub async fn verify_active_totp_for_session(
+pub(crate) async fn verify_active_totp_for_session(
     pool: &PgPool,
     key_ring: &TotpKeyRing,
     account_id: Uuid,

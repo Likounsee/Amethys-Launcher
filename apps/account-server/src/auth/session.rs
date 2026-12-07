@@ -73,7 +73,7 @@ pub struct SessionSummary {
 ///
 /// The caller must supply an opaque proof produced by successful TOTP
 /// verification. The proof cannot be constructed from client-provided IDs or times.
-pub async fn create_authenticated_session(
+pub(crate) async fn create_authenticated_session(
     pool: &PgPool,
     verified_totp: VerifiedTotpAuthentication,
     device_name: Option<&str>,

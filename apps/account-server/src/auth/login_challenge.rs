@@ -8,7 +8,10 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
-    auth::session::{SessionError, SessionTokens, create_authenticated_session_in_transaction},
+    auth::{
+        password::VerifiedPasswordAuthentication,
+        session::{SessionError, SessionTokens, create_authenticated_session_in_transaction},
+    },
     mfa::{
         secret::TotpKeyRing,
         verification::{TotpVerificationError, verify_active_totp_for_session},
@@ -23,6 +26,8 @@ const MAX_CHALLENGE_ATTEMPTS: i16 = 5;
 pub enum LoginChallengeError {
     #[error("account has no active TOTP factor")]
     NoActiveTotpFactor,
+    #[error("recent password authentication is required")]
+    RecentPasswordAuthenticationRequired,
     #[error("operating-system random generator failed")]
     RandomFailure,
     #[error("database operation failed")]
@@ -42,7 +47,6 @@ pub struct PreAuthChallenge {
 
 /// Caller-provided proof material for one pre-authentication TOTP challenge.
 pub struct TotpLoginSubmission<'a> {
-    pub account_id: Uuid,
     pub challenge_id: Uuid,
     pub pre_auth_session_id: Uuid,
     pub pre_auth_token: &'a str,
@@ -53,13 +57,16 @@ pub struct TotpLoginSubmission<'a> {
 
 /// Start a five-minute TOTP challenge after password verification.
 ///
-/// The caller must only supply an account ID returned by a successful
-/// password check. The challenge secret is returned once and only its SHA-256
-/// digest is persisted.
+/// The challenge can only start from a recent opaque password-verification proof.
+/// The challenge secret is returned once and only its SHA-256 digest is persisted.
 pub async fn begin_totp_login_challenge(
     pool: &PgPool,
-    account_id: Uuid,
+    password_authentication: VerifiedPasswordAuthentication,
 ) -> Result<PreAuthChallenge, LoginChallengeError> {
+    if !password_authentication.is_recent() {
+        return Err(LoginChallengeError::RecentPasswordAuthenticationRequired);
+    }
+    let account_id = password_authentication.account_id;
     let challenge_id = Uuid::new_v4();
     let pre_auth_session_id = Uuid::new_v4();
     let pre_auth_token = generate_pre_auth_token()?;
@@ -131,7 +138,6 @@ pub async fn verify_totp_login_challenge(
     submission: TotpLoginSubmission<'_>,
 ) -> Result<Option<SessionTokens>, LoginChallengeError> {
     let TotpLoginSubmission {
-        account_id,
         challenge_id,
         pre_auth_session_id,
         pre_auth_token,
@@ -144,22 +150,20 @@ pub async fn verify_totp_login_challenge(
         return Ok(None);
     };
 
-    let challenge_exists = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM mfa_challenges \
-         WHERE id = $1 AND account_id = $2 AND pre_auth_session_id = $3 \
-           AND purpose = 'login' AND method = 'totp' AND challenge_hash = $4 \
-           AND consumed_at IS NULL AND expires_at > NOW() AND attempts < $5)",
+    let account_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT account_id FROM mfa_challenges \
+         WHERE id = $1 AND pre_auth_session_id = $2 AND purpose = 'login' AND method = 'totp' \
+           AND challenge_hash = $3 AND consumed_at IS NULL AND expires_at > NOW() AND attempts < $4",
     )
     .bind(challenge_id)
-    .bind(account_id)
     .bind(pre_auth_session_id)
     .bind(challenge_hash.as_slice())
     .bind(MAX_CHALLENGE_ATTEMPTS)
-    .fetch_one(pool)
+    .fetch_optional(pool)
     .await?;
-    if !challenge_exists {
+    let Some(account_id) = account_id else {
         return Ok(None);
-    }
+    };
 
     let verified_totp =
         verify_active_totp_for_session(pool, key_ring, account_id, factor_id, submitted_code)
@@ -168,13 +172,11 @@ pub async fn verify_totp_login_challenge(
         let attempts = sqlx::query_scalar::<_, i16>(
             "UPDATE mfa_challenges SET attempts = attempts + 1, \
              consumed_at = CASE WHEN attempts + 1 >= $5 THEN NOW() ELSE consumed_at END \
-             WHERE id = $1 AND account_id = $2 AND pre_auth_session_id = $3 \
-               AND challenge_hash = $4 AND consumed_at IS NULL AND expires_at > NOW() \
-               AND attempts < $5 \
+             WHERE id = $1 AND pre_auth_session_id = $2 AND challenge_hash = $3 \
+               AND consumed_at IS NULL AND expires_at > NOW() AND attempts < $4 \
              RETURNING attempts",
         )
         .bind(challenge_id)
-        .bind(account_id)
         .bind(pre_auth_session_id)
         .bind(challenge_hash.as_slice())
         .bind(MAX_CHALLENGE_ATTEMPTS)
@@ -198,13 +200,11 @@ pub async fn verify_totp_login_challenge(
     let mut transaction = pool.begin().await?;
     let consumed = sqlx::query_scalar::<_, Uuid>(
         "UPDATE mfa_challenges SET consumed_at = NOW() \
-         WHERE id = $1 AND account_id = $2 AND pre_auth_session_id = $3 \
-           AND challenge_hash = $4 AND consumed_at IS NULL AND expires_at > NOW() \
-           AND attempts < $5 \
+         WHERE id = $1 AND pre_auth_session_id = $2 AND challenge_hash = $3 \
+           AND consumed_at IS NULL AND expires_at > NOW() AND attempts < $4 \
          RETURNING account_id",
     )
     .bind(challenge_id)
-    .bind(account_id)
     .bind(pre_auth_session_id)
     .bind(challenge_hash.as_slice())
     .bind(MAX_CHALLENGE_ATTEMPTS)

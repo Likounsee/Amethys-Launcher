@@ -19,7 +19,7 @@ use amethys_account_server::{
         revocation::{TotpRevocationError, revoke_totp_factor},
         secret::{TotpKeyRing, TotpSecretKey},
         totp::{TotpAlgorithm, TotpDigits, generate_code},
-        verification::{verify_active_totp, verify_active_totp_for_session},
+        verification::verify_active_totp,
     },
 };
 use data_encoding::BASE32_NOPAD;
@@ -71,13 +71,12 @@ fn provisioning_secret(uri: &str) -> &str {
 
 fn totp_login_submission<'a>(
     challenge: &'a PreAuthChallenge,
-    account_id: Uuid,
+    _account_id: Uuid,
     factor_id: Uuid,
     submitted_code: &'a str,
     device_name: Option<&'a str>,
 ) -> TotpLoginSubmission<'a> {
     TotpLoginSubmission {
-        account_id,
         challenge_id: challenge.challenge_id,
         pre_auth_session_id: challenge.pre_auth_session_id,
         pre_auth_token: challenge.pre_auth_token.as_str(),
@@ -136,23 +135,40 @@ async fn next_unused_totp_code(pool: &PgPool, factor_id: Uuid, secret: &[u8]) ->
         .expect("generate unused TOTP code")
 }
 
+async fn begin_password_login_challenge(
+    pool: &PgPool,
+    account_id: Uuid,
+    password: &str,
+) -> PreAuthChallenge {
+    let email = format!("{account_id}@example.test");
+    let password_authentication = verify_login_password(pool, &email, password)
+        .await
+        .expect("verify login password")
+        .expect("valid password yields a login proof");
+    begin_totp_login_challenge(pool, password_authentication)
+        .await
+        .expect("begin MFA login challenge")
+}
+
 async fn create_session_with_totp(
     pool: &PgPool,
     key_ring: &TotpKeyRing,
     account_id: Uuid,
+    password: &str,
     factor_id: Uuid,
     secret: &[u8],
     device_name: Option<&str>,
 ) -> amethys_account_server::auth::session::SessionTokens {
+    let challenge = begin_password_login_challenge(pool, account_id, password).await;
     let code = next_unused_totp_code(pool, factor_id, secret).await;
-    let proof = verify_active_totp_for_session(pool, key_ring, account_id, factor_id, &code)
-        .await
-        .expect("verify TOTP for session")
-        .expect("valid TOTP yields a session proof");
-
-    amethys_account_server::auth::session::create_authenticated_session(pool, proof, device_name)
-        .await
-        .expect("create session from verified TOTP proof")
+    verify_totp_login_challenge(
+        pool,
+        key_ring,
+        totp_login_submission(&challenge, account_id, factor_id, &code, device_name),
+    )
+    .await
+    .expect("complete MFA login")
+    .expect("valid MFA challenge creates a session")
 }
 
 fn current_totp_code(secret_base32: &str) -> String {
@@ -177,6 +193,10 @@ fn current_totp_code(secret_base32: &str) -> String {
 async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() {
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
+    let login_password = "a sufficiently long integration password";
+    set_initial_password(&pool, account_id, login_password)
+        .await
+        .expect("set integration login password");
     let key_ring = test_key_ring();
 
     let stale_reauthentication = begin_totp_enrollment(
@@ -405,7 +425,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .expect("activate second TOTP factor")
     );
 
-    let login_challenge = begin_totp_login_challenge(&pool, account_id)
+    let login_challenge = begin_password_login_challenge(&pool, account_id, login_password)
         .await
         .expect("begin TOTP login challenge");
     let stored_challenge_hash =
@@ -559,6 +579,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         &pool,
         &key_ring,
         account_id,
+        login_password,
         enrollment.credential_id,
         &secret,
         Some("Current desktop"),
@@ -568,6 +589,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         &pool,
         &key_ring,
         account_id,
+        login_password,
         second_enrollment.credential_id,
         &second_secret,
         Some("Other desktop"),
@@ -814,8 +836,8 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
     assert_eq!(
         verify_login_password(&pool, &email, original_password)
             .await
-            .expect("verify correct password"),
-        Some(account_id)
+            .expect("verify correct password")
+            .is_some()
     );
     assert!(
         verify_login_password(&pool, &email, "incorrect password")
@@ -863,6 +885,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         &pool,
         &key_ring,
         account_id,
+        original_password,
         factor_id,
         &secret,
         Some("Current desktop"),
@@ -981,8 +1004,8 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
     assert_eq!(
         verify_login_password(&pool, &email, replacement_password)
             .await
-            .expect("verify replacement password"),
-        Some(account_id)
+            .expect("verify replacement password")
+            .is_some()
     );
     assert!(
         authenticate_access_token(&pool, current_session.access_token.as_str())

@@ -1,5 +1,7 @@
 //! Argon2id password credential primitives and persistence.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use argon2::Argon2;
 use data_encoding::BASE64_NOPAD;
 use sqlx::{PgPool, Row};
@@ -35,8 +37,29 @@ pub enum PasswordError {
     PasswordReuse,
     #[error("recent MFA authentication is required")]
     RecentMfaAuthenticationRequired,
+    #[error("system clock is before the Unix epoch")]
+    InvalidSystemClock,
     #[error("database operation failed")]
     Database(#[from] sqlx::Error),
+}
+
+/// Opaque proof that the supplied password was verified for an active account.
+/// It expires after five minutes and is consumed when an MFA challenge starts.
+pub struct VerifiedPasswordAuthentication {
+    pub(crate) account_id: Uuid,
+    authenticated_at_unix: i64,
+}
+
+impl VerifiedPasswordAuthentication {
+    pub(crate) fn is_recent(&self) -> bool {
+        let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+            return false;
+        };
+        let Ok(authenticated_at) = u64::try_from(self.authenticated_at_unix) else {
+            return false;
+        };
+        now.as_secs() >= authenticated_at && now.as_secs() - authenticated_at <= 300
+    }
 }
 
 /// Store the first password for an existing pending or active account.
@@ -93,7 +116,7 @@ pub async fn verify_login_password(
     pool: &PgPool,
     email_normalized: &str,
     password: &str,
-) -> Result<Option<Uuid>, PasswordError> {
+) -> Result<Option<VerifiedPasswordAuthentication>, PasswordError> {
     if password.is_empty() || password.len() > PASSWORD_MAX_BYTES {
         return Ok(None);
     }
@@ -116,7 +139,16 @@ pub async fn verify_login_password(
     let account_id: Uuid = row.try_get("id")?;
     let password_hash: String = row.try_get("password_hash")?;
     if verify_password(password, &password_hash) {
-        Ok(Some(account_id))
+        let authenticated_at_unix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| PasswordError::InvalidSystemClock)?
+            .as_secs();
+        let authenticated_at_unix =
+            i64::try_from(authenticated_at_unix).map_err(|_| PasswordError::InvalidSystemClock)?;
+        Ok(Some(VerifiedPasswordAuthentication {
+            account_id,
+            authenticated_at_unix,
+        }))
     } else {
         Ok(None)
     }
