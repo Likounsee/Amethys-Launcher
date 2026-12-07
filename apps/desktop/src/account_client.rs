@@ -564,6 +564,138 @@ fn error(status: Option<u16>, message: &str) -> AccountApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        io::{BufRead, BufReader, Read, Write},
+        net::TcpListener,
+        thread::{self, JoinHandle},
+    };
+
+    fn fake_api(status: &str, body: String) -> (AccountClient, JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake API");
+        let address = listener.local_addr().expect("fake API address");
+        let response = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept API request");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .expect("set read timeout");
+            let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
+            let mut headers = String::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).expect("read request headers");
+                if line.is_empty() {
+                    break;
+                }
+                let done = line == "\r\n";
+                headers.push_str(&line);
+                if done {
+                    break;
+                }
+            }
+            let content_length = headers
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().ok())
+                        .flatten()
+                })
+                .unwrap_or(0);
+            let mut request_body = vec![0; content_length];
+            reader
+                .read_exact(&mut request_body)
+                .expect("read request body");
+            stream
+                .write_all(response.as_bytes())
+                .expect("write fake API response");
+            format!(
+                "{headers}\r\n{}",
+                String::from_utf8(request_body).expect("JSON request body")
+            )
+        });
+        (
+            AccountClient::new(&format!("http://{address}")).expect("create test client"),
+            server,
+        )
+    }
+
+    fn json_body(request: &str) -> serde_json::Value {
+        let (_, body) = request
+            .split_once("\r\n\r\n")
+            .expect("request header/body separator");
+        serde_json::from_str(body).expect("request JSON")
+    }
+
+    #[test]
+    fn register_uses_the_expected_http_contract() {
+        let (client, server) = fake_api(
+            "202 Accepted",
+            r#"{"status":"accepted","message_key":"account.verification_if_eligible"}"#.into(),
+        );
+        let accepted = client
+            .register("person@example.test", "a long test password")
+            .expect("registration response");
+        let request = server.join().expect("fake API thread");
+        assert!(request.starts_with("POST /api/v1/accounts HTTP/1.1\r\n"));
+        assert!(request.to_ascii_lowercase().contains("content-type: application/json"));
+        assert!(!request.to_ascii_lowercase().contains("authorization:"));
+        assert_eq!(
+            json_body(&request),
+            serde_json::json!({
+                "email": "person@example.test",
+                "password": "a long test password"
+            })
+        );
+        assert_eq!(accepted.status, "accepted");
+        assert_eq!(accepted.message_key, "account.verification_if_eligible");
+    }
+
+    #[test]
+    fn structured_api_errors_keep_machine_codes_but_not_server_messages() {
+        let (client, server) = fake_api(
+            "401 Unauthorized",
+            r#"{"error":{"code":"invalid_credentials","message_key":"auth.invalid_credentials","message":"sensitive internal detail"}}"#.into(),
+        );
+        let error = client
+            .register("person@example.test", "password")
+            .expect_err("401 must be returned as an API error");
+        let _request = server.join().expect("fake API thread");
+        assert_eq!(error.status, Some(401));
+        assert_eq!(error.code.as_deref(), Some("invalid_credentials"));
+        assert_eq!(
+            error.message_key.as_deref(),
+            Some("auth.invalid_credentials")
+        );
+        assert!(!error.message.contains("sensitive internal detail"));
+    }
+
+    #[test]
+    fn oversized_api_responses_are_rejected() {
+        let (client, server) = fake_api("200 OK", "x".repeat(MAX_RESPONSE_BYTES as usize + 1));
+        let error = client
+            .register("person@example.test", "password")
+            .expect_err("oversized response must be rejected");
+        let _request = server.join().expect("fake API thread");
+        assert!(error.message.contains("trop volumineuse"));
+    }
+
+    #[test]
+    fn api_client_does_not_follow_redirects() {
+        let (client, server) = fake_api(
+            "302 Found",
+            r#"{"location":"must-not-be-followed"}"#.into(),
+        );
+        let error = client
+            .register("person@example.test", "password")
+            .expect_err("redirects must not be followed");
+        let request = server.join().expect("fake API thread");
+        assert!(request.starts_with("POST /api/v1/accounts HTTP/1.1\r\n"));
+        assert_eq!(error.status, Some(302));
+    }
 
     #[test]
     fn rejects_session_ids_that_could_escape_the_sessions_route() {
