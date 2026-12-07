@@ -116,7 +116,7 @@ jobs:
         run: cargo test --locked -p amethys-account-server --test registration -- --ignored
 
       - name: Apply rustfmt to desktop workspace and commit formatting
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'push'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
