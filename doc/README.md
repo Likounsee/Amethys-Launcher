@@ -32,6 +32,7 @@ These documents define the proposed service architecture. They are specification
 - [Account API contract](technical/ACCOUNT-API.md) — versioned REST route families, authentication and error conventions.
 - [Account security architecture](security/ACCOUNT-SECURITY-ARCHITECTURE.md) — SQL injection prevention, authorization boundaries, MFA, sessions, administration and required security tests.
 - [Account operations and infrastructure](technical/ACCOUNT-OPERATIONS.md) — zero-cost starter hosting architecture: Render Free + Neon Free, e-mail, backups, deployment, monitoring and disaster recovery.
+- [Transactional e-mail and partner funding](technical/ACCOUNT-EMAIL-AND-PARTNERSHIPS.md) — provider-independent e-mail delivery, free-tier quota strategy, Oracle/Render hosting evaluation and funding/hosting-support requests to Valve and cloud partners.
 
 ## Completed technical preparation
 
