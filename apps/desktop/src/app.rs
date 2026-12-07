@@ -4715,6 +4715,75 @@ impl App {
 
     // -------------------------------------------------------------------- input
     fn handle_text_input(&mut self, input: &InputState) {
+        if let Some(field) = self.account_input {
+            let max_chars = match field {
+                pages::AccountField::Email => 254,
+                pages::AccountField::Password => 1024,
+                pages::AccountField::Proof => 512,
+                pages::AccountField::Code => 8,
+            };
+            let mut changed = false;
+            {
+                let target = match field {
+                    pages::AccountField::Email => &mut self.account_email,
+                    pages::AccountField::Password => &mut self.account_password,
+                    pages::AccountField::Proof => &mut self.account_proof,
+                    pages::AccountField::Code => &mut self.account_code,
+                };
+                if input.backspace_pressed {
+                    changed |= target.pop().is_some();
+                }
+                let mut insert = |value: &str| {
+                    let filtered = if field == pages::AccountField::Code {
+                        value.chars().filter(char::is_ascii_digit).collect::<String>()
+                    } else {
+                        value.to_owned()
+                    };
+                    changed |= append_text_bounded(target, &filtered, max_chars);
+                };
+                if input.paste_pressed {
+                    if let Some(value) = input.clipboard_text.as_deref() {
+                        insert(value);
+                    }
+                }
+                if !input.text_events.is_empty() {
+                    for event in &input.text_events {
+                        match event {
+                            ghostengine::TextInputEvent::Insert(value)
+                            | ghostengine::TextInputEvent::CompositionCommit(value) => insert(value),
+                            ghostengine::TextInputEvent::CompositionUpdate(_)
+                            | ghostengine::TextInputEvent::CompositionCancel => {}
+                        }
+                    }
+                } else {
+                    for character in &input.pressed_characters {
+                        insert(&character.to_string());
+                    }
+                }
+            }
+            if input.enter_pressed {
+                let next_action = match field {
+                    pages::AccountField::Email => Some(Action::FocusAccountPassword),
+                    pages::AccountField::Password => Some(match self.account_stage {
+                        pages::AccountStage::Register => Action::AccountSubmitRegistration,
+                        _ => Action::AccountSubmitLogin,
+                    }),
+                    pages::AccountField::Proof => Some(Action::AccountVerifyEmail),
+                    pages::AccountField::Code => Some(match self.account_stage {
+                        pages::AccountStage::LoginTotp => Action::AccountSubmitTotpLogin,
+                        _ => Action::AccountConfirmTotp,
+                    }),
+                };
+                if let Some(action) = next_action {
+                    self.apply(action);
+                    return;
+                }
+            }
+            if changed {
+                self.render(false);
+            }
+            return;
+        }
         if self.accent_hex_focused {
             let mut next = self.accent_hex_draft.clone();
             let mut changed = false;
@@ -4975,6 +5044,9 @@ impl App {
             } else if self.editing_executable {
                 // Escape discards the draft and restores the executable saved by Core.
                 self.apply(Action::CancelExecutableEdit);
+            } else if self.account_input.is_some() {
+                self.account_input = None;
+                self.render(false);
             } else if self.accent_hex_focused {
                 self.accent_hex_focused = false;
                 self.accent_hex_draft = format!("{:06X}", self.desktop_settings.accent_color);
@@ -4994,8 +5066,10 @@ impl App {
             }
         }
 
-        let had_text_focus =
-            self.search_focused || self.executable_focused || self.accent_hex_focused;
+        let had_text_focus = self.search_focused
+            || self.executable_focused
+            || self.accent_hex_focused
+            || self.account_input.is_some();
         self.handle_text_input(input);
         if input.tab_pressed {
             if self.search_focused {
@@ -5018,6 +5092,10 @@ impl App {
                     self.keyboard_focus = Some(index);
                     self.ensure_visible(index);
                 }
+            } else if self.account_input.is_some() {
+                self.account_input = None;
+                self.render(false);
+                self.handle_tab(input);
             } else if self.accent_hex_focused {
                 self.accent_hex_focused = false;
                 self.accent_hex_draft = format!("{:06X}", self.desktop_settings.accent_color);
