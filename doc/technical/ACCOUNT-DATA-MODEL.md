@@ -1,6 +1,6 @@
 # Amethys Account System — modèle de données cible
 
-> Modèle logique cible. Une première migration SQL est maintenant présente dans `apps/account-server/migrations/0001_account_mfa_foundation.sql` ; elle pose les tables initiales des comptes et facteurs MFA, sans constituer encore le schéma complet du modèle.
+> Modèle logique cible et état SQL réellement présent. Les migrations `0001` à `0004` créent les fondations comptes/MFA, l'expiration d'enrôlement TOTP, les sessions opaques et les privilèges minimaux du rôle PostgreSQL `account_runtime`. Les autres entités restent des éléments du modèle cible, pas des tables déjà implémentées.
 
 ## 1. Principes
 
@@ -37,7 +37,7 @@ Compte, identifiant d'installation opaque, nom choisi, type/version client, clé
 
 ### sessions
 
-Compte, appareil, hash du refresh token, famille de rotation, émission/expiration/dernière utilisation, révocation et motif. Le token brut n'est remis qu'au client au moment de sa création/rotation.
+Implémentation actuelle : `account_sessions` conserve compte, nom d'appareil facultatif, dates, hash SHA-256 de l'access token, expiration access/refresh et révocation. `account_session_refresh_tokens` conserve chaque hash de refresh token, sa consommation et le hash du token de remplacement. `account_session_security_events` audite création, rotation, révocation et rejeu. Les access tokens expirent après dix minutes ; la session a une échéance absolue de trente jours que la rotation ne prolonge pas. Le rejeu d'un refresh token consommé révoque toute la session. Les jetons bruts ne sont remis qu'au client lors de la création/rotation. La liste active des appareils et la révocation individuelle/des autres sessions sont disponibles dans le domaine, pas encore via HTTP.
 
 ### login_events
 
@@ -107,7 +107,8 @@ erDiagram
 ## 5. Transactions obligatoires
 
 - Création compte/profil/credentials/outbox cohérente.
-- Rotation refresh token et invalidation de l'ancien atomiques.
+- Rotation refresh token, invalidation de l'ancien et création du suivant atomiques ; détection de rejeu et révocation de session.
+- Création/révocation de session et événement de sécurité écrits dans la même transaction.
 - Unicité du pseudo garantie par index unique.
 - Consommation d'un code de récupération unique.
 - Changements de lien familial transactionnels.
@@ -116,4 +117,4 @@ erDiagram
 
 ## 6. Migrations
 
-SQL versionné et immuable après production ; test sur DB vide et depuis la version précédente ; stratégie expand/contract ; pas de migration destructive sans sauvegarde et plan de compatibilité. Les migrations ne sont pas considérées validées avant test de restauration et test CI.
+SQL versionné et immuable après production ; migrations présentes : `0001_account_mfa_foundation.sql`, `0002_totp_enrollment_expiry.sql`, `0003_account_sessions.sql`, `0004_runtime_role_privileges.sql`. La migration `0004` exige le rôle `account_runtime` et lui accorde uniquement USAGE sur le schéma et SELECT/INSERT/UPDATE/DELETE sur les tables applicatives ; les privilèges par défaut s'appliquent aux futures tables créées par le rôle migrateur. Test sur DB vide et depuis la version précédente ; stratégie expand/contract ; pas de migration destructive sans sauvegarde et plan de compatibilité. Les migrations ne sont pas considérées validées avant test de restauration et test CI.
