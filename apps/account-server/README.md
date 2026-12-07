@@ -52,6 +52,8 @@ The TOTP key ring is optional for health checks and password-challenge creation,
 
 ## HTTP API currently exposed
 
+The complete versioned HTTP contract is maintained in [OpenAPI 3.1](../../doc/api/account-openapi.yaml). It documents request/response schemas, bearer authorization, sensitive no-store responses and stable error envelopes.
+
 All API routes are under `/api/v1`. The service currently exposes:
 
 - `POST /accounts`: creates a pending account and sends a one-time email verification message. The response is deliberately generic and does not reveal whether the address is already registered.

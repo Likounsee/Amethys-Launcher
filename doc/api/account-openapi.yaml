@@ -1,0 +1,517 @@
+openapi: 3.1.0
+info:
+  title: Amethys Account API
+  version: 0.4.0
+  description: |
+    Account registration, email verification, initial TOTP activation,
+    password + TOTP login, rotating sessions and sensitive session management.
+    The service is separate from the local Amethys Core and game-library API.
+servers:
+  - url: /
+    description: Same-origin deployment
+tags:
+  - name: Health
+  - name: Registration
+  - name: Authentication
+  - name: Sessions
+paths:
+  /health/live:
+    get:
+      tags: [Health]
+      operationId: healthLive
+      summary: Process liveness
+      responses:
+        '200':
+          description: The process is alive.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthResponse' }
+  /health/ready:
+    get:
+      tags: [Health]
+      operationId: healthReady
+      summary: Database readiness
+      responses:
+        '200':
+          description: PostgreSQL is reachable.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthResponse' }
+        '503':
+          description: PostgreSQL is unavailable.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthResponse' }
+  /api/v1/accounts:
+    post:
+      tags: [Registration]
+      operationId: registerAccount
+      summary: Create a pending account and send email verification
+      description: |
+        The response is intentionally generic to prevent account enumeration.
+        Registration is unavailable unless SMTP and the TOTP key ring are configured.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegistrationRequest' }
+      responses:
+        '202':
+          description: Request accepted, whether or not an eligible address exists.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Accepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/accounts/email/resend:
+    post:
+      tags: [Registration]
+      operationId: resendEmailVerification
+      summary: Resend and rotate an email verification proof
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailRequest' }
+      responses:
+        '202':
+          description: Generic accepted response; does not reveal account eligibility.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Accepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/accounts/email/verify:
+    post:
+      tags: [Registration]
+      operationId: verifyEmail
+      summary: Consume an email proof and obtain an initial-MFA onboarding token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProofRequest' }
+      responses:
+        '200':
+          description: One-time onboarding proof.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OnboardingToken' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/accounts/mfa/totp/bootstrap:
+    post:
+      tags: [Registration]
+      operationId: renewInitialTotpBootstrap
+      summary: Renew an expired initial-MFA onboarding proof
+      description: Requires the email-verified pending account password and invalidates earlier bootstrap proofs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BootstrapRequest' }
+      responses:
+        '200':
+          description: Replacement one-time onboarding proof.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OnboardingToken' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/accounts/mfa/totp/begin:
+    post:
+      tags: [Registration]
+      operationId: beginInitialTotp
+      summary: Create the first pending TOTP factor
+      description: The provisioning URI is a secret and must never be logged or persisted by the client.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InitialTotpBeginRequest' }
+      responses:
+        '200':
+          description: TOTP provisioning material.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TotpEnrollment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/accounts/mfa/totp/confirm:
+    post:
+      tags: [Registration]
+      operationId: confirmInitialTotp
+      summary: Verify the first TOTP code and activate the account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InitialTotpConfirmRequest' }
+      responses:
+        '204': { description: The initial factor and account were activated atomically. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/auth/login:
+    post:
+      tags: [Authentication]
+      operationId: beginLogin
+      summary: Verify a password and create a short-lived TOTP challenge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Pre-authentication challenge and available TOTP factors.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginChallenge' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/mfa/totp/verify:
+    post:
+      tags: [Authentication]
+      operationId: verifyLoginTotp
+      summary: Consume a TOTP login challenge and create a session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TotpLoginRequest' }
+      responses:
+        '200':
+          description: Authenticated session tokens.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionTokens' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/auth/refresh:
+    post:
+      tags: [Authentication]
+      operationId: refreshSession
+      summary: Atomically rotate a one-time refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshRequest' }
+      responses:
+        '200':
+          description: New access and refresh tokens. The submitted refresh token is consumed.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionTokens' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/auth/mfa/factors:
+    get:
+      tags: [Authentication]
+      operationId: listMfaFactors
+      summary: List active TOTP factors for the authenticated account
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Active factor metadata; no secret material is returned.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/MfaFactor' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/auth/mfa/totp/reauthenticate:
+    post:
+      tags: [Authentication]
+      operationId: reauthenticateTotp
+      summary: Record a fresh TOTP step for the current session
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TotpReauthenticationRequest' }
+      responses:
+        '200':
+          description: Time of the successful recent-MFA authentication.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mfa_authenticated_at_unix]
+                properties:
+                  mfa_authenticated_at_unix: { type: integer, format: int64 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/logout:
+    post:
+      tags: [Authentication]
+      operationId: logout
+      summary: Revoke the current authenticated session
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Current session revoked. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/sessions:
+    get:
+      tags: [Sessions]
+      operationId: listSessions
+      summary: List active sessions belonging to the authenticated account
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Active sessions; bearer tokens and token hashes are never returned.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SessionSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/sessions/{session_id}:
+    delete:
+      tags: [Sessions]
+      operationId: revokeSession
+      summary: Revoke one session after a recent MFA step-up
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Target session revoked. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/sessions/revoke-others:
+    post:
+      tags: [Sessions]
+      operationId: revokeOtherSessions
+      summary: Revoke all other sessions after a recent MFA step-up
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Number of other sessions revoked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revoked_count]
+                properties:
+                  revoked_count: { type: integer, format: int64, minimum: 0 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Opaque
+  headers:
+    NoStore:
+      description: Prevent storage of sensitive authentication material by HTTP caches.
+      schema:
+        type: string
+        const: no-store
+  responses:
+    BadRequest:
+      description: Invalid request or validation failure.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Unauthorized:
+      description: Invalid credentials, proof or bearer session.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Forbidden:
+      description: A recent MFA reauthentication is required.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Conflict:
+      description: An enrollment or security operation is already pending.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    NotFound:
+      description: The requested session does not exist.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    RateLimited:
+      description: Per-process authentication rate limit exceeded.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    ServiceUnavailable:
+      description: Required SMTP, TOTP key ring or service dependency is unavailable.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status, service]
+      properties:
+        status: { type: string, enum: [alive, ready, not_ready] }
+        service: { type: string, const: amethys-account-server }
+    RegistrationRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
+    EmailRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+    ProofRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: { type: string, maxLength: 64, writeOnly: true }
+    BootstrapRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, maxLength: 1024, writeOnly: true }
+    InitialTotpBeginRequest:
+      type: object
+      additionalProperties: false
+      required: [onboarding_token, display_name, account_label]
+      properties:
+        onboarding_token: { type: string, maxLength: 64, writeOnly: true }
+        display_name: { type: string, maxLength: 80 }
+        account_label: { type: string, maxLength: 254 }
+    InitialTotpConfirmRequest:
+      type: object
+      additionalProperties: false
+      required: [onboarding_token, credential_id, code]
+      properties:
+        onboarding_token: { type: string, maxLength: 64, writeOnly: true }
+        credential_id: { type: string, format: uuid }
+        code: { type: string, maxLength: 8, writeOnly: true }
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, maxLength: 1024, writeOnly: true }
+        device_name: { type: [string, 'null'], maxLength: 80 }
+    TotpLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, pre_auth_session_id, pre_auth_token, factor_id, code]
+      properties:
+        challenge_id: { type: string, format: uuid }
+        pre_auth_session_id: { type: string, format: uuid }
+        pre_auth_token: { type: string, maxLength: 64, writeOnly: true }
+        factor_id: { type: string, format: uuid }
+        code: { type: string, maxLength: 8, writeOnly: true }
+        device_name: { type: [string, 'null'], maxLength: 80 }
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [refresh_token]
+      properties:
+        refresh_token: { type: string, maxLength: 64, writeOnly: true }
+    TotpReauthenticationRequest:
+      type: object
+      additionalProperties: false
+      required: [factor_id, code]
+      properties:
+        factor_id: { type: string, format: uuid }
+        code: { type: string, maxLength: 8, writeOnly: true }
+    Accepted:
+      type: object
+      required: [status, message_key]
+      properties:
+        status: { type: string, const: accepted }
+        message_key: { type: string, const: account.verification_if_eligible }
+    OnboardingToken:
+      type: object
+      required: [onboarding_token, expires_at_unix]
+      properties:
+        onboarding_token: { type: string, writeOnly: true }
+        expires_at_unix: { type: integer, format: int64 }
+    TotpEnrollment:
+      type: object
+      required: [credential_id, otpauth_uri, expires_at_unix]
+      properties:
+        credential_id: { type: string, format: uuid }
+        otpauth_uri: { type: string, format: uri, writeOnly: true }
+        expires_at_unix: { type: integer, format: int64 }
+    LoginChallenge:
+      type: object
+      required: [challenge_id, pre_auth_session_id, pre_auth_token, expires_at_unix, factors]
+      properties:
+        challenge_id: { type: string, format: uuid }
+        pre_auth_session_id: { type: string, format: uuid }
+        pre_auth_token: { type: string, writeOnly: true }
+        expires_at_unix: { type: integer, format: int64 }
+        factors:
+          type: array
+          items: { $ref: '#/components/schemas/MfaFactor' }
+    SessionTokens:
+      type: object
+      required: [session_id, access_token, refresh_token, token_type, access_expires_at_unix, refresh_expires_at_unix]
+      properties:
+        session_id: { type: string, format: uuid }
+        access_token: { type: string, writeOnly: true }
+        refresh_token: { type: string, writeOnly: true }
+        token_type: { type: string, const: Bearer }
+        access_expires_at_unix: { type: integer, format: int64 }
+        refresh_expires_at_unix: { type: integer, format: int64 }
+    MfaFactor:
+      type: object
+      required: [id, display_name]
+      properties:
+        id: { type: string, format: uuid }
+        display_name: { type: string }
+    SessionSummary:
+      type: object
+      required: [session_id, created_at_unix, last_seen_at_unix, refresh_expires_at_unix, is_current]
+      properties:
+        session_id: { type: string, format: uuid }
+        device_name: { type: [string, 'null'] }
+        created_at_unix: { type: integer, format: int64 }
+        last_seen_at_unix: { type: integer, format: int64 }
+        refresh_expires_at_unix: { type: integer, format: int64 }
+        is_current: { type: boolean }
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message_key, request_id]
+          properties:
+            code: { type: string }
+            message_key: { type: string }
+            request_id: { type: string, format: uuid }
