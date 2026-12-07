@@ -43,19 +43,20 @@ Aucun champ DOB n'est accepté dans la création de compte. La disponibilité fi
 
 ## 3. Authentification et MFA
 
-État HTTP : **actives** : `POST /auth/login`, `POST /auth/mfa/totp/verify`, `POST /auth/refresh`, `POST /auth/logout`. Enrôlement TOTP, WebAuthn, liste/révocation des facteurs, codes de récupération et récupération de mot de passe : **non exposés**.
+État HTTP : **actives** : `POST /auth/login`, `POST /auth/mfa/totp/verify`, `GET /auth/mfa/factors`, `POST /auth/mfa/totp/reauthenticate`, `POST /auth/refresh`, `POST /auth/logout`. Enrôlement TOTP, WebAuthn, liste/révocation des facteurs, codes de récupération et récupération de mot de passe : **non exposés**.
 
 | Méthode | Route | Fonction |
 |---|---|---|
 | POST | /auth/login | **Active** — mot de passe et début du challenge MFA |
 | POST | /auth/mfa/totp/verify | **Active** — valider TOTP et créer la session |
+| POST | /auth/mfa/totp/reauthenticate | **Active** — réauthentifier la session courante par TOTP |
 | POST | /auth/mfa/totp/enroll | Commencer un enrôlement TOTP authentifié |
 | POST | /auth/mfa/totp/confirm | Vérifier le code d'enrôlement et activer TOTP |
 | POST | /auth/mfa/webauthn/options | Créer les options d'assertion WebAuthn |
 | POST | /auth/mfa/webauthn/verify | Vérifier une assertion WebAuthn |
 | POST | /auth/mfa/webauthn/register/options | Créer les options d'enrôlement WebAuthn |
 | POST | /auth/mfa/webauthn/register/verify | Vérifier et activer la nouvelle credential |
-| GET | /auth/mfa/factors | Lister les facteurs du compte courant (métadonnées uniquement) |
+| GET | /auth/mfa/factors | **Active** — lister les facteurs TOTP actifs du compte courant |
 | DELETE | /auth/mfa/factors/{factor_id} | Révoquer un facteur après réauthentification récente |
 | POST | /auth/mfa/recovery-codes/regenerate | Régénérer les codes de secours après MFA forte |
 | POST | /auth/logout | **Active** — révoquer la session courante |
