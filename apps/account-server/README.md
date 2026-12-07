@@ -105,3 +105,5 @@ The account domain also contains RFC 6238 TOTP generation/verification, operatin
 ## Production deployment
 
 See the [Account Server production deployment runbook](../../doc/deployment/account-server-production.md) for network boundaries, PostgreSQL role separation, secret injection, TOTP key rotation, backups, monitoring and release procedures. The runbook also documents current deployment limitations that must be addressed before public production exposure.
+
+The desktop HTTP end-to-end test starts the real Axum router on loopback, injects a capture-only mail delivery adapter, and drives registration, email verification, first-factor TOTP activation, desktop-client login, factor/session listing, refresh rotation and logout against the migrated PostgreSQL test database. It does not contact a real SMTP provider or require desktop OS-vault availability.

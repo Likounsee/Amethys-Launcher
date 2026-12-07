@@ -50,7 +50,7 @@ const MAX_RATE_LIMIT_BUCKETS: usize = 10_000;
 pub struct AppState {
     database: PgPool,
     mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
-    account_mailer: Option<Arc<crate::mailer::AccountMailer>>,
+    account_mailer: Option<Arc<dyn crate::mailer::AccountMailDelivery>>,
     login_limiter: LoginRateLimiter,
 }
 
@@ -68,10 +68,20 @@ impl AppState {
         mut self,
         account_mailer: Option<Arc<crate::mailer::AccountMailer>>,
     ) -> Self {
-        self.account_mailer = account_mailer;
+        self.account_mailer = account_mailer
+            .map(|mailer| mailer as Arc<dyn crate::mailer::AccountMailDelivery>);
         self
     }
-}
+
+    /// Inject an alternate delivery implementation (for example, a test mail sink).
+    pub fn with_account_mail_delivery(
+        mut self,
+        account_mail_delivery: Option<Arc<dyn crate::mailer::AccountMailDelivery>>,
+    ) -> Self {
+        self.account_mailer = account_mail_delivery;
+        self
+    }
+)
 
 pub fn router(state: AppState) -> Router {
     Router::new()

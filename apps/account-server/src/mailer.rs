@@ -23,6 +23,16 @@ pub enum MailerError {
     Delivery,
 }
 
+/// Injectable delivery boundary so HTTP behavior can be tested without a live SMTP server.
+#[async_trait::async_trait]
+pub trait AccountMailDelivery: Send + Sync {
+    async fn send_verification(
+        &self,
+        recipient: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError>;
+}
+
 #[derive(Clone)]
 pub struct AccountMailer {
     transport: AsyncSmtpTransport<Tokio1Executor>,
@@ -116,6 +126,17 @@ impl AccountMailer {
             .await
             .map_err(|_| MailerError::Delivery)?;
         Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl AccountMailDelivery for AccountMailer {
+    async fn send_verification(
+        &self,
+        recipient: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError> {
+        AccountMailer::send_verification(self, recipient, token).await
     }
 }
 
