@@ -16,6 +16,8 @@ use crate::auth::password::{PasswordError, hash_password};
 const TOKEN_PREFIX: &str = "am_ev_";
 const TOKEN_BYTES: usize = 32;
 const TOKEN_LIFETIME_MINUTES: i64 = 30;
+const ONBOARDING_TOKEN_PREFIX: &str = "am_on_";
+const ONBOARDING_TOKEN_LIFETIME_MINUTES: i32 = 15;
 
 #[derive(Debug, Error)]
 pub enum RegistrationError {
@@ -32,6 +34,13 @@ pub enum RegistrationError {
 pub struct PendingRegistration {
     pub account_id: Uuid,
     pub verification_token: Zeroizing<String>,
+    pub expires_at_unix: i64,
+}
+
+/// One-time proof scoped exclusively to the first MFA enrollment.
+pub struct EmailVerification {
+    pub account_id: Uuid,
+    pub onboarding_token: Zeroizing<String>,
     pub expires_at_unix: i64,
 }
 
@@ -107,12 +116,23 @@ pub async fn register_pending_account(
     }))
 }
 
-/// Consume a valid email proof exactly once. The account remains pending until
-/// its first MFA factor is enrolled and confirmed.
-pub async fn verify_email_token(pool: &PgPool, token: &str) -> Result<bool, RegistrationError> {
+/// Consume an email proof once and issue a separate, short-lived token
+/// restricted to initial MFA enrollment. The account remains pending.
+pub async fn verify_email_token(
+    pool: &PgPool,
+    token: &str,
+) -> Result<Option<EmailVerification>, RegistrationError> {
     let Some(token_hash) = parse_and_hash_token(token) else {
-        return Ok(false);
+        return Ok(None);
     };
+
+    let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
+    getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
+    let onboarding_token = Zeroizing::new(format!(
+        "{ONBOARDING_TOKEN_PREFIX}{}",
+        BASE64URL_NOPAD.encode(&*random)
+    ));
+    let onboarding_hash = Sha256::digest(onboarding_token.as_bytes());
 
     let mut transaction = pool.begin().await?;
     let account_id = sqlx::query_scalar::<_, Uuid>(
@@ -125,7 +145,7 @@ pub async fn verify_email_token(pool: &PgPool, token: &str) -> Result<bool, Regi
 
     let Some(account_id) = account_id else {
         transaction.rollback().await?;
-        return Ok(false);
+        return Ok(None);
     };
 
     let updated = sqlx::query(
@@ -138,7 +158,7 @@ pub async fn verify_email_token(pool: &PgPool, token: &str) -> Result<bool, Regi
 
     if updated.rows_affected() != 1 {
         transaction.rollback().await?;
-        return Ok(false);
+        return Ok(None);
     }
 
     let consumed = sqlx::query(
@@ -150,8 +170,20 @@ pub async fn verify_email_token(pool: &PgPool, token: &str) -> Result<bool, Regi
     .await?;
     if consumed.rows_affected() != 1 {
         transaction.rollback().await?;
-        return Ok(false);
+        return Ok(None);
     }
+
+    let expires_at_unix = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO account_onboarding_tokens (id, account_id, token_hash, expires_at) \
+         VALUES ($1, $2, $3, NOW() + make_interval(mins => $4)) \
+         RETURNING FLOOR(EXTRACT(EPOCH FROM expires_at))::BIGINT",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(onboarding_hash.as_slice())
+    .bind(ONBOARDING_TOKEN_LIFETIME_MINUTES)
+    .fetch_one(&mut *transaction)
+    .await?;
 
     sqlx::query(
         "INSERT INTO security_events (id, account_id, event_type) \
@@ -163,7 +195,11 @@ pub async fn verify_email_token(pool: &PgPool, token: &str) -> Result<bool, Regi
     .await?;
 
     transaction.commit().await?;
-    Ok(true)
+    Ok(Some(EmailVerification {
+        account_id,
+        onboarding_token,
+        expires_at_unix,
+    }))
 }
 
 fn normalize_email(email: &str) -> Result<String, RegistrationError> {
