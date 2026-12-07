@@ -22,7 +22,10 @@ impl fmt::Debug for Config {
             .field("max_connections", &self.max_connections)
             .field(
                 "mfa_totp_keyring",
-                &self.mfa_totp_keyring.as_ref().map(|ring| ring.active_version()),
+                &self
+                    .mfa_totp_keyring
+                    .as_ref()
+                    .map(|ring| ring.active_version()),
             )
             .finish()
     }
