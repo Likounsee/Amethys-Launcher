@@ -73,7 +73,9 @@ Les routes d'enrôlement et de révocation exigent une session pleinement authen
 
 ## 4. Appareils et sessions
 
-Les services de domaine implémentés couvrent la création de session après MFA, access token opaque de dix minutes, refresh token rotatif à usage unique, échéance absolue de trente jours, détection de rejeu avec révocation de la session, liste des sessions actives, révocation individuelle et révocation des autres sessions. Les jetons ne sont stockés qu'en hash SHA-256. Les routes HTTP actives sont `GET /sessions`, `DELETE /sessions/{session_id}` et `POST /sessions/revoke-others`. La révocation d'une autre session et de toutes les autres sessions exige une MFA récente ; la déconnexion de la session courante reste possible sans step-up.
+Les services de domaine implémentés couvrent la création de session après MFA, access token opaque de dix minutes, refresh token rotatif à usage unique, échéance absolue de trente jours, détection de rejeu avec révocation de la session, liste des sessions actives, révocation individuelle et révocation des autres sessions. Les jetons ne sont stockés qu'en hash SHA-256 côté serveur. Les routes HTTP actives sont `GET /sessions`, `DELETE /sessions/{session_id}` et `POST /sessions/revoke-others`. La révocation d'une autre session et de toutes les autres sessions exige une MFA récente ; la déconnexion de la session courante reste possible sans step-up.
+
+Le client desktop implémente maintenant le listing et la révocation des sessions, la réauthentification TOTP préalable aux opérations sensibles et la rotation automatique des jetons avant expiration. L'option « Rester connecté » est désactivée par défaut ; si elle est activée, seul le refresh token rotatif et l'adresse e-mail sont enregistrés dans le coffre-fort natif du système. Le jeton d'accès reste en mémoire. La persistance utilise Windows Credential Manager, macOS Keychain ou Linux Secret Service. Si le coffre-fort est indisponible, la connexion non persistante reste possible.
 
 | Méthode | Route | Fonction |
 |---|---|---|
@@ -139,4 +141,4 @@ Routes séparées et protégées pour signalements, dossiers, sanctions, appels,
 
 ## 11. OpenAPI
 
-Avant l'intégration UI : produire OpenAPI versionné, schémas complets, erreurs, événements temps réel éventuels, tests contractuels et tests négatifs d'autorisation. Ce document décrit les familles de routes, pas le fichier OpenAPI final.
+Produire OpenAPI versionné, schémas complets, erreurs, événements temps réel éventuels, tests contractuels et tests négatifs d'autorisation reste nécessaire avant de déclarer le contrat public stabilisé. L'interface desktop utilise actuellement les routes actives documentées ci-dessus ; ce document décrit les familles de routes, pas encore le fichier OpenAPI final.
