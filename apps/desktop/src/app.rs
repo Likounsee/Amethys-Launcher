@@ -2744,6 +2744,24 @@ impl App {
                     update_busy: self.update_busy,
                     update_available: self.update_manifest.is_some(),
                     update_downloaded: self.update_downloaded,
+                    account: pages::AccountView {
+                        stage: if self.account_tokens.is_some() {
+                            pages::AccountStage::SignedIn
+                        } else {
+                            self.account_stage
+                        },
+                        email: &self.account_email,
+                        password_present: !self.account_password.is_empty(),
+                        proof_present: !self.account_proof.is_empty(),
+                        code_present: !self.account_code.is_empty(),
+                        focused: self.account_input,
+                        totp_uri: self.account_totp.as_ref().map(|totp| totp.otpauth_uri.as_str()),
+                        status: self.account_status.as_deref(),
+                        error: self.account_error.as_deref(),
+                        loading: self.account_loading,
+                        factors: &self.account_factors,
+                        selected_factor: self.account_selected_factor,
+                    },
                 },
             ),
         };
@@ -4752,6 +4770,7 @@ impl App {
         self.poll_store_task();
         self.poll_scan();
         self.poll_update_task();
+        self.poll_account_task();
 
         // Core discovers missing executables asynchronously. Keep the visible
         // library synchronized so newly persisted paths become launchable
