@@ -183,8 +183,8 @@ pub async fn confirm_totp_enrollment(
         8 => TotpDigits::Eight,
         _ => return Err(EnrollmentError::InvalidStoredConfiguration),
     };
-    let period_seconds = u64::try_from(period_seconds)
-        .map_err(|_| EnrollmentError::InvalidStoredConfiguration)?;
+    let period_seconds =
+        u64::try_from(period_seconds).map_err(|_| EnrollmentError::InvalidStoredConfiguration)?;
 
     let secret = key_ring.decrypt(&key_version, credential_id, &encrypted_secret)?;
     let unix_time = SystemTime::now()
