@@ -287,7 +287,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
 
     let audit_events = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM security_events WHERE account_id = $1 \
-         AND event_type IN ('mfa.totp.enrollment_started', 'mfa.totp.enrollment_activated')",
+         AND event_type IN ('mfa.totp.enrollment_started', 'mfa.totp.enrollment_activated', 'mfa.totp.revoked')",
     )
     .bind(account_id)
     .fetch_one(&pool)
