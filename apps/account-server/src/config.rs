@@ -75,7 +75,7 @@ fn load_totp_keyring() -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
                 Err(ConfigError::InvalidTotpKeyring)
             } else {
                 Ok(None)
-            };
+            }
         },
         Err(std::env::VarError::NotUnicode(_)) => return Err(ConfigError::InvalidTotpKeyring),
     };
