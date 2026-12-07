@@ -4748,7 +4748,7 @@ fn account_settings_content(
                 cy += 128;
                 p.text_fit(inner_x, cy, 36, "Garde cette clé privée. Ne la partage jamais.", 11.0, W::Semi, AMBER, inner_w);
                 cy += 48;
-                cy += account_button(p, inner_x, cy, inner_w, "J'ai ajouté le compte", Action::AccountConfirmTotp, true, !view.loading);
+                cy += account_button(p, inner_x, cy, inner_w, "J'ai ajouté le compte", Action::AccountProceedTotpConfirm, true, !view.loading);
             } else {
                 p.paragraph(inner_x, cy, inner_w, 18, "L'adresse e-mail est vérifiée. Génère maintenant le secret TOTP pour activer ton compte.", 12.0, W::Reg, SOFT, 3);
                 cy += 76;
