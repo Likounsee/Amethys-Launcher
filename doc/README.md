@@ -31,6 +31,7 @@ These documents define the proposed service architecture. They are specification
 - [Account data model](technical/ACCOUNT-DATA-MODEL.md) — PostgreSQL entities, relationships, privacy boundaries and migration rules.
 - [Account API contract](technical/ACCOUNT-API.md) — versioned REST route families, authentication and error conventions.
 - [Account security architecture](security/ACCOUNT-SECURITY-ARCHITECTURE.md) — SQL injection prevention, authorization boundaries, MFA, sessions, administration and required security tests.
+- [MFA architecture](security/ACCOUNT-MFA-ARCHITECTURE.md) — provider-independent TOTP/WebAuthn/recovery design, unlimited normal use, anti-abuse limits, lifecycle, storage and required tests.
 - [Account operations and infrastructure](technical/ACCOUNT-OPERATIONS.md) — zero-cost starter hosting architecture: Render Free + Neon Free, e-mail, backups, deployment, monitoring and disaster recovery.
 - [Transactional e-mail and partner funding](technical/ACCOUNT-EMAIL-AND-PARTNERSHIPS.md) — provider-independent e-mail delivery, free-tier quota strategy, Oracle/Render hosting evaluation and funding/hosting-support requests to Valve and cloud partners.
 
@@ -64,6 +65,7 @@ These documents define the proposed service architecture. They are specification
 - [Security policy](../.github/SECURITY.md) — private vulnerability reporting.
 - [Aikido security review](security/AIKIDO-SECURITY-REVIEW-2026-12-04.md) — repository security finding triage.
 - [Account security architecture](security/ACCOUNT-SECURITY-ARCHITECTURE.md) — planned account-service security controls.
+- [MFA architecture](security/ACCOUNT-MFA-ARCHITECTURE.md) — detailed protocol-specific security and provider-independence requirements.
 
 ## Assets
 
