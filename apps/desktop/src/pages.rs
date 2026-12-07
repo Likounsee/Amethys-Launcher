@@ -3754,7 +3754,7 @@ struct SettingRow {
 }
 
 /// Working preferences of a category. Categories without any return nothing.
-fn setting_rows(category: usize, view: &SettingsView<'_><'_>) -> Vec<SettingRow> {
+fn setting_rows(category: usize, view: &SettingsView<'_>) -> Vec<SettingRow> {
     match category {
         0 => vec![
             SettingRow {
