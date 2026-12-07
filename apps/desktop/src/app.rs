@@ -1964,12 +1964,12 @@ impl App {
             }
             AccountTaskResult::SessionsLoaded(Ok(sessions)) => {
                 self.account_sessions = sessions;
-                if let Some(warning) = self.account_persistence_warning.take() {
-                    self.account_status = Some(warning);
-                }
                 if let Some(access_token) = self.account_tokens.as_ref().map(|tokens| tokens.access_token.clone()) {
                     self.start_account_task(AccountTask::LoadFactors { access_token });
                     return;
+                }
+                if let Some(warning) = self.account_persistence_warning.take() {
+                    self.account_status = Some(warning);
                 }
             }
             AccountTaskResult::SessionsLoaded(Err(error)) => {
@@ -1980,9 +1980,15 @@ impl App {
                     .map(|factor| (factor.id, factor.display_name))
                     .collect();
                 self.account_selected_factor = self.account_selected_factor.min(self.account_factors.len().saturating_sub(1));
+                if let Some(warning) = self.account_persistence_warning.take() {
+                    self.account_status = Some(warning);
+                }
             }
             AccountTaskResult::FactorsLoaded(Err(error)) => {
                 self.account_error = Some(error.message);
+                if let Some(warning) = self.account_persistence_warning.take() {
+                    self.account_status = Some(warning);
+                }
             }
             AccountTaskResult::RememberedSessionCleared(Ok(())) => {
                 self.account_status = Some("La session enregistrée a été effacée du coffre-fort système.".to_owned());
