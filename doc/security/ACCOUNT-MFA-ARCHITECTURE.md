@@ -1,6 +1,6 @@
 # Amethys MFA — architecture indépendante des fournisseurs
 
-> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets, un key ring versionné et le chargement des clés injectées dans l'environnement au démarrage sont implémentés ; les services de domaine couvrent maintenant l'enrôlement TOTP avec réauthentification récente, la confirmation/activation transactionnelle, la vérification active avec anti-rejeu, la révocation auditée avec protection du dernier facteur et les codes de récupération Argon2id à usage unique avec régénération atomique. Des tests PostgreSQL couvrent expiration, activation concurrente, rejeu, révocation, réauthentification ancienne et consommation concurrente des codes de récupération. Le domaine de sessions opaques est également implémenté : access tokens de dix minutes, durée absolue de session de trente jours, rotation atomique des refresh tokens, détection de réutilisation avec révocation de la session, liste des appareils actifs et révocation individuelle ou globale des autres sessions. Les endpoints authentifiés, WebAuthn et les tests HTTP restent à réaliser. Le KMS externe et la ré-encryption automatisée des secrets lors d'une rotation restent à intégrer.
+> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets, un key ring versionné et le chargement des clés injectées dans l'environnement au démarrage sont implémentés ; les services de domaine couvrent maintenant l'enrôlement TOTP avec réauthentification récente, la confirmation/activation transactionnelle, la vérification active avec anti-rejeu, la révocation auditée avec protection du dernier facteur et les codes de récupération Argon2id à usage unique avec régénération atomique. Des tests PostgreSQL couvrent expiration, activation concurrente, rejeu, révocation, réauthentification ancienne et consommation concurrente des codes de récupération. Le domaine de sessions opaques est également implémenté : access tokens de dix minutes, durée absolue de session de trente jours, rotation atomique des refresh tokens, détection de réutilisation avec révocation de la session, liste des appareils actifs et révocation individuelle ou globale des autres sessions. Le passage mot de passe → TOTP utilise maintenant un challenge de pré-authentification de cinq minutes, dont seul le hash du jeton est stocké ; cinq échecs épuisent ce challenge et sa consommation avec l'émission de session est atomique. Les endpoints authentifiés, WebAuthn et les tests HTTP restent à réaliser. Le KMS externe et la ré-encryption automatisée des secrets lors d'une rotation restent à intégrer.
 
 ## 1. Décision fondamentale
 
@@ -83,6 +83,8 @@ La création d'une session pleinement authentifiée exige une preuve MFA récent
 Les fonctions de session sont actuellement des services de domaine et ne sont pas exposées par Axum. Les routes devront extraire l'identité exclusivement depuis l'access token validé, et jamais depuis un identifiant de compte fourni dans le corps ou les paramètres HTTP.
 
 ## 5. Défis et tentatives
+
+Le challenge de pré-authentification TOTP est implémenté dans le domaine : génération d'un jeton aléatoire de 256 bits, stockage SHA-256, expiration à cinq minutes, consommation unique, compteur de cinq échecs et création de session dans la même transaction que la consommation. Les challenges WebAuthn, recovery et les routes HTTP restent à intégrer.
 
 Chaque challenge est :
 - aléatoire et imprévisible ;
@@ -178,7 +180,7 @@ Les réponses de listing ne renvoient jamais de secret, code, clé privée ou ma
 - Passkeys synchronisées avec compteur nul/non monotone sans faux blocage systématique.
 - Enrôlement non finalisé inutilisable ; expiration TOTP après cinq minutes ; activation atomique face à deux confirmations concurrentes ; révocation immédiate.
 - Code de récupération consommé une seule fois même sous concurrence ; régénération invalidant atomiquement l'ancien ensemble et ne renvoyant jamais les codes déjà générés.
-- Challenge lié au bon compte, à la session et à l'opération.
+- Challenge lié au bon compte, à la session et à l'opération ; TOTP pré-authentification à usage unique et épuisement après cinq échecs (implémenté/testé).
 - Aucun plafond arbitraire sur les authentifications ou facteurs enregistrés.
 - Rotation refresh concurrente : une seule rotation gagne, la réutilisation révoque la session ; access token précédent invalide immédiatement.
 - Expiration absolue de trente jours non prolongée par les rotations ; liste et révocation des sessions isolées par compte.
