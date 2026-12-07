@@ -20,6 +20,8 @@ pub(crate) fn has_recent_mfa_reauthentication(authenticated_at_unix: i64) -> boo
 
 pub mod enrollment;
 pub mod provisioning;
+pub mod revocation;
 pub mod repository;
 pub mod secret;
 pub mod totp;
+pub mod verification;
