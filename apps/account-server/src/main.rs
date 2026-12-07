@@ -30,7 +30,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let database = PgPoolOptions::new()
         .max_connections(config.max_connections.get())
         .acquire_timeout(Duration::from_secs(5))
-        .connect(&config.database_url)
+        .connect(config.database_url.as_str())
         .await?;
 
     let state = AppState {
