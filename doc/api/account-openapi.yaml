@@ -376,33 +376,28 @@ components:
         service: { type: string, const: amethys-account-server }
     RegistrationRequest:
       type: object
-      additionalProperties: false
       required: [email, password]
       properties:
         email: { type: string, format: email, maxLength: 254 }
         password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
     EmailRequest:
       type: object
-      additionalProperties: false
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
     ProofRequest:
       type: object
-      additionalProperties: false
       required: [token]
       properties:
         token: { type: string, maxLength: 64, writeOnly: true }
     BootstrapRequest:
       type: object
-      additionalProperties: false
       required: [email, password]
       properties:
         email: { type: string, format: email, maxLength: 254 }
         password: { type: string, maxLength: 1024, writeOnly: true }
     InitialTotpBeginRequest:
       type: object
-      additionalProperties: false
       required: [onboarding_token, display_name, account_label]
       properties:
         onboarding_token: { type: string, maxLength: 64, writeOnly: true }
@@ -410,7 +405,6 @@ components:
         account_label: { type: string, maxLength: 254 }
     InitialTotpConfirmRequest:
       type: object
-      additionalProperties: false
       required: [onboarding_token, credential_id, code]
       properties:
         onboarding_token: { type: string, maxLength: 64, writeOnly: true }
@@ -418,7 +412,6 @@ components:
         code: { type: string, maxLength: 8, writeOnly: true }
     LoginRequest:
       type: object
-      additionalProperties: false
       required: [email, password]
       properties:
         email: { type: string, format: email, maxLength: 254 }
@@ -426,7 +419,6 @@ components:
         device_name: { type: [string, 'null'], maxLength: 80 }
     TotpLoginRequest:
       type: object
-      additionalProperties: false
       required: [challenge_id, pre_auth_session_id, pre_auth_token, factor_id, code]
       properties:
         challenge_id: { type: string, format: uuid }
@@ -437,13 +429,11 @@ components:
         device_name: { type: [string, 'null'], maxLength: 80 }
     RefreshRequest:
       type: object
-      additionalProperties: false
       required: [refresh_token]
       properties:
         refresh_token: { type: string, maxLength: 64, writeOnly: true }
     TotpReauthenticationRequest:
       type: object
-      additionalProperties: false
       required: [factor_id, code]
       properties:
         factor_id: { type: string, format: uuid }
