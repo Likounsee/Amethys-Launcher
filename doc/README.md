@@ -30,8 +30,8 @@ These documents define the proposed service architecture. They are specification
 - [Account system overview](technical/ACCOUNT-SYSTEM-OVERVIEW.md) — server architecture, Rust modules, request flow and boundaries.
 - [Account data model](technical/ACCOUNT-DATA-MODEL.md) — PostgreSQL entities, relationships, privacy boundaries and migration rules.
 - [Account API contract](technical/ACCOUNT-API.md) — versioned REST route families, authentication and error conventions.
-- [Account security architecture](security/ACCOUNT-SECURITY-ARCHITECTURE.md) — threat model, MFA, sessions, devices, recovery, administration and tests.
-- [Account operations and infrastructure](technical/ACCOUNT-OPERATIONS.md) — hosting criteria, e-mail, backups, deployment, monitoring and disaster recovery.
+- [Account security architecture](security/ACCOUNT-SECURITY-ARCHITECTURE.md) — SQL injection prevention, authorization boundaries, MFA, sessions, administration and required security tests.
+- [Account operations and infrastructure](technical/ACCOUNT-OPERATIONS.md) — selected Scaleway Paris hosting architecture, e-mail, backups, deployment, monitoring and disaster recovery.
 
 ## Completed technical preparation
 
@@ -42,7 +42,7 @@ These documents define the proposed service architecture. They are specification
 - [Catalogue integration](technical/MASTER-CATALOG-INTEGRATION.md) — implementation réelle du catalogue maître, synchronisation, cache hors ligne, IPC et CLI.
 - [Référence CLI](technical/CLI-REFERENCE.md) — commandes de bibliothèque, recherche catalogue, rapports JSON versionnés et limites de sécurité.
 - [Historique du Lot 2 catalogue](technical/LOT-2-CATALOG.md) — première version du modèle local ; voir l'intégration actuelle du catalogue maître pour le contrat utilisé par le launcher.
-- [Audit historique Lot 0](technical/LOT-0-AUDIT-0.3.md) — audit initial conservé comme trace historique, non normatif.
+- [Audit historique Lot 0](technical/LOT-0-AUDIT-0.3.md) — audit initial conservé comme trace historique, non normative.
 - [Architecture historique 0.3](technical/ARCHITECTURE-0.3.md) — proposition antérieure conservée comme trace historique, non normative.
 
 ## Previous release — 0.1.0
@@ -66,15 +66,16 @@ These documents define the proposed service architecture. They are specification
 
 ## Assets
 
-- \`asset/\` — project logos, visual assets and preserved desktop UI previews (\`asset/desktop-previews/\`).
+- asset/ — project logos, visual assets and preserved desktop UI previews (asset/desktop-previews/).
 
 ## CI and release automation
 
-GitHub Actions workflows must remain in \`.github/workflows/\` for GitHub to discover and execute them. Cross-platform checks are defined in [ci.yml](../.github/workflows/ci.yml); release packaging and publication are defined in [release.yml](../.github/workflows/release.yml).
+GitHub Actions workflows must remain in .github/workflows/ for GitHub to discover and execute them. Cross-platform checks are defined in [ci.yml](../.github/workflows/ci.yml); release packaging and publication are defined in [release.yml](../.github/workflows/release.yml).
 
 ## Documentation status
 
 - Account documents are design specifications.
 - Backend code, PostgreSQL schema, OpenAPI generation, hosting, production e-mail and deployment remain implementation work.
+- Scaleway Paris is the selected hosting reference, not a deployed service.
 - Legal requirements must be reviewed for each launch market before enabling relevant age, family, purchase and data-processing features.
 - Keep this index synchronized when adding or moving documentation.
