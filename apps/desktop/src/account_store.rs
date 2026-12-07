@@ -22,6 +22,14 @@ fn entry() -> Result<Entry, String> {
     })
 }
 
+fn optional_entry() -> Result<Option<Entry>, String> {
+    match Entry::new(SERVICE, USER) {
+        Ok(entry) => Ok(Some(entry)),
+        Err(KeyringError::NoDefaultStore | KeyringError::NotSupportedByStore(_)) => Ok(None),
+        Err(_) => Err("Le coffre-fort sécurisé du système est inaccessible.".to_owned()),
+    }
+}
+
 pub fn save(email: &str, refresh_token: &str) -> Result<(), String> {
     let email = email.trim();
     if email.is_empty() || email.len() > 254 || email.chars().any(char::is_control) {
@@ -49,7 +57,7 @@ pub fn save(email: &str, refresh_token: &str) -> Result<(), String> {
 }
 
 pub fn load() -> Result<Option<StoredAccountSession>, String> {
-    let entry = entry()?;
+    let Some(entry) = optional_entry()? else { return Ok(None) };
     let serialized = match entry.get_password() {
         Ok(value) => Zeroizing::new(value),
         Err(KeyringError::NoEntry) => return Ok(None),
@@ -72,7 +80,8 @@ pub fn load() -> Result<Option<StoredAccountSession>, String> {
 }
 
 pub fn delete() -> Result<(), String> {
-    match entry()?.delete_credential() {
+    let Some(entry) = optional_entry()? else { return Ok(()) };
+    match entry.delete_credential() {
         Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
         Err(_) => Err("Impossible d'effacer la session du coffre-fort système.".to_owned()),
     }
