@@ -94,6 +94,13 @@ jobs:
           cargo run --locked -p amethys-account-server --bin amethys-account-migrate
           table_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('accounts', 'mfa_credentials', 'totp_credentials', 'webauthn_credentials', 'mfa_recovery_codes', 'mfa_challenges', 'security_events')")"
           test "$table_count" = "7"
+          expiry_column_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'mfa_credentials' AND column_name = 'enrollment_expires_at'")"
+          test "$expiry_column_count" = "1"
+
+      - name: Run TOTP enrollment PostgreSQL integration tests
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/amethys
+        run: cargo test --locked -p amethys-account-server --test totp_enrollment
 
       - name: Verify the runtime role cannot alter the schema
         run: |
