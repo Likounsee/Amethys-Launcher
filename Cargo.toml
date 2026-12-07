@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "apps/agent",
     "apps/cli",
+    "apps/account-server",
     "crates/amethys-catalog",
     "crates/amethys-config",
     "crates/amethys-discovery",
@@ -23,7 +24,7 @@ exclude = ["vendor/ghostengine"]
 version = "0.3.6"
 edition = "2024"
 license = "LicenseRef-Proprietary"
-rust-version = "1.85"
+rust-version = "1.100"
 
 [workspace.dependencies]
 amethys-catalog = { path = "crates/amethys-catalog" }
