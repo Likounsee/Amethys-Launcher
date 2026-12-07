@@ -1682,15 +1682,18 @@ impl App {
                 }
                 AccountTask::Refresh { refresh_token, email, remember_me } => {
                     let result = AccountClient::from_env()
-                        .and_then(|client| client.refresh(&refresh_token))
-                        .map(|tokens| {
-                            let persistence_error = if remember_me {
-                                crate::account_store::save(&email, &tokens.refresh_token).err()
-                            } else {
-                                None
-                            };
-                            (tokens, persistence_error)
-                        });
+                        .and_then(|client| client.refresh(&refresh_token));
+                    if result.as_ref().err().is_some_and(|error| error.status == Some(401)) {
+                        let _ = crate::account_store::delete();
+                    }
+                    let result = result.map(|tokens| {
+                        let persistence_error = if remember_me {
+                            crate::account_store::save(&email, &tokens.refresh_token).err()
+                        } else {
+                            None
+                        };
+                        (tokens, persistence_error)
+                    });
                     AccountTaskResult::Refreshed(result)
                 }
                 AccountTask::RestoreSession => {
