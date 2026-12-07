@@ -680,14 +680,11 @@ pub fn steam_install_roots() -> Vec<PathBuf> {
         if let Ok(output) = std::process::Command::new("reg")
             .args(["query", r"HKCU\Software\Valve\Steam", "/v", "SteamPath"])
             .output()
+            && output.status.success()
+            && let Some(root) =
+                parse_steam_registry_output(&String::from_utf8_lossy(&output.stdout))
         {
-            if output.status.success() {
-                if let Some(root) =
-                    parse_steam_registry_output(&String::from_utf8_lossy(&output.stdout))
-                {
-                    roots.insert(root);
-                }
-            }
+            roots.insert(root);
         }
     }
 
