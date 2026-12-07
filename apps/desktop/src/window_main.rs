@@ -15,7 +15,7 @@ use amethys_desktop::core_client;
 use amethys_desktop::covers::CoverStore;
 use amethys_desktop::gfx::{save_png, Action, Fonts, Page, BG};
 use ghostengine::prelude::{
-    DesktopHost, Framebuffer, HostEvent, HostRunControl, HostWindowConfig, InputState, Point,
+    ClipboardAction, DesktopHost, Framebuffer, HostEvent, HostRunControl, HostWindowConfig, InputState, Point,
 };
 use std::{path::PathBuf, time::Instant};
 
@@ -226,7 +226,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let window_config =
         HostWindowConfig::new("Amethys Launcher", width, height).with_min_inner_size(MIN_W, MIN_H);
     let host_result =
-        DesktopHost::run_with_config_control(window_config, move |fb, events, _clipboard| {
+        DesktopHost::run_with_config_control(window_config, move |fb, events, clipboard| {
             if events
                 .iter()
                 .any(|event| matches!(event, HostEvent::CloseRequested))
@@ -242,6 +242,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .unwrap_or_default();
             let frame_started = Instant::now();
             let outcome = app.frame(fb, &input);
+            if let Some(text) = app.take_account_clipboard_request() {
+                let result = clipboard
+                    .resolve(&ClipboardAction::Copy(text))
+                    .map(|_| ())
+                    .map_err(|error| error.to_string());
+                app.report_account_clipboard_result(result);
+            }
             if outcome.should_quit {
                 HostRunControl::Exit
             } else if outcome.redraw_soon {

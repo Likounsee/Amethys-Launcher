@@ -131,6 +131,7 @@ pub enum Action {
     AccountBeginTotp,
     AccountRecoverTotp,
     AccountProceedTotpConfirm,
+    AccountCopyTotpUri,
     AccountConfirmTotp,
     AccountSelectFactor(usize),
     AccountSubmitTotpLogin,

@@ -1200,6 +1200,7 @@ pub struct App {
     account_input: Option<pages::AccountField>,
     account_onboarding: Option<crate::account_client::OnboardingToken>,
     account_totp: Option<crate::account_client::TotpEnrollment>,
+    account_clipboard_request: Option<String>,
     account_challenge: Option<crate::account_client::LoginChallenge>,
     account_tokens: Option<crate::account_client::SessionTokens>,
     account_remember_me: bool,
@@ -1479,6 +1480,7 @@ impl App {
             account_input: None,
             account_onboarding: None,
             account_totp: None,
+            account_clipboard_request: None,
             account_challenge: None,
             account_tokens: None,
             account_remember_me: false,
@@ -3656,6 +3658,14 @@ impl App {
                     self.start_account_task(AccountTask::RecoverTotp { email, password });
                 }
             }
+            Action::AccountCopyTotpUri => {
+                if let Some(totp) = self.account_totp.as_ref() {
+                    self.account_clipboard_request = Some(totp.otpauth_uri.clone());
+                } else {
+                    self.account_error = Some("La configuration TOTP n'est plus disponible.".to_owned());
+                    self.render(false);
+                }
+            }
             Action::AccountProceedTotpConfirm => {
                 self.account_stage = pages::AccountStage::ConfirmTotp;
                 self.account_code.clear();
@@ -5363,6 +5373,20 @@ impl App {
 
     /// Runs one frame: input -> state -> pixels. The result tells the window whether to
     /// close and whether another frame is needed right away (animation in progress).
+    /// Takes a one-shot sensitive value requested by the account UI for native clipboard delivery.
+    pub fn take_account_clipboard_request(&mut self) -> Option<String> {
+        self.account_clipboard_request.take()
+    }
+
+    /// Reports native clipboard delivery without exposing the provisioning secret in logs.
+    pub fn report_account_clipboard_result(&mut self, result: Result<(), String>) {
+        self.account_status = Some(match result {
+            Ok(()) => "URI TOTP copiée dans le presse-papiers. Traite-la comme un secret.".to_owned(),
+            Err(_) => "Copie impossible : le presse-papiers système est indisponible.".to_owned(),
+        });
+        self.render(false);
+    }
+
     pub fn frame(&mut self, fb: &mut Framebuffer, input: &InputState) -> FrameOutcome {
         let start = Instant::now();
         let dt = self.last_frame.map_or(0.016, |last| {

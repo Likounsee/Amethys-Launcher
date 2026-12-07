@@ -41,5 +41,6 @@ sha2 = "0.10"
 ureq = { version = "2.12", features = ["tls"] }
 keyring = "4.2.0"
 zeroize = { version = "1", features = ["serde"] }
+qrcode = "0.14"
 
 [workspace]
