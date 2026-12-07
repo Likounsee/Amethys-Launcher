@@ -43,4 +43,4 @@ Configuration:
 - `GET /health/live`: process liveness; does not depend on PostgreSQL.
 - `GET /health/ready`: checks the PostgreSQL connection.
 
-The service does not yet expose account registration, login, password or MFA endpoints. Those are implemented only after the domain and cryptographic tests are in place.
+The service currently exposes only liveness/readiness endpoints. The account domain now contains a pure RFC 6238 TOTP core with RFC test vectors; enrollment, secret generation/encryption, replay-safe persistence, HTTP MFA endpoints and WebAuthn remain unimplemented.
