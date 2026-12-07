@@ -45,7 +45,7 @@ Aucun champ DOB n'est accepté dans la création de compte. La disponibilité fi
 
 Le bootstrap initial TOTP expose également `POST /accounts/mfa/totp/begin` et `POST /accounts/mfa/totp/confirm` (actives). Ces routes ne remplacent pas l’enrôlement MFA authentifié des comptes existants : elles exigent le jeton d’amorçage opaque, à usage unique et à durée limitée, délivré après vérification e-mail. La confirmation du premier code TOTP active atomiquement le facteur et le compte pending. Les réponses contenant le secret `otpauth://` ou le jeton d’amorçage portent `Cache-Control: no-store`.
 
-État HTTP : **actives** : `POST /auth/login`, `POST /auth/mfa/totp/verify`, `GET /auth/mfa/factors`, `POST /auth/mfa/totp/reauthenticate`, `POST /auth/refresh`, `POST /auth/logout`. Enrôlement TOTP, WebAuthn, liste/révocation des facteurs, codes de récupération et récupération de mot de passe : **non exposés**.
+État HTTP : **actives** : `POST /auth/login`, `POST /auth/mfa/totp/verify`, `GET /auth/mfa/factors`, `POST /auth/mfa/totp/reauthenticate`, `POST /auth/refresh`, `POST /auth/logout`. L’enrôlement TOTP authentifié des comptes déjà actifs, WebAuthn, révocation des facteurs, codes de récupération et récupération de mot de passe : **non exposés**.
 
 | Méthode | Route | Fonction |
 |---|---|---|
@@ -134,7 +134,7 @@ Routes séparées et protégées pour signalements, dossiers, sanctions, appels,
 - Le limiteur est local au processus et se réinitialise au redémarrage ; une protection distribuée et une limite à l'ingress restent nécessaires avant exposition publique.
 - Les en-têtes `X-Forwarded-For` et similaires ne sont pas considérés comme fiables.
 - Les routes HTTP d’inscription, de renvoi et de vérification e-mail, ainsi que l’amorçage du premier facteur TOTP, sont actives. La récupération de mot de passe, le profil et la gestion HTTP des facteurs MFA des comptes déjà actifs ne sont pas encore exposés.
-- L’envoi d’e-mails requiert `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM` et `ACCOUNT_PUBLIC_BASE_URL`. Le transport SMTP impose TLS/STARTTLS ; l’URL publique doit être HTTPS hors localhost. Sans configuration SMTP complète, l’inscription est désactivée (503).
+- L’envoi d’e-mails requiert `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM` et `ACCOUNT_PUBLIC_BASE_URL`. Le transport SMTP impose TLS/STARTTLS ; l’URL publique doit être HTTPS hors localhost. L’inscription exige aussi `MFA_TOTP_KEYS` et `MFA_TOTP_ACTIVE_KEY_VERSION` ; sans trousseau TOTP, le serveur refuse de consommer un jeton de vérification. Sans SMTP ou trousseau TOTP, les routes d’inscription renvoient 503. Le port SMTP 465 utilise TLS implicite ; les autres ports configurés exigent STARTTLS.
 - Les jetons e-mail et d’amorçage font 256 bits et seul leur hash SHA-256 est stocké. Le premier expire après 30 minutes, le second après 15 minutes. Le jeton e-mail est placé dans le fragment URL (`#token=`) afin de ne pas être transmis dans les requêtes HTTP ni les journaux d’accès classiques ; la page de vérification doit lire ce fragment puis le transmettre en POST.
 
 ## 11. OpenAPI
