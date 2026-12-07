@@ -170,10 +170,10 @@ async fn load_or_sync_catalog_index(
                 .ok()
                 .is_some_and(|cached| cached_catalog_index_matches(&cached, &remote_manifest));
 
-            if cache_is_current {
-                if let Ok(entries) = client.load_cached_index() {
-                    return Ok(entries);
-                }
+            if cache_is_current
+                && let Ok(entries) = client.load_cached_index()
+            {
+                return Ok(entries);
             }
 
             // Download and atomically activate the new index only when its
@@ -1598,10 +1598,10 @@ fn ipc_game_entry(
     let local_metadata = database.get_game_metadata(&game.id)?;
     if metadata.is_none() {
         metadata = local_metadata;
-    } else if let (Some(catalogue), Some(local)) = (metadata.as_mut(), local_metadata) {
-        if catalogue.genres.is_empty() {
-            catalogue.genres = local.genres;
-        }
+    } else if let (Some(catalogue), Some(local)) = (metadata.as_mut(), local_metadata)
+        && catalogue.genres.is_empty()
+    {
+        catalogue.genres = local.genres;
     }
     let catalogue_metadata = metadata.map(|metadata| amethys_ipc::IpcGameMetadata {
         genres: metadata.genres,
