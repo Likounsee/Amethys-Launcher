@@ -34,7 +34,7 @@ Cette absence de plafond produit ne supprime pas les limites techniques nécessa
 
 - Génération d'un secret cryptographiquement aléatoire côté serveur.
 - Secret chiffré au repos par chiffrement authentifié XChaCha20-Poly1305, lié à l'identifiant du facteur ; un key ring en mémoire sélectionne la version active pour les nouvelles écritures et conserve les anciennes versions pour déchiffrer les facteurs existants. Les clés doivent provenir d'un gestionnaire de secrets ou d'une injection sécurisée, jamais de PostgreSQL.
-- Affichage du secret/QR uniquement pendant l'enrôlement, avec confirmation par un code valide avant activation.
+- Génération de l'URI standard `otpauth://` avec encodage sûr du label et affichage du secret/QR uniquement pendant l'enrôlement ; confirmation par un code valide avant activation. Le générateur d'URI est implémenté, mais le rendu QR et son transport HTTP restent à intégrer.
 - Stocker l'algorithme, le nombre de chiffres et la période selon un profil compatible documenté ; ne pas accepter de paramètres arbitraires du client.
 - Fenêtre temporelle de tolérance minimale et configurable.
 - Enregistrer atomiquement le dernier pas de temps accepté afin de refuser le rejeu d'un même code, y compris en cas de requêtes concurrentes. Le verrouillage de la ligne `mfa_credentials` doit être pris avant la consommation pour sérialiser la validation avec une révocation concurrente.
@@ -151,7 +151,7 @@ Les réponses de listing ne renvoient jamais de secret, code, clé privée ou ma
 
 ## 9. Tests bloquants
 
-- Vecteurs de test TOTP connus, périodes limites et dérive d'horloge.
+- Vecteurs de test TOTP connus, périodes limites et dérive d'horloge ; URI otpauth, encodage UTF-8/labels et paramètres d'algorithme.
 - Refus du rejeu TOTP, y compris deux validations concurrentes du même pas.
 - Chiffrement TOTP, conservation des anciennes versions de clé pendant la rotation, rejet des versions inconnues et absence de secret dans les logs.
 - WebAuthn : challenge, origine, RP ID, signature, type, credential, UV, expiration et rejeu invalides.
