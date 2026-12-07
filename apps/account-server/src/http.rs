@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::{
     auth::{
@@ -158,10 +159,11 @@ async fn login(
         return Err(ApiError::rate_limited());
     }
 
+    let password = Zeroizing::new(request.password);
     let password_authentication = verify_login_password(
         &state.database,
         &email,
-        request.password.as_str(),
+        password.as_str(),
     )
     .await
     .map_err(map_password_error)?
@@ -220,13 +222,14 @@ async fn verify_totp_login(
         return Err(ApiError::invalid_credentials());
     }
 
+    let pre_auth_token = Zeroizing::new(request.pre_auth_token);
     let tokens = verify_totp_login_challenge(
         &state.database,
         key_ring,
         TotpLoginSubmission {
             challenge_id: request.challenge_id,
             pre_auth_session_id: request.pre_auth_session_id,
-            pre_auth_token: request.pre_auth_token.as_str(),
+            pre_auth_token: pre_auth_token.as_str(),
             factor_id: request.factor_id,
             submitted_code: request.code.as_str(),
             device_name: request.device_name.as_deref(),
@@ -274,7 +277,8 @@ async fn refresh(
     if request.refresh_token.len() > 64 {
         return Err(ApiError::unauthorized());
     }
-    let tokens = rotate_refresh_token(&state.database, request.refresh_token.as_str())
+    let refresh_token = Zeroizing::new(request.refresh_token);
+    let tokens = rotate_refresh_token(&state.database, refresh_token.as_str())
         .await
         .map_err(map_session_error)?;
     Ok(Json(TokenResponse::from(tokens)))
