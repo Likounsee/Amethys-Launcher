@@ -3319,9 +3319,13 @@ impl App {
                 }
             }
             Action::AccountBeginTotp => {
-                if let Some(onboarding) = self.account_onboarding.as_ref() {
+                if let Some(onboarding_token) = self
+                    .account_onboarding
+                    .as_ref()
+                    .map(|onboarding| onboarding.onboarding_token.clone())
+                {
                     self.start_account_task(AccountTask::BeginTotp {
-                        onboarding_token: onboarding.onboarding_token.clone(),
+                        onboarding_token,
                         email: self.account_email.trim().to_owned(),
                     });
                 } else {
@@ -3349,9 +3353,11 @@ impl App {
                     self.account_error = Some("Saisis le code à six chiffres de ton application.".to_owned());
                     self.render(false);
                 } else {
+                    let onboarding_token = onboarding.onboarding_token.clone();
+                    let credential_id = totp.credential_id.clone();
                     self.start_account_task(AccountTask::ConfirmTotp {
-                        onboarding_token: onboarding.onboarding_token.clone(),
-                        credential_id: totp.credential_id.clone(),
+                        onboarding_token,
+                        credential_id,
                         code: std::mem::take(&mut self.account_code),
                     });
                 }
