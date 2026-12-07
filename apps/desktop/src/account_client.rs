@@ -94,6 +94,11 @@ pub struct RevokedSessions {
     pub revoked_count: u64,
 }
 
+#[derive(Debug, Deserialize)]
+struct ReauthenticationResponse {
+    mfa_authenticated_at_unix: i64,
+}
+
 #[derive(Serialize)]
 struct Credentials<'a> {
     email: &'a str,
@@ -327,12 +332,13 @@ impl AccountClient {
         access_token: &str,
         factor_id: &str,
         code: &str,
-    ) -> Result<(), AccountApiError> {
-        self.post_empty(
+    ) -> Result<i64, AccountApiError> {
+        let response: ReauthenticationResponse = self.post(
             "auth/mfa/totp/reauthenticate",
             &ReauthenticateRequest { factor_id, code },
             Some(access_token),
-        )
+        )?;
+        Ok(response.mfa_authenticated_at_unix)
     }
 
     pub fn sessions(&self, access_token: &str) -> Result<Vec<SessionSummary>, AccountApiError> {
