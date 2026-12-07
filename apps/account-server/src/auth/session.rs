@@ -11,7 +11,11 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::mfa::has_recent_mfa_reauthentication;
+use crate::mfa::{
+    has_recent_mfa_reauthentication,
+    secret::TotpKeyRing,
+    verification::{TotpVerificationError, verify_active_totp},
+};
 
 const ACCESS_TOKEN_PREFIX: &str = "am_at_";
 const REFRESH_TOKEN_PREFIX: &str = "am_rt_";
@@ -32,6 +36,8 @@ pub enum SessionError {
     RefreshTokenReuseDetected,
     #[error("operating-system random generator failed")]
     RandomFailure,
+    #[error("TOTP reauthentication failed")]
+    Totp(#[from] TotpVerificationError),
     #[error("database operation failed")]
     Database(#[from] sqlx::Error),
 }
@@ -202,6 +208,58 @@ pub async fn authenticate_access_token(
         })
     })
     .transpose()
+}
+
+/// Step up an existing session with a fresh TOTP code.
+///
+/// The accepted TOTP step is consumed first. The session timestamp is updated
+/// only if that exact factor and the current access session are still active.
+pub async fn reauthenticate_session_with_totp(
+    pool: &PgPool,
+    key_ring: &TotpKeyRing,
+    account_id: Uuid,
+    session_id: Uuid,
+    factor_id: Uuid,
+    submitted_code: &str,
+) -> Result<Option<i64>, SessionError> {
+    if !verify_active_totp(pool, key_ring, account_id, factor_id, submitted_code).await? {
+        return Ok(None);
+    }
+
+    let mut transaction = pool.begin().await?;
+    let authenticated_at = sqlx::query_scalar::<_, i64>(
+        "UPDATE account_sessions AS s SET mfa_authenticated_at = NOW() \
+         WHERE s.id = $1 AND s.account_id = $2 AND s.revoked_at IS NULL \
+           AND s.access_expires_at > NOW() AND s.refresh_expires_at > NOW() \
+           AND EXISTS (SELECT 1 FROM mfa_credentials AS m \
+                       WHERE m.id = $3 AND m.account_id = $2 AND m.status = 'active') \
+         RETURNING EXTRACT(EPOCH FROM s.mfa_authenticated_at)::BIGINT",
+    )
+    .bind(session_id)
+    .bind(account_id)
+    .bind(factor_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+
+    let Some(authenticated_at) = authenticated_at else {
+        transaction.rollback().await?;
+        return Ok(None);
+    };
+
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type, metadata) \
+         VALUES ($1, $2, 'auth.mfa.reauthenticated', \
+                 jsonb_build_object('session_id', $3::TEXT, 'factor_id', $4::TEXT))",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(session_id)
+    .bind(factor_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(Some(authenticated_at))
 }
 
 /// Rotate a refresh token. A previously consumed token is treated as replay
