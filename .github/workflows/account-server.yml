@@ -96,6 +96,8 @@ jobs:
           test "$table_count" = "7"
           expiry_column_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'mfa_credentials' AND column_name = 'enrollment_expires_at'")"
           test "$expiry_column_count" = "1"
+          expiry_constraint_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM pg_constraint WHERE conname IN ('mfa_pending_totp_requires_expiry', 'mfa_active_has_no_enrollment_expiry')")"
+          test "$expiry_constraint_count" = "2"
 
       - name: Run TOTP enrollment PostgreSQL integration tests
         env:
