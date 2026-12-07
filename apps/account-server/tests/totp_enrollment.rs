@@ -6,7 +6,8 @@ use amethys_account_server::{
         password::{PasswordError, change_password, set_initial_password, verify_login_password},
         session::{
             SessionError, authenticate_access_token, create_authenticated_session,
-            list_active_sessions, revoke_other_sessions, revoke_session, rotate_refresh_token,
+            list_active_sessions, reauthenticate_session_with_totp, revoke_other_sessions,
+            revoke_session, rotate_refresh_token,
         },
     },
     mfa::{
@@ -774,17 +775,34 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
             .is_none()
     );
 
-    let factor_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO mfa_credentials \
-         (id, account_id, kind, display_name, status, verified_at) \
-         VALUES ($1, $2, 'totp', 'Test authenticator', 'active', NOW())",
+    let key_ring = test_key_ring();
+    let enrollment = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        recent_reauthentication_time(),
+        "Password test authenticator",
+        &email,
     )
-    .bind(factor_id)
-    .bind(account_id)
-    .execute(&pool)
     .await
-    .expect("create active MFA factor");
+    .expect("begin password-test TOTP enrollment");
+    let secret_base32 = provisioning_secret(enrollment.otpauth_uri());
+    let secret = BASE32_NOPAD
+        .decode(secret_base32.as_bytes())
+        .expect("decode password-test TOTP secret");
+    let initial_code = current_totp_code(secret_base32);
+    assert!(
+        confirm_totp_enrollment(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &initial_code,
+        )
+        .await
+        .expect("activate password-test TOTP factor")
+    );
+    let factor_id = enrollment.credential_id;
 
     let current_session = create_authenticated_session(
         &pool,
@@ -795,6 +813,36 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
     )
     .await
     .expect("create current session");
+    let before_reauthentication =
+        authenticate_access_token(&pool, current_session.access_token.as_str())
+            .await
+            .expect("authenticate before step-up")
+            .expect("current session is active");
+    let step_up_code = next_totp_code(&secret);
+    let step_up_time = reauthenticate_session_with_totp(
+        &pool,
+        &key_ring,
+        account_id,
+        current_session.session_id,
+        factor_id,
+        &step_up_code,
+    )
+    .await
+    .expect("perform TOTP step-up")
+    .expect("valid TOTP updates the session MFA timestamp");
+    let after_reauthentication =
+        authenticate_access_token(&pool, current_session.access_token.as_str())
+            .await
+            .expect("authenticate after step-up")
+            .expect("current session remains active");
+    assert_eq!(
+        after_reauthentication.mfa_authenticated_at_unix,
+        step_up_time
+    );
+    assert!(
+        after_reauthentication.mfa_authenticated_at_unix
+            >= before_reauthentication.mfa_authenticated_at_unix
+    );
     let other_session = create_authenticated_session(
         &pool,
         account_id,
@@ -812,7 +860,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
             "wrong current password",
             replacement_password,
             current_session.session_id,
-            recent_reauthentication_time(),
+            after_reauthentication.mfa_authenticated_at_unix,
         )
         .await,
         Err(PasswordError::CurrentPasswordInvalid)
@@ -824,7 +872,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
             original_password,
             original_password,
             current_session.session_id,
-            recent_reauthentication_time(),
+            after_reauthentication.mfa_authenticated_at_unix,
         )
         .await,
         Err(PasswordError::PasswordReuse)
@@ -848,7 +896,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         original_password,
         replacement_password,
         current_session.session_id,
-        recent_reauthentication_time(),
+        after_reauthentication.mfa_authenticated_at_unix,
     )
     .await
     .expect("change password after MFA reauthentication");
