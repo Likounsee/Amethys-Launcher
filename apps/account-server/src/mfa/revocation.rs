@@ -92,6 +92,11 @@ pub async fn revoke_totp_factor(
         return Ok(false);
     }
 
+    sqlx::query("DELETE FROM totp_credentials WHERE mfa_credential_id = $1")
+        .bind(credential_id)
+        .execute(&mut *transaction)
+        .await?;
+
     sqlx::query(
         "INSERT INTO security_events (id, account_id, event_type, metadata) \
          VALUES ($1, $2, 'mfa.totp.revoked', \
