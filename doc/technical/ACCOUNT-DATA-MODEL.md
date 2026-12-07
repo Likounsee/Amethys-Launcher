@@ -1,6 +1,6 @@
 # Amethys Account System — modèle de données cible
 
-> Modèle logique cible et état SQL réellement présent. Les migrations `0001` à `0004` créent les fondations comptes/MFA, l'expiration d'enrôlement TOTP, les sessions opaques et les privilèges minimaux du rôle PostgreSQL `account_runtime`. Les autres entités restent des éléments du modèle cible, pas des tables déjà implémentées.
+> Modèle logique cible et état SQL réellement présent. Les migrations `0001` à `0005` créent les fondations comptes/MFA, l'expiration d'enrôlement TOTP, les sessions opaques, les privilèges minimaux du rôle PostgreSQL `account_runtime` et le stockage des credentials Argon2id. Les autres entités restent des éléments du modèle cible, pas des tables déjà implémentées.
 
 ## 1. Principes
 
@@ -25,7 +25,7 @@ Compte, pseudo affiché, pseudo canonique normalisé unique, date de dernier cha
 
 ### password_credentials
 
-Compte, hash Argon2id, date de changement et version du credential. Aucun mot de passe ou réponse secrète en clair.
+Implémentation actuelle : table `password_credentials` séparée, hash Argon2id PHC à paramètres fixes, sel aléatoire, date de changement. Aucun mot de passe en clair. Les services de domaine permettent initialisation, vérification de login sans émission de session et changement protégé par MFA avec révocation des autres sessions.
 
 ### mfa_credentials
 
@@ -117,4 +117,4 @@ erDiagram
 
 ## 6. Migrations
 
-SQL versionné et immuable après production ; migrations présentes : `0001_account_mfa_foundation.sql`, `0002_totp_enrollment_expiry.sql`, `0003_account_sessions.sql`, `0004_runtime_role_privileges.sql`. La migration `0004` exige le rôle `account_runtime` et lui accorde uniquement USAGE sur le schéma et SELECT/INSERT/UPDATE/DELETE sur les tables applicatives ; les privilèges par défaut s'appliquent aux futures tables créées par le rôle migrateur. Test sur DB vide et depuis la version précédente ; stratégie expand/contract ; pas de migration destructive sans sauvegarde et plan de compatibilité. Les migrations ne sont pas considérées validées avant test de restauration et test CI.
+SQL versionné et immuable après production ; migrations présentes : `0001_account_mfa_foundation.sql`, `0002_totp_enrollment_expiry.sql`, `0003_account_sessions.sql`, `0004_runtime_role_privileges.sql`, `0005_password_credentials.sql`. La migration `0004` exige le rôle `account_runtime` et lui accorde uniquement USAGE sur le schéma et SELECT/INSERT/UPDATE/DELETE sur les tables applicatives ; les privilèges par défaut s'appliquent aux futures tables créées par le rôle migrateur. Test sur DB vide et depuis la version précédente ; stratégie expand/contract ; pas de migration destructive sans sauvegarde et plan de compatibilité. Les migrations ne sont pas considérées validées avant test de restauration et test CI.
