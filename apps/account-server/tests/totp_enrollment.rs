@@ -1,0 +1,194 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use amethys_account_server::mfa::{
+    enrollment::{begin_totp_enrollment, confirm_totp_enrollment},
+    secret::{TotpKeyRing, TotpSecretKey},
+    totp::{TotpAlgorithm, TotpDigits, generate_code},
+};
+use data_encoding::BASE32_NOPAD;
+use sqlx::{PgPool, postgres::PgPoolOptions};
+use uuid::Uuid;
+
+async fn test_pool() -> PgPool {
+    let database_url = std::env::var("TEST_DATABASE_URL")
+        .expect("TEST_DATABASE_URL must point to a migrated PostgreSQL test database");
+    PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&database_url)
+        .await
+        .expect("connect to PostgreSQL test database")
+}
+
+async fn create_active_account(pool: &PgPool) -> Uuid {
+    let account_id = Uuid::new_v4();
+    let email = format!("{account_id}@example.test");
+    sqlx::query(
+        "INSERT INTO accounts (id, email_normalized, status) VALUES ($1, $2, 'active')",
+    )
+    .bind(account_id)
+    .bind(email)
+    .execute(pool)
+    .await
+    .expect("create active test account");
+    account_id
+}
+
+fn test_key_ring() -> TotpKeyRing {
+    TotpKeyRing::new("test-v1", [TotpSecretKey::new("test-v1", [0x42; 32])])
+        .expect("valid test key ring")
+}
+
+fn current_totp_code(secret_base32: &str) -> String {
+    let secret = BASE32_NOPAD
+        .decode(secret_base32.as_bytes())
+        .expect("decode provisioning seed");
+    let unix_time = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock after Unix epoch")
+        .as_secs();
+    generate_code(
+        &secret,
+        unix_time / 30,
+        TotpAlgorithm::Sha1,
+        TotpDigits::Six,
+    )
+    .expect("generate test TOTP code")
+}
+
+#[tokio::test]
+async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() {
+    let pool = test_pool().await;
+    let account_id = create_active_account(&pool).await;
+    let key_ring = test_key_ring();
+
+    let enrollment = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        "Desktop authenticator",
+        "player@example.test",
+    )
+    .await
+    .expect("begin TOTP enrollment");
+
+    assert!(enrollment.otpauth_uri.starts_with("otpauth://totp/Amethys:"));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock after Unix epoch")
+        .as_secs() as i64;
+    assert!((now + 295..=now + 300).contains(&enrollment.expires_at_unix));
+
+    let secret_base32 = enrollment
+        .otpauth_uri
+        .split('&')
+        .find_map(|parameter| parameter.strip_prefix("secret="))
+        .expect("provisioning URI contains secret");
+    let secret = BASE32_NOPAD
+        .decode(secret_base32.as_bytes())
+        .expect("decode provisioning secret");
+
+    let encrypted_secret = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT encrypted_secret FROM totp_credentials WHERE mfa_credential_id = $1",
+    )
+    .bind(enrollment.credential_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read encrypted TOTP seed");
+    assert!(!encrypted_secret
+        .windows(secret.len())
+        .any(|window| window == secret.as_slice()));
+
+    let code = current_totp_code(secret_base32);
+    let (first, second) = tokio::join!(
+        confirm_totp_enrollment(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &code,
+        ),
+        confirm_totp_enrollment(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &code,
+        )
+    );
+    let accepted = usize::from(first.expect("first confirmation")) 
+        + usize::from(second.expect("second confirmation"));
+    assert_eq!(accepted, 1, "concurrent confirmations must activate once");
+
+    let status = sqlx::query_scalar::<_, String>(
+        "SELECT status FROM mfa_credentials WHERE id = $1",
+    )
+    .bind(enrollment.credential_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read factor status");
+    assert_eq!(status, "active");
+
+    let expiry: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT enrollment_expires_at FROM mfa_credentials WHERE id = $1",
+    )
+    .bind(enrollment.credential_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read enrollment expiry");
+    assert!(expiry.is_none());
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("delete test account");
+}
+
+#[tokio::test]
+async fn expired_enrollment_cannot_be_confirmed() {
+    let pool = test_pool().await;
+    let account_id = create_active_account(&pool).await;
+    let key_ring = test_key_ring();
+    let enrollment = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        "Expired test factor",
+        "expired@example.test",
+    )
+    .await
+    .expect("begin TOTP enrollment");
+
+    sqlx::query(
+        "UPDATE mfa_credentials SET enrollment_expires_at = NOW() - INTERVAL '1 second' \
+         WHERE id = $1",
+    )
+    .bind(enrollment.credential_id)
+    .execute(&pool)
+    .await
+    .expect("expire test enrollment");
+
+    let code = current_totp_code(
+        enrollment
+            .otpauth_uri
+            .split('&')
+            .find_map(|parameter| parameter.strip_prefix("secret="))
+            .expect("provisioning URI contains secret"),
+    );
+    let confirmed = confirm_totp_enrollment(
+        &pool,
+        &key_ring,
+        account_id,
+        enrollment.credential_id,
+        &code,
+    )
+    .await
+    .expect("expired confirmation returns a safe rejection");
+    assert!(!confirmed);
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("delete test account");
+}
