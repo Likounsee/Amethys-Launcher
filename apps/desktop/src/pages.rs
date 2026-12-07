@@ -3702,6 +3702,7 @@ pub enum AccountField { Email, Password, Proof, Code }
 pub struct AccountView<'a> {
     pub stage: AccountStage,
     pub email: &'a str,
+    pub remember_me: bool,
     pub password_present: bool,
     pub proof_present: bool,
     pub code_present: bool,
@@ -4733,6 +4734,17 @@ fn account_settings_content(
             cy += account_input(p, inner_x, cy, inner_w, "MOT DE PASSE",
                 if view.password_present { "••••••••••••" } else { "" },
                 "Ton mot de passe", view.focused == Some(AccountField::Password), Action::FocusAccountPassword);
+            if view.stage == AccountStage::Login {
+                p.rrect(inner_x, cy + 2, 16, 16, 4, if view.remember_me { VIO } else { PANEL_HI });
+                p.rrect_line(inner_x, cy + 2, 16, 16, 4, LINE);
+                if view.remember_me {
+                    p.text(inner_x + 3, cy + 2, 14, "✓", 10.0, W::Semi, VIO_DARK);
+                }
+                p.text(inner_x + 26, cy + 2, 18, "Rester connecté sur cet appareil", 10.5, W::Med, SOFT);
+                p.text(inner_x + 26, cy + 19, 16, "Jeton stocké dans le coffre-fort sécurisé du système.", 9.0, W::Reg, MUT);
+                p.hit(inner_x, cy, inner_w, 38, 6, Action::AccountToggleRemember, false);
+                cy += 42;
+            }
             if view.stage == AccountStage::Login {
                 cy += account_button(p, inner_x, cy, inner_w, "Se connecter", Action::AccountSubmitLogin, true, !view.loading);
                 account_button(p, inner_x, cy, inner_w, "Créer un compte", Action::AccountSwitchRegistration, false, !view.loading);
