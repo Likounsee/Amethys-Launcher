@@ -1,6 +1,6 @@
 # Amethys MFA — architecture indépendante des fournisseurs
 
-> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets, un key ring versionné et le chargement des clés injectées dans l'environnement au démarrage sont implémentés ; le service de domaine d'enrôlement TOTP est désormais implémenté (réauthentification MFA récente, secret chiffré, expiration de cinq minutes, confirmation et activation transactionnelle, audit sans secret) et des tests d'intégration PostgreSQL couvrent son activation concurrente, l'expiration et le rejet d'une réauthentification trop ancienne. Les endpoints authentifiés, WebAuthn et les tests de rejeu/révocation sous concurrence restent à réaliser. Le KMS externe et la ré-encryption automatisée des secrets lors d'une rotation restent à intégrer.
+> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets, un key ring versionné et le chargement des clés injectées dans l'environnement au démarrage sont implémentés ; les services de domaine TOTP couvrent maintenant l'enrôlement avec réauthentification récente, la confirmation/activation transactionnelle, la vérification des facteurs actifs avec anti-rejeu et la révocation auditée avec protection du dernier facteur. Des tests d'intégration PostgreSQL couvrent l'expiration, l'activation concurrente, le rejeu, la réauthentification ancienne et la protection du dernier facteur. Les endpoints authentifiés, WebAuthn et les tests de concurrence avancés restent à réaliser. Le KMS externe et la ré-encryption automatisée des secrets lors d'une rotation restent à intégrer.
 
 ## 1. Décision fondamentale
 
@@ -37,7 +37,7 @@ Cette absence de plafond produit ne supprime pas les limites techniques nécessa
 - Génération de l'URI standard `otpauth://` avec encodage sûr du label ; le secret Base32 temporaire est effacé après construction de l'URI. Le service de domaine crée le facteur en attente, conserve uniquement le secret chiffré, impose une expiration de cinq minutes et active le facteur après confirmation d'un premier code valide. Le rendu QR et le transport HTTP restent à intégrer.
 - Stocker l'algorithme, le nombre de chiffres et la période selon un profil compatible documenté ; ne pas accepter de paramètres arbitraires du client.
 - Fenêtre temporelle de tolérance minimale et configurable.
-- Enregistrer atomiquement le dernier pas de temps accepté afin de refuser le rejeu d'un même code, y compris en cas de requêtes concurrentes. Le verrouillage de la ligne `mfa_credentials` doit être pris avant la consommation pour sérialiser la validation avec une révocation concurrente.
+- Enregistrer atomiquement le dernier pas de temps accepté afin de refuser le rejeu d'un même code, y compris en cas de requêtes concurrentes. Les opérations de facteur verrouillent d'abord le compte, puis les lignes de facteurs dans un ordre stable, afin de sérialiser vérification, activation et révocation sans course de dernier facteur.
 - Ne jamais écrire secret, URI otpauth ou code soumis dans les logs, traces, analytics ou événements d'audit.
 
 ### WebAuthn, passkeys et clés FIDO2
@@ -100,7 +100,7 @@ Les seuils définitifs sont configurables et doivent être calibrés par tests d
 ### Supprimer ou remplacer
 
 - Exiger une authentification récente avec un facteur existant.
-- Empêcher la suppression du dernier moyen de satisfaire MFA tant qu'un remplacement valide ou une procédure de récupération approuvée n'est pas en place.
+- Empêcher la suppression du dernier moyen de satisfaire MFA tant qu'un remplacement valide ou une procédure de récupération approuvée n'est pas en place. Le service TOTP actuel refuse la révocation du dernier facteur actif et audite chaque révocation réussie.
 - Révoquer les challenges associés au facteur supprimé.
 - Émettre une alerte et un événement d'audit.
 - Ne jamais permettre au support de lire ou d'exporter un secret TOTP ou une clé privée.
@@ -152,7 +152,7 @@ Les réponses de listing ne renvoient jamais de secret, code, clé privée ou ma
 ## 9. Tests bloquants
 
 - Vecteurs de test TOTP connus, périodes limites et dérive d'horloge ; URI otpauth, encodage UTF-8/labels et paramètres d'algorithme.
-- Refus du rejeu TOTP, y compris deux validations concurrentes du même pas.
+- Refus du rejeu TOTP, y compris deux validations concurrentes du même pas ; vérification d'un facteur actif, rejet d'un autre compte et révocation protégée du dernier facteur.
 - Chiffrement TOTP, conservation des anciennes versions de clé pendant la rotation, rejet des versions inconnues et absence de secret dans les logs.
 - WebAuthn : challenge, origine, RP ID, signature, type, credential, UV, expiration et rejeu invalides.
 - Passkeys synchronisées avec compteur nul/non monotone sans faux blocage systématique.
