@@ -670,14 +670,14 @@ impl<P: CatalogProvider> RemoteCatalogClient<P> {
         })?;
         validate_cached_search_entries(&entries)?;
 
-        if let Some(manifest) = manifest {
-            if entries.len() as u64 != search_index_expected_count(&manifest) {
-                return Err(RemoteCatalogError::InvalidData(format!(
-                    "cached search index contains {} games but cached manifest declares {}",
-                    entries.len(),
-                    search_index_expected_count(&manifest)
-                )));
-            }
+        if let Some(manifest) = manifest
+            && entries.len() as u64 != search_index_expected_count(&manifest)
+        {
+            return Err(RemoteCatalogError::InvalidData(format!(
+                "cached search index contains {} games but cached manifest declares {}",
+                entries.len(),
+                search_index_expected_count(&manifest)
+            )));
         }
         let mut visible_entries = entries;
         let now_seconds = std::time::SystemTime::now()
@@ -1614,14 +1614,14 @@ fn validate_detail_shard(
             ));
         }
 
-        if let Some(igdb_id) = record.igdb_id {
-            if record.source_ids.iter().any(|identity| {
+        if let Some(igdb_id) = record.igdb_id
+            && record.source_ids.iter().any(|identity| {
                 identity.source == "igdb" && identity.external_id != igdb_id.to_string()
-            }) {
-                return Err(RemoteCatalogError::InvalidData(
-                    "detail shard IGDB identity does not match its source ID".into(),
-                ));
-            }
+            })
+        {
+            return Err(RemoteCatalogError::InvalidData(
+                "detail shard IGDB identity does not match its source ID".into(),
+            ));
         }
 
         if !record.promotions.is_empty() && record.stores.is_empty() {
@@ -2340,20 +2340,20 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
                 "regional price index descriptor is invalid".into(),
             ));
         }
-        if let Some(prefix) = &version_prefix {
-            if descriptor.file != format!("{prefix}/index/regional-prices-index.json.zst") {
-                return Err(RemoteCatalogError::InvalidData(
-                    "regional price index is outside its immutable generation".into(),
-                ));
-            }
-        }
-    }
-    if let Some(prefix) = &version_prefix {
-        if manifest.search_index.file != format!("{prefix}/index/games-index.json.zst") {
+        if let Some(prefix) = &version_prefix
+            && descriptor.file != format!("{prefix}/index/regional-prices-index.json.zst")
+        {
             return Err(RemoteCatalogError::InvalidData(
-                "manifest search-index path is outside its immutable generation".into(),
+                "regional price index is outside its immutable generation".into(),
             ));
         }
+    }
+    if let Some(prefix) = &version_prefix
+        && manifest.search_index.file != format!("{prefix}/index/games-index.json.zst")
+    {
+        return Err(RemoteCatalogError::InvalidData(
+            "manifest search-index path is outside its immutable generation".into(),
+        ));
     }
     if manifest
         .search_index
@@ -2423,12 +2423,12 @@ fn validate_manifest(manifest: &CatalogManifest) -> RemoteCatalogResult<()> {
         ));
     }
     validate_relative_path(&manifest.metadata.genres.file)?;
-    if let Some(prefix) = &version_prefix {
-        if manifest.metadata.genres.file != format!("{prefix}/metadata/genres.json") {
-            return Err(RemoteCatalogError::InvalidData(
-                "manifest genres path is outside its immutable generation".into(),
-            ));
-        }
+    if let Some(prefix) = &version_prefix
+        && manifest.metadata.genres.file != format!("{prefix}/metadata/genres.json")
+    {
+        return Err(RemoteCatalogError::InvalidData(
+            "manifest genres path is outside its immutable generation".into(),
+        ));
     }
     if manifest
         .metadata
