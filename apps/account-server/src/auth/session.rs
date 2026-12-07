@@ -69,23 +69,6 @@ pub struct SessionSummary {
     pub is_current: bool,
 }
 
-/// Create a session after password verification and successful MFA.
-///
-/// The caller must supply an opaque proof produced by successful TOTP
-/// verification. The proof cannot be constructed from client-provided IDs or times.
-pub(crate) async fn create_authenticated_session(
-    pool: &PgPool,
-    verified_totp: VerifiedTotpAuthentication,
-    device_name: Option<&str>,
-) -> Result<SessionTokens, SessionError> {
-    let mut transaction = pool.begin().await?;
-    let tokens =
-        create_authenticated_session_in_transaction(&mut transaction, verified_totp, device_name)
-            .await?;
-    transaction.commit().await?;
-    Ok(tokens)
-}
-
 /// Create a session inside a caller-owned transaction. This lets login challenge
 /// consumption and session issuance commit or roll back as one operation.
 pub(crate) async fn create_authenticated_session_in_transaction(
