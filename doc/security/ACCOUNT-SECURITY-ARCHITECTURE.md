@@ -22,6 +22,10 @@ Un appareil dont le système d'exploitation est compromis ne peut pas être cons
 - Codes de récupération aléatoires, affichés une fois, hashés et consommables une seule fois.
 - SMS/e-mail ne remplacent pas seuls un facteur fort.
 - Modification d'un facteur exige authentification récente et alerte.
+- Aucun plafond produit arbitraire sur le nombre de connexions MFA, de facteurs enregistrés ou d'appareils ; les protections portent sur les abus et la charge anormale, pas sur l'utilisation normale.
+- Les facteurs cryptographiques sont vérifiés par le moteur interne Amethys. Les fournisseurs externes éventuels sont limités au transport de notifications et restent remplaçables.
+
+La conception détaillée des enrôlements, défis, données, limites anti-abus, API et tests est définie dans [l'architecture MFA indépendante des fournisseurs](ACCOUNT-MFA-ARCHITECTURE.md).
 
 WebAuthn doit vérifier challenge unique, origine, RP ID, signature, credential, expiration et liaison à la tentative. Ne jamais réimplémenter la cryptographie.
 
