@@ -129,7 +129,8 @@ enum AccountTask {
         email: String,
         remember_me: bool,
     },
-    Logout { access_token: String },
+    Logout { access_token: String, clear_saved: bool },
+    ClearRememberedSession,
     Refresh { refresh_token: String, email: String, remember_me: bool },
     RestoreSession,
     LoadSessions { access_token: String },
@@ -147,6 +148,7 @@ enum AccountTaskResult {
     TotpConfirmed(Result<(), crate::account_client::AccountApiError>),
     LoginVerified(Result<(crate::account_client::SessionTokens, Option<String>), crate::account_client::AccountApiError>),
     LoggedOut(Result<(), crate::account_client::AccountApiError>, Option<String>),
+    RememberedSessionCleared(Result<(), String>),
     Refreshed(Result<(crate::account_client::SessionTokens, Option<String>), crate::account_client::AccountApiError>),
     Restored(Result<Option<(crate::account_client::SessionTokens, String)>, String>),
     SessionsLoaded(Result<Vec<crate::account_client::SessionSummary>, crate::account_client::AccountApiError>),
@@ -1663,16 +1665,17 @@ impl App {
                         let persistence_error = if remember_me {
                             crate::account_store::save(&email, &tokens.refresh_token).err()
                         } else {
-                            crate::account_store::delete().err()
+                            None
                         };
                         (tokens, persistence_error)
                     });
                     AccountTaskResult::LoginVerified(result)
                 }
-                AccountTask::Logout { access_token } => {
+                AccountTask::Logout { access_token, clear_saved } => {
                     let result = AccountClient::from_env().and_then(|client| client.logout(&access_token));
-                    let cleanup_error = if result.is_ok()
-                        || result.as_ref().err().is_some_and(|error| error.status == Some(401))
+                    let cleanup_error = if clear_saved
+                        && (result.is_ok()
+                            || result.as_ref().err().is_some_and(|error| error.status == Some(401)))
                     {
                         crate::account_store::delete().err()
                     } else {
@@ -1680,10 +1683,13 @@ impl App {
                     };
                     AccountTaskResult::LoggedOut(result, cleanup_error)
                 }
+                AccountTask::ClearRememberedSession => {
+                    AccountTaskResult::RememberedSessionCleared(crate::account_store::delete())
+                }
                 AccountTask::Refresh { refresh_token, email, remember_me } => {
                     let result = AccountClient::from_env()
                         .and_then(|client| client.refresh(&refresh_token));
-                    if result.as_ref().err().is_some_and(|error| error.status == Some(401)) {
+                    if remember_me && result.as_ref().err().is_some_and(|error| error.status == Some(401)) {
                         let _ = crate::account_store::delete();
                     }
                     let result = result.map(|tokens| {
@@ -1914,6 +1920,12 @@ impl App {
             }
             AccountTaskResult::SessionsLoaded(Err(error)) => {
                 self.account_error = Some(error.message);
+            }
+            AccountTaskResult::RememberedSessionCleared(Ok(())) => {
+                self.account_status = Some("La session enregistrée a été effacée du coffre-fort système.".to_owned());
+            }
+            AccountTaskResult::RememberedSessionCleared(Err(error)) => {
+                self.account_error = Some(error);
             }
             AccountTaskResult::Reauthenticated(Ok(authenticated_at)) => {
                 self.account_mfa_fresh_until_unix = authenticated_at.saturating_add(300);
@@ -3496,7 +3508,11 @@ impl App {
             Action::AccountToggleRemember => {
                 if self.account_stage == pages::AccountStage::Login && !self.account_loading {
                     self.account_remember_me = !self.account_remember_me;
-                    self.render(false);
+                    if !self.account_remember_me {
+                        self.start_account_task(AccountTask::ClearRememberedSession);
+                    } else {
+                        self.render(false);
+                    }
                 }
             }
             Action::AccountSubmitLogin => {
@@ -3674,7 +3690,10 @@ impl App {
                 {
                     self.account_challenge = None;
                     self.account_code.clear();
-                    self.start_account_task(AccountTask::Logout { access_token });
+                    self.start_account_task(AccountTask::Logout {
+                        access_token,
+                        clear_saved: self.account_remember_me,
+                    });
                 } else {
                     self.account_stage = pages::AccountStage::Login;
                     self.render(false);
