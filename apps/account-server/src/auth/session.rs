@@ -455,25 +455,29 @@ pub async fn list_active_sessions(
 pub async fn revoke_session(
     pool: &PgPool,
     account_id: Uuid,
-    session_id: Uuid,
-    mfa_authenticated_at_unix: i64,
+    current_session_id: Uuid,
+    target_session_id: Uuid,
 ) -> Result<bool, SessionError> {
-    if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
-        return Err(SessionError::RecentMfaAuthenticationRequired);
-    }
-
     let mut transaction = pool.begin().await?;
+    require_recent_session_mfa(&mut transaction, account_id, current_session_id).await?;
+
     let result = sqlx::query(
         "UPDATE account_sessions SET revoked_at = NOW() \
          WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL",
     )
-    .bind(session_id)
+    .bind(target_session_id)
     .bind(account_id)
     .execute(&mut *transaction)
     .await?;
 
     if result.rows_affected() == 1 {
-        insert_session_event(&mut transaction, account_id, session_id, "session.revoked").await?;
+        insert_session_event(
+            &mut transaction,
+            account_id,
+            target_session_id,
+            "session.revoked",
+        )
+        .await?;
     }
     transaction.commit().await?;
     Ok(result.rows_affected() == 1)
@@ -484,26 +488,9 @@ pub async fn revoke_other_sessions(
     pool: &PgPool,
     account_id: Uuid,
     current_session_id: Uuid,
-    mfa_authenticated_at_unix: i64,
 ) -> Result<u64, SessionError> {
-    if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
-        return Err(SessionError::RecentMfaAuthenticationRequired);
-    }
-
     let mut transaction = pool.begin().await?;
-    let current_session = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM account_sessions WHERE id = $1 AND account_id = $2 \
-         AND revoked_at IS NULL AND access_expires_at > NOW() \
-         AND refresh_expires_at > NOW() FOR UPDATE",
-    )
-    .bind(current_session_id)
-    .bind(account_id)
-    .fetch_optional(&mut *transaction)
-    .await?;
-    if current_session.is_none() {
-        transaction.rollback().await?;
-        return Err(SessionError::SessionUnavailable);
-    }
+    require_recent_session_mfa(&mut transaction, account_id, current_session_id).await?;
 
     let result = sqlx::query(
         "UPDATE account_sessions SET revoked_at = NOW() \
@@ -525,6 +512,39 @@ pub async fn revoke_other_sessions(
     }
     transaction.commit().await?;
     Ok(result.rows_affected())
+}
+
+async fn require_recent_session_mfa(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+    current_session_id: Uuid,
+) -> Result<(), SessionError> {
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    if active_account.is_none() {
+        return Err(SessionError::SessionUnavailable);
+    }
+
+    let authenticated_at = sqlx::query_scalar::<_, i64>(
+        "SELECT FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT \
+         FROM account_sessions WHERE id = $1 AND account_id = $2 \
+           AND revoked_at IS NULL AND access_expires_at > NOW() \
+           AND refresh_expires_at > NOW() FOR UPDATE",
+    )
+    .bind(current_session_id)
+    .bind(account_id)
+    .fetch_optional(&mut **transaction)
+    .await?
+    .ok_or(SessionError::SessionUnavailable)?;
+
+    if !has_recent_mfa_reauthentication(authenticated_at) {
+        return Err(SessionError::RecentMfaAuthenticationRequired);
+    }
+    Ok(())
 }
 
 async fn insert_session_event(
