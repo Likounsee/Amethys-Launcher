@@ -132,6 +132,9 @@ pub enum Action {
     AccountConfirmTotp,
     AccountSelectFactor(usize),
     AccountSubmitTotpLogin,
+    AccountReauthenticate,
+    AccountRevokeSession(usize),
+    AccountRevokeOthers,
     AccountLogout,
 }
 
