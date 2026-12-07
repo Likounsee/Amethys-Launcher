@@ -128,7 +128,6 @@ impl TotpSecretKey {
     }
 }
 
-
 /// In-memory key ring supporting gradual encryption-key rotation.
 ///
 /// Keep old keys available until every ciphertext using their version has
@@ -219,23 +218,17 @@ fn associated_data(credential_id: Uuid) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SecretError, TotpSecretKey};
+    use super::{SecretError, TotpKeyRing, TotpSecretKey};
     use uuid::Uuid;
 
     fn test_key() -> TotpSecretKey {
         TotpSecretKey::new("test-v1", [0x42; 32])
     }
 
-
     #[test]
     fn key_ring_encrypts_with_active_key_and_keeps_old_keys_for_decryption() {
-        use super::TotpKeyRing;
-
-        let old_ring = TotpKeyRing::new(
-            "key-v1",
-            [TotpSecretKey::new("key-v1", [0x11; 32])],
-        )
-        .expect("valid old key ring");
+        let old_ring = TotpKeyRing::new("key-v1", [TotpSecretKey::new("key-v1", [0x11; 32])])
+            .expect("valid old key ring");
         let credential_id = Uuid::new_v4();
         let (old_version, old_ciphertext) = old_ring
             .encrypt(credential_id, b"rotating secret")
@@ -262,8 +255,6 @@ mod tests {
 
     #[test]
     fn key_ring_rejects_missing_duplicate_and_unknown_versions() {
-        use super::{SecretError, TotpKeyRing};
-
         assert!(matches!(
             TotpKeyRing::new("missing", [TotpSecretKey::new("key-v1", [0x11; 32])]),
             Err(SecretError::MissingActiveKey)
@@ -279,11 +270,8 @@ mod tests {
             Err(SecretError::DuplicateKeyVersion)
         ));
 
-        let ring = TotpKeyRing::new(
-            "key-v1",
-            [TotpSecretKey::new("key-v1", [0x11; 32])],
-        )
-        .expect("valid key ring");
+        let ring = TotpKeyRing::new("key-v1", [TotpSecretKey::new("key-v1", [0x11; 32])])
+            .expect("valid key ring");
         assert!(matches!(
             ring.decrypt("key-v0", Uuid::new_v4(), &[0; 64]),
             Err(SecretError::UnknownKeyVersion)
