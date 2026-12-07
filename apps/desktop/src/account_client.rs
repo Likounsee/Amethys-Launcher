@@ -5,7 +5,7 @@
 //! or logs. Persistent sessions require an OS credential-store integration.
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{io::Read, time::Duration};
-use url::Url;
+use url::{Host, Url};
 
 const API_PREFIX: &str = "api/v1/";
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
@@ -440,7 +440,16 @@ impl AccountClient {
         let response = match response {
             Ok(response) => response,
             Err(ureq::Error::Status(status, response)) => {
-                let body = response.into_string().unwrap_or_default();
+                let mut bytes = Vec::new();
+                let _ = response
+                    .into_reader()
+                    .take(MAX_RESPONSE_BYTES + 1)
+                    .read_to_end(&mut bytes);
+                let body = if bytes.len() as u64 <= MAX_RESPONSE_BYTES {
+                    String::from_utf8(bytes).unwrap_or_default()
+                } else {
+                    String::new()
+                };
                 let parsed = serde_json::from_str::<ErrorBody>(&body).ok();
                 return Err(AccountApiError {
                     status: Some(status),
@@ -472,15 +481,25 @@ impl AccountClient {
 }
 
 fn validate_base_url(url: &Url) -> Result<(), AccountApiError> {
-    let host = url.host_str().unwrap_or_default();
-    let local = matches!(host, "localhost" | "127.0.0.1" | "::1");
+    let local = match url.host() {
+        Some(Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+        Some(Host::Ipv4(address)) => address.is_loopback(),
+        Some(Host::Ipv6(address)) => address.is_loopback(),
+        None => false,
+    };
     if url.scheme() != "https" && !(local && url.scheme() == "http") {
         return Err(error(
             None,
             "Le service de compte doit utiliser HTTPS (HTTP est réservé à localhost).",
         ));
     }
-    if url.username() != ""
+    let authority_contains_userinfo = url
+        .as_str()
+        .split_once("://")
+        .and_then(|(_, rest)| rest.split('/').next())
+        .is_some_and(|authority| authority.contains('@'));
+    if authority_contains_userinfo
+        || url.username() != ""
         || url.password().is_some()
         || url.query().is_some()
         || url.fragment().is_some()
@@ -530,6 +549,7 @@ mod tests {
     fn localhost_http_is_allowed_for_development() {
         assert!(AccountClient::new("http://localhost:8080").is_ok());
         assert!(AccountClient::new("http://127.0.0.1:8080").is_ok());
+        assert!(AccountClient::new("http://127.8.9.10:8080").is_ok());
         assert!(AccountClient::new("http://[::1]:8080").is_ok());
     }
 
@@ -537,6 +557,7 @@ mod tests {
     fn rejects_credentials_paths_and_query_strings_in_api_origin() {
         for value in [
             "https://user:pass@accounts.example.test",
+            "https://@accounts.example.test",
             "https://accounts.example.test/nested",
             "https://accounts.example.test?debug=true",
             "https://accounts.example.test/#fragment",
