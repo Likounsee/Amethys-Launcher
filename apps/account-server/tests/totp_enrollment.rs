@@ -87,6 +87,7 @@ fn current_totp_code(secret_base32: &str) -> String {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
 async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() {
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
@@ -384,6 +385,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
 async fn expired_enrollment_cannot_be_confirmed() {
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
