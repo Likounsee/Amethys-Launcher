@@ -1,6 +1,6 @@
 # Amethys MFA — architecture indépendante des fournisseurs
 
-> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets, un key ring versionné et le chargement des clés injectées dans l'environnement au démarrage sont implémentés ; les services de domaine TOTP couvrent maintenant l'enrôlement avec réauthentification récente, la confirmation/activation transactionnelle, la vérification des facteurs actifs avec anti-rejeu et la révocation auditée avec protection du dernier facteur. Des tests d'intégration PostgreSQL couvrent l'expiration, l'activation concurrente, le rejeu, la réauthentification ancienne et la protection du dernier facteur. Les endpoints authentifiés, WebAuthn et les tests de concurrence avancés restent à réaliser. Le KMS externe et la ré-encryption automatisée des secrets lors d'une rotation restent à intégrer.
+> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets, un key ring versionné et le chargement des clés injectées dans l'environnement au démarrage sont implémentés ; les services de domaine couvrent maintenant l'enrôlement TOTP avec réauthentification récente, la confirmation/activation transactionnelle, la vérification active avec anti-rejeu, la révocation auditée avec protection du dernier facteur et les codes de récupération Argon2id à usage unique avec régénération atomique. Des tests PostgreSQL couvrent expiration, activation concurrente, rejeu, révocation, réauthentification ancienne et consommation concurrente des codes de récupération. Les endpoints authentifiés, WebAuthn et les tests de concurrence avancés restent à réaliser. Le KMS externe et la ré-encryption automatisée des secrets lors d'une rotation restent à intégrer.
 
 ## 1. Décision fondamentale
 
@@ -51,11 +51,11 @@ Cette absence de plafond produit ne supprime pas les limites techniques nécessa
 
 ### Codes de récupération
 
-- Générer un ensemble de codes aléatoires à forte entropie côté serveur.
-- Afficher les codes une seule fois ; ne jamais permettre de les relire.
-- Stocker uniquement un hash robuste avec sel/paramètres adaptés, et l'état de consommation.
-- Consommer un code une seule fois dans une transaction atomique.
-- Régénérer l'ensemble uniquement après authentification forte récente ; invalider les anciens codes dans la même transaction.
+- Générer un ensemble de dix codes aléatoires de 128 bits côté serveur (implémenté).
+- Afficher les codes une seule fois ; ne jamais permettre de les relire (implémenté par le service de domaine).
+- Stocker uniquement un format versionné sel + hash Argon2id et l'état de consommation (implémenté).
+- Consommer un code une seule fois avec comparaison en temps constant et mise à jour atomique, y compris sous concurrence (implémenté et testé).
+- Régénérer l'ensemble uniquement après authentification MFA récente ; invalider les anciens codes dans la même transaction (implémenté et testé).
 - Les codes sont un mécanisme de secours, pas une méthode d'authentification permanente à privilégier.
 
 ### E-mail et SMS
@@ -126,6 +126,7 @@ Les contraintes d'unicité doivent empêcher l'enregistrement deux fois du même
 
 Le domaine expose des opérations métier stables, par exemple :
 - `begin_totp_enrollment` / `confirm_totp_enrollment` ;
+- `generate_recovery_codes` / `consume_recovery_code` ;
 - `begin_webauthn_registration` / `finish_webauthn_registration` ;
 - `begin_webauthn_assertion` / `finish_webauthn_assertion` ;
 - `verify_totp` ;
@@ -157,7 +158,7 @@ Les réponses de listing ne renvoient jamais de secret, code, clé privée ou ma
 - WebAuthn : challenge, origine, RP ID, signature, type, credential, UV, expiration et rejeu invalides.
 - Passkeys synchronisées avec compteur nul/non monotone sans faux blocage systématique.
 - Enrôlement non finalisé inutilisable ; expiration TOTP après cinq minutes ; activation atomique face à deux confirmations concurrentes ; révocation immédiate.
-- Code de récupération consommé une seule fois même sous concurrence.
+- Code de récupération consommé une seule fois même sous concurrence ; régénération invalidant atomiquement l'ancien ensemble et ne renvoyant jamais les codes déjà générés.
 - Challenge lié au bon compte, à la session et à l'opération.
 - Aucun plafond arbitraire sur les authentifications ou facteurs enregistrés.
 - Rate limits anti-abus sans verrouillage permanent ni fuite d'existence de compte.
