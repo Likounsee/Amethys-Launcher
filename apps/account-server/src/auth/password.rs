@@ -123,7 +123,9 @@ pub async fn verify_login_password(
 }
 
 /// Change a password after recent MFA reauthentication and current-password
-/// verification. The account row lock serializes concurrent credential edits.
+/// verification. MFA freshness is loaded from the locked current session row;
+/// callers cannot supply or forge its timestamp. The account row lock
+/// serializes concurrent credential edits.
 pub async fn change_password(
     pool: &PgPool,
     account_id: Uuid,
