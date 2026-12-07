@@ -126,7 +126,12 @@ fn decode_hex_key(encoded: &str) -> Result<[u8; 32], ConfigError> {
     }
 
     let mut key = [0_u8; 32];
-    for (index, pair) in encoded.as_bytes().chunks_exact(2).enumerate() {
+    let (pairs, remainder) = encoded.as_bytes().as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err(ConfigError::InvalidTotpKeyring);
+    }
+
+    for (index, pair) in pairs.iter().enumerate() {
         let high = hex_nibble(pair[0]).ok_or(ConfigError::InvalidTotpKeyring)?;
         let low = hex_nibble(pair[1]).ok_or(ConfigError::InvalidTotpKeyring)?;
         key[index] = (high << 4) | low;
