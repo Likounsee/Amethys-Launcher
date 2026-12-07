@@ -47,16 +47,24 @@ Aucun champ DOB n'est accepté dans la création de compte. La disponibilité fi
 |---|---|---|
 | POST | /auth/login | Mot de passe et début du challenge MFA |
 | POST | /auth/mfa/totp/verify | Valider TOTP |
-| POST | /auth/mfa/webauthn/options | Challenge WebAuthn |
-| POST | /auth/mfa/webauthn/verify | Assertion WebAuthn |
+| POST | /auth/mfa/totp/enroll | Commencer un enrôlement TOTP authentifié |
+| POST | /auth/mfa/totp/confirm | Vérifier le code d'enrôlement et activer TOTP |
+| POST | /auth/mfa/webauthn/options | Créer les options d'assertion WebAuthn |
+| POST | /auth/mfa/webauthn/verify | Vérifier une assertion WebAuthn |
+| POST | /auth/mfa/webauthn/register/options | Créer les options d'enrôlement WebAuthn |
+| POST | /auth/mfa/webauthn/register/verify | Vérifier et activer la nouvelle credential |
+| GET | /auth/mfa/factors | Lister les facteurs du compte courant (métadonnées uniquement) |
+| DELETE | /auth/mfa/factors/{factor_id} | Révoquer un facteur après réauthentification récente |
+| POST | /auth/mfa/recovery-codes/regenerate | Régénérer les codes de secours après MFA forte |
 | POST | /auth/logout | Révoquer session courante |
 | POST | /auth/refresh | Rotation refresh token |
 | POST | /auth/password/change | Changement avec réauthentification |
 | POST | /auth/password/reset/request | Démarrer récupération |
 | POST | /auth/password/reset/complete | Terminer récupération |
-| POST | /auth/recovery-codes/regenerate | Régénérer après MFA forte |
 
 Un mot de passe valide ne crée pas une session pleinement authentifiée avant réussite du second facteur. Challenges courts, liés à la tentative et à usage unique.
+
+Les routes d'enrôlement et de révocation exigent une session pleinement authentifiée et une réauthentification récente. L'API ne renvoie jamais de secret TOTP après l'enrôlement, de clé privée, de code de récupération déjà affiché ou de challenge réutilisable. Les opérations sensibles sont auditées.
 
 ## 4. Appareils et sessions
 
