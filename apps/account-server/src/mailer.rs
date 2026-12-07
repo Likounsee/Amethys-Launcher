@@ -77,7 +77,7 @@ impl AccountMailer {
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
         let recipient = recipient.parse::<Mailbox>().map_err(|_| MailerError::InvalidMessage)?;
-        let url = format!("{}/verify-email?token={}", self.public_base_url, token.as_str());
+        let url = format!("{}/verify-email#token={}", self.public_base_url, token.as_str());
         let message = Message::builder()
             .from(self.sender.clone())
             .to(recipient)
