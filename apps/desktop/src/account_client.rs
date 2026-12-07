@@ -584,12 +584,12 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake API");
         let address = listener.local_addr().expect("fake API address");
         let location = if status.starts_with("3") {
-            "Location: http://127.0.0.1:9/should-not-be-followed\\r\\n"
+            "Location: http://127.0.0.1:9/should-not-be-followed\r\n"
         } else {
             ""
         };
         let response = format!(
-            "HTTP/1.1 {status}\\r\\n{location}Content-Type: application/json\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{body}",
+            "HTTP/1.1 {status}\r\n{location}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
         let server = thread::spawn(move || {
