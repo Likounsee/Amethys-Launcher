@@ -4,7 +4,7 @@ use amethys_account_server::{
     auth::{
         login_challenge::{
             PreAuthChallenge, TotpLoginSubmission, begin_totp_login_challenge,
-            verify_totp_login_challenge,
+            list_login_totp_factors, verify_totp_login_challenge,
         },
         password::{PasswordError, change_password, set_initial_password, verify_login_password},
         session::{
@@ -426,6 +426,31 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     );
 
     let login_challenge = begin_password_login_challenge(&pool, account_id, login_password).await;
+    let login_factors = list_login_totp_factors(
+        &pool,
+        login_challenge.challenge_id,
+        login_challenge.pre_auth_session_id,
+        login_challenge.pre_auth_token.as_str(),
+    )
+    .await
+    .expect("list TOTP factors for the live login challenge");
+    assert!(
+        login_factors
+            .iter()
+            .any(|factor| factor.id == second_enrollment.credential_id)
+    );
+    assert!(
+        list_login_totp_factors(
+            &pool,
+            login_challenge.challenge_id,
+            login_challenge.pre_auth_session_id,
+            "am_pa_invalid",
+        )
+        .await
+        .expect("reject invalid pre-auth token")
+        .is_empty()
+    );
+
     let stored_challenge_hash =
         sqlx::query_scalar::<_, Vec<u8>>("SELECT challenge_hash FROM mfa_challenges WHERE id = $1")
             .bind(login_challenge.challenge_id)
