@@ -84,9 +84,9 @@ pub fn load() -> Result<Option<StoredAccountSession>, String> {
     Ok(Some(stored))
 }
 
-/// Persist a newly rotated refresh token without leaving the previous one replayable.
-/// If persistence fails, remove the old credential before returning the error.
-pub fn replace_after_rotation(email: &str, refresh_token: &str) -> Result<(), String> {
+/// Replace the remembered account session without leaving an older credential
+/// behind if the operating-system vault rejects the new value.
+pub fn replace_session(email: &str, refresh_token: &str) -> Result<(), String> {
     match save(email, refresh_token) {
         Ok(()) => Ok(()),
         Err(save_error) => match delete() {
