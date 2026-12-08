@@ -81,6 +81,20 @@ pub fn load() -> Result<Option<StoredAccountSession>, String> {
     Ok(Some(stored))
 }
 
+/// Persist a newly rotated refresh token without leaving the previous one replayable.
+/// If persistence fails, remove the old credential before returning the error.
+pub fn replace_after_rotation(email: &str, refresh_token: &str) -> Result<(), String> {
+    match save(email, refresh_token) {
+        Ok(()) => Ok(()),
+        Err(save_error) => match delete() {
+            Ok(()) => Err(save_error),
+            Err(cleanup_error) => Err(format!(
+                "{save_error} L'ancien jeton de renouvellement n'a pas pu être effacé : {cleanup_error}"
+            )),
+        },
+    }
+}
+
 pub fn delete() -> Result<(), String> {
     let Some(entry) = optional_entry()? else {
         return Ok(());
