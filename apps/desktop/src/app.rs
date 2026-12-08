@@ -152,7 +152,7 @@ enum AccountTask {
         remember_me: bool,
     },
     Logout {
-        access_token: String,
+        access_token: Zeroizing<String>,
         clear_saved: bool,
     },
     ClearRememberedSession,
@@ -163,25 +163,25 @@ enum AccountTask {
     },
     RestoreSession,
     LoadSessions {
-        access_token: String,
+        access_token: Zeroizing<String>,
     },
     LoadFactors {
-        access_token: String,
+        access_token: Zeroizing<String>,
     },
     Reauthenticate {
-        access_token: String,
+        access_token: Zeroizing<String>,
         factor_id: String,
         code: String,
     },
     RevokeSession {
-        access_token: String,
+        access_token: Zeroizing<String>,
         session_id: String,
     },
     RevokeOthers {
-        access_token: String,
+        access_token: Zeroizing<String>,
     },
     ChangePassword {
-        access_token: String,
+        access_token: Zeroizing<String>,
         current_password: Zeroizing<String>,
         new_password: Zeroizing<String>,
     },
@@ -2019,7 +2019,7 @@ impl App {
                 self.account_persistence_warning = persistence_error;
                 self.account_refresh_due_unix =
                     Some(tokens.access_expires_at_unix.saturating_sub(60));
-                let access_token = tokens.access_token.clone();
+                let access_token = Zeroizing::new(tokens.access_token.clone());
                 self.account_tokens = Some(tokens);
                 self.account_stage = pages::AccountStage::SignedIn;
                 self.account_mfa_fresh_until_unix = 0;
@@ -2035,7 +2035,7 @@ impl App {
                 self.account_refresh_due_unix =
                     Some(tokens.access_expires_at_unix.saturating_sub(60));
                 self.account_mfa_fresh_until_unix = unix_now().saturating_add(300);
-                let access_token = tokens.access_token.clone();
+                let access_token = Zeroizing::new(tokens.access_token.clone());
                 self.account_tokens = Some(tokens);
                 self.account_challenge = None;
                 self.account_code.clear();
@@ -2115,7 +2115,7 @@ impl App {
                 if let Some(access_token) = self
                     .account_tokens
                     .as_ref()
-                    .map(|tokens| tokens.access_token.clone())
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 {
                     self.start_account_task(AccountTask::LoadFactors { access_token });
                     return;
@@ -2162,7 +2162,7 @@ impl App {
                 let access_token = self
                     .account_tokens
                     .as_ref()
-                    .map(|tokens| tokens.access_token.clone());
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()));
                 if let Some(access_token) = access_token {
                     self.start_account_task(AccountTask::LoadSessions { access_token });
                     return;
@@ -2183,7 +2183,7 @@ impl App {
                 let access_token = self
                     .account_tokens
                     .as_ref()
-                    .map(|tokens| tokens.access_token.clone());
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()));
                 if let Some(access_token) = access_token {
                     self.start_account_task(AccountTask::LoadSessions { access_token });
                     return;
@@ -3753,7 +3753,7 @@ impl App {
                 let Some(access_token) = self
                     .account_tokens
                     .as_ref()
-                    .map(|tokens| tokens.access_token.clone())
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 else {
                     self.account_error = Some("Aucune session active.".to_owned());
                     self.render(false);
@@ -3976,7 +3976,7 @@ impl App {
                         Some("Saisis le code à six chiffres de ton application.".to_owned());
                     self.render(false);
                 } else {
-                    let access_token = tokens.access_token.clone();
+                    let access_token = Zeroizing::new(tokens.access_token.clone());
                     let factor_id = factor_id.clone();
                     let code = std::mem::take(&mut self.account_code);
                     self.start_account_task(AccountTask::Reauthenticate {
@@ -4004,7 +4004,7 @@ impl App {
                 let Some(access_token) = self
                     .account_tokens
                     .as_ref()
-                    .map(|tokens| tokens.access_token.clone())
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 else {
                     return;
                 };
@@ -4023,7 +4023,7 @@ impl App {
                 let access_token = self
                     .account_tokens
                     .as_ref()
-                    .map(|tokens| tokens.access_token.clone());
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()));
                 if let Some(access_token) = access_token {
                     self.start_account_task(AccountTask::RevokeOthers { access_token });
                 }
@@ -4035,7 +4035,7 @@ impl App {
                 if let Some(access_token) = self
                     .account_tokens
                     .as_ref()
-                    .map(|tokens| tokens.access_token.clone())
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 {
                     self.account_challenge = None;
                     self.account_code.clear();
