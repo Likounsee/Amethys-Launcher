@@ -37,6 +37,12 @@ pub trait AccountMailDelivery: Send + Sync {
         recipient: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError>;
+
+    async fn send_email_change(
+        &self,
+        recipient: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError>;
 }
 
 #[derive(Clone)]
@@ -134,6 +140,31 @@ impl AccountMailer {
         Ok(())
     }
 
+    pub async fn send_email_change(
+        &self,
+        recipient: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError> {
+        let recipient = recipient
+            .parse::<Mailbox>()
+            .map_err(|_| MailerError::InvalidMessage)?;
+        let message = Message::builder()
+            .from(self.sender.clone())
+            .to(recipient)
+            .subject("Confirm your Amethys email change")
+            .header(lettre::message::header::ContentType::TEXT_PLAIN)
+            .body(format!(
+                "A change to your Amethys account email was requested.\n\nEnter this one-time code in the Amethys Launcher account settings:\n{}\n\nThe code expires in 30 minutes. If you did not request this change, ignore this message.\n",
+                token.as_str()
+            ))
+            .map_err(|_| MailerError::InvalidMessage)?;
+        self.transport
+            .send(message)
+            .await
+            .map_err(|_| MailerError::Delivery)?;
+        Ok(())
+    }
+
     pub async fn send_verification(
         &self,
         recipient: &str,
@@ -181,6 +212,14 @@ impl AccountMailDelivery for AccountMailer {
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
         AccountMailer::send_password_reset(self, recipient, token).await
+    }
+
+    async fn send_email_change(
+        &self,
+        recipient: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError> {
+        AccountMailer::send_email_change(self, recipient, token).await
     }
 }
 
