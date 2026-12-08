@@ -30,7 +30,7 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 fn unix_now() -> i64 {
     SystemTime::now()
@@ -126,13 +126,13 @@ enum AccountTask {
         password: Zeroizing<String>,
     },
     VerifyEmail {
-        token: String,
+        token: Zeroizing<String>,
     },
     ResendVerification {
         email: String,
     },
     BeginTotp {
-        onboarding_token: String,
+        onboarding_token: Zeroizing<String>,
         email: String,
     },
     RecoverTotp {
@@ -140,14 +140,14 @@ enum AccountTask {
         password: Zeroizing<String>,
     },
     ConfirmTotp {
-        onboarding_token: String,
+        onboarding_token: Zeroizing<String>,
         credential_id: String,
-        code: String,
+        code: Zeroizing<String>,
     },
     VerifyLoginTotp {
         challenge: crate::account_client::LoginChallenge,
         factor_id: String,
-        code: String,
+        code: Zeroizing<String>,
         email: String,
         remember_me: bool,
     },
@@ -171,7 +171,7 @@ enum AccountTask {
     Reauthenticate {
         access_token: Zeroizing<String>,
         factor_id: String,
-        code: String,
+        code: Zeroizing<String>,
     },
     RevokeSession {
         access_token: Zeroizing<String>,
@@ -1270,7 +1270,7 @@ pub struct App {
     account_email: String,
     account_password: Zeroizing<String>,
     account_proof: Zeroizing<String>,
-    account_code: String,
+    account_code: Zeroizing<String>,
     account_input: Option<pages::AccountField>,
     account_onboarding: Option<crate::account_client::OnboardingToken>,
     account_totp: Option<crate::account_client::TotpEnrollment>,
@@ -1550,7 +1550,7 @@ impl App {
             account_email: String::new(),
             account_password: Zeroizing::default(),
             account_proof: Zeroizing::default(),
-            account_code: String::new(),
+            account_code: Zeroizing::default(),
             account_input: None,
             account_onboarding: None,
             account_totp: None,
@@ -1955,7 +1955,7 @@ impl App {
         match result {
             AccountTaskResult::Registered(Ok(_)) => {
                 self.account_stage = pages::AccountStage::VerifyEmail;
-                self.account_password.clear();
+                self.account_password.zeroize();
                 self.account_status = Some(
                     "Si cette adresse peut être inscrite, un e-mail de vérification va arriver."
                         .to_owned(),
@@ -1970,12 +1970,12 @@ impl App {
                 self.account_selected_factor = 0;
                 self.account_challenge = Some(challenge);
                 self.account_stage = pages::AccountStage::LoginTotp;
-                self.account_password.clear();
+                self.account_password.zeroize();
                 self.account_status = None;
             }
             AccountTaskResult::EmailVerified(Ok(onboarding)) => {
                 self.account_onboarding = Some(onboarding);
-                self.account_proof.clear();
+                self.account_proof.zeroize();
                 self.account_stage = pages::AccountStage::SetupTotp;
                 self.account_status = Some(
                     "Adresse vérifiée. La dernière étape est la configuration TOTP.".to_owned(),
@@ -2006,7 +2006,7 @@ impl App {
             AccountTaskResult::TotpConfirmed(Ok(())) => {
                 self.account_onboarding = None;
                 self.account_totp = None;
-                self.account_code.clear();
+                self.account_code.zeroize();
                 self.account_stage = pages::AccountStage::Login;
                 self.account_status = Some(
                     "Compte activé. Tu peux maintenant te connecter avec ton mot de passe et ton TOTP."
@@ -2038,9 +2038,9 @@ impl App {
                 let access_token = Zeroizing::new(tokens.access_token.clone());
                 self.account_tokens = Some(tokens);
                 self.account_challenge = None;
-                self.account_code.clear();
+                self.account_code.zeroize();
                 self.account_password.clear();
-                self.account_proof.clear();
+                self.account_proof.zeroize();
                 self.account_input = None;
                 self.account_stage = pages::AccountStage::SignedIn;
                 self.account_status = Some("Connexion sécurisée établie.".to_owned());
@@ -3831,7 +3831,7 @@ impl App {
                     self.render(false);
                 } else {
                     self.start_account_task(AccountTask::VerifyEmail {
-                        token: token.to_owned(),
+                        token: Zeroizing::new(token.to_owned()),
                     });
                 }
             }
@@ -3851,7 +3851,7 @@ impl App {
                     .account_onboarding
                     .as_ref()
                     .filter(|onboarding| onboarding.expires_at_unix > unix_now())
-                    .map(|onboarding| onboarding.onboarding_token.clone())
+                    .map(|onboarding| Zeroizing::new(onboarding.onboarding_token.clone()))
                 {
                     self.start_account_task(AccountTask::BeginTotp {
                         onboarding_token,
@@ -3909,7 +3909,7 @@ impl App {
                         Some("Saisis le code à six chiffres de ton application.".to_owned());
                     self.render(false);
                 } else {
-                    let onboarding_token = onboarding.onboarding_token.clone();
+                    let onboarding_token = Zeroizing::new(onboarding.onboarding_token.clone());
                     let credential_id = totp.credential_id.clone();
                     let code = std::mem::take(&mut self.account_code);
                     self.start_account_task(AccountTask::ConfirmTotp {
@@ -5382,7 +5382,7 @@ impl App {
                     pages::AccountField::Email => &mut self.account_email,
                     pages::AccountField::Password => &mut *self.account_password,
                     pages::AccountField::Proof => &mut *self.account_proof,
-                    pages::AccountField::Code => &mut self.account_code,
+                    pages::AccountField::Code => &mut *self.account_code,
                 };
                 if input.backspace_pressed {
                     changed |= target.pop().is_some();
