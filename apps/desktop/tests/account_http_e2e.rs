@@ -217,6 +217,15 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         TotpKeyRing::new("e2e-v1", [TotpSecretKey::new("e2e-v1", *encryption_key)])
             .expect("construct test TOTP key ring"),
     );
+    let mut mail_encryption_key = Zeroizing::new([0_u8; 32]);
+    getrandom::fill(&mut *mail_encryption_key).expect("generate separate mail outbox key");
+    let mail_key_ring = Arc::new(
+        TotpKeyRing::new(
+            "mail-e2e-v1",
+            [TotpSecretKey::new("mail-e2e-v1", *mail_encryption_key)],
+        )
+        .expect("construct independent mail outbox key ring"),
+    );
     let mailer = Arc::new(CapturingMailer::default());
     let mail_delivery: Arc<dyn AccountMailDelivery> = mailer.clone();
     let login_rate_limit_keyring = Arc::new(
@@ -226,7 +235,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     let app = router(
         AppState::new(pool.clone(), Some(Arc::clone(&key_ring)))
             .with_password_login_limiter(login_rate_limit_keyring, 8, 60)
-            .with_mail_outbox_keyring(Some(Arc::clone(&key_ring)))
+            .with_mail_outbox_keyring(Some(Arc::clone(&mail_key_ring)))
             .with_account_mail_delivery(Some(mail_delivery)),
     );
     let server = TestServer::start(app);
@@ -508,6 +517,24 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("logout after password recovery");
 
     runtime.block_on(async {
+        let account_id = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM accounts WHERE email_normalized = $1",
+        )
+        .bind(&email)
+        .fetch_one(&pool)
+        .await
+        .expect("read E2E account ID");
+        let (delivered, pending): (i64, i64) = sqlx::query_as(
+            "SELECT COUNT(*) FILTER (WHERE status = 'delivered' AND encrypted_token IS NULL), \
+                    COUNT(*) FILTER (WHERE status IN ('pending', 'processing')) \
+             FROM account_mail_outbox WHERE account_id = $1",
+        )
+        .bind(account_id)
+        .fetch_one(&pool)
+        .await
+        .expect("inspect durable mail outbox lifecycle");
+        assert!(delivered >= 3, "verification, email-change and reset mail must be acknowledged");
+        assert_eq!(pending, 0, "all test mail must leave the pending queue");
         sqlx::query("DELETE FROM accounts WHERE email_normalized = $1")
             .bind(&email)
             .execute(&pool)
