@@ -11,7 +11,7 @@ use amethys_account_server::{
         session::{
             SessionError, authenticate_access_token, list_active_sessions,
             reauthenticate_session_with_totp, revoke_current_session, revoke_other_sessions,
-            revoke_session, rotate_refresh_token,
+            revoke_session, rotate_refresh_token, rotate_refresh_token_idempotent,
         },
     },
     mfa::{
@@ -1057,6 +1057,131 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
         .execute(&pool)
         .await
         .expect("delete refresh-rotation test account");
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
+async fn idempotent_refresh_retry_returns_the_same_encrypted_rotation_receipt() {
+    let pool = test_pool().await;
+    let account_id = create_active_account(&pool).await;
+    let password = "a sufficiently long idempotent refresh password";
+    set_initial_password(&pool, account_id, password)
+        .await
+        .expect("set idempotent-refresh test password");
+
+    let key_ring = test_key_ring();
+    let enrollment = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        recent_reauthentication_time(),
+        "Idempotent refresh test factor",
+        "idempotent-refresh@example.test",
+    )
+    .await
+    .expect("begin idempotent-refresh TOTP enrollment");
+    let secret = BASE32_NOPAD
+        .decode(provisioning_secret(enrollment.otpauth_uri()).as_bytes())
+        .expect("decode idempotent-refresh TOTP secret");
+    let code = current_totp_code(provisioning_secret(enrollment.otpauth_uri()));
+    assert!(
+        confirm_totp_enrollment(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &code,
+        )
+        .await
+        .expect("confirm idempotent-refresh TOTP enrollment")
+    );
+
+    let original = create_session_with_totp(
+        &pool,
+        &key_ring,
+        account_id,
+        password,
+        enrollment.credential_id,
+        &secret,
+        Some("Idempotent refresh desktop"),
+    )
+    .await;
+    let request_id = Uuid::new_v4();
+
+    // Two copies of the same in-flight HTTP request must receive the exact same
+    // successor credentials, not trigger the theft/replay revocation path.
+    let (first, retry) = tokio::join!(
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            original.refresh_token.as_str(),
+            request_id,
+        ),
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            original.refresh_token.as_str(),
+            request_id,
+        ),
+    );
+    let first = first.expect("first idempotent rotation succeeds");
+    let retry = retry.expect("concurrent retry retrieves the committed receipt");
+    assert_eq!(first.session_id, retry.session_id);
+    assert_eq!(first.access_token.as_str(), retry.access_token.as_str());
+    assert_eq!(first.refresh_token.as_str(), retry.refresh_token.as_str());
+    assert_eq!(first.access_expires_at_unix, retry.access_expires_at_unix);
+    assert!(
+        authenticate_access_token(&pool, first.access_token.as_str())
+            .await
+            .expect("authenticate idempotently rotated access token")
+            .is_some(),
+        "same-ID retries must not revoke the resulting session"
+    );
+
+    let original_hash = Sha256::digest(original.refresh_token.as_bytes());
+    let ciphertext = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT ciphertext FROM account_session_refresh_receipts WHERE refresh_token_hash = $1",
+    )
+    .bind(&original_hash[..])
+    .fetch_one(&pool)
+    .await
+    .expect("read encrypted refresh receipt");
+    assert!(
+        !ciphertext
+            .windows(first.access_token.len())
+            .any(|window| window == first.access_token.as_bytes()),
+        "plaintext access token must never be stored in the receipt table"
+    );
+    assert!(
+        !ciphertext
+            .windows(first.refresh_token.len())
+            .any(|window| window == first.refresh_token.as_bytes()),
+        "plaintext refresh token must never be stored in the receipt table"
+    );
+
+    assert!(matches!(
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            original.refresh_token.as_str(),
+            Uuid::new_v4(),
+        )
+        .await,
+        Err(SessionError::RefreshTokenReuseDetected)
+    ));
+    assert!(
+        authenticate_access_token(&pool, first.access_token.as_str())
+            .await
+            .expect("check access token after different-ID replay")
+            .is_none(),
+        "a different request ID must still revoke the session"
+    );
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("delete idempotent-refresh test account");
 }
 
 #[tokio::test]
