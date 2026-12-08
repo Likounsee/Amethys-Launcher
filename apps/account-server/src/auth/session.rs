@@ -426,16 +426,30 @@ pub async fn rotate_refresh_token_idempotent(
         .bind(session_id)
         .fetch_optional(&mut *transaction)
         .await?;
-        if let Some(account_id) = account_id {
-            insert_session_event(
-                &mut transaction,
-                account_id,
-                session_id,
-                "session.refresh_reuse_detected",
-            )
-            .await?;
-        }
         transaction.commit().await?;
+        if let Some(account_id) = account_id {
+            // Revocation is the security-critical action. Do not roll it back if
+            // the separate audit write fails or the audit table is unavailable.
+            let audit_result = async {
+                let mut audit_transaction = pool.begin().await?;
+                insert_session_event(
+                    &mut audit_transaction,
+                    account_id,
+                    session_id,
+                    "session.refresh_reuse_detected",
+                )
+                .await?;
+                audit_transaction.commit().await
+            }
+            .await;
+            if let Err(error) = audit_result {
+                tracing::warn!(
+                    session_id = %session_id,
+                    error = %error,
+                    "failed to record refresh-token reuse after session revocation"
+                );
+            }
+        }
         return Err(SessionError::RefreshTokenReuseDetected);
     }
 
