@@ -198,7 +198,11 @@ fn decode_login_hmac_key(encoded: &str) -> Result<[u8; 32], ConfigError> {
         return Err(ConfigError::InvalidLoginRateLimitKeyring);
     }
     let mut key = [0_u8; 32];
-    for (index, pair) in encoded.as_bytes().chunks_exact(2).enumerate() {
+    let (pairs, remainder) = encoded.as_bytes().as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err(ConfigError::InvalidLoginRateLimitKeyring);
+    }
+    for (index, pair) in pairs.iter().enumerate() {
         let high = hex_nibble(pair[0]).ok_or(ConfigError::InvalidLoginRateLimitKeyring)?;
         let low = hex_nibble(pair[1]).ok_or(ConfigError::InvalidLoginRateLimitKeyring)?;
         key[index] = (high << 4) | low;
