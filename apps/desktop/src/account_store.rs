@@ -120,6 +120,21 @@ pub fn replace_session(
     }
 }
 
+/// Persist a rotated refresh credential without deleting the old retry material
+/// when the OS vault reports a write failure. The old token + request ID can
+/// still recover the committed server response during the receipt retention window.
+pub fn replace_after_refresh(
+    email: &str,
+    refresh_token: &str,
+    refresh_request_id: Uuid,
+) -> Result<(), String> {
+    validate_session_input(email, refresh_token)?;
+    if refresh_request_id.is_nil() {
+        return Err("L'identifiant de renouvellement est invalide.".to_owned());
+    }
+    save(email, refresh_token, refresh_request_id)
+}
+
 pub fn delete() -> Result<(), String> {
     let Some(entry) = optional_entry()? else {
         return Ok(());
