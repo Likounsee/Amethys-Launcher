@@ -908,6 +908,25 @@ mod tests {
     }
 
     #[test]
+    fn deserialized_sessions_receive_fresh_refresh_request_ids() {
+        let response = r#"{
+            "session_id": "00000000-0000-0000-0000-000000000001",
+            "access_token": "am_at_access",
+            "refresh_token": "am_rt_refresh",
+            "token_type": "Bearer",
+            "access_expires_at_unix": 100,
+            "refresh_expires_at_unix": 200
+        }"#;
+        let first: SessionTokens =
+            serde_json::from_str(response).expect("deserialize first token response");
+        let second: SessionTokens =
+            serde_json::from_str(response).expect("deserialize retry token response");
+        assert!(!first.refresh_request_id.is_nil());
+        assert!(!second.refresh_request_id.is_nil());
+        assert_ne!(first.refresh_request_id, second.refresh_request_id);
+    }
+
+    #[test]
     fn production_api_requires_https() {
         assert!(AccountClient::new("http://accounts.example.test").is_err());
         assert!(AccountClient::new("https://accounts.example.test").is_ok());
