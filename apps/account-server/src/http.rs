@@ -355,11 +355,19 @@ async fn request_password_reset(
     let proof = crate::auth::password_reset::request_password_reset(&state.database, &email)
         .await
         .map_err(map_password_reset_error)?;
-    if let Some(proof) = proof
-        && mailer.send_password_reset(&email, &proof.token).await.is_err()
-    {
-        // Keep account existence and SMTP diagnostics out of logs and responses.
-        warn!("password reset email delivery failed");
+    if let Some(proof) = proof {
+        // Do not wait for SMTP: mail delivery latency must not reveal whether
+        // the submitted address belongs to an eligible account.
+        let mailer = Arc::clone(mailer);
+        tokio::spawn(async move {
+            if mailer
+                .send_password_reset(&email, &proof.token)
+                .await
+                .is_err()
+            {
+                warn!("password reset email delivery failed");
+            }
+        });
     }
     Ok(password_reset_accepted())
 }
