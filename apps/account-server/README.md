@@ -67,7 +67,7 @@ All API routes are under `/api/v1`. The service currently exposes:
 - `POST /auth/mfa/recovery/verify`: consumes a one-time recovery code and its matching login challenge in the same transaction that creates the session.
 - `POST /auth/mfa/recovery-codes`: replaces the ten recovery codes after a fresh MFA step-up; returns plaintext codes once with `Cache-Control: no-store`.
 - `POST /auth/password/change`: changes the password after verifying the current password and a fresh TOTP step-up; atomically revokes every other active session.
-- `POST /auth/email/change/request`: starts an email change after recent MFA and sends a one-time proof to the new address. The existing address remains active until confirmation.
+- `POST /auth/email/change/request`: starts an email change after recent MFA and sends a one-time proof to the new address. It always returns the same accepted response for available and unavailable addresses; the existing address remains active until confirmation.
 - `POST /auth/email/change/confirm`: consumes the email-change proof after another recent-MFA check; retains the current session and revokes every other active session.
 - `GET /account/profile`: returns the authenticated account email, optional display name and creation time with no-store caching.
 - `PATCH /account/profile`: updates the account display name (1–80 printable characters).
