@@ -26,7 +26,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let app = router(
         AppState::new(database, config.mfa_totp_keyring)
             .with_password_login_limiter(
-                std::sync::Arc::new(login_rate_limit_keyring),
+                login_rate_limit_keyring,
                 config.login_email_limit,
                 config.login_ip_limit,
             )
