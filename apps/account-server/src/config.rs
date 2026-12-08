@@ -561,8 +561,16 @@ fn hex_nibble(byte: u8) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Config, ConfigError, decode_hex_key, parse_login_rate_limit_keyring, parse_totp_keyring,
+        Config, ConfigError, VaultTransitUnwrapper, decode_hex_key, parse_login_rate_limit_keyring,
+        parse_totp_keyring, validate_vault_address,
     };
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        thread,
+        time::Duration,
+    };
+    use zeroize::Zeroizing;
 
     #[test]
     fn parses_versioned_totp_key_ring_and_rejects_bad_material() {
@@ -575,6 +583,92 @@ mod tests {
         assert!(decode_hex_key("not-hex").is_err());
         assert!(parse_totp_keyring("missing", &format!("key-v1={key_v1}")).is_err());
         assert!(parse_totp_keyring("key-v1", &format!("key-v1={key_v1};key-v1={key_v2}")).is_err());
+    }
+
+    #[test]
+    fn vault_transit_requires_tls_outside_loopback_and_rejects_url_credentials() {
+        assert_eq!(
+            validate_vault_address("https://vault.example.com").expect("HTTPS Vault URL"),
+            "https://vault.example.com"
+        );
+        assert_eq!(
+            validate_vault_address("http://127.0.0.1:8200").expect("loopback development Vault"),
+            "http://127.0.0.1:8200"
+        );
+        assert!(validate_vault_address("http://vault.example.com").is_err());
+        assert!(validate_vault_address("https://user:pass@vault.example.com").is_err());
+        assert!(validate_vault_address("https://vault.example.com/v1").is_err());
+    }
+
+    #[test]
+    fn vault_transit_unwraps_a_32_byte_key_over_authenticated_http() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock Vault");
+        let address = listener.local_addr().expect("read mock Vault address");
+        let encoded_key = BASE64.encode(&[0x5a; 32]);
+        let response_body = serde_json::json!({
+            "data": { "plaintext": encoded_key }
+        })
+        .to_string();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept mock Vault request");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .expect("set mock Vault read timeout");
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 1024];
+            loop {
+                let read = stream.read(&mut chunk).expect("read Vault request");
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&chunk[..read]);
+                let Some(header_end) = request.windows(4).position(|w| w == b"\r\n\r\n") else {
+                    continue;
+                };
+                let headers = String::from_utf8_lossy(&request[..header_end]);
+                let content_length = headers
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().ok())
+                            .flatten()
+                    })
+                    .expect("content length header");
+                if request.len() >= header_end + 4 + content_length {
+                    assert!(headers.contains("X-Vault-Token: unit-token"));
+                    assert!(headers.contains("X-Vault-Namespace: unit"));
+                    break;
+                }
+            }
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                response_body.len(),
+                response_body
+            );
+            stream
+                .write_all(response.as_bytes())
+                .expect("write mock Vault response");
+        });
+
+        let provider = VaultTransitUnwrapper {
+            address: format!("http://{address}"),
+            transit_key: "amethys-account".to_owned(),
+            token: Zeroizing::new("unit-token".to_owned()),
+            namespace: Some("unit".to_owned()),
+            agent: ureq::AgentBuilder::new()
+                .timeout_connect(Duration::from_secs(2))
+                .timeout_read(Duration::from_secs(2))
+                .timeout_write(Duration::from_secs(2))
+                .redirects(0)
+                .build(),
+        };
+        let key = provider
+            .unwrap_key("vault:v1:opaque-ciphertext")
+            .expect("unwrap the test DEK");
+        assert_eq!(key, [0x5a; 32]);
+        server.join().expect("mock Vault server thread");
+        assert!(provider.unwrap_key("not-vault-ciphertext").is_err());
     }
 
     #[test]
