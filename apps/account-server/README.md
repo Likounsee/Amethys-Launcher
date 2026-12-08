@@ -38,7 +38,7 @@ Configuration:
 - `ACCOUNT_DATABASE_MAX_CONNECTIONS` defaults to `10` and must be positive.
 - `RUST_LOG` controls tracing; it defaults to `info`.
 - `MFA_TOTP_KEYS` (optional): semicolon-separated `version=64_hex_characters` entries. Each key is exactly 32 bytes.
-- `MFA_TOTP_ACTIVE_KEY_VERSION` (required when `MFA_TOTP_KEYS` is set): version used to encrypt new TOTP secrets. All previous versions still needed for decryption must remain in the key ring.
+- `MFA_TOTP_ACTIVE_KEY_VERSION` (required when `MFA_TOTP_KEYS` is set): version used to encrypt new TOTP secrets and short-lived refresh receipts. Retain every previous key version while any TOTP ciphertext or unexpired refresh receipt still depends on it; refresh receipts remain decryptable for 24 hours.
 - Account email delivery is enabled only when all of `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM`, and `ACCOUNT_PUBLIC_BASE_URL` are configured. SMTP transport requires TLS (implicit TLS on port 465, mandatory STARTTLS on other ports); public base URL must use HTTPS except localhost development. Secrets must be injected by a secret manager and never committed. Registration also requires `MFA_TOTP_KEYS` and `MFA_TOTP_ACTIVE_KEY_VERSION`; without both the email verification flow is disabled before consuming any proof. If SMTP or the TOTP key ring is not configured, public registration endpoints return service unavailable. Port 465 uses implicit TLS; other configured ports use mandatory STARTTLS.
 
 Example format (replace placeholders using a secret manager; never commit real keys):
@@ -69,7 +69,7 @@ All API routes are under `/api/v1`. The service currently exposes:
 - `POST /auth/password/change`: changes the password after verifying the current password and a fresh TOTP step-up; atomically revokes every other active session.
 - `GET /auth/mfa/factors`: lists the authenticated account's active TOTP factor metadata with `Cache-Control: no-store`.
 - `POST /auth/mfa/totp/reauthenticate`: verifies a fresh TOTP step for the current session, enabling sensitive session operations; the response uses `Cache-Control: no-store`.
-- `POST /auth/refresh`: atomically rotates a refresh token; reuse of a consumed token revokes the session.
+- `POST /auth/refresh`: requires a UUID `Idempotency-Key` header and atomically rotates a refresh token. The same old token plus the same key returns the exact same encrypted, 24-hour receipt after an ambiguous response loss; a different key remains a replay and revokes the session.
 - `POST /auth/logout`: revokes the current bearer session, including when recent MFA has expired.
 - `GET /sessions`: lists active sessions for the authenticated account with `Cache-Control: no-store`.
 - `DELETE /sessions/{session_id}`: revokes a session after recent MFA reauthentication.
