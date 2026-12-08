@@ -50,7 +50,8 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
                 config.login_ip_limit,
             )
             .with_mail_outbox_keyring(mail_outbox_keyring)
-            .with_account_mailer(account_mailer),
+            .with_account_mailer(account_mailer)
+            .with_webauthn(config.webauthn),
     );
     run_server(app, config.bind_addr).await
 }
