@@ -305,6 +305,32 @@ mod tests {
     }
 
     #[test]
+    fn refresh_receipts_remain_decryptable_across_key_rotation() {
+        let old_ring = TotpKeyRing::new(
+            "key-v1",
+            [TotpSecretKey::new("key-v1", [0x11; 32])],
+        )
+        .expect("valid old key ring");
+        let context = b"amethys/account/refresh-receipt/v1";
+        let (version, ciphertext) = old_ring
+            .encrypt_with_context(context, b"encrypted refresh response")
+            .expect("old ring encrypts refresh receipt");
+
+        let rotated_ring = TotpKeyRing::new(
+            "key-v2",
+            [
+                TotpSecretKey::new("key-v1", [0x11; 32]),
+                TotpSecretKey::new("key-v2", [0x22; 32]),
+            ],
+        )
+        .expect("rotated key ring");
+        let plaintext = rotated_ring
+            .decrypt_with_context(&version, context, &ciphertext)
+            .expect("previous key version decrypts unexpired receipt");
+        assert_eq!(plaintext.as_slice(), b"encrypted refresh response");
+    }
+
+    #[test]
     fn key_ring_rejects_missing_duplicate_and_unknown_versions() {
         assert!(matches!(
             TotpKeyRing::new("missing", [TotpSecretKey::new("key-v1", [0x11; 32])]),
