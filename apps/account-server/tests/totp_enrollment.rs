@@ -975,7 +975,10 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
     .fetch_one(&pool)
     .await
     .expect("read receipt count after rolled-back rotation");
-    assert_eq!(receipt_count, 0, "a rolled-back rotation cannot leave a receipt");
+    assert_eq!(
+        receipt_count, 0,
+        "a rolled-back rotation cannot leave a receipt"
+    );
     assert!(
         authenticate_access_token(&pool, original.access_token.as_str())
             .await
