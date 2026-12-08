@@ -107,8 +107,7 @@ pub struct SessionTokens {
     pub token_type: String,
     pub access_expires_at_unix: i64,
     pub refresh_expires_at_unix: i64,
-    /// Stable across retries of this exact refresh-token rotation.
-    #[serde(skip_deserializing, default = "Uuid::new_v4")]
+    /// Server-issued request identity to use for the next refresh rotation.
     pub refresh_request_id: Uuid,
 }
 
@@ -908,7 +907,7 @@ mod tests {
     }
 
     #[test]
-    fn deserialized_sessions_receive_fresh_refresh_request_ids() {
+    fn deserialized_sessions_keep_server_issued_refresh_request_ids() {
         let response = r#"{
             "session_id": "00000000-0000-0000-0000-000000000001",
             "access_token": "am_at_access",
@@ -916,15 +915,16 @@ mod tests {
             "token_type": "Bearer",
             "access_expires_at_unix": 100,
             "refresh_expires_at_unix": 200,
-            "refresh_request_id": "00000000-0000-0000-0000-000000000000"
+            "refresh_request_id": "00000000-0000-4000-8000-000000000001"
         }"#;
         let first: SessionTokens =
             serde_json::from_str(response).expect("deserialize first token response");
         let second: SessionTokens =
             serde_json::from_str(response).expect("deserialize retry token response");
-        assert!(!first.refresh_request_id.is_nil());
-        assert!(!second.refresh_request_id.is_nil());
-        assert_ne!(first.refresh_request_id, second.refresh_request_id);
+        let expected = Uuid::parse_str("00000000-0000-4000-8000-000000000001")
+            .expect("valid server-issued request ID");
+        assert_eq!(first.refresh_request_id, expected);
+        assert_eq!(second.refresh_request_id, expected);
     }
 
     #[test]
