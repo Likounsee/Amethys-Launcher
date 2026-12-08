@@ -15,6 +15,7 @@ use zeroize::Zeroizing;
 type HmacSha256 = Hmac<Sha256>;
 
 const MAX_ACTIVE_KEYS: i64 = 10_000;
+const MAX_HMAC_KEYS: usize = 3;
 
 #[derive(Clone)]
 struct VersionedKey {
@@ -52,7 +53,8 @@ impl LoginRateLimitKeyRing {
 
         let mut parsed = Vec::new();
         for (id, secret) in keys {
-            if id.is_empty()
+            if parsed.len() >= MAX_HMAC_KEYS
+                || id.is_empty()
                 || id.len() > 32
                 || !id
                     .bytes()
@@ -99,6 +101,8 @@ pub enum LoginRateLimitKeyRingError {
     InvalidKeyId,
     #[error("active login rate-limit HMAC key is missing")]
     ActiveKeyMissing,
+    #[error("too many overlapping login rate-limit HMAC keys")]
+    TooManyKeys,
 }
 
 #[derive(Debug, Error)]
@@ -194,6 +198,29 @@ impl LoginAttemptLimiter {
             .await?;
         }
 
+        // Serialize only first-seen identities. Existing identities are protected
+        // by their per-subject locks, so ordinary login traffic stays concurrent.
+        let mut has_new_key = false;
+        for (kind, digests) in [("email", &email_digests), ("ip", &ip_digests)] {
+            for (key_id, digest) in digests {
+                let exists = sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS (SELECT 1 FROM account_login_rate_limit_keys \
+                     WHERE subject_kind = $1 AND key_id = $2 AND digest = $3)",
+                )
+                .bind(kind)
+                .bind(key_id)
+                .bind(digest)
+                .fetch_one(&mut *transaction)
+                .await?;
+                has_new_key |= !exists;
+            }
+        }
+        if has_new_key {
+            sqlx::query("SELECT pg_advisory_xact_lock(741852964)")
+                .execute(&mut *transaction)
+                .await?;
+        }
+
         for (kind, digests) in [("email", &email_digests), ("ip", &ip_digests)] {
             for (key_id, digest) in digests {
                 sqlx::query(
@@ -211,14 +238,16 @@ impl LoginAttemptLimiter {
             }
         }
 
-        let key_count = sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM account_login_rate_limit_keys \
-             WHERE last_seen_at >= NOW() - INTERVAL '15 minutes'",
-        )
-        .fetch_one(&mut *transaction)
-        .await?;
-        if key_count > MAX_ACTIVE_KEYS {
-            return Err(LoginRateLimitError::CapacityExceeded);
+        if has_new_key {
+            let key_count = sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM account_login_rate_limit_keys \
+                 WHERE last_seen_at >= NOW() - INTERVAL '15 minutes'",
+            )
+            .fetch_one(&mut *transaction)
+            .await?;
+            if key_count > MAX_ACTIVE_KEYS {
+                return Err(LoginRateLimitError::CapacityExceeded);
+            }
         }
 
         let email_hashes = email_digests
