@@ -161,6 +161,12 @@ struct Proof<'a> {
 }
 
 #[derive(Serialize)]
+struct PasswordResetConfirm<'a> {
+    token: &'a str,
+    new_password: &'a str,
+}
+
+#[derive(Serialize)]
 struct BootstrapCredentials<'a> {
     email: &'a str,
     password: &'a str,
@@ -286,6 +292,27 @@ impl AccountClient {
     pub fn verify_email(&self, token: &str) -> Result<OnboardingToken, AccountApiError> {
         self.post("accounts/email/verify", &Proof { token }, None)
     }
+
+    /// Request a password-reset email. The server deliberately returns the
+    /// same accepted response for existing and unknown email addresses.
+    pub fn request_password_reset(&self, email: &str) -> Result<Accepted, AccountApiError> {
+        self.post("accounts/password/reset/request", &Email { email }, None)
+    }
+
+    /// Consume a one-time email proof and replace the password. All active
+    /// sessions are revoked by the server on successful completion.
+    pub fn confirm_password_reset(
+        &self,
+        token: &str,
+        new_password: &str,
+    ) -> Result<(), AccountApiError> {
+        self.post_empty(
+            "accounts/password/reset/confirm",
+            &PasswordResetConfirm { token, new_password },
+            None,
+        )
+    }
+
 
     pub fn renew_initial_mfa(
         &self,
