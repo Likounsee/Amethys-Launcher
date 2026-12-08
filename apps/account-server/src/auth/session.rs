@@ -407,6 +407,8 @@ pub async fn rotate_refresh_token_idempotent(
                     && let Ok(payload) = serde_json::from_slice::<RefreshReceiptPayload>(&plaintext)
                     && payload.session_id == session_id
                     && payload.request_id == request_id
+                    && !payload.refresh_request_id.is_nil()
+                    && payload.refresh_request_id != request_id
                 {
                     transaction.commit().await?;
                     return Ok(SessionTokens {
