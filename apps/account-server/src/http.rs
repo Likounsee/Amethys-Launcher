@@ -39,7 +39,7 @@ use crate::{
             revoke_current_session, revoke_other_sessions, revoke_session, rotate_refresh_token,
         },
     },
-    mfa::{recovery_codes::{RecoveryCodeError, generate_recovery_codes_for_session}, secret::TotpKeyRing},
+    mfa::{recovery_codes::{RecoveryCodeError, generate_recovery_codes_for_session_for_session}, secret::TotpKeyRing},
 };
 
 const LOGIN_WINDOW: Duration = Duration::from_secs(15 * 60);
@@ -1126,4 +1126,135 @@ fn map_password_error(error: PasswordError) -> ApiError {
     }
 }
 
+
 fn map_login_challenge_error(error: crate::auth::login_challenge::LoginChallengeError) -> ApiError {
+    use crate::auth::login_challenge::LoginChallengeError;
+    match error {
+        LoginChallengeError::NoActiveTotpFactor
+        | LoginChallengeError::RecentPasswordAuthenticationRequired => {
+            ApiError::invalid_credentials()
+        }
+        LoginChallengeError::RecoveryCode(error) => map_recovery_code_error(error),
+        LoginChallengeError::Database(_) => ApiError::internal(),
+        LoginChallengeError::RandomFailure
+        | LoginChallengeError::Totp(_)
+        | LoginChallengeError::Session(_) => ApiError::internal(),
+    }
+}
+
+fn map_recovery_code_error(error: RecoveryCodeError) -> ApiError {
+    match error {
+        RecoveryCodeError::RecentAuthenticationRequired => ApiError::new(
+            StatusCode::FORBIDDEN,
+            "AUTH_RECENT_MFA_REQUIRED",
+            "auth.recent_mfa_required",
+        ),
+        RecoveryCodeError::AccountUnavailable => ApiError::unauthorized(),
+        RecoveryCodeError::ActiveFactorRequired => ApiError::invalid_credentials(),
+        RecoveryCodeError::RandomFailure
+        | RecoveryCodeError::HashFailure
+        | RecoveryCodeError::Database(_) => ApiError::internal(),
+    }
+}
+
+fn map_session_error(error: SessionError) -> ApiError {
+    match error {
+        SessionError::SessionUnavailable | SessionError::RefreshTokenReuseDetected => {
+            ApiError::unauthorized()
+        }
+        SessionError::RecentMfaAuthenticationRequired => ApiError::new(
+            StatusCode::FORBIDDEN,
+            "AUTH_RECENT_MFA_REQUIRED",
+            "auth.recent_mfa_required",
+        ),
+        SessionError::InvalidDeviceName => ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_INVALID_DEVICE_NAME",
+            "validation.invalid_device_name",
+        ),
+        SessionError::AccountNotReady => ApiError::unauthorized(),
+        SessionError::RandomFailure | SessionError::Totp(_) | SessionError::Database(_) => {
+            ApiError::internal()
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct LoginRateLimiter {
+    buckets: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
+}
+
+impl LoginRateLimiter {
+    fn allow(&self, email: &str, ip: &str) -> bool {
+        let email_key = rate_limit_key("email", email);
+        let ip_key = rate_limit_key("ip", ip);
+        let now = Instant::now();
+        let cutoff = now - LOGIN_WINDOW;
+        let mut buckets = self
+            .buckets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        for key in [&email_key, &ip_key] {
+            if let Some(attempts) = buckets.get_mut(key) {
+                while attempts.front().is_some_and(|attempt| *attempt <= cutoff) {
+                    attempts.pop_front();
+                }
+            }
+        }
+
+        let email_blocked = buckets
+            .get(&email_key)
+            .is_some_and(|attempts| attempts.len() >= LOGIN_EMAIL_LIMIT);
+        let ip_blocked = buckets
+            .get(&ip_key)
+            .is_some_and(|attempts| attempts.len() >= LOGIN_IP_LIMIT);
+        if email_blocked || ip_blocked {
+            return false;
+        }
+
+        if buckets.len() >= MAX_RATE_LIMIT_BUCKETS
+            && (!buckets.contains_key(&email_key) || !buckets.contains_key(&ip_key))
+        {
+            buckets.retain(|_, attempts| {
+                while attempts.front().is_some_and(|attempt| *attempt <= cutoff) {
+                    attempts.pop_front();
+                }
+                !attempts.is_empty()
+            });
+            if buckets.len() >= MAX_RATE_LIMIT_BUCKETS
+                && (!buckets.contains_key(&email_key) || !buckets.contains_key(&ip_key))
+            {
+                return false;
+            }
+        }
+
+        buckets.entry(email_key).or_default().push_back(now);
+        buckets.entry(ip_key).or_default().push_back(now);
+        true
+    }
+}
+
+fn rate_limit_key(kind: &str, value: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"amethys-account-login-rate-limit-v1\\0");
+    digest.update(kind.as_bytes());
+    digest.update(b"\\0");
+    digest.update(value.as_bytes());
+    BASE64URL_NOPAD.encode(&digest.finalize())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LoginRateLimiter;
+
+    #[test]
+    fn login_rate_limit_is_bounded_per_email_and_ip() {
+        let limiter = LoginRateLimiter::default();
+        for _ in 0..8 {
+            assert!(limiter.allow("player@example.test", "192.0.2.1"));
+        }
+        assert!(!limiter.allow("player@example.test", "192.0.2.1"));
+        assert!(limiter.allow("another@example.test", "192.0.2.1"));
+    }
+}
