@@ -111,14 +111,16 @@ pub async fn reset_password(
     })?;
 
     let mut transaction = pool.begin().await?;
-    let proof = sqlx::query_as::<_, (Uuid, Uuid)>(
-        "SELECT id, account_id FROM account_password_reset_tokens \
-         WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW() FOR UPDATE",
+    // Discover the account without locking the proof first. All account
+    // security flows lock account -> child rows, avoiding lock-order inversion
+    // with concurrent reset requests that invalidate older proofs.
+    let account_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT account_id FROM account_password_reset_tokens WHERE token_hash = $1",
     )
     .bind(token_hash.as_slice())
     .fetch_optional(&mut *transaction)
     .await?;
-    let Some((proof_id, account_id)) = proof else {
+    let Some(account_id) = account_id else {
         transaction.rollback().await?;
         return Ok(false);
     };
@@ -134,6 +136,20 @@ pub async fn reset_password(
         transaction.rollback().await?;
         return Ok(false);
     }
+
+    let proof_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM account_password_reset_tokens \
+         WHERE account_id = $1 AND token_hash = $2 \
+           AND consumed_at IS NULL AND expires_at > NOW() FOR UPDATE",
+    )
+    .bind(account_id)
+    .bind(token_hash.as_slice())
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let Some(proof_id) = proof_id else {
+        transaction.rollback().await?;
+        return Ok(false);
+    };
 
     let consumed = sqlx::query(
         "UPDATE account_password_reset_tokens SET consumed_at = NOW() \
