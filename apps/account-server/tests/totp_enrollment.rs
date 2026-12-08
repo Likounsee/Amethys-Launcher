@@ -1275,7 +1275,10 @@ async fn idempotent_refresh_retry_returns_the_same_encrypted_rotation_receipt() 
     )
     .await
     .expect("recover the first rotation from the stale vault pair");
-    assert_eq!(recovered_first.refresh_token.as_str(), first.refresh_token.as_str());
+    assert_eq!(
+        recovered_first.refresh_token.as_str(),
+        first.refresh_token.as_str()
+    );
     assert_eq!(recovered_first.refresh_request_id, first.refresh_request_id);
     let recovered_second = rotate_refresh_token_idempotent(
         &pool,
@@ -1285,9 +1288,18 @@ async fn idempotent_refresh_retry_returns_the_same_encrypted_rotation_receipt() 
     )
     .await
     .expect("recover the second rotation using its receipt-provided ID");
-    assert_eq!(recovered_second.access_token.as_str(), second.access_token.as_str());
-    assert_eq!(recovered_second.refresh_token.as_str(), second.refresh_token.as_str());
-    assert_eq!(recovered_second.refresh_request_id, second.refresh_request_id);
+    assert_eq!(
+        recovered_second.access_token.as_str(),
+        second.access_token.as_str()
+    );
+    assert_eq!(
+        recovered_second.refresh_token.as_str(),
+        second.refresh_token.as_str()
+    );
+    assert_eq!(
+        recovered_second.refresh_request_id,
+        second.refresh_request_id
+    );
 
     let original_hash = Sha256::digest(original.refresh_token.as_bytes());
     let ciphertext = sqlx::query_scalar::<_, Vec<u8>>(
