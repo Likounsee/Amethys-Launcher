@@ -71,6 +71,7 @@ pub async fn enqueue_in_transaction(
     kind: MailKind,
     recipient: &str,
     token: &str,
+    proof_expires_at_unix: i64,
 ) -> Result<(), MailOutboxError> {
     let id = Uuid::new_v4();
     let context = format!("{AAD_PREFIX}{id}");
@@ -79,8 +80,8 @@ pub async fn enqueue_in_transaction(
         .map_err(|_| MailOutboxError::Encryption)?;
     sqlx::query(
         "INSERT INTO account_mail_outbox \
-         (id, account_id, message_kind, recipient_normalized, encryption_key_version, encrypted_token) \
-         VALUES ($1, $2, $3, $4, $5, $6)",
+         (id, account_id, message_kind, recipient_normalized, encryption_key_version, encrypted_token, proof_expires_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7::double precision))",
     )
     .bind(id)
     .bind(account_id)
@@ -88,6 +89,7 @@ pub async fn enqueue_in_transaction(
     .bind(recipient)
     .bind(key_version)
     .bind(ciphertext)
+    .bind(proof_expires_at_unix as f64)
     .execute(&mut **transaction)
     .await?;
     Ok(())
@@ -106,6 +108,14 @@ async fn claim_batch(pool: &PgPool) -> Result<Vec<ClaimedMessage>, MailOutboxErr
     .execute(&mut *transaction)
     .await?;
     sqlx::query(
+        "UPDATE account_mail_outbox SET status = 'dead', lease_until = NULL, \
+         encrypted_token = NULL, last_error_code = 'proof_expired' \
+         WHERE proof_expires_at <= NOW() \
+           AND (status = 'pending' OR (status = 'processing' AND lease_until < NOW()))",
+    )
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query(
         "DELETE FROM account_mail_outbox WHERE id IN (\
             SELECT id FROM account_mail_outbox \
             WHERE status IN ('delivered', 'dead') AND created_at < NOW() - INTERVAL '30 days' \
@@ -117,7 +127,7 @@ async fn claim_batch(pool: &PgPool) -> Result<Vec<ClaimedMessage>, MailOutboxErr
     let rows = sqlx::query(
         "WITH candidates AS ( \
             SELECT id FROM account_mail_outbox \
-            WHERE attempts < $1 AND available_at <= NOW() \
+            WHERE attempts < $1 AND available_at <= NOW() AND proof_expires_at > NOW() \
               AND (status = 'pending' OR (status = 'processing' AND lease_until < NOW())) \
             ORDER BY available_at, created_at \
             LIMIT $2 FOR UPDATE SKIP LOCKED \
