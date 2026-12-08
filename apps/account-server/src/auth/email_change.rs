@@ -6,6 +6,8 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::mfa::has_recent_mfa_reauthentication;
+
 const TOKEN_PREFIX: &str = "am_ec_";
 const TOKEN_BYTES: usize = 32;
 const TOKEN_LIFETIME_MINUTES: i32 = 30;
@@ -16,6 +18,10 @@ pub enum EmailChangeError {
     InvalidEmail,
     #[error("display name is invalid")]
     InvalidDisplayName,
+    #[error("recent MFA authentication is required")]
+    RecentMfaAuthenticationRequired,
+    #[error("authenticated session is unavailable")]
+    SessionUnavailable,
     #[error("database operation failed")]
     Database(#[from] sqlx::Error),
     #[error("operating-system random generator failed")]
@@ -32,6 +38,7 @@ pub struct EmailChangeProof {
 pub async fn begin_email_change(
     pool: &PgPool,
     account_id: Uuid,
+    current_session_id: Uuid,
     new_email: &str,
 ) -> Result<Option<EmailChangeProof>, EmailChangeError> {
     let email = normalize_email(new_email)?;
@@ -65,6 +72,20 @@ pub async fn begin_email_change(
     if account_exists.is_none() {
         tx.rollback().await?;
         return Ok(None);
+    }
+    let session_mfa_time = sqlx::query_scalar::<_, i64>(
+        "SELECT FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT \\
+         FROM account_sessions WHERE id = $1 AND account_id = $2 \\
+           AND revoked_at IS NULL AND access_expires_at > NOW() \\
+           AND refresh_expires_at > NOW() FOR UPDATE",
+    )
+    .bind(current_session_id)
+    .bind(account_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(EmailChangeError::SessionUnavailable)?;
+    if !has_recent_mfa_reauthentication(session_mfa_time) {
+        return Err(EmailChangeError::RecentMfaAuthenticationRequired);
     }
 
     // Serialize competing attempts to claim the same normalized address.
@@ -153,6 +174,20 @@ pub async fn confirm_email_change(
     if active_account.is_none() {
         tx.rollback().await?;
         return Ok(false);
+    }
+    let session_mfa_time = sqlx::query_scalar::<_, i64>(
+        "SELECT FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT \\
+         FROM account_sessions WHERE id = $1 AND account_id = $2 \\
+           AND revoked_at IS NULL AND access_expires_at > NOW() \\
+           AND refresh_expires_at > NOW() FOR UPDATE",
+    )
+    .bind(current_session_id)
+    .bind(account_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(EmailChangeError::SessionUnavailable)?;
+    if !has_recent_mfa_reauthentication(session_mfa_time) {
+        return Err(EmailChangeError::RecentMfaAuthenticationRequired);
     }
 
     // Read the immutable target address first, then lock it. Account-row locks
