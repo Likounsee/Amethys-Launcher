@@ -301,7 +301,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     let email_change = client
         .request_email_change(&session.access_token, &new_email)
         .expect("request email change after recent MFA");
-    assert_eq!(email_change.status, "verification_sent");
+    assert_eq!(email_change.status, "accepted");
     let email_change_token = mailer.take_email_change_token(&new_email);
     client
         .confirm_email_change(&session.access_token, &email_change_token)
