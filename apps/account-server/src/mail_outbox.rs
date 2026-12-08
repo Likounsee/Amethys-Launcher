@@ -69,6 +69,7 @@ struct ClaimedMessage {
 pub async fn enqueue_in_transaction(
     transaction: &mut Transaction<'_, Postgres>,
     keyring: &TotpKeyRing,
+    account_id: Uuid,
     kind: MailKind,
     recipient: &str,
     token: &str,
@@ -80,10 +81,11 @@ pub async fn enqueue_in_transaction(
         .map_err(|_| MailOutboxError::Encryption)?;
     sqlx::query(
         "INSERT INTO account_mail_outbox \
-         (id, message_kind, recipient_normalized, encryption_key_version, encrypted_token) \
-         VALUES ($1, $2, $3, $4, $5)",
+         (id, account_id, message_kind, recipient_normalized, encryption_key_version, encrypted_token) \
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(id)
+    .bind(account_id)
     .bind(kind.as_str())
     .bind(recipient)
     .bind(key_version)
