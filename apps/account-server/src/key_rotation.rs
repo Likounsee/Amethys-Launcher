@@ -84,7 +84,7 @@ pub async fn rotate_totp_batch(
 pub async fn rotate_mail_batch(
     pool: &PgPool,
     keyring: &TotpKeyRing,
- ) -> Result<RotationReport, KeyRotationError> {
+) -> Result<RotationReport, KeyRotationError> {
     let mut transaction = pool.begin().await?;
     let rows = sqlx::query(
         "SELECT id, encryption_key_version, encrypted_token \
