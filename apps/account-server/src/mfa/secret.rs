@@ -94,7 +94,10 @@ impl TotpSecretKey {
         let ciphertext = cipher
             .encrypt(
                 XNonce::from_slice(&nonce),
-                Payload { msg: plaintext, aad },
+                Payload {
+                    msg: plaintext,
+                    aad,
+                },
             )
             .map_err(|_| SecretError::Encryption)?;
 
@@ -124,9 +127,7 @@ impl TotpSecretKey {
         aad: &[u8],
         encrypted: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, SecretError> {
-        if aad.is_empty()
-            || encrypted.len() <= 1 + NONCE_LEN + 16
-            || encrypted[0] != FORMAT_VERSION
+        if aad.is_empty() || encrypted.len() <= 1 + NONCE_LEN + 16 || encrypted[0] != FORMAT_VERSION
         {
             return Err(SecretError::InvalidCiphertext);
         }
