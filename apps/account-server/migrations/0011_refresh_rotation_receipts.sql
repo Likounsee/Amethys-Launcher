@@ -7,14 +7,14 @@ CREATE TABLE account_session_refresh_receipts (
     request_id UUID NOT NULL,
     session_id UUID NOT NULL REFERENCES account_sessions(id) ON DELETE CASCADE,
     key_version VARCHAR(64) NOT NULL,
-    ciphertext BYTEA NOT NULL CHECK (octet_length(ciphertext) > 40),
+    ciphertext BYTEA NOT NULL CHECK (octet_length(ciphertext) BETWEEN 41 AND 4096),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     expires_at TIMESTAMPTZ NOT NULL,
     CHECK (expires_at > created_at),
-    UNIQUE (refresh_token_hash, request_id)
+    UNIQUE (session_id, request_id)
 );
 
 CREATE INDEX account_session_refresh_receipts_expiry_idx
     ON account_session_refresh_receipts (expires_at);
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON account_session_refresh_receipts TO account_runtime;
+GRANT SELECT, INSERT, DELETE ON account_session_refresh_receipts TO account_runtime;
