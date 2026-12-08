@@ -40,9 +40,7 @@ fn expected_digest(key_byte: u8, subject_kind: &str, value: &str) -> Vec<u8> {
 
 #[test]
 fn hmac_key_ring_rejects_more_than_three_overlapping_versions() {
-    let keys = (1_u8..=4).map(|version| {
-        (format!("key-v{version}"), [version; 32])
-    });
+    let keys = (1_u8..=4).map(|version| (format!("key-v{version}"), [version; 32]));
     let result = LoginRateLimitKeyRing::new("key-v4", keys);
     assert!(matches!(
         result,
