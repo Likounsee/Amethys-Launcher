@@ -65,6 +65,21 @@ pub async fn generate_recovery_codes_for_session(
     account_id: Uuid,
     session_id: Uuid,
 ) -> Result<Vec<Zeroizing<String>>, RecoveryCodeError> {
+    let preliminary_authenticated_at = sqlx::query_scalar::<_, i64>(
+        "SELECT FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT \
+         FROM account_sessions WHERE id = $1 AND account_id = $2 \
+           AND revoked_at IS NULL AND access_expires_at > NOW() \
+           AND refresh_expires_at > NOW()",
+    )
+    .bind(session_id)
+    .bind(account_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(RecoveryCodeError::AccountUnavailable)?;
+    if !has_recent_mfa_reauthentication(preliminary_authenticated_at) {
+        return Err(RecoveryCodeError::RecentAuthenticationRequired);
+    }
+
     let (codes, stored_hashes) = generate_recovery_code_material()?;
     let mut transaction = pool.begin().await?;
     lock_active_account(&mut transaction, account_id).await?;
