@@ -14,5 +14,8 @@ CREATE INDEX account_password_reset_pending_idx
     ON account_password_reset_tokens (account_id, expires_at)
     WHERE consumed_at IS NULL;
 
+CREATE INDEX account_password_reset_created_idx
+    ON account_password_reset_tokens (created_at);
+
 GRANT SELECT, INSERT, UPDATE, DELETE
     ON account_password_reset_tokens TO account_runtime;
