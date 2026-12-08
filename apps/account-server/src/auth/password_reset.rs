@@ -123,6 +123,7 @@ async fn request_password_reset_inner(
         enqueue_in_transaction(
             &mut transaction,
             keyring,
+            account_id,
             MailKind::PasswordReset,
             &email,
             token.as_str(),
