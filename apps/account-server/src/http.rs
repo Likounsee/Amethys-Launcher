@@ -1416,10 +1416,16 @@ async fn finish_passkey_enrollment(
     ApiError,
 > {
     let identity = authenticated_identity(&state, &headers).await?;
-    if !state.endpoint_limiter.allow(&identity.account_id.to_string()) {
+    if !state
+        .endpoint_limiter
+        .allow(&identity.account_id.to_string())
+    {
         return Err(ApiError::rate_limited());
     }
-    let webauthn = state.webauthn.as_deref().ok_or_else(ApiError::mfa_unavailable)?;
+    let webauthn = state
+        .webauthn
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
     let factor_id = crate::mfa::webauthn::finish_enrollment(
         &state.database,
         webauthn,
@@ -1458,7 +1464,10 @@ async fn revoke_passkey_factor(
     Path(credential_id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
-    if !state.endpoint_limiter.allow(&identity.account_id.to_string()) {
+    if !state
+        .endpoint_limiter
+        .allow(&identity.account_id.to_string())
+    {
         return Err(ApiError::rate_limited());
     }
     let revoked = crate::mfa::webauthn::revoke_factor(
@@ -1507,7 +1516,10 @@ async fn begin_passkey_login(
     {
         return Err(ApiError::rate_limited());
     }
-    let webauthn = state.webauthn.as_deref().ok_or_else(ApiError::mfa_unavailable)?;
+    let webauthn = state
+        .webauthn
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
     let pre_auth_token = Zeroizing::new(request.pre_auth_token);
     let result = crate::mfa::webauthn::begin_login(
         &state.database,
@@ -1535,10 +1547,16 @@ async fn finish_passkey_login(
     if request.pre_auth_token.len() > 64 {
         return Err(ApiError::invalid_credentials());
     }
-    if !state.endpoint_limiter.allow(&request.challenge_id.to_string()) {
+    if !state
+        .endpoint_limiter
+        .allow(&request.challenge_id.to_string())
+    {
         return Err(ApiError::rate_limited());
     }
-    let webauthn = state.webauthn.as_deref().ok_or_else(ApiError::mfa_unavailable)?;
+    let webauthn = state
+        .webauthn
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
     let tokens = crate::mfa::webauthn::finish_login(&state.database, webauthn, request)
         .await
         .map_err(map_passkey_error)?
