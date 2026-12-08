@@ -281,6 +281,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("retry the committed refresh request with the same idempotency key");
     assert_eq!(rotated.access_token, retried.access_token);
     assert_eq!(rotated.refresh_token, retried.refresh_token);
+    assert_eq!(rotated.refresh_request_id, retried.refresh_request_id);
     assert_ne!(rotated.refresh_token, session.refresh_token);
     assert!(
         client.sessions(&rotated.access_token).is_ok(),
