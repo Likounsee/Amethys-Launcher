@@ -11,7 +11,11 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::auth::password::{PasswordError, hash_password, verify_password};
+use crate::{
+    auth::password::{PasswordError, hash_password, verify_password},
+    mail_outbox::{MailKind, MailOutboxError, enqueue_in_transaction},
+    mfa::secret::TotpKeyRing,
+};
 
 const TOKEN_PREFIX: &str = "am_pw_";
 const TOKEN_BYTES: usize = 32;
@@ -31,6 +35,8 @@ pub enum PasswordResetError {
     Password(#[from] PasswordError),
     #[error("operating-system random generator failed")]
     RandomFailure,
+    #[error("durable email enqueue failed")]
+    MailOutbox(#[from] MailOutboxError),
 }
 
 pub struct PasswordResetProof {
@@ -43,6 +49,22 @@ pub struct PasswordResetProof {
 pub async fn request_password_reset(
     pool: &PgPool,
     email: &str,
+) -> Result<Option<PasswordResetProof>, PasswordResetError> {
+    request_password_reset_inner(pool, email, None).await
+}
+
+pub async fn request_password_reset_with_outbox(
+    pool: &PgPool,
+    email: &str,
+    keyring: &TotpKeyRing,
+) -> Result<Option<PasswordResetProof>, PasswordResetError> {
+    request_password_reset_inner(pool, email, Some(keyring)).await
+}
+
+async fn request_password_reset_inner(
+    pool: &PgPool,
+    email: &str,
+    mail_keyring: Option<&TotpKeyRing>,
 ) -> Result<Option<PasswordResetProof>, PasswordResetError> {
     let email = normalize_email(email)?;
     let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
@@ -96,6 +118,17 @@ pub async fn request_password_reset(
     .bind(TOKEN_LIFETIME_MINUTES)
     .fetch_one(&mut *transaction)
     .await?;
+
+    if let Some(keyring) = mail_keyring {
+        enqueue_in_transaction(
+            &mut transaction,
+            keyring,
+            MailKind::PasswordReset,
+            &email,
+            token.as_str(),
+        )
+        .await?;
+    }
 
     sqlx::query(
         "INSERT INTO security_events (id, account_id, event_type) \
