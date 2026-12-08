@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use tracing::warn;
 use uuid::Uuid;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::{
     auth::{
@@ -305,6 +305,12 @@ struct EmailVerificationResponse {
     expires_at_unix: i64,
 }
 
+impl Drop for EmailVerificationResponse {
+    fn drop(&mut self) {
+        self.onboarding_token.zeroize();
+    }
+}
+
 async fn verify_email(
     State(state): State<AppState>,
     Json(request): Json<EmailVerificationRequest>,
@@ -407,6 +413,12 @@ struct InitialTotpBeginResponse {
     credential_id: Uuid,
     otpauth_uri: String,
     expires_at_unix: i64,
+}
+
+impl Drop for InitialTotpBeginResponse {
+    fn drop(&mut self) {
+        self.otpauth_uri.zeroize();
+    }
 }
 
 async fn begin_initial_totp(
@@ -529,6 +541,12 @@ struct LoginChallengeResponse {
     expires_at_unix: i64,
     factors: Vec<LoginFactorResponse>,
     recovery_challenge: Option<RecoveryChallengeResponse>,
+}
+
+impl Drop for LoginChallengeResponse {
+    fn drop(&mut self) {
+        self.pre_auth_token.zeroize();
+    }
 }
 
 async fn login(
@@ -736,6 +754,14 @@ struct RecoveryCodesResponse {
     codes: Vec<String>,
 }
 
+impl Drop for RecoveryCodesResponse {
+    fn drop(&mut self) {
+        for code in &mut self.codes {
+            code.zeroize();
+        }
+    }
+}
+
 async fn regenerate_recovery_codes(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -823,6 +849,13 @@ struct TokenResponse {
     access_expires_at_unix: i64,
     refresh_expires_at_unix: i64,
     refresh_request_id: Uuid,
+}
+
+impl Drop for TokenResponse {
+    fn drop(&mut self) {
+        self.access_token.zeroize();
+        self.refresh_token.zeroize();
+    }
 }
 
 impl From<SessionTokens> for TokenResponse {
