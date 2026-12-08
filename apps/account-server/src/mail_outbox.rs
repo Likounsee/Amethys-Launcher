@@ -266,7 +266,9 @@ pub async fn run_worker(
     loop {
         interval.tick().await;
         match deliver_pending_batch(&pool, &keyring, mailer.as_ref()).await {
-            Ok(count) if count > 0 => tracing::info!(messages = count, "account mail outbox batch processed"),
+            Ok(count) if count > 0 => {
+                tracing::info!(messages = count, "account mail outbox batch processed")
+            }
             Ok(_) => {}
             Err(_) => tracing::warn!("account mail outbox worker batch failed"),
         }
