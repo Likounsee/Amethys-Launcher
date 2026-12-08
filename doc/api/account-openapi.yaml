@@ -349,7 +349,10 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/EmailChangeConfirmRequest' }
       responses:
-        '204': { description: The new email address is verified and active. }
+        '204':
+          description: The new email address is verified and active.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '429': { $ref: '#/components/responses/RateLimited' }
