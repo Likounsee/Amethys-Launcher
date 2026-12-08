@@ -18,7 +18,7 @@ fn native_credential_vault_round_trips_and_deletes_the_persistent_session() {
     let replacement_token =
         format!("am_rt_{}{}", uuid::Uuid::new_v4().simple(), "B".repeat(11));
     assert!(
-        account_store::replace_session("invalid\\nemail@example.test", &replacement_token)
+        account_store::replace_session("invalid\nemail@example.test", &replacement_token)
             .is_err(),
         "invalid replacement must be rejected"
     );
