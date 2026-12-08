@@ -119,11 +119,11 @@ enum StoreTaskResult {
 enum AccountTask {
     Register {
         email: String,
-        password: String,
+        password: Zeroizing<String>,
     },
     Login {
         email: String,
-        password: String,
+        password: Zeroizing<String>,
     },
     VerifyEmail {
         token: String,
@@ -137,7 +137,7 @@ enum AccountTask {
     },
     RecoverTotp {
         email: String,
-        password: String,
+        password: Zeroizing<String>,
     },
     ConfirmTotp {
         onboarding_token: String,
@@ -1714,11 +1714,11 @@ impl App {
             use crate::account_client::AccountClient;
             let result = match task {
                 AccountTask::Register { email, password } => AccountTaskResult::Registered(
-                    AccountClient::from_env().and_then(|client| client.register(&email, &password)),
+                    AccountClient::from_env().and_then(|client| client.register(&email, password.as_str())),
                 ),
                 AccountTask::Login { email, password } => {
                     AccountTaskResult::Login(AccountClient::from_env().and_then(|client| {
-                        client.login(&email, &password, Some("Amethys Desktop"))
+                        client.login(&email, password.as_str(), Some("Amethys Desktop"))
                     }))
                 }
                 AccountTask::VerifyEmail { token } => AccountTaskResult::EmailVerified(
@@ -1736,7 +1736,7 @@ impl App {
                 AccountTask::RecoverTotp { email, password } => {
                     AccountTaskResult::TotpBootstrapRenewed(
                         AccountClient::from_env()
-                            .and_then(|client| client.renew_initial_mfa(&email, &password)),
+                            .and_then(|client| client.renew_initial_mfa(&email, password.as_str())),
                     )
                 }
                 AccountTask::ConfirmTotp {
@@ -5351,8 +5351,8 @@ impl App {
             {
                 let target = match field {
                     pages::AccountField::Email => &mut self.account_email,
-                    pages::AccountField::Password => &mut self.account_password,
-                    pages::AccountField::Proof => &mut self.account_proof,
+                    pages::AccountField::Password => &mut *self.account_password,
+                    pages::AccountField::Proof => &mut *self.account_proof,
                     pages::AccountField::Code => &mut self.account_code,
                 };
                 if input.backspace_pressed {
