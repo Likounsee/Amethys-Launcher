@@ -11,7 +11,11 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::auth::password::{PasswordError, hash_password, verify_password};
+use crate::{
+    auth::password::{PasswordError, hash_password, verify_password},
+    mail_outbox::{MailKind, MailOutboxError, enqueue_in_transaction},
+    mfa::secret::TotpKeyRing,
+};
 
 const TOKEN_PREFIX: &str = "am_ev_";
 const TOKEN_BYTES: usize = 32;
@@ -29,6 +33,8 @@ pub enum RegistrationError {
     Password(#[from] PasswordError),
     #[error("operating-system random generator failed")]
     RandomFailure,
+    #[error("durable email enqueue failed")]
+    MailOutbox(#[from] MailOutboxError),
 }
 
 pub struct PendingRegistration {
@@ -51,6 +57,24 @@ pub async fn register_pending_account(
     pool: &PgPool,
     email: &str,
     password: &str,
+) -> Result<Option<PendingRegistration>, RegistrationError> {
+    register_pending_account_inner(pool, email, password, None).await
+}
+
+pub async fn register_pending_account_with_outbox(
+    pool: &PgPool,
+    email: &str,
+    password: &str,
+    keyring: &TotpKeyRing,
+) -> Result<Option<PendingRegistration>, RegistrationError> {
+    register_pending_account_inner(pool, email, password, Some(keyring)).await
+}
+
+async fn register_pending_account_inner(
+    pool: &PgPool,
+    email: &str,
+    password: &str,
+    mail_keyring: Option<&TotpKeyRing>,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
     let email = normalize_email(email)?;
     let password_hash = hash_password(password)?;
@@ -98,6 +122,17 @@ pub async fn register_pending_account(
     .fetch_one(&mut *transaction)
     .await?;
 
+    if let Some(keyring) = mail_keyring {
+        enqueue_in_transaction(
+            &mut transaction,
+            keyring,
+            MailKind::Verification,
+            &email,
+            token.as_str(),
+        )
+        .await?;
+    }
+
     sqlx::query(
         "INSERT INTO security_events (id, account_id, event_type) \
          VALUES ($1, $2, 'account.registration.started')",
@@ -121,6 +156,22 @@ pub async fn register_pending_account(
 pub async fn resend_email_verification(
     pool: &PgPool,
     email: &str,
+) -> Result<Option<PendingRegistration>, RegistrationError> {
+    resend_email_verification_inner(pool, email, None).await
+}
+
+pub async fn resend_email_verification_with_outbox(
+    pool: &PgPool,
+    email: &str,
+    keyring: &TotpKeyRing,
+) -> Result<Option<PendingRegistration>, RegistrationError> {
+    resend_email_verification_inner(pool, email, Some(keyring)).await
+}
+
+async fn resend_email_verification_inner(
+    pool: &PgPool,
+    email: &str,
+    mail_keyring: Option<&TotpKeyRing>,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
     let email = normalize_email(email)?;
     let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
@@ -164,6 +215,17 @@ pub async fn resend_email_verification(
     .bind(TOKEN_LIFETIME_MINUTES as i32)
     .fetch_one(&mut *transaction)
     .await?;
+
+    if let Some(keyring) = mail_keyring {
+        enqueue_in_transaction(
+            &mut transaction,
+            keyring,
+            MailKind::Verification,
+            &email,
+            token.as_str(),
+        )
+        .await?;
+    }
 
     sqlx::query(
         "INSERT INTO security_events (id, account_id, event_type) \
