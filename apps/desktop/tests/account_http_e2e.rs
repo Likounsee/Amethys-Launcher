@@ -365,6 +365,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         )
         .expect("complete TOTP login over HTTP");
     assert!(!session.refresh_request_id.is_nil());
+    let disabled_passkey = client
+        .begin_passkey_enrollment(&session.access_token, "E2E test passkey")
+        .expect_err("passkey enrollment must fail closed without RP configuration");
+    assert_eq!(disabled_passkey.status, Some(503));
 
     let factors = client
         .factors(&session.access_token)
