@@ -531,7 +531,10 @@ paths:
           required: true
           schema: { type: string, format: uuid }
       responses:
-        '204': { description: Passkey revoked; last active MFA factor is protected. }
+        '204':
+          description: Passkey revoked; last active MFA factor is protected.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
