@@ -72,3 +72,72 @@ Rotate SMTP and database credentials through the secret manager using an overlap
 ## Current implementation limits
 
 The password-login limiter is shared through PostgreSQL, but does not replace distributed edge controls or route-specific protections on registration, email verification, MFA verification, refresh, and session-management endpoints. External secret-manager/KMS integration, automated TOTP-key re-encryption, and a complete cross-process HTTP end-to-end account-flow test are not yet implemented. Recovery-code login (`POST /api/v1/auth/mfa/recovery/verify`) and authenticated recovery-code regeneration (`POST /api/v1/auth/mfa/recovery-codes`) are exposed; regeneration requires recent MFA and returns the replacement codes once. Password reset, WebAuthn, authenticated MFA factor enrollment/revocation, device management, and profile routes are not exposed by the current API. Do not advertise these as available.
+
+
+## Go-live acceptance checklist
+
+Complete this checklist against the exact release candidate and the real staging topology. Record the deployment revision, ingress/WAF policy revision, test date, operator and evidence in the deployment record. A green CI run alone does not satisfy these checks.
+
+### 1. Network and proxy boundary
+
+- [ ] The account service binds to loopback or a private interface; the public internet cannot route to its TCP port.
+- [ ] Only the ingress/security gateway can reach the service listener. Verify from a separate network segment that a direct connection to the service address and port fails.
+- [ ] Public traffic uses HTTPS with a valid certificate; HTTP is redirected or rejected according to the platform's standard policy.
+- [ ] The ingress removes client-supplied `Forwarded`, `X-Forwarded-For`, `X-Real-IP`, and vendor-specific client-IP headers, then writes its own trusted metadata.
+- [ ] Confirm the application still sees the ingress as its TCP peer. Do not assume the app-level IP limiter sees the original client address: it does not parse forwarded headers.
+- [ ] Ingress/WAF applies distributed controls using its trusted client identity, independently of the PostgreSQL password-login limiter.
+
+### 2. Route protections
+
+Apply edge limits and abuse monitoring to each route family. Choose thresholds from expected traffic and abuse modelling; do not copy the password-login defaults to unrelated endpoints.
+
+| Route family | Required edge controls |
+| --- | --- |
+| `POST /api/v1/accounts` | Per-IP and global registration limits; bot/abuse detection; alert on bursts |
+| `POST /api/v1/accounts/email/resend` | Per-IP and per-destination limits; cooldown; protect SMTP spend |
+| `POST /api/v1/accounts/email/verify` | Per-IP limits; reject malformed/oversized requests |
+| `POST /api/v1/accounts/mfa/totp/bootstrap`, `/begin`, `/confirm` | Per-IP limits and strict body limits; alert on repeated failures |
+| `POST /api/v1/auth/login` | Edge per-client limit plus application PostgreSQL limits (default 8/email and 60/TCP-peer-IP per 15 min) |
+| `POST /api/v1/auth/mfa/totp/verify`, `/recovery/verify` | Per-client and per-challenge limits; alert on repeated invalid proofs |
+| `POST /api/v1/auth/refresh` | Per-client limits; detect refresh-token replay and unusual bursts |
+| `POST /api/v1/auth/logout`, `/mfa/totp/reauthenticate`, `/mfa/recovery-codes` | Per-client limits; stricter monitoring for security-sensitive actions |
+| `GET /api/v1/auth/mfa/factors`, `GET /api/v1/sessions`, `DELETE /api/v1/sessions/{session_id}`, `POST /api/v1/sessions/revoke-others` | Authenticated-route limits; monitor enumeration and repeated revocation attempts |
+
+- [ ] The edge enforces request-body limits no larger than the application's 16 KiB limit for JSON API requests, unless a route-specific reviewed exception is introduced.
+- [ ] Configure connection, header, idle and upstream timeouts, concurrent request limits, and allowed HTTP methods.
+- [ ] Ensure rate-limit responses do not disclose whether an account/email exists. Do not log request bodies, authorization headers, tokens, MFA codes or email proofs.
+
+### 3. Secrets and database
+
+- [ ] `DATABASE_URL` uses the restricted `account_runtime` role; `MIGRATOR_DATABASE_URL` is available only to the controlled migration job.
+- [ ] PostgreSQL TLS certificate verification is enabled; database network access is restricted to the service and migration hosts.
+- [ ] All replicas receive the same active `ACCOUNT_LOGIN_RATE_LIMIT_ACTIVE_KEY_ID` and overlapping `ACCOUNT_LOGIN_RATE_LIMIT_KEYS`. Verify values are injected from the secret manager without printing them.
+- [ ] HMAC rotation is rehearsed: deploy old+new key versions to every replica first, wait at least the 15-minute rate-limit window, then switch the active key and only later remove the old key. Never run old-only and new-only replicas concurrently.
+- [ ] `MFA_TOTP_KEYS` retains every historical key needed to decrypt existing TOTP rows. Do not remove a TOTP key until a separately tested re-encryption/retirement migration proves no rows or retained backups need it.
+- [ ] SMTP credentials and `ACCOUNT_PUBLIC_BASE_URL` are configured; public URL is HTTPS and SMTP uses TLS/STARTTLS as documented.
+- [ ] Database connection budget includes all replicas and operational headroom.
+- [ ] A backup has been restored into an isolated environment and application-level checks have passed.
+
+### 4. Staging smoke and failure tests
+
+Run only with synthetic accounts and a non-production mail sink/provider.
+
+- [ ] Through the public staging ingress, verify liveness and readiness; confirm readiness fails when PostgreSQL is unavailable and recovers after service restoration.
+- [ ] Complete registration, email verification, first TOTP enrollment, password login, TOTP login, recovery-code login, refresh rotation, logout and session revocation.
+- [ ] Verify sensitive responses (onboarding token, TOTP provisioning URI and recovery codes) are not cached by browser, CDN or proxy.
+- [ ] Verify malformed JSON, unsupported methods and bodies over 16 KiB are rejected at the edge/application boundary.
+- [ ] From an untrusted client, spoof forwarding headers and verify they do not change the trusted edge identity or bypass edge limits.
+- [ ] Exceed each configured edge threshold and verify throttling is consistent across at least two service replicas.
+- [ ] Exhaust or disable PostgreSQL in staging and verify password login fails closed with the documented 503 behavior; no process-local fallback is accepted.
+- [ ] Verify alerting for 429/503 bursts, readiness failures, DB pool exhaustion, SMTP delivery failures and refresh-token replay.
+- [ ] Confirm logs contain request IDs and operational events but no credentials, tokens, raw email proofs, TOTP material or raw request bodies.
+
+### 5. Release and rollback evidence
+
+- [ ] Record the exact source commit, migration set, CI run URLs, ingress/WAF policy version, secret versions (IDs only, never values), database backup ID and operator.
+- [ ] Apply migrations as a separate controlled step and verify the runtime role still has no DDL privileges.
+- [ ] Deploy gradually; monitor 5xx/429 rates, latency, DB pool saturation, SMTP delivery and authentication failures.
+- [ ] Document rollback criteria and rehearse rollback against the migration compatibility plan. Do not blindly roll back across destructive schema changes.
+- [ ] Keep the issue open until every applicable checkbox has evidence attached.
+
+**Release gate:** do not expose account routes to public users until sections 1–4 have passed in staging and the operational owner has accepted the rollback plan. This checklist is a deployment procedure, not evidence that any production infrastructure has already passed it.
