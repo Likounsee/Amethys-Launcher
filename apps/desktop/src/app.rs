@@ -1709,6 +1709,18 @@ impl App {
     }
 
     fn start_account_task(&mut self, task: AccountTask) {
+        // Keep account side effects strictly serialized. Replacing the receiver
+        // would detach an in-flight worker while allowing it to rotate/delete
+        // credentials after a newer operation had already started.
+        if self.account_receiver.is_some() {
+            self.account_error = Some(
+                "Une opération de compte est déjà en cours. Attends sa fin avant de réessayer."
+                    .to_owned(),
+            );
+            self.render(false);
+            return;
+        }
+
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             use crate::account_client::AccountClient;
