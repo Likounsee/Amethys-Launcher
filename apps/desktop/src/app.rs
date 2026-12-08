@@ -1779,7 +1779,7 @@ impl App {
                         })
                         .map(|tokens| {
                             let persistence_error = if remember_me {
-                                crate::account_store::save(&email, &tokens.refresh_token).err()
+                                crate::account_store::replace_session(&email, &tokens.refresh_token).err()
                             } else {
                                 crate::account_store::delete().err()
                             };
@@ -1821,7 +1821,7 @@ impl App {
                     Ok(client) => match client.refresh(&refresh_token) {
                         Ok(tokens) => {
                             let persistence_error = if remember_me {
-                                crate::account_store::replace_after_rotation(
+                                crate::account_store::replace_session(
                                     &email,
                                     &tokens.refresh_token,
                                 )
@@ -1856,7 +1856,7 @@ impl App {
                         let client = AccountClient::from_env().map_err(|error| error.message)?;
                         match client.refresh(&stored.refresh_token) {
                             Ok(tokens) => {
-                                let persistence_error = crate::account_store::replace_after_rotation(
+                                let persistence_error = crate::account_store::replace_session(
                                     &stored.email,
                                     &tokens.refresh_token,
                                 )
