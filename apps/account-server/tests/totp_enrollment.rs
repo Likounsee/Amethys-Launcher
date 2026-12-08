@@ -24,6 +24,7 @@ use amethys_account_server::{
     },
 };
 use data_encoding::BASE32_NOPAD;
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use uuid::Uuid;
 
@@ -916,7 +917,14 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
     let function_name = format!("test_fail_refresh_insert_{suffix}");
     let trigger_name = format!("test_fail_refresh_insert_{suffix}");
     sqlx::query(&format!(
-        "CREATE FUNCTION {function_name}() RETURNS trigger LANGUAGE plpgsql AS $          BEGIN IF NEW.session_id = '{session_id}'::UUID THEN          RAISE EXCEPTION 'injected refresh-token insert failure'; END IF;          RETURN NEW; END; $",
+        r#"CREATE FUNCTION {function_name}() RETURNS trigger LANGUAGE plpgsql AS $func$
+           BEGIN
+             IF NEW.session_id = '{session_id}'::UUID THEN
+               RAISE EXCEPTION 'injected refresh-token insert failure';
+             END IF;
+             RETURN NEW;
+           END;
+           $func$"#,
         session_id = original.session_id,
     ))
     .execute(&pool)
