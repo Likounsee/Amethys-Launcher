@@ -39,7 +39,7 @@ fn optional_entry() -> Result<Option<Entry>, String> {
     }
 }
 
-pub fn save(email: &str, refresh_token: &str) -> Result<(), String> {
+fn validate_session_input(email: &str, refresh_token: &str) -> Result<&str, String> {
     let email = email.trim();
     if email.is_empty() || email.len() > 254 || email.chars().any(char::is_control) {
         return Err("L'adresse e-mail du compte est invalide.".to_owned());
@@ -47,6 +47,11 @@ pub fn save(email: &str, refresh_token: &str) -> Result<(), String> {
     if !valid_refresh_token(refresh_token) {
         return Err("Le jeton de session à enregistrer est invalide.".to_owned());
     }
+    Ok(email)
+}
+
+pub fn save(email: &str, refresh_token: &str) -> Result<(), String> {
+    let email = validate_session_input(email, refresh_token)?;
 
     let stored = StoredAccountSession {
         email: email.to_owned(),
@@ -87,6 +92,8 @@ pub fn load() -> Result<Option<StoredAccountSession>, String> {
 /// Replace the remembered account session without leaving an older credential
 /// behind if the operating-system vault rejects the new value.
 pub fn replace_session(email: &str, refresh_token: &str) -> Result<(), String> {
+    // Reject malformed replacement data before touching the existing credential.
+    validate_session_input(email, refresh_token)?;
     match save(email, refresh_token) {
         Ok(()) => Ok(()),
         Err(save_error) => match delete() {
