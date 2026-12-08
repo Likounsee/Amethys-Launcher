@@ -42,6 +42,12 @@ Configuration:
 - `ACCOUNT_MAIL_ENCRYPTION_KEYS` and `ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION` (required when SMTP is configured): a separate versioned 256-bit key ring used only to encrypt queued one-time email proofs. Keep every old key version until all pending/leased outbox messages using it have been delivered or dead-lettered; never reuse the MFA key ring.
 - Account email delivery is enabled only when all of `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM`, and `ACCOUNT_PUBLIC_BASE_URL` are configured. SMTP transport requires TLS (implicit TLS on port 465, mandatory STARTTLS on other ports); public base URL must use HTTPS except localhost development. Secrets must be injected by a secret manager and never committed. Email delivery additionally requires the independent `ACCOUNT_MAIL_ENCRYPTION_KEYS` and `ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION` ring; registration also requires `MFA_TOTP_KEYS` and `MFA_TOTP_ACTIVE_KEY_VERSION`. If SMTP or the mail encryption ring is missing, public email endpoints return service unavailable. Port 465 uses implicit TLS; other configured ports use mandatory STARTTLS.
 
+### Vault Transit key provider
+
+For deployments using HashiCorp Vault Transit, set `ACCOUNT_KEY_PROVIDER=vault-transit`, `VAULT_ADDR` (HTTPS), `VAULT_TOKEN` (short-lived token injected by Vault Agent), `VAULT_TRANSIT_KEY`, and optionally `VAULT_NAMESPACE`. Configure each app-key ring as `version=vault:vN:...` rather than raw hex. The service calls only the Transit decrypt endpoint at startup, uses TLS/system trust roots, rejects remote HTTP, disables redirects, bounds response sizes/timeouts and zeroizes token/plaintext buffers. Grant the runtime identity only `update` on `transit/decrypt/<key>`; it does not need Transit encrypt or key-management permissions. The raw-hex environment provider remains the default for development and backward compatibility.
+
+Operators wrap 32-byte DEKs through Vault Transit and inject the returned ciphertext through the deployment secret manager. To rotate an app DEK, add a new wrapped version to every replica, set the active version, wait for the bounded online rotation worker to migrate TOTP/mail ciphertext and for refresh receipts/backups to age out, then remove the retiring app key. Keep old Vault Transit master-key versions available until all wrapped DEKs and backups no longer require them. Vault Transit master-key rotation is separate from application DEK rotation.
+
 Example format (replace placeholders using a secret manager; never commit real keys):
 
 ```powershell
@@ -51,7 +57,7 @@ $env:ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION = "mail-2026-01"
 $env:ACCOUNT_MAIL_ENCRYPTION_KEYS = "mail-2026-01=<64 hex characters>;mail-2025-12=<64 hex characters>"
 ```
 
-The TOTP key ring is optional for health checks and password-challenge creation, but required to verify a TOTP login. If configured, it is parsed at startup and retained in memory; malformed or incomplete configuration aborts startup. Supply values through deployment secret injection, never source control or logs. A bounded online rotation worker re-encrypts TOTP credentials and queued email proofs to the active version in batches of 100 using row locks and `SKIP LOCKED`. Refresh receipts are short-lived (24 hours) and expire naturally. External KMS/secret-manager adapters and automated key provisioning are not yet implemented.
+The TOTP key ring is optional for health checks and password-challenge creation, but required to verify a TOTP login. If configured, it is parsed at startup and retained in memory; malformed or incomplete configuration aborts startup. Supply values through deployment secret injection, never source control or logs. A bounded online rotation worker re-encrypts TOTP credentials and queued email proofs to the active version in batches of 100 using row locks and `SKIP LOCKED`. Refresh receipts are short-lived (24 hours) and expire naturally. Vault Transit unwrap support is available through `ACCOUNT_KEY_PROVIDER=vault-transit`; AWS KMS/Azure Key Vault adapters and automated DEK provisioning/secret-manager publication remain unimplemented.
 
 ## Durable email delivery
 
@@ -96,9 +102,9 @@ Configure `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_ORIGIN` and `WEBAUTHN_RP_NAME` together
 
 - `POST /api/v1/auth/mfa/webauthn/enroll/begin` and `/enroll/finish` require a bearer session with MFA no older than five minutes.
 - `GET /api/v1/auth/mfa/webauthn/factors` lists public metadata only.
-- `DELETE /api/v1/auth/mfa/webauthn/factors/{credential_id}` requires recent MFA and protects the last active MFA factor.
+- `DELETE /api/v1/auth/mfa/webauthn/factors/{credential_id}` requires recent MFA and protects the last active factor. The final TOTP factor is also protected separately because the current login flow retains TOTP as recovery fallback.
 - Password login advertises `passkey_available`. `POST /api/v1/auth/mfa/webauthn/login/begin` starts a passkey assertion bound to the existing five-minute password challenge; `/login/finish` verifies it and atomically consumes the challenge before issuing a session.
-- Registration and authentication state from `webauthn-rs` is serialized only into the private PostgreSQL challenge row, never into client storage. The database row is one-use and expires after five minutes. Do not expose `challenge_state` through any API or logs.
+- Registration and authentication state from `webauthn-rs` is serialized only into the private PostgreSQL challenge row, never into client storage. `webauthn-rs` is MPL-2.0; preserve its license notice in distributed dependency/source manifests. The database row is one-use and expires after five minutes. Do not expose `challenge_state` through any API or logs.
 - The verifier requires user verification, applies credential counter/backup-state updates and rejects reused/expired challenges. Browser and authenticator compatibility still requires staging validation.
 
 ## Validate the account server
