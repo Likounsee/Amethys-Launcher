@@ -1,10 +1,19 @@
-use std::{fmt, net::SocketAddr, num::NonZeroU32, sync::Arc};
+use std::{
+    fmt,
+    io::Read,
+    net::SocketAddr,
+    num::NonZeroU32,
+    sync::Arc,
+    time::Duration,
+};
 
 use amethys_account_server::{
     auth::login_rate_limit::LoginRateLimitKeyRing,
     mailer::AccountMailer,
     mfa::secret::{TotpKeyRing, TotpSecretKey},
 };
+use data_encoding::BASE64;
+use serde::Deserialize;
 use thiserror::Error;
 use url::Url;
 use webauthn_rs::prelude::{Webauthn, WebauthnBuilder};
@@ -79,6 +88,8 @@ pub enum ConfigError {
         "WEBAUTHN_RP_ID, WEBAUTHN_RP_ORIGIN and WEBAUTHN_RP_NAME must be valid and configured together"
     )]
     InvalidWebauthn,
+    #[error("ACCOUNT_KEY_PROVIDER or Vault Transit configuration is invalid")]
+    InvalidKeyProvider,
 }
 
 impl Config {
@@ -92,8 +103,9 @@ impl Config {
             std::env::var("ACCOUNT_DATABASE_MAX_CONNECTIONS").unwrap_or_else(|_| "10".to_owned());
 
         let mut config = Self::from_values(database_url.as_str(), &bind_addr, &max_connections)?;
-        config.mfa_totp_keyring = load_totp_keyring()?;
-        config.mail_outbox_keyring = load_mail_outbox_keyring()?;
+        let key_provider = load_key_material_provider()?;
+        config.mfa_totp_keyring = load_totp_keyring(&key_provider)?;
+        config.mail_outbox_keyring = load_mail_outbox_keyring(&key_provider)?;
         config.account_mailer = load_account_mailer()?;
         config.webauthn = load_webauthn()?;
         if config.account_mailer.is_some() && config.mail_outbox_keyring.is_none() {
@@ -292,7 +304,160 @@ fn decode_login_hmac_key(encoded: &str) -> Result<[u8; 32], ConfigError> {
     Ok(key)
 }
 
-fn load_mail_outbox_keyring() -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
+enum KeyMaterialProvider {
+    Environment,
+    VaultTransit(VaultTransitUnwrapper),
+}
+
+impl KeyMaterialProvider {
+    fn decode_key(&self, encoded: &str) -> Result<[u8; 32], ConfigError> {
+        match self {
+            Self::Environment => decode_hex_key(encoded),
+            Self::VaultTransit(vault) => vault.unwrap_key(encoded),
+        }
+    }
+}
+
+struct VaultTransitUnwrapper {
+    address: String,
+    transit_key: String,
+    token: Zeroizing<String>,
+    namespace: Option<String>,
+    agent: ureq::Agent,
+}
+
+#[derive(Deserialize)]
+struct VaultDecryptResponse {
+    data: VaultDecryptData,
+}
+
+#[derive(Deserialize)]
+struct VaultDecryptData {
+    plaintext: String,
+}
+
+impl VaultTransitUnwrapper {
+    fn from_env() -> Result<Self, ConfigError> {
+        let address = std::env::var("VAULT_ADDR").map_err(|_| ConfigError::InvalidKeyProvider)?;
+        let token = Zeroizing::new(
+            std::env::var("VAULT_TOKEN").map_err(|_| ConfigError::InvalidKeyProvider)?,
+        );
+        let transit_key =
+            std::env::var("VAULT_TRANSIT_KEY").map_err(|_| ConfigError::InvalidKeyProvider)?;
+        let namespace = match std::env::var("VAULT_NAMESPACE") {
+            Ok(value) if !value.is_empty() => Some(value),
+            Ok(_) | Err(std::env::VarError::NotPresent) => None,
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err(ConfigError::InvalidKeyProvider);
+            }
+        };
+        let address = validate_vault_address(&address)?;
+        if token.is_empty()
+            || token.len() > 8192
+            || token.chars().any(char::is_control)
+            || transit_key.is_empty()
+            || transit_key.len() > 128
+            || !transit_key
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+            || namespace
+                .as_ref()
+                .is_some_and(|value| value.len() > 256 || value.chars().any(char::is_control))
+        {
+            return Err(ConfigError::InvalidKeyProvider);
+        }
+
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(3))
+            .timeout_read(Duration::from_secs(5))
+            .timeout_write(Duration::from_secs(5))
+            .redirects(0)
+            .build();
+
+        Ok(Self {
+            address,
+            transit_key,
+            token,
+            namespace,
+            agent,
+        })
+    }
+
+    fn unwrap_key(&self, ciphertext: &str) -> Result<[u8; 32], ConfigError> {
+        if ciphertext.len() > 4096
+            || !ciphertext.starts_with("vault:v")
+            || ciphertext.chars().any(char::is_whitespace)
+        {
+            return Err(ConfigError::InvalidKeyProvider);
+        }
+        let url = format!(
+            "{}/v1/transit/decrypt/{}",
+            self.address, self.transit_key
+        );
+        let payload = serde_json::json!({ "ciphertext": ciphertext }).to_string();
+        let mut request = self
+            .agent
+            .post(&url)
+            .set("X-Vault-Token", self.token.as_str())
+            .set("Content-Type", "application/json");
+        if let Some(namespace) = &self.namespace {
+            request = request.set("X-Vault-Namespace", namespace);
+        }
+        let response = request
+            .send_string(&payload)
+            .map_err(|_| ConfigError::InvalidKeyProvider)?;
+        let mut body = Vec::new();
+        response
+            .into_reader()
+            .take(16 * 1024)
+            .read_to_end(&mut body)
+            .map_err(|_| ConfigError::InvalidKeyProvider)?;
+        let decoded: VaultDecryptResponse =
+            serde_json::from_slice(&body).map_err(|_| ConfigError::InvalidKeyProvider)?;
+        let plaintext = Zeroizing::new(
+            BASE64
+                .decode(decoded.data.plaintext.as_bytes())
+                .map_err(|_| ConfigError::InvalidKeyProvider)?,
+        );
+        let key: [u8; 32] = plaintext
+            .as_slice()
+            .try_into()
+            .map_err(|_| ConfigError::InvalidKeyProvider)?;
+        Ok(key)
+    }
+}
+
+fn validate_vault_address(value: &str) -> Result<String, ConfigError> {
+    let url = Url::parse(value).map_err(|_| ConfigError::InvalidKeyProvider)?;
+    let host = url.host_str().ok_or(ConfigError::InvalidKeyProvider)?;
+    let is_loopback = matches!(host, "localhost" | "127.0.0.1" | "::1");
+    if (url.scheme() != "https" && !(url.scheme() == "http" && is_loopback))
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.path() != "/"
+    {
+        return Err(ConfigError::InvalidKeyProvider);
+    }
+    Ok(url.as_str().trim_end_matches('/').to_owned())
+}
+
+fn load_key_material_provider() -> Result<KeyMaterialProvider, ConfigError> {
+    match std::env::var("ACCOUNT_KEY_PROVIDER") {
+        Ok(value) if value == "environment" => Ok(KeyMaterialProvider::Environment),
+        Ok(value) if value == "vault-transit" => Ok(KeyMaterialProvider::VaultTransit(
+            VaultTransitUnwrapper::from_env()?,
+        )),
+        Ok(_) => Err(ConfigError::InvalidKeyProvider),
+        Err(std::env::VarError::NotPresent) => Ok(KeyMaterialProvider::Environment),
+        Err(std::env::VarError::NotUnicode(_)) => Err(ConfigError::InvalidKeyProvider),
+    }
+}
+
+fn load_mail_outbox_keyring(
+    provider: &KeyMaterialProvider,
+) -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
     let encoded_keys = match std::env::var("ACCOUNT_MAIL_ENCRYPTION_KEYS") {
         Ok(value) => Zeroizing::new(value),
         Err(std::env::VarError::NotPresent) => {
@@ -308,12 +473,14 @@ fn load_mail_outbox_keyring() -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
     };
     let active_version = std::env::var("ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION")
         .map_err(|_| ConfigError::InvalidMailOutboxKeyring)?;
-    let keyring = parse_totp_keyring(&active_version, &encoded_keys)
+    let keyring = parse_totp_keyring_with_provider(&active_version, &encoded_keys, provider)
         .map_err(|_| ConfigError::InvalidMailOutboxKeyring)?;
     Ok(Some(Arc::new(keyring)))
 }
 
-fn load_totp_keyring() -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
+fn load_totp_keyring(
+    provider: &KeyMaterialProvider,
+) -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
     let encoded_keys = match std::env::var("MFA_TOTP_KEYS") {
         Ok(value) => Zeroizing::new(value),
         Err(std::env::VarError::NotPresent) => {
@@ -327,21 +494,30 @@ fn load_totp_keyring() -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
     };
     let active_version = std::env::var("MFA_TOTP_ACTIVE_KEY_VERSION")
         .map_err(|_| ConfigError::InvalidTotpKeyring)?;
-    let keyring = parse_totp_keyring(&active_version, &encoded_keys)?;
+    let keyring = parse_totp_keyring_with_provider(&active_version, &encoded_keys, provider)?;
     Ok(Some(Arc::new(keyring)))
 }
 
-/// Parse key entries in version=64-hex-characters format, separated by semicolons.
+/// Parse version=key entries separated by semicolons. Keys are either 64
+/// hexadecimal characters from the environment or Vault Transit ciphertexts.
 fn parse_totp_keyring(
     active_version: &str,
     encoded_keys: &str,
+) -> Result<TotpKeyRing, ConfigError> {
+    parse_totp_keyring_with_provider(active_version, encoded_keys, &KeyMaterialProvider::Environment)
+}
+
+fn parse_totp_keyring_with_provider(
+    active_version: &str,
+    encoded_keys: &str,
+    provider: &KeyMaterialProvider,
 ) -> Result<TotpKeyRing, ConfigError> {
     let mut keys = Vec::new();
     for entry in encoded_keys.split(';') {
         let (version, encoded_key) = entry
             .split_once('=')
             .ok_or(ConfigError::InvalidTotpKeyring)?;
-        let key = decode_hex_key(encoded_key)?;
+        let key = provider.decode_key(encoded_key)?;
         keys.push(TotpSecretKey::new(version, key));
     }
 
