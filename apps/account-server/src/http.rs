@@ -1144,9 +1144,8 @@ fn map_login_challenge_error(error: crate::auth::login_challenge::LoginChallenge
         }
         LoginChallengeError::RecoveryCode(error) => map_recovery_code_error(error),
         LoginChallengeError::Database(_) => ApiError::internal(),
-        LoginChallengeError::RandomFailure
-        | LoginChallengeError::Totp(_)
-        | LoginChallengeError::Session(_) => ApiError::internal(),
+        LoginChallengeError::Session(error) => map_session_error(error),
+        LoginChallengeError::RandomFailure | LoginChallengeError::Totp(_) => ApiError::internal(),
     }
 }
 
