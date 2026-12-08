@@ -2034,6 +2034,7 @@ impl App {
             AccountTaskResult::Restored(Ok(Some((tokens, email, persistence_error)))) => {
                 self.account_email = email;
                 self.account_remember_me = true;
+                self.account_refresh_request_id = tokens.refresh_request_id;
                 self.account_persistence_warning = persistence_error;
                 self.account_refresh_due_unix =
                     Some(tokens.access_expires_at_unix.saturating_sub(60));
@@ -2049,6 +2050,7 @@ impl App {
                 self.account_error = Some(error);
             }
             AccountTaskResult::LoginVerified(Ok((tokens, persistence_error))) => {
+                self.account_refresh_request_id = tokens.refresh_request_id;
                 self.account_persistence_warning = persistence_error;
                 self.account_refresh_due_unix =
                     Some(tokens.access_expires_at_unix.saturating_sub(60));
@@ -2107,6 +2109,7 @@ impl App {
                 result: Ok((tokens, persistence_error)),
                 ..
             } => {
+                self.account_refresh_request_id = tokens.refresh_request_id;
                 self.account_refresh_due_unix =
                     Some(tokens.access_expires_at_unix.saturating_sub(60));
                 self.account_persistence_warning = persistence_error.clone();
@@ -2116,26 +2119,36 @@ impl App {
             AccountTaskResult::Refreshed {
                 result: Err(error),
                 rotation_attempted,
-            } => {
-                // Refresh tokens are one-time-use. After an ambiguous network/server
-                // failure, never replay the old token: the server may already have
-                // rotated it and would correctly treat a replay as token theft.
+            } if error.status == Some(401) => {
                 self.account_tokens = None;
                 self.account_sessions.clear();
                 self.account_refresh_due_unix = None;
                 self.account_mfa_fresh_until_unix = 0;
-                if rotation_attempted {
-                    self.account_remember_me = false;
-                    self.account_persistence_warning = None;
-                }
+                self.account_remember_me = false;
+                self.account_persistence_warning = None;
                 self.account_stage = pages::AccountStage::Login;
+                self.account_status = Some(format!(
+                    "La session a expiré ou n'est plus valide. Reconnecte-toi. {}",
+                    error.message
+                ));
+            }
+            AccountTaskResult::Refreshed {
+                result: Err(error),
+                rotation_attempted,
+            } => {
+                // Retry the exact same rotation with the same ID. The server either
+                // has not committed it yet, or returns the encrypted receipt if it has.
+                self.account_refresh_due_unix = Some(unix_now().saturating_add(30));
                 self.account_status = Some(if rotation_attempted {
                     format!(
-                        "Le renouvellement de session n'a pas pu être confirmé. Reconnecte-toi. {}",
+                        "Le service de compte est temporairement inaccessible. Nouvelle tentative automatique. {}",
                         error.message
                     )
                 } else {
-                    format!("Le service de compte n'est pas configuré correctement. Reconnecte-toi après correction. {}", error.message)
+                    format!(
+                        "Le service de compte n'est pas configuré correctement. {}",
+                        error.message
+                    )
                 });
             }
             AccountTaskResult::SessionsLoaded(Ok(sessions)) => {
