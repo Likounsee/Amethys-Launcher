@@ -146,6 +146,18 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/auth/mfa/totp/reauthenticate",
             post(reauthenticate_totp),
         )
+        .route(
+            "/api/v1/auth/mfa/totp/enroll/begin",
+            post(begin_authenticated_totp_enrollment),
+        )
+        .route(
+            "/api/v1/auth/mfa/totp/enroll/confirm",
+            post(confirm_authenticated_totp_enrollment),
+        )
+        .route(
+            "/api/v1/auth/mfa/factors/{credential_id}",
+            delete(revoke_mfa_factor),
+        )
         .route("/api/v1/auth/mfa/factors", get(mfa_factors))
         .route("/api/v1/auth/refresh", post(refresh))
         .route("/api/v1/auth/logout", post(logout))
@@ -995,6 +1007,138 @@ async fn refresh(
     ))
 }
 
+#[derive(Deserialize)]
+struct AuthenticatedTotpBeginRequest {
+    display_name: String,
+}
+
+#[derive(Serialize)]
+struct AuthenticatedTotpBeginResponse {
+    credential_id: Uuid,
+    otpauth_uri: String,
+    expires_at_unix: i64,
+}
+
+impl Drop for AuthenticatedTotpBeginResponse {
+    fn drop(&mut self) {
+        self.otpauth_uri.zeroize();
+    }
+}
+
+async fn begin_authenticated_totp_enrollment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<AuthenticatedTotpBeginRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<AuthenticatedTotpBeginResponse>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if request.display_name.chars().count() > 80
+        || request.display_name.chars().any(char::is_control)
+    {
+        return Err(ApiError::invalid_registration());
+    }
+    if !state.endpoint_limiter.allow(&identity.account_id.to_string()) {
+        return Err(ApiError::rate_limited());
+    }
+    let key_ring = state
+        .mfa_totp_keyring
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+    let account_label = sqlx::query_scalar::<_, String>(
+        "SELECT email_normalized FROM accounts WHERE id = $1 AND status = 'active'",
+    )
+    .bind(identity.account_id)
+    .fetch_optional(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?
+    .ok_or_else(ApiError::unauthorized)?;
+    let enrollment = crate::mfa::enrollment::begin_totp_enrollment(
+        &state.database,
+        Some(key_ring),
+        identity.account_id,
+        identity.mfa_authenticated_at_unix,
+        &request.display_name,
+        &account_label,
+    )
+    .await
+    .map_err(map_totp_enrollment_error)?;
+
+    Ok(no_store_json(AuthenticatedTotpBeginResponse {
+        credential_id: enrollment.credential_id,
+        otpauth_uri: enrollment.otpauth_uri().to_owned(),
+        expires_at_unix: enrollment.expires_at_unix,
+    }))
+}
+
+#[derive(Deserialize)]
+struct AuthenticatedTotpConfirmRequest {
+    credential_id: Uuid,
+    code: String,
+}
+
+async fn confirm_authenticated_totp_enrollment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<AuthenticatedTotpConfirmRequest>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if request.code.len() > 8 {
+        return Err(ApiError::invalid_credentials());
+    }
+    if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
+        return Err(ApiError::recent_mfa_required());
+    }
+    if !state.endpoint_limiter.allow(&identity.account_id.to_string()) {
+        return Err(ApiError::rate_limited());
+    }
+    let key_ring = state
+        .mfa_totp_keyring
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+    let code = Zeroizing::new(request.code);
+    let confirmed = crate::mfa::enrollment::confirm_totp_enrollment(
+        &state.database,
+        key_ring,
+        identity.account_id,
+        request.credential_id,
+        code.as_str(),
+    )
+    .await
+    .map_err(map_totp_enrollment_error)?;
+    if !confirmed {
+        return Err(ApiError::invalid_credentials());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn revoke_mfa_factor(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(credential_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !state.endpoint_limiter.allow(&identity.account_id.to_string()) {
+        return Err(ApiError::rate_limited());
+    }
+    let revoked = crate::mfa::revocation::revoke_totp_factor(
+        &state.database,
+        identity.account_id,
+        credential_id,
+        identity.mfa_authenticated_at_unix,
+    )
+    .await
+    .map_err(map_totp_revocation_error)?;
+    if !revoked {
+        return Err(ApiError::not_found());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[derive(Serialize)]
 struct MfaFactorResponse {
     id: Uuid,
@@ -1345,6 +1489,32 @@ impl IntoResponse for ApiError {
             },
         });
         (self.status, body).into_response()
+    }
+}
+
+fn map_totp_enrollment_error(error: crate::mfa::enrollment::EnrollmentError) -> ApiError {
+    use crate::mfa::enrollment::EnrollmentError;
+    match error {
+        EnrollmentError::RecentAuthenticationRequired => ApiError::recent_mfa_required(),
+        EnrollmentError::KeyRingUnavailable => ApiError::mfa_unavailable(),
+        EnrollmentError::InvalidDisplayName => ApiError::invalid_registration(),
+        EnrollmentError::AccountUnavailable => ApiError::unauthorized(),
+        EnrollmentError::Database(_)
+        | EnrollmentError::InvalidSystemClock
+        | EnrollmentError::InvalidStoredConfiguration
+        | EnrollmentError::Secret(_)
+        | EnrollmentError::Provisioning(_)
+        | EnrollmentError::Verification(_)
+        | EnrollmentError::Persistence(_) => ApiError::internal(),
+    }
+}
+
+fn map_totp_revocation_error(error: crate::mfa::revocation::TotpRevocationError) -> ApiError {
+    use crate::mfa::revocation::TotpRevocationError;
+    match error {
+        TotpRevocationError::RecentAuthenticationRequired => ApiError::recent_mfa_required(),
+        TotpRevocationError::LastActiveFactorRequired => ApiError::conflict(),
+        TotpRevocationError::Database(_) => ApiError::internal(),
     }
 }
 
