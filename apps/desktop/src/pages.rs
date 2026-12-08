@@ -5260,7 +5260,15 @@ fn account_settings_content(
             );
             cy += 28;
 
-            p.text(inner_x, cy, 20, "CHANGER LE MOT DE PASSE", 12.0, W::Semi, SOFT);
+            p.text(
+                inner_x,
+                cy,
+                20,
+                "CHANGER LE MOT DE PASSE",
+                12.0,
+                W::Semi,
+                SOFT,
+            );
             cy += 24;
             cy += account_input(
                 p,
@@ -5268,7 +5276,11 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "MOT DE PASSE ACTUEL",
-                if view.password_present { "••••••••••••" } else { "" },
+                if view.password_present {
+                    "••••••••••••"
+                } else {
+                    ""
+                },
                 "Mot de passe actuel",
                 view.focused == Some(AccountField::Password),
                 Action::FocusAccountPassword,
@@ -5279,7 +5291,11 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "NOUVEAU MOT DE PASSE",
-                if view.proof_present { "••••••••••••" } else { "" },
+                if view.proof_present {
+                    "••••••••••••"
+                } else {
+                    ""
+                },
                 "Nouveau mot de passe",
                 view.focused == Some(AccountField::Proof),
                 Action::FocusAccountProof,
