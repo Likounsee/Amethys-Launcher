@@ -1863,7 +1863,9 @@ impl App {
                 },
                 AccountTask::RestoreSession => {
                     let result = crate::account_store::load().and_then(|stored| {
-                        let Some(stored) = stored else { return Ok(None) };
+                        let Some(stored) = stored else {
+                            return Ok(None);
+                        };
                         // Upgrade legacy vault entries (which had no retry ID) before
                         // sending a one-time refresh request. Never consume a token
                         // whose idempotency identity has not been persisted locally.
@@ -1873,17 +1875,15 @@ impl App {
                             stored.refresh_request_id,
                         )?;
                         let client = AccountClient::from_env().map_err(|error| error.message)?;
-                        match client.refresh(
-                            &stored.refresh_token,
-                            stored.refresh_request_id,
-                        ) {
+                        match client.refresh(&stored.refresh_token, stored.refresh_request_id) {
                             Ok(tokens) => {
-                                let persistence_error = crate::account_store::replace_after_refresh(
-                                    &stored.email,
-                                    &tokens.refresh_token,
-                                    tokens.refresh_request_id,
-                                )
-                                .err();
+                                let persistence_error =
+                                    crate::account_store::replace_after_refresh(
+                                        &stored.email,
+                                        &tokens.refresh_token,
+                                        tokens.refresh_request_id,
+                                    )
+                                    .err();
                                 Ok(Some((tokens, stored.email, persistence_error)))
                             }
                             Err(error) if error.status == Some(401) => {
