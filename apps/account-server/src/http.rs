@@ -1113,6 +1113,12 @@ async fn update_account_profile(
     Json(request): Json<UpdateAccountProfileRequest>,
 ) -> Result<StatusCode, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
+    if !state
+        .endpoint_limiter
+        .allow(&format!("profile:{}", identity.account_id))
+    {
+        return Err(ApiError::rate_limited());
+    }
     crate::auth::email_change::update_display_name(
         &state.database,
         identity.account_id,
