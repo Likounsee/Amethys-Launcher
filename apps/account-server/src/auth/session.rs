@@ -316,9 +316,8 @@ impl Drop for RefreshReceiptPayload {
 }
 
 fn refresh_receipt_context(session_id: Uuid, request_id: Uuid, token_hash: &[u8]) -> Vec<u8> {
-    let mut context = Vec::with_capacity(
-        REFRESH_RECEIPT_AAD_PREFIX.len() + 16 + 16 + token_hash.len(),
-    );
+    let mut context =
+        Vec::with_capacity(REFRESH_RECEIPT_AAD_PREFIX.len() + 16 + 16 + token_hash.len());
     context.extend_from_slice(REFRESH_RECEIPT_AAD_PREFIX);
     context.extend_from_slice(session_id.as_bytes());
     context.extend_from_slice(request_id.as_bytes());
