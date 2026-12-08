@@ -20,23 +20,13 @@ This document records the implementation constraints for the account capabilitie
 - Monitor pending age, retry volume and dead-letter counts; validate SMTP delivery and key rotation in staging.
 - The current key ring is injected through environment configuration. A cloud KMS/secret-manager provider adapter and automated re-encryption/retirement workflow are not implemented.
 
-### Acceptance tests
-- Insert an outbox row in the same PostgreSQL transaction that creates or rotates the corresponding one-time proof. The HTTP handler must not be responsible for making the proof durable.
-- Persist the recipient and message kind as bounded metadata. Never persist a bearer token in plaintext.
-- Encrypt the message payload with authenticated encryption and domain-separated associated data. Store the key version next to the ciphertext and use the existing rotating TOTP key ring only as an interim envelope-encryption source; a dedicated mail-payload key or KMS integration is preferable before production scale.
-- Claim batches with `FOR UPDATE SKIP LOCKED`, a short lease, and bounded batch size. A worker crash must make the lease expire so another worker can retry.
-- Use bounded exponential backoff with jitter, a maximum attempt count, and a terminal dead-letter state. Do not retry malformed recipients or permanent provider rejections indefinitely.
-- Delete or cryptographically erase encrypted payloads after successful delivery and a short operational retention window. Keep non-secret delivery metadata separately for diagnostics.
-- Never log tokens, ciphertext, message bodies, SMTP credentials or full recipient addresses. Use opaque outbox IDs and coarse failure categories.
-- Keep HTTP responses generic for registration, resend, password reset and email-change requests regardless of delivery success.
-
-### Acceptance tests
-- Proof creation and outbox insertion commit or roll back together.
-- Two workers cannot claim the same active lease.
-- Expired leases are recoverable after worker crash.
-- Retry limits and terminal states are deterministic.
-- Decryption fails closed for unknown key versions, altered ciphertext and wrong associated data.
-- Successful delivery erases the encrypted payload and never exposes the token in logs.
+### Implementation and verification coverage
+- Registration, verification resend, password reset and email-change domain flows insert the outbox row in the same PostgreSQL transaction as the proof.
+- Unit tests cover key-version rotation, row-bound associated data and cross-protocol ciphertext rejection.
+- The desktop HTTP E2E flow exercises verification, email change and password reset through the outbox, then checks delivered status and encrypted-payload erasure.
+- The E2E suite also inserts an already-expired proof and verifies that the worker dead-letters it, erases its ciphertext and does not send it.
+- PostgreSQL CI checks the migration and restricted runtime-role access. Real SMTP provider behavior, process-kill recovery and multi-replica contention still require staging/operational validation.
+- The worker uses bounded exponential backoff without jitter, a 12-attempt ceiling, bounded cleanup, generic error codes and no secret-bearing logs. At-least-once SMTP delivery can produce duplicate messages after an acknowledgement crash.
 
 ## 2. WebAuthn / passkeys
 
