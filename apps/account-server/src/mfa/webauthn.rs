@@ -775,7 +775,6 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
         .is_some_and(|database_error| database_error.code().as_deref() == Some("23505"))
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
