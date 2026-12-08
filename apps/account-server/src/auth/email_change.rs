@@ -6,7 +6,10 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::mfa::has_recent_mfa_reauthentication;
+use crate::{
+    mail_outbox::{MailKind, MailOutboxError, enqueue_in_transaction},
+    mfa::{has_recent_mfa_reauthentication, secret::TotpKeyRing},
+};
 
 const TOKEN_PREFIX: &str = "am_ec_";
 const TOKEN_BYTES: usize = 32;
@@ -26,6 +29,8 @@ pub enum EmailChangeError {
     Database(#[from] sqlx::Error),
     #[error("operating-system random generator failed")]
     RandomFailure,
+    #[error("durable email enqueue failed")]
+    MailOutbox(#[from] MailOutboxError),
 }
 
 pub struct EmailChangeProof {
@@ -40,6 +45,33 @@ pub async fn begin_email_change(
     account_id: Uuid,
     current_session_id: Uuid,
     new_email: &str,
+) -> Result<Option<EmailChangeProof>, EmailChangeError> {
+    begin_email_change_inner(pool, account_id, current_session_id, new_email, None).await
+}
+
+pub async fn begin_email_change_with_outbox(
+    pool: &PgPool,
+    account_id: Uuid,
+    current_session_id: Uuid,
+    new_email: &str,
+    keyring: &TotpKeyRing,
+) -> Result<Option<EmailChangeProof>, EmailChangeError> {
+    begin_email_change_inner(
+        pool,
+        account_id,
+        current_session_id,
+        new_email,
+        Some(keyring),
+    )
+    .await
+}
+
+async fn begin_email_change_inner(
+    pool: &PgPool,
+    account_id: Uuid,
+    current_session_id: Uuid,
+    new_email: &str,
+    mail_keyring: Option<&TotpKeyRing>,
 ) -> Result<Option<EmailChangeProof>, EmailChangeError> {
     let email = normalize_email(new_email)?;
     let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
@@ -135,6 +167,17 @@ pub async fn begin_email_change(
     .bind(TOKEN_LIFETIME_MINUTES)
     .fetch_one(&mut *tx)
     .await?;
+
+    if let Some(keyring) = mail_keyring {
+        enqueue_in_transaction(
+            &mut tx,
+            keyring,
+            MailKind::EmailChange,
+            &email,
+            token.as_str(),
+        )
+        .await?;
+    }
 
     sqlx::query(
         "INSERT INTO security_events (id, account_id, event_type, metadata) \
