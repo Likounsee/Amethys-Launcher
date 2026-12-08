@@ -586,7 +586,8 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
 
     let previous_password = client
         .login(&email, replacement_password, Some("Previous password"))
-        .expect_err("password recovery must invalidate the previous password");
+.err()
+        .expect("password recovery must invalidate the previous password");
     assert_eq!(previous_password.status, Some(401));
 
     wait_for_next_totp_step();
