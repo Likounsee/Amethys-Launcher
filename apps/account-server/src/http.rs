@@ -1109,7 +1109,10 @@ async fn confirm_email_change(
     if !changed {
         return Err(ApiError::invalid_credentials());
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        StatusCode::NO_CONTENT,
+    ))
 }
 
 #[derive(Serialize)]
