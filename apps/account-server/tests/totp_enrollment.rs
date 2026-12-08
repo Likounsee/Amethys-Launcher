@@ -863,6 +863,144 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
 
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
+async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session() {
+    let pool = test_pool().await;
+    let account_id = create_active_account(&pool).await;
+    let password = "a sufficiently long refresh rotation password";
+    set_initial_password(&pool, account_id, password)
+        .await
+        .expect("set refresh-rotation test password");
+
+    let key_ring = test_key_ring();
+    let enrollment = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        recent_reauthentication_time(),
+        "Refresh rotation test factor",
+        "refresh-rotation@example.test",
+    )
+    .await
+    .expect("begin refresh-rotation TOTP enrollment");
+    let secret = BASE32_NOPAD
+        .decode(provisioning_secret(enrollment.otpauth_uri()).as_bytes())
+        .expect("decode refresh-rotation TOTP secret");
+    let code = current_totp_code(provisioning_secret(enrollment.otpauth_uri()));
+    assert!(
+        confirm_totp_enrollment(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &code,
+        )
+        .await
+        .expect("confirm refresh-rotation TOTP enrollment")
+    );
+
+    let original = create_session_with_totp(
+        &pool,
+        &key_ring,
+        account_id,
+        password,
+        enrollment.credential_id,
+        &secret,
+        Some("Refresh rotation test desktop"),
+    )
+    .await;
+
+    // Inject a failure after the old token is marked used but before the new
+    // token row can be inserted. The enclosing transaction must roll back both
+    // the consumed marker and the access-token update.
+    let suffix = Uuid::new_v4().simple().to_string();
+    let function_name = format!("test_fail_refresh_insert_{suffix}");
+    let trigger_name = format!("test_fail_refresh_insert_{suffix}");
+    sqlx::query(&format!(
+        "CREATE FUNCTION {function_name}() RETURNS trigger LANGUAGE plpgsql AS $          BEGIN IF NEW.session_id = '{session_id}'::UUID THEN          RAISE EXCEPTION 'injected refresh-token insert failure'; END IF;          RETURN NEW; END; $",
+        session_id = original.session_id,
+    ))
+    .execute(&pool)
+    .await
+    .expect("create scoped refresh failure function");
+    sqlx::query(&format!(
+        "CREATE TRIGGER {trigger_name} BEFORE INSERT ON account_session_refresh_tokens          FOR EACH ROW EXECUTE FUNCTION {function_name}()"
+    ))
+    .execute(&pool)
+    .await
+    .expect("create scoped refresh failure trigger");
+
+    assert!(
+        rotate_refresh_token(&pool, original.refresh_token.as_str())
+            .await
+            .is_err(),
+        "injected database failure must abort refresh rotation"
+    );
+    let rollback_state = sqlx::query(
+        "SELECT used_at IS NULL AS token_unused, replaced_by_hash IS NULL AS no_replacement          FROM account_session_refresh_tokens WHERE token_hash = $1",
+    )
+    .bind(Sha256::digest(original.refresh_token.as_bytes()).as_slice())
+    .fetch_one(&pool)
+    .await
+    .expect("read refresh token after rolled-back rotation");
+    assert!(rollback_state.try_get::<bool, _>("token_unused").expect("unused marker"));
+    assert!(rollback_state.try_get::<bool, _>("no_replacement").expect("replacement marker"));
+    assert!(
+        authenticate_access_token(&pool, original.access_token.as_str())
+            .await
+            .expect("authenticate original access token after rollback")
+            .is_some(),
+        "a failed rotation must not invalidate the original access token"
+    );
+
+    sqlx::query(&format!(
+        "DROP TRIGGER {trigger_name} ON account_session_refresh_tokens"
+    ))
+    .execute(&pool)
+    .await
+    .expect("drop scoped refresh failure trigger");
+    sqlx::query(&format!("DROP FUNCTION {function_name}()"))
+        .execute(&pool)
+        .await
+        .expect("drop scoped refresh failure function");
+
+    let rotated = rotate_refresh_token(&pool, original.refresh_token.as_str())
+        .await
+        .expect("rotate refresh token after removing injected failure");
+    assert_eq!(rotated.session_id, original.session_id);
+    assert!(
+        authenticate_access_token(&pool, original.access_token.as_str())
+            .await
+            .expect("check replaced access token")
+            .is_none(),
+        "successful rotation must invalidate the previous access token"
+    );
+    assert!(
+        authenticate_access_token(&pool, rotated.access_token.as_str())
+            .await
+            .expect("check replacement access token")
+            .is_some()
+    );
+    assert!(matches!(
+        rotate_refresh_token(&pool, original.refresh_token.as_str()).await,
+        Err(SessionError::RefreshTokenReuseDetected)
+    ));
+    assert!(
+        authenticate_access_token(&pool, rotated.access_token.as_str())
+            .await
+            .expect("check access token after refresh-token replay")
+            .is_none(),
+        "replaying a consumed refresh token must revoke the whole session"
+    );
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("delete refresh-rotation test account");
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
 async fn expired_enrollment_cannot_be_confirmed() {
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
