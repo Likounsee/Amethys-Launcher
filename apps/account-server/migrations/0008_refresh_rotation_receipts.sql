@@ -16,3 +16,5 @@ CREATE TABLE account_session_refresh_receipts (
 
 CREATE INDEX account_session_refresh_receipts_expiry_idx
     ON account_session_refresh_receipts (expires_at);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON account_session_refresh_receipts TO account_runtime;
