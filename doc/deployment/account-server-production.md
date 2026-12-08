@@ -37,12 +37,15 @@ Inject secrets from a secret manager at runtime. Never commit them, print them, 
 
 Required for account registration and initial MFA setup:
 - `MFA_TOTP_KEYS`: semicolon-separated `version=64_hex_characters` key entries (32 bytes per key).
-- `MFA_TOTP_ACTIVE_KEY_VERSION`: the version used to encrypt newly enrolled TOTP seeds.
+- `MFA_TOTP_ACTIVE_KEY_VERSION`: the version used to encrypt newly enrolled TOTP seeds and short-lived refresh receipts. Retain every previous key version while any TOTP ciphertext or unexpired refresh receipt still depends on it; refresh receipts remain decryptable for 24 hours.
 - `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM`, and `ACCOUNT_PUBLIC_BASE_URL`.
 
 The public base URL must be HTTPS outside localhost development. SMTP uses implicit TLS on port 465 and mandatory STARTTLS on other ports. Use a provider account restricted to transactional mail and monitor delivery failures without logging message bodies, bearer proofs, credentials, or remote SMTP diagnostics.
 
 ### TOTP key rotation
+
+The same versioned key ring encrypts refresh-rotation receipts. Keep old key versions available on every server instance for at least 24 hours after the last receipt encrypted with them; a rolling deployment must not leave instances unable to decrypt receipts produced by another instance.
+
 
 - Create a new random 32-byte key in the secret manager and assign a new, unique version.
 - Deploy a key ring containing the new key and every previous key still needed to decrypt existing TOTP credentials; set the new version as active.
