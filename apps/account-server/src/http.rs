@@ -57,6 +57,7 @@ const MAX_ENDPOINT_RATE_LIMIT_BUCKETS: usize = 10_000;
 pub struct AppState {
     database: PgPool,
     mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
+    mail_outbox_keyring: Option<Arc<TotpKeyRing>>,
     account_mailer: Option<Arc<dyn crate::mailer::AccountMailDelivery>>,
     endpoint_limiter: LocalEndpointRateLimiter,
     password_login_limiter: Option<LoginAttemptLimiter>,
@@ -67,6 +68,7 @@ impl AppState {
         Self {
             database,
             mfa_totp_keyring,
+            mail_outbox_keyring: None,
             account_mailer: None,
             endpoint_limiter: LocalEndpointRateLimiter::default(),
             password_login_limiter: None,
@@ -82,6 +84,11 @@ impl AppState {
     ) -> Self {
         self.password_login_limiter =
             Some(LoginAttemptLimiter::new(key_ring, email_limit, ip_limit));
+        self
+    }
+
+    pub fn with_mail_outbox_keyring(mut self, keyring: Option<Arc<TotpKeyRing>>) -> Self {
+        self.mail_outbox_keyring = keyring;
         self
     }
 
@@ -102,6 +109,26 @@ impl AppState {
         self.account_mailer = account_mail_delivery;
         self
     }
+}
+
+fn kick_mail_outbox(state: &AppState) {
+    let (Some(keyring), Some(mailer)) = (
+        state.mail_outbox_keyring.as_ref(),
+        state.account_mailer.as_ref(),
+    ) else {
+        return;
+    };
+    let pool = state.database.clone();
+    let keyring = Arc::clone(keyring);
+    let mailer = Arc::clone(mailer);
+    let _worker = tokio::spawn(async move {
+        if crate::mail_outbox::deliver_pending_batch(&pool, &keyring, mailer.as_ref())
+            .await
+            .is_err()
+        {
+            warn!("account mail outbox batch failed");
+        }
+    });
 }
 
 pub fn router(state: AppState) -> Router {
@@ -268,11 +295,10 @@ async fn register_account(
     State(state): State<AppState>,
     Json(request): Json<RegistrationRequest>,
 ) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
-    let mailer = state
-        .account_mailer
-        .as_ref()
-        .filter(|_| state.mfa_totp_keyring.is_some())
-        .ok_or_else(ApiError::registration_unavailable)?;
+    if state.account_mailer.is_none() || state.mail_outbox_keyring.is_none() {
+        return Err(ApiError::registration_unavailable());
+    }
+    let keyring = state.mail_outbox_keyring.as_deref().expect("checked above");
     if request.email.len() > 254 || request.password.len() > 1024 {
         return Err(ApiError::invalid_registration());
     }
@@ -282,22 +308,17 @@ async fn register_account(
     }
 
     let password = Zeroizing::new(request.password);
-    let registration = crate::auth::registration::register_pending_account(
+    let registration = crate::auth::registration::register_pending_account_with_outbox(
         &state.database,
         &email,
         password.as_str(),
+        keyring,
     )
     .await
     .map_err(map_registration_error)?;
 
-    if let Some(registration) = registration {
-        dispatch_verification_email(
-            mailer,
-            email,
-            registration.verification_token,
-            "verification email delivery failed",
-        );
-    }
+    drop(registration);
+    kick_mail_outbox(&state);
 
     Ok(registration_accepted())
 }
@@ -306,10 +327,10 @@ async fn resend_email_verification(
     State(state): State<AppState>,
     Json(request): Json<EmailResendRequest>,
 ) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
-    let mailer = state
-        .account_mailer
-        .as_ref()
-        .ok_or_else(ApiError::registration_unavailable)?;
+    if state.account_mailer.is_none() || state.mail_outbox_keyring.is_none() {
+        return Err(ApiError::registration_unavailable());
+    }
+    let keyring = state.mail_outbox_keyring.as_deref().expect("checked above");
     if request.email.len() > 254 {
         return Err(ApiError::invalid_registration());
     }
@@ -319,35 +340,13 @@ async fn resend_email_verification(
     }
 
     let registration =
-        crate::auth::registration::resend_email_verification(&state.database, &email)
+        crate::auth::registration::resend_email_verification_with_outbox(&state.database, &email, keyring)
             .await
             .map_err(map_registration_error)?;
-    if let Some(registration) = registration {
-        dispatch_verification_email(
-            mailer,
-            email,
-            registration.verification_token,
-            "verification email resend failed",
-        );
-    }
+    drop(registration);
+    kick_mail_outbox(&state);
 
     Ok(registration_accepted())
-}
-
-fn dispatch_verification_email(
-    mailer: &Arc<dyn crate::mailer::AccountMailDelivery>,
-    recipient: String,
-    token: Zeroizing<String>,
-    failure_message: &'static str,
-) {
-    // SMTP latency must not reveal whether the address was eligible for a
-    // verification message.
-    let mailer = Arc::clone(mailer);
-    let _delivery = tokio::spawn(async move {
-        if mailer.send_verification(&recipient, &token).await.is_err() {
-            warn!(delivery_failure = failure_message, "email delivery failed");
-        }
-    });
 }
 
 #[derive(Deserialize)]
@@ -366,10 +365,10 @@ async fn request_password_reset(
     State(state): State<AppState>,
     Json(request): Json<PasswordResetRequest>,
 ) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
-    let mailer = state
-        .account_mailer
-        .as_ref()
-        .ok_or_else(ApiError::registration_unavailable)?;
+    if state.account_mailer.is_none() || state.mail_outbox_keyring.is_none() {
+        return Err(ApiError::registration_unavailable());
+    }
+    let keyring = state.mail_outbox_keyring.as_deref().expect("checked above");
     if request.email.len() > 254 {
         return Err(ApiError::invalid_registration());
     }
@@ -381,23 +380,11 @@ async fn request_password_reset(
         return Err(ApiError::rate_limited());
     }
 
-    let proof = crate::auth::password_reset::request_password_reset(&state.database, &email)
+    let proof = crate::auth::password_reset::request_password_reset_with_outbox(&state.database, &email, keyring)
         .await
         .map_err(map_password_reset_error)?;
-    if let Some(proof) = proof {
-        // Do not wait for SMTP: mail delivery latency must not reveal whether
-        // the submitted address belongs to an eligible account.
-        let mailer = Arc::clone(mailer);
-        let _delivery = tokio::spawn(async move {
-            if mailer
-                .send_password_reset(&email, &proof.token)
-                .await
-                .is_err()
-            {
-                warn!("password reset email delivery failed");
-            }
-        });
-    }
+    drop(proof);
+    kick_mail_outbox(&state);
     Ok(password_reset_accepted())
 }
 
@@ -1000,10 +987,10 @@ async fn request_email_change(
     if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
         return Err(ApiError::recent_mfa_required());
     }
-    let mailer = state
-        .account_mailer
-        .as_ref()
-        .ok_or_else(ApiError::registration_unavailable)?;
+    if state.account_mailer.is_none() || state.mail_outbox_keyring.is_none() {
+        return Err(ApiError::registration_unavailable());
+    }
+    let keyring = state.mail_outbox_keyring.as_deref().expect("checked above");
     if request.new_email.len() > 254 {
         return Err(ApiError::invalid_registration());
     }
@@ -1014,25 +1001,17 @@ async fn request_email_change(
         return Err(ApiError::rate_limited());
     }
     let new_email = request.new_email.trim().to_ascii_lowercase();
-    let proof = crate::auth::email_change::begin_email_change(
+    let proof = crate::auth::email_change::begin_email_change_with_outbox(
         &state.database,
         identity.account_id,
         identity.session_id,
         &new_email,
+        keyring,
     )
     .await
     .map_err(map_email_change_error)?;
-    let mailer = Arc::clone(mailer);
-    let _delivery = tokio::spawn(async move {
-        if let Some(proof) = proof
-            && mailer
-                .send_email_change(&new_email, &proof.token)
-                .await
-                .is_err()
-        {
-            warn!("email change verification delivery failed");
-        }
-    });
+    drop(proof);
+    kick_mail_outbox(&state);
     Ok((
         StatusCode::ACCEPTED,
         [(axum::http::header::CACHE_CONTROL, "no-store")],
