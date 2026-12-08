@@ -2,7 +2,8 @@
 //!
 //! Call `create_authenticated_session` only after password verification and a
 //! successful MFA challenge. Plaintext tokens are returned once; PostgreSQL
-//! stores only SHA-256 digests. Refresh-token reuse revokes the whole session.
+//! stores only SHA-256 digests. Same-ID retries recover encrypted rotation receipts;
+//! reuse with a different request ID revokes the whole session.
 
 use data_encoding::BASE64URL_NOPAD;
 use serde::{Deserialize, Serialize};
