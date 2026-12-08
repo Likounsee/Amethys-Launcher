@@ -36,12 +36,24 @@ export ACCOUNT_DATABASE_MAX_CONNECTIONS='10'
 Inject secrets from a secret manager at runtime. Never commit them, print them, include them in diagnostics, or pass them as command-line arguments.
 
 Required for account registration and initial MFA setup:
-- `MFA_TOTP_KEYS`: semicolon-separated `version=64_hex_characters` key entries (32 bytes per key).
+- `MFA_TOTP_KEYS`: semicolon-separated `version=64_hex_characters` entries for the environment provider, or `version=vault:vN:...` wrapped DEKs when `ACCOUNT_KEY_PROVIDER=vault-transit` is enabled (32-byte plaintext per key).
 - `MFA_TOTP_ACTIVE_KEY_VERSION`: the version used to encrypt newly enrolled TOTP seeds and short-lived refresh receipts. Retain every previous key version while any TOTP ciphertext or unexpired refresh receipt still depends on it; refresh receipts remain decryptable for 24 hours.
 - `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM`, and `ACCOUNT_PUBLIC_BASE_URL`.
-- `ACCOUNT_MAIL_ENCRYPTION_KEYS` and `ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION`: an independent 32-byte, versioned encryption key ring for queued email proofs. Never reuse `MFA_TOTP_KEYS`; retain old versions while any pending/leased outbox rows depend on them.
+- `ACCOUNT_MAIL_ENCRYPTION_KEYS` and `ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION`: an independent 32-byte, versioned encryption key ring for queued email proofs. Never reuse `MFA_TOTP_KEYS`; retain old versions while any pending/leased outbox rows depend on them. Entries may be raw hex with the environment provider or Vault Transit ciphertext with the Vault provider.
 
-The public base URL must be HTTPS outside localhost development. SMTP uses implicit TLS on port 465 and mandatory STARTTLS on other ports. Use a provider account restricted to transactional mail and monitor delivery failures without logging message bodies, bearer proofs, credentials, or remote SMTP diagnostics.
+The public base URL must be HTTPS outside localhost development. SMTP uses implicit TLS on port 465 and mandatory STARTTLS on other ports.
+
+### External key provider: HashiCorp Vault Transit
+
+The account server includes a Vault Transit adapter for unwrapping versioned application DEKs at startup.
+
+- Set `ACCOUNT_KEY_PROVIDER=vault-transit`, `VAULT_ADDR=https://vault.example.com`, `VAULT_TRANSIT_KEY=amethys-account-dek` and inject a short-lived `VAULT_TOKEN` from Vault Agent auto-auth or an equivalent workload-identity flow. `VAULT_NAMESPACE` is optional.
+- Install the Vault CA in the host trust store. The client uses TLS/system roots, rejects remote HTTP, disables redirects, enforces bounded timeouts and never logs the Vault token or plaintext.
+- Grant the account workload only `update` on `transit/decrypt/amethys-account-dek`. It does not need Transit encrypt, rotate or key-management permissions. Operators create/wrap 32-byte DEKs through the controlled Vault process and inject the resulting `vault:vN:...` values through the secret manager.
+- The provider is used for both TOTP/refresh-receipt keys and the independent mail-outbox key ring. The legacy environment-hex provider remains available for development.
+- Vault Transit master-key rotation and application DEK rotation are separate. Vault can decrypt old Transit ciphertext versions; application DEK rotation is performed by the account server's bounded database re-encryption worker.
+
+Do not store Vault tokens in source control, deployment images, command-line arguments or long-lived static manifests. Use a provider account restricted to transactional mail and monitor delivery failures without logging message bodies, bearer proofs, credentials, or remote SMTP diagnostics.
 
 ### TOTP key rotation
 
@@ -51,7 +63,7 @@ The same versioned key ring encrypts refresh-rotation receipts. Keep old key ver
 - Create a new random 32-byte key in the secret manager and assign a new, unique version.
 - Deploy a key ring containing the new key and every previous key still needed to decrypt existing TOTP credentials; set the new version as active.
 - Verify new enrollments and logins before proceeding.
-- The current implementation does not provide an automated re-encryption/retirement workflow. Therefore **do not remove old key versions** while any database row may still be encrypted with them. Retiring a key requires a separately designed, tested migration that decrypts and re-encrypts all affected rows, handles rollback, and verifies counts before the old key is removed.
+- A bounded online worker re-encrypts TOTP credentials and pending mail-outbox payloads to the active application key in batches of 100 using row locks and `SKIP LOCKED`. Keep old versions configured on every instance until the worker reports no remaining ciphertext for that version, refresh receipts have expired (24 hours), and backup retention no longer requires the key. Unknown/failed key versions are left intact; do not remove a retiring key based only on a successful deployment.
 - Keep encrypted database backups and the corresponding historical key versions under separate access controls. A database restore without its required key versions cannot decrypt TOTP credentials.
 
 Rotate SMTP and database credentials through the secret manager using an overlap window where supported. Verify service readiness and a synthetic non-production authentication flow after rotation. Never reuse TOTP encryption keys as database, SMTP, signing, or application secrets.
@@ -60,7 +72,7 @@ Rotate SMTP and database credentials through the secret manager using an overlap
 
 - Monitor the age/count of pending and processing rows, lease expirations, retry attempts and dead-letter volume. The worker logs only aggregate batch failures/counts; never log recipients, tokens, ciphertext or SMTP message bodies.
 - Delivery is at-least-once. A message accepted by SMTP immediately before a worker crash may be sent again after lease expiry; email proof consumption remains one-time.
-- The worker leases rows for 90 seconds, processes batches of at most five, retries transient failures with bounded exponential backoff (maximum 12 attempts), and dead-letters permanent failures or proofs that expire before delivery. Delivered and dead-letter rows have encrypted payloads erased and metadata purged after 30 days.
+- The worker leases rows for 90 seconds, processes batches of at most 20, retries transient failures with bounded exponential backoff (maximum 12 attempts), and dead-letters permanent failures or proofs that expire before delivery. Delivered and dead-letter rows have encrypted payloads erased and metadata purged after 30 days.
 - Keep every old `ACCOUNT_MAIL_ENCRYPTION_KEYS` version available to every instance until no pending/processing outbox row references it. Rotate by deploying overlapping old/new keys everywhere, switching the active version, observing outbox references, and only then removing the old key.
 - Alert on dead-letter growth and oldest pending-message age. A dead-letter row contains only bounded metadata and no encrypted token payload; manual redrive requires issuing a new proof rather than replaying an expired one.
 
@@ -83,7 +95,7 @@ Rotate SMTP and database credentials through the secret manager using an overlap
 
 ## Current implementation limits
 
-The password-login limiter is shared through PostgreSQL, but does not replace distributed edge controls or route-specific protections on registration, email verification, MFA verification, refresh, and session-management endpoints. External secret-manager/KMS integration and automated key re-encryption are not yet implemented. Email proofs are durably queued in PostgreSQL and encrypted with a dedicated application key ring; SMTP delivery is at-least-once, with leases, bounded retries and dead-letter handling. A crash after SMTP acceptance but before acknowledgement may cause duplicate mail. The HTTP end-to-end suite uses a capture-only mail adapter and does not validate delivery through a real SMTP provider. Recovery-code login (`POST /api/v1/auth/mfa/recovery/verify`) and authenticated recovery-code regeneration (`POST /api/v1/auth/mfa/recovery-codes`) are exposed; regeneration requires recent MFA and returns the replacement codes once. WebAuthn, device management, account deletion, and profile routes are not exposed by the current API. Do not advertise these as available.
+The password-login limiter is shared through PostgreSQL, but does not replace distributed edge controls or route-specific protections on registration, email verification, MFA verification, refresh, and session-management endpoints. Vault Transit startup unwrapping and bounded application-key rotation are implemented; AWS KMS/Azure Key Vault adapters and automated DEK provisioning/secret-manager publication remain unimplemented. Email proofs are durably queued in PostgreSQL and encrypted with a dedicated application key ring; SMTP delivery is at-least-once, with leases, bounded retries and dead-letter handling. A crash after SMTP acceptance but before acknowledgement may cause duplicate mail. The HTTP end-to-end suite uses a capture-only mail adapter and does not validate delivery through a real SMTP provider. Recovery-code login (`POST /api/v1/auth/mfa/recovery/verify`) and authenticated recovery-code regeneration (`POST /api/v1/auth/mfa/recovery-codes`) are exposed; regeneration requires recent MFA and returns the replacement codes once. WebAuthn passkey enrollment/list/revocation and password-plus-passkey second-factor login are exposed when RP settings are configured; TOTP remains the required fallback. Profile and email-change routes are also exposed. Account deletion remains unsupported until the retention and legal-hold policy is approved.
 
 
 ## Go-live acceptance checklist
@@ -128,6 +140,9 @@ Apply edge limits and abuse monitoring to each route family. Choose thresholds f
 - [ ] `MFA_TOTP_KEYS` retains every historical key needed to decrypt existing TOTP rows. Do not remove a TOTP key until a separately tested re-encryption/retirement migration proves no rows or retained backups need it.
 - [ ] SMTP credentials and `ACCOUNT_PUBLIC_BASE_URL` are configured; public URL is HTTPS and SMTP uses TLS/STARTTLS as documented.
 - [ ] `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_ORIGIN` and `WEBAUTHN_RP_NAME` are configured together. The RP ID is fixed before first enrollment, the origin is HTTPS, and staging uses the exact production hostname/origin policy.
+- [ ] Vault Transit unwrap is tested in staging with the actual workload token/policy and trusted CA; confirm the runtime identity has decrypt-only access.
+- [ ] Both old/new application DEKs are configured on every replica during rotation; the online worker completes migration before any old key is removed.
+- [ ] Passkey registration and assertion are tested with Windows Hello, a roaming security key and a synced passkey provider; confirm UV, replay rejection, credential revocation and TOTP fallback.
 - [ ] Database connection budget includes all replicas and operational headroom.
 - [ ] A backup has been restored into an isolated environment and application-level checks have passed.
 
