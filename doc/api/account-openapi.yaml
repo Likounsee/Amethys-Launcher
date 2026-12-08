@@ -311,6 +311,76 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/email/change/request:
+    post:
+      tags: [Authentication]
+      operationId: requestEmailChange
+      summary: Request an authenticated account email change
+      description: Requires recent MFA. A one-time proof is sent to the new address; the current address remains active until confirmation.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailChangeRequest' }
+      responses:
+        '200':
+          description: Verification sent to the new address.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailChangeAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/email/change/confirm:
+    post:
+      tags: [Authentication]
+      operationId: confirmEmailChange
+      summary: Confirm an account email change
+      description: Requires recent MFA in the same authenticated session. The current session is retained and other active sessions are revoked.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailChangeConfirmRequest' }
+      responses:
+        '204': { description: The new email address is verified and active. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/account/profile:
+    get:
+      tags: [Account]
+      operationId: getAccountProfile
+      summary: Get the authenticated account profile
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Private account profile.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Account]
+      operationId: updateAccountProfile
+      summary: Update the account display name
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAccountProfileRequest' }
+      responses:
+        '204': { description: Profile display name updated. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /api/v1/auth/refresh:
     post:
       tags: [Authentication]
@@ -639,6 +709,34 @@ components:
           minItems: 10
           maxItems: 10
           items: { type: string, minLength: 26, maxLength: 26 }
+    EmailChangeRequest:
+      type: object
+      required: [new_email]
+      properties:
+        new_email: { type: string, format: email, maxLength: 254 }
+    EmailChangeConfirmRequest:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string, maxLength: 64, writeOnly: true }
+    EmailChangeAccepted:
+      type: object
+      required: [status, expires_at_unix]
+      properties:
+        status: { type: string, const: verification_sent }
+        expires_at_unix: { type: integer, format: int64 }
+    AccountProfile:
+      type: object
+      required: [email, created_at_unix]
+      properties:
+        email: { type: string, format: email }
+        display_name: { type: [string, 'null'], maxLength: 80 }
+        created_at_unix: { type: integer, format: int64 }
+    UpdateAccountProfileRequest:
+      type: object
+      required: [display_name]
+      properties:
+        display_name: { type: string, minLength: 1, maxLength: 80 }
     ChangePasswordRequest:
       type: object
       required: [current_password, new_password]
