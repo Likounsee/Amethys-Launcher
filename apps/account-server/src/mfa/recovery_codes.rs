@@ -49,7 +49,10 @@ pub async fn generate_recovery_codes(
         return Err(RecoveryCodeError::RecentAuthenticationRequired);
     }
 
-    let (codes, stored_hashes) = generate_recovery_code_material()?;
+    let RecoveryCodeMaterial {
+        codes,
+        stored_hashes,
+    } = generate_recovery_code_material()?;
     let mut transaction = pool.begin().await?;
     lock_active_account(&mut transaction, account_id).await?;
     persist_recovery_code_set(&mut transaction, account_id, stored_hashes).await?;
@@ -104,8 +107,12 @@ pub async fn generate_recovery_codes_for_session(
     Ok(codes)
 }
 
-fn generate_recovery_code_material()
--> Result<(Vec<Zeroizing<String>>, Vec<Vec<u8>>), RecoveryCodeError> {
+struct RecoveryCodeMaterial {
+    codes: Vec<Zeroizing<String>>,
+    stored_hashes: Vec<Vec<u8>>,
+}
+
+fn generate_recovery_code_material() -> Result<RecoveryCodeMaterial, RecoveryCodeError> {
     let argon2 = Argon2::default();
     let mut codes = Vec::with_capacity(RECOVERY_CODE_COUNT);
     let mut stored_hashes = Vec::with_capacity(RECOVERY_CODE_COUNT);
@@ -125,7 +132,7 @@ fn generate_recovery_code_material()
         stored_hashes.push(hash_recovery_code(&argon2, code.as_str())?);
         codes.push(code);
     }
-    Ok((codes, stored_hashes))
+    Ok(RecoveryCodeMaterial { codes, stored_hashes })
 }
 
 async fn lock_active_account(
