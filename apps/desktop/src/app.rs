@@ -1783,7 +1783,7 @@ impl App {
                         })
                         .map(|tokens| {
                             let persistence_error = if remember_me {
-                                crate::account_store::replace_session(&email, &tokens.refresh_token).err()
+                                crate::account_store::replace_session(&email, &tokens.refresh_token, tokens.refresh_request_id).err()
                             } else {
                                 crate::account_store::delete().err()
                             };
@@ -2118,7 +2118,7 @@ impl App {
             }
             AccountTaskResult::Refreshed {
                 result: Err(error),
-                rotation_attempted,
+                rotation_attempted: _,
             } if error.status == Some(401) => {
                 self.account_tokens = None;
                 self.account_sessions.clear();
