@@ -337,7 +337,11 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     // The TOTP step used for password-change reauthentication cannot be replayed.
     wait_for_next_totp_step();
     let replacement_challenge = client
-        .login(&email, replacement_password, Some("Amethys password-change E2E"))
+        .login(
+            &email,
+            replacement_password,
+            Some("Amethys password-change E2E"),
+        )
         .expect("the replacement password must authenticate");
     let replacement_session = client
         .verify_login_totp(
