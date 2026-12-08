@@ -148,6 +148,13 @@ jobs:
             exit 1
           fi
 
+      - name: Verify the runtime role cannot rewrite refresh receipts
+        run: |
+          if PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "UPDATE account_session_refresh_receipts SET expires_at = expires_at WHERE false" >/dev/null 2>&1; then
+            echo "The runtime role unexpectedly updated refresh receipts."
+            exit 1
+          fi
+
       - name: Verify the runtime role can start and pass readiness without schema-owner privileges
         env:
           DATABASE_URL: postgres://account_runtime:runtime_test_password@localhost:5432/amethys
