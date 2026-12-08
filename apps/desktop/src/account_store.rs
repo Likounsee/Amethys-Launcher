@@ -164,9 +164,12 @@ mod tests {
 
     #[test]
     fn stored_session_validation_rejects_non_refresh_tokens() {
-        assert!(
-            save("user@example.test", "am_at_not-a-refresh-token", Uuid::new_v4()).is_err()
-        );
+        assert!(save(
+            "user@example.test",
+            "am_at_not-a-refresh-token",
+            Uuid::new_v4()
+        )
+        .is_err());
         assert!(save("user@example.test", "", Uuid::new_v4()).is_err());
         assert!(
             save("bad\nemail@example.test", "am_rt_0123456789", Uuid::new_v4()).is_err()
@@ -177,6 +180,9 @@ mod tests {
         assert!(!valid_refresh_token(&format!("am_rt_{}", "a".repeat(44))));
         assert!(!valid_refresh_token(&format!("am_rt_{}!", "a".repeat(42))));
         assert!(valid_refresh_token(&format!("am_rt_{}", "A".repeat(43))));
-        assert!(valid_refresh_token(&format!("am_rt_{}", "_-".repeat(21) + "_")));
+        assert!(valid_refresh_token(&format!(
+            "am_rt_{}",
+            "_-".repeat(21) + "_"
+        )));
     }
 }
