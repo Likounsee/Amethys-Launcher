@@ -17,7 +17,7 @@ use serde::Deserialize;
 use thiserror::Error;
 use url::Url;
 use webauthn_rs::prelude::{Webauthn, WebauthnBuilder};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 pub struct Config {
     pub database_url: Zeroizing<String>,
@@ -336,6 +336,12 @@ struct VaultDecryptData {
     plaintext: String,
 }
 
+impl Drop for VaultDecryptData {
+    fn drop(&mut self) {
+        self.plaintext.zeroize();
+    }
+}
+
 impl VaultTransitUnwrapper {
     fn from_env() -> Result<Self, ConfigError> {
         let address = std::env::var("VAULT_ADDR").map_err(|_| ConfigError::InvalidKeyProvider)?;
@@ -406,7 +412,7 @@ impl VaultTransitUnwrapper {
         let response = request
             .send_string(&payload)
             .map_err(|_| ConfigError::InvalidKeyProvider)?;
-        let mut body = Vec::new();
+        let mut body = Zeroizing::new(Vec::new());
         response
             .into_reader()
             .take(16 * 1024)
