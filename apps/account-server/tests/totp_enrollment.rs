@@ -1521,7 +1521,7 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
     );
     let expired_proof_hash = Sha256::digest(expired_proof.token.as_bytes());
     sqlx::query(
-        "UPDATE account_password_reset_tokens SET expires_at = NOW() - INTERVAL '1 second' \
+        "UPDATE account_password_reset_tokens SET created_at = NOW() - INTERVAL '2 days', expires_at = NOW() - INTERVAL '1 second' \
          WHERE account_id = $1 AND token_hash = $2",
     )
     .bind(account_id)
