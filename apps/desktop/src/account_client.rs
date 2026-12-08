@@ -6,6 +6,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{io::Read, time::Duration};
 use url::{Host, Url};
+use zeroize::Zeroizing;
 
 const API_PREFIX: &str = "api/v1/";
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
@@ -171,6 +172,12 @@ struct RecoveryLoginRequest<'a> {
     pre_auth_token: &'a str,
     code: &'a str,
     device_name: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct ChangePasswordRequest<'a> {
+    current_password: &'a str,
+    new_password: &'a str,
 }
 
 #[derive(Serialize)]
@@ -371,6 +378,24 @@ impl AccountClient {
         )
     }
 
+    /// Change the account password after a fresh TOTP step-up.
+    /// The server revokes every other active session atomically.
+    pub fn change_password(
+        &self,
+        access_token: &str,
+        current_password: &str,
+        new_password: &str,
+    ) -> Result<(), AccountApiError> {
+        self.post_empty(
+            "auth/password/change",
+            &ChangePasswordRequest {
+                current_password,
+                new_password,
+            },
+            Some(access_token),
+        )
+    }
+
     pub fn refresh(&self, refresh_token: &str) -> Result<SessionTokens, AccountApiError> {
         self.post("auth/refresh", &RefreshRequest { refresh_token }, None)
     }
@@ -506,8 +531,10 @@ impl AccountClient {
         }
 
         let response = if let Some(body) = body {
-            let encoded = serde_json::to_string(body)
-                .map_err(|_| error(None, "Impossible de préparer la requête de compte."))?;
+            let encoded = Zeroizing::new(
+                serde_json::to_string(body)
+                    .map_err(|_| error(None, "Impossible de préparer la requête de compte."))?,
+            );
             if encoded.len() > MAX_REQUEST_BYTES {
                 return Err(error(
                     None,
