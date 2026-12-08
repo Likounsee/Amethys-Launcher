@@ -97,6 +97,14 @@ pub async fn enqueue_in_transaction(
 /// worker crash; SKIP LOCKED allows multiple service instances to cooperate.
 async fn claim_batch(pool: &PgPool) -> Result<Vec<ClaimedMessage>, MailOutboxError> {
     let mut transaction = pool.begin().await?;
+    sqlx::query(
+        "UPDATE account_mail_outbox SET status = 'dead', lease_until = NULL, \
+         last_error_code = 'attempts_exhausted' \
+         WHERE attempts >= $1 AND (status = 'pending' OR (status = 'processing' AND lease_until < NOW()))",
+    )
+    .bind(MAX_ATTEMPTS)
+    .execute(&mut *transaction)
+    .await?;
     let rows = sqlx::query(
         "WITH candidates AS ( \
             SELECT id FROM account_mail_outbox \
@@ -186,9 +194,10 @@ pub async fn deliver_pending_batch(
                 &message.ciphertext,
             )
             .map_err(|_| MailOutboxError::Encryption)?;
-        let token_bytes = Zeroizing::new(plaintext.to_vec());
+        let mut token_bytes = plaintext;
         let token = Zeroizing::new(
-            String::from_utf8(token_bytes.to_vec()).map_err(|_| MailOutboxError::InvalidToken)?,
+            String::from_utf8(std::mem::take(&mut *token_bytes))
+                .map_err(|_| MailOutboxError::InvalidToken)?,
         );
         let delivery = match message.kind {
             MailKind::Verification => mailer.send_verification(&message.recipient, &token).await,
