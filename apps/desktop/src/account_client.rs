@@ -1041,9 +1041,7 @@ mod tests {
                 "accepted unsafe UUID path segment: {value}"
             );
         }
-        assert!(is_canonical_uuid(
-            "00000000-0000-0000-0000-000000000000"
-        ));
+        assert!(is_canonical_uuid("00000000-0000-0000-0000-000000000000"));
     }
 
     #[test]
