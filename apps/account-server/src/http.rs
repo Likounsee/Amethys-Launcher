@@ -39,7 +39,7 @@ use crate::{
             revoke_current_session, revoke_other_sessions, revoke_session, rotate_refresh_token,
         },
     },
-    mfa::{recovery_codes::{RecoveryCodeError, generate_recovery_codes_for_session_for_session}, secret::TotpKeyRing},
+    mfa::{recovery_codes::{RecoveryCodeError, generate_recovery_codes_for_session}, secret::TotpKeyRing},
 };
 
 const LOGIN_WINDOW: Duration = Duration::from_secs(15 * 60);
@@ -731,7 +731,7 @@ async fn regenerate_recovery_codes(
         return Err(ApiError::rate_limited());
     }
 
-    let codes = generate_recovery_codes(
+    let codes = generate_recovery_codes_for_session(
         &state.database,
         identity.account_id,
         identity.mfa_authenticated_at_unix,
