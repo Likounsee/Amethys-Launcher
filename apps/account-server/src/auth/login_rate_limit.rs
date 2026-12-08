@@ -53,8 +53,13 @@ impl LoginRateLimitKeyRing {
 
         let mut parsed = Vec::new();
         for (id, secret) in keys {
-            if parsed.len() >= MAX_HMAC_KEYS
-                || id.is_empty()
+            // Wrap each secret before validating the entry so every early return
+            // also clears the key material already received by this constructor.
+            let secret = Arc::new(Zeroizing::new(secret));
+            if parsed.len() >= MAX_HMAC_KEYS {
+                return Err(LoginRateLimitKeyRingError::TooManyKeys);
+            }
+            if id.is_empty()
                 || id.len() > 32
                 || !id
                     .bytes()
@@ -63,10 +68,7 @@ impl LoginRateLimitKeyRing {
             {
                 return Err(LoginRateLimitKeyRingError::InvalidKeyId);
             }
-            parsed.push(VersionedKey {
-                id,
-                secret: Arc::new(Zeroizing::new(secret)),
-            });
+            parsed.push(VersionedKey { id, secret });
         }
 
         if parsed.is_empty() || !parsed.iter().any(|key| key.id == active_key_id) {
@@ -261,7 +263,15 @@ impl LoginAttemptLimiter {
             .collect::<Vec<_>>();
         let email_count = count_attempts(&mut transaction, "email", &email_hashes).await?;
         let ip_count = count_attempts(&mut transaction, "ip", &ip_hashes).await?;
-        let allowed = email_count < self.email_limit && ip_count < self.ip_limit;
+        let email_limited = email_count >= self.email_limit;
+        let ip_limited = ip_count >= self.ip_limit;
+        let allowed = !email_limited && !ip_limited;
+        tracing::debug!(
+            email_limited,
+            ip_limited,
+            decision = if allowed { "allow" } else { "block" },
+            "password-login rate limit evaluated"
+        );
 
         let attempt_id = uuid::Uuid::new_v4();
         for (kind, digests) in [("email", &email_digests), ("ip", &ip_digests)] {
