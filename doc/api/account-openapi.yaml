@@ -336,6 +336,66 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SessionTokens' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/auth/mfa/totp/enroll/begin:
+    post:
+      tags: [Authentication]
+      operationId: beginAuthenticatedTotpEnrollment
+      summary: Add another TOTP factor to the authenticated account
+      description: Requires a bearer session with a successful MFA verification in the last five minutes.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuthenticatedTotpBeginRequest' }
+      responses:
+        '200':
+          description: One-time TOTP provisioning material.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TotpEnrollment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/auth/mfa/totp/enroll/confirm:
+    post:
+      tags: [Authentication]
+      operationId: confirmAuthenticatedTotpEnrollment
+      summary: Confirm a newly enrolled TOTP factor
+      description: Requires the same authenticated session to retain a fresh MFA step-up.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuthenticatedTotpConfirmRequest' }
+      responses:
+        '204': { description: The new TOTP factor is active. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/mfa/factors/{credential_id}:
+    delete:
+      tags: [Authentication]
+      operationId: revokeTotpFactor
+      summary: Revoke an active TOTP factor
+      description: Requires recent MFA reauthentication. The last active MFA factor cannot be revoked.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: credential_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: The factor was revoked and its encrypted seed erased. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api/v1/auth/mfa/factors:
     get:
       tags: [Authentication]
@@ -589,6 +649,17 @@ components:
       required: [refresh_token]
       properties:
         refresh_token: { type: string, maxLength: 64, writeOnly: true }
+    AuthenticatedTotpBeginRequest:
+      type: object
+      required: [display_name]
+      properties:
+        display_name: { type: string, minLength: 1, maxLength: 80 }
+    AuthenticatedTotpConfirmRequest:
+      type: object
+      required: [credential_id, code]
+      properties:
+        credential_id: { type: string, format: uuid }
+        code: { type: string, maxLength: 8, writeOnly: true }
     TotpReauthenticationRequest:
       type: object
       required: [factor_id, code]
