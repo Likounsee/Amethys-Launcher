@@ -25,7 +25,11 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .ok_or("password-login HMAC key ring is required")?;
     let app = router(
         AppState::new(database, config.mfa_totp_keyring)
-            .with_password_login_limiter(std::sync::Arc::new(login_rate_limit_keyring))
+            .with_password_login_limiter(
+                std::sync::Arc::new(login_rate_limit_keyring),
+                config.login_email_limit,
+                config.login_ip_limit,
+            )
             .with_account_mailer(config.account_mailer),
     );
     run_server(app, config.bind_addr).await
