@@ -262,6 +262,33 @@ struct RecoveryLoginRequest<'a> {
 }
 
 #[derive(Serialize)]
+struct PasskeyLoginBeginRequest<'a> {
+    challenge_id: &'a str,
+    pre_auth_session_id: &'a str,
+    pre_auth_token: &'a str,
+}
+
+#[derive(Serialize)]
+struct PasskeyLoginFinishRequest<'a> {
+    challenge_id: &'a str,
+    pre_auth_session_id: &'a str,
+    pre_auth_token: &'a str,
+    credential: &'a serde_json::Value,
+    device_name: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct PasskeyEnrollmentBeginRequest<'a> {
+    display_name: &'a str,
+}
+
+#[derive(Serialize)]
+struct PasskeyEnrollmentFinishRequest<'a> {
+    challenge_id: &'a str,
+    credential: &'a serde_json::Value,
+}
+
+#[derive(Serialize)]
 struct ChangePasswordRequest<'a> {
     current_password: &'a str,
     new_password: &'a str,
@@ -447,11 +474,11 @@ impl AccountClient {
     ) -> Result<PasskeyCeremony, AccountApiError> {
         self.post(
             "auth/mfa/webauthn/login/begin",
-            &serde_json::json!({
-                "challenge_id": challenge.challenge_id,
-                "pre_auth_session_id": challenge.pre_auth_session_id,
-                "pre_auth_token": challenge.pre_auth_token,
-            }),
+            &PasskeyLoginBeginRequest {
+                challenge_id: &challenge.challenge_id,
+                pre_auth_session_id: &challenge.pre_auth_session_id,
+                pre_auth_token: &challenge.pre_auth_token,
+            },
             None,
         )
     }
@@ -467,13 +494,13 @@ impl AccountClient {
     ) -> Result<SessionTokens, AccountApiError> {
         self.post(
             "auth/mfa/webauthn/login/finish",
-            &serde_json::json!({
-                "challenge_id": passkey_challenge_id,
-                "pre_auth_session_id": challenge.pre_auth_session_id,
-                "pre_auth_token": challenge.pre_auth_token,
-                "credential": credential,
-                "device_name": device_name,
-            }),
+            &PasskeyLoginFinishRequest {
+                challenge_id: passkey_challenge_id,
+                pre_auth_session_id: &challenge.pre_auth_session_id,
+                pre_auth_token: &challenge.pre_auth_token,
+                credential,
+                device_name,
+            },
             None,
         )
     }
@@ -637,7 +664,7 @@ impl AccountClient {
     ) -> Result<PasskeyCeremony, AccountApiError> {
         self.post(
             "auth/mfa/webauthn/enroll/begin",
-            &serde_json::json!({ "display_name": display_name }),
+            &PasskeyEnrollmentBeginRequest { display_name },
             Some(access_token),
         )
     }
@@ -650,10 +677,10 @@ impl AccountClient {
     ) -> Result<String, AccountApiError> {
         let response: PasskeyEnrollmentResult = self.post(
             "auth/mfa/webauthn/enroll/finish",
-            &serde_json::json!({
-                "challenge_id": challenge_id,
-                "credential": credential,
-            }),
+            &PasskeyEnrollmentFinishRequest {
+                challenge_id,
+                credential,
+            },
             Some(access_token),
         )?;
         Ok(response.credential_id)
