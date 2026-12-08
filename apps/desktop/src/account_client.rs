@@ -319,7 +319,10 @@ impl AccountClient {
     ) -> Result<(), AccountApiError> {
         self.post_empty(
             "accounts/password/reset/confirm",
-            &PasswordResetConfirm {\n                token,\n                new_password,\n            },
+            &PasswordResetConfirm {
+                token,
+                new_password,
+            },
             None,
         )
     }
@@ -531,7 +534,10 @@ impl AccountClient {
     ) -> Result<(), AccountApiError> {
         self.post_empty(
             "auth/mfa/totp/enroll/confirm",
-            &AuthenticatedTotpConfirm {\n                credential_id,\n                code,\n            },
+            &AuthenticatedTotpConfirm {
+                credential_id,
+                code,
+            },
             Some(access_token),
         )
     }
