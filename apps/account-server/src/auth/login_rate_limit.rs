@@ -205,7 +205,8 @@ impl LoginAttemptLimiter {
             for (key_id, digest) in digests {
                 let exists = sqlx::query_scalar::<_, bool>(
                     "SELECT EXISTS (SELECT 1 FROM account_login_rate_limit_keys \
-                     WHERE subject_kind = $1 AND key_id = $2 AND digest = $3)",
+                     WHERE subject_kind = $1 AND key_id = $2 AND digest = $3 \
+                       AND last_seen_at >= NOW() - INTERVAL '15 minutes')",
                 )
                 .bind(kind)
                 .bind(key_id)
