@@ -1335,9 +1335,7 @@ fn map_session_error(error: SessionError) -> ApiError {
         | SessionError::ReceiptSerialization
         | SessionError::ReceiptCrypto(_)
         | SessionError::Totp(_)
-        | SessionError::Database(_) => {
-            ApiError::internal()
-        }
+        | SessionError::Database(_) => ApiError::internal(),
     }
 }
 
