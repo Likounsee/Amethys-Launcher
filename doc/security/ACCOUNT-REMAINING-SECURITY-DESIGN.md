@@ -74,19 +74,19 @@ Decisions required before implementation:
 
 ## 4. External KMS and key rotation
 
-Current TOTP secrets and refresh receipts use an in-process versioned key ring configured through environment variables. External KMS integration and automated re-encryption are not implemented.
+**Application-level key rotation is implemented** in `key_rotation.rs`. The service can load an active key plus retiring versions, then a background worker re-encrypts TOTP seeds and pending email-outbox payloads in bounded batches of 100 using `FOR UPDATE SKIP LOCKED`. Unknown key versions or failed authentication abort the affected batch; ciphertext is never rewritten with unauthenticated plaintext. Refresh receipts remain on their previous key until their maximum 24-hour TTL expires.
 
-Before production:
-- Introduce a provider abstraction with explicit key IDs, encrypt/decrypt permissions and rotation metadata.
-- Keep the data-encryption key separate from database credentials and SMTP secrets.
-- Support dual-read during rotation and active-key-only writes.
-- Add a resumable, bounded re-encryption job for TOTP seeds and any encrypted outbox payloads.
-- Refuse startup or sensitive operations when required keys are missing; never silently generate replacement keys.
+**External KMS integration remains unimplemented.** The current key ring is still provisioned as environment-injected 256-bit keys. Before production:
+- Add a provider adapter (AWS KMS, Azure Key Vault or HashiCorp Vault must be selected) that unwraps versioned data-encryption keys at startup.
+- Keep KMS master-key permissions separate from database credentials and SMTP secrets; grant decrypt/encrypt only to the account-service workload identity.
+- Define key-version identifiers and a dual-read/active-write rotation process that preserves old wrapped keys until every dependent ciphertext has migrated.
+- Refuse startup or sensitive operations when required key material is missing; never silently generate replacement keys.
 - Test backup/restore with old key versions and prove that key retirement is blocked while ciphertext still depends on that version.
+- Add operational metrics/alerts for remaining ciphertext by key version and rotation backlog.
 
 ## Delivery order
 
-1. External KMS/secret-manager provider abstraction and resumable key rotation for TOTP and mail-outbox ciphertext.
+1. External KMS/secret-manager provider adapter and automated key provisioning (application-level rotation is implemented).
 2. WebAuthn/passkeys (after RP/origin policy and platform test matrix are approved).
 3. Account deletion lifecycle (after retention and legal-hold policy is explicitly approved).
 
