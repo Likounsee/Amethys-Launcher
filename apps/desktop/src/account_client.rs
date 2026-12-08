@@ -174,6 +174,12 @@ struct RecoveryLoginRequest<'a> {
 }
 
 #[derive(Serialize)]
+struct ChangePasswordRequest<'a> {
+    current_password: &'a str,
+    new_password: &'a str,
+}
+
+#[derive(Serialize)]
 struct RefreshRequest<'a> {
     refresh_token: &'a str,
 }
@@ -367,6 +373,24 @@ impl AccountClient {
         self.post(
             "auth/mfa/recovery-codes",
             &serde_json::json!({}),
+            Some(access_token),
+        )
+    }
+
+    /// Change the account password after a fresh TOTP step-up.
+    /// The server revokes every other active session atomically.
+    pub fn change_password(
+        &self,
+        access_token: &str,
+        current_password: &str,
+        new_password: &str,
+    ) -> Result<(), AccountApiError> {
+        self.post_empty(
+            "auth/password/change",
+            &ChangePasswordRequest {
+                current_password,
+                new_password,
+            },
             Some(access_token),
         )
     }
