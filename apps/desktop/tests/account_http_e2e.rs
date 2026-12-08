@@ -596,6 +596,14 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             .execute(&pool)
             .await
             .expect("remove E2E account fixture");
+        let remaining_outbox_rows = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM account_mail_outbox WHERE account_id = $1",
+        )
+        .bind(account_id)
+        .fetch_one(&pool)
+        .await
+        .expect("verify account deletion cascades to queued mail");
+        assert_eq!(remaining_outbox_rows, 0);
         pool.close().await;
     });
 }
