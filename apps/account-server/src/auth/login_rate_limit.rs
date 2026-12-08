@@ -165,24 +165,21 @@ impl LoginAttemptLimiter {
         .execute(&mut *transaction)
         .await?;
 
-        for (key_id, digest) in email_digests.iter().chain(ip_digests.iter()) {
-            let kind = if email_digests.iter().any(|entry| entry.0 == *key_id && entry.1 == *digest) {
-                "email"
-            } else {
-                "ip"
-            };
-            sqlx::query(
-                "INSERT INTO account_login_rate_limit_keys \
-                 (subject_kind, key_id, digest, last_seen_at) \
-                 VALUES ($1, $2, $3, NOW()) \
-                 ON CONFLICT (subject_kind, key_id, digest) \
-                 DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at",
-            )
-            .bind(kind)
-            .bind(key_id)
-            .bind(digest)
-            .execute(&mut *transaction)
-            .await?;
+        for (kind, digests) in [("email", &email_digests), ("ip", &ip_digests)] {
+            for (key_id, digest) in digests {
+                sqlx::query(
+                    "INSERT INTO account_login_rate_limit_keys \
+                     (subject_kind, key_id, digest, last_seen_at) \
+                     VALUES ($1, $2, $3, NOW()) \
+                     ON CONFLICT (subject_kind, key_id, digest) \
+                     DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at",
+                )
+                .bind(kind)
+                .bind(key_id)
+                .bind(digest)
+                .execute(&mut *transaction)
+                .await?;
+            }
         }
 
         let key_count = sqlx::query_scalar::<_, i64>(
