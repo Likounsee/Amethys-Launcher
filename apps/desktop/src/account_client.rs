@@ -516,7 +516,7 @@ impl AccountClient {
         access_token: &str,
         display_name: &str,
     ) -> Result<(), AccountApiError> {
-        self.send::<serde_json::Value, _>(
+        self.send(
             "PATCH",
             "account/profile",
             Some(&UpdateProfileRequest { display_name }),
