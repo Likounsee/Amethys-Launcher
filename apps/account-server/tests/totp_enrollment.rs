@@ -666,9 +666,21 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         "session must retain the trusted MFA authentication time"
     );
 
+    let first_request_id = Uuid::new_v4();
+    let second_request_id = Uuid::new_v4();
     let (first_rotation, second_rotation) = tokio::join!(
-        rotate_refresh_token(&pool, first_session.refresh_token.as_str()),
-        rotate_refresh_token(&pool, first_session.refresh_token.as_str())
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            first_session.refresh_token.as_str(),
+            first_request_id,
+        ),
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            first_session.refresh_token.as_str(),
+            second_request_id,
+        )
     );
     let rotated_session = match (first_rotation, second_rotation) {
         (Ok(tokens), Err(SessionError::RefreshTokenReuseDetected))
@@ -720,9 +732,14 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .await
         .expect("authenticate current session")
         .expect("current session is active");
-    let current_session = rotate_refresh_token(&pool, current_session.refresh_token.as_str())
-        .await
-        .expect("rotate current session refresh token");
+    let current_session = rotate_refresh_token_idempotent(
+        &pool,
+        &key_ring,
+        current_session.refresh_token.as_str(),
+        Uuid::new_v4(),
+    )
+    .await
+    .expect("rotate current session refresh token");
     let refreshed_identity =
         authenticate_access_token(&pool, current_session.access_token.as_str())
             .await
