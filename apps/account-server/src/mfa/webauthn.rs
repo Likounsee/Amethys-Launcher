@@ -23,6 +23,8 @@ use crate::{
 
 const CEREMONY_LIFETIME_MINUTES: i32 = 5;
 const MAX_CEREMONY_ATTEMPTS: i16 = 5;
+const MAX_PENDING_REGISTRATION_CHALLENGES: i64 = 3;
+const MAX_PENDING_LOGIN_CHALLENGES: i64 = 5;
 const LOGIN_TOKEN_PREFIX: &str = "am_pa_";
 const LOGIN_TOKEN_BYTES: usize = 32;
 
@@ -38,6 +40,8 @@ pub enum PasskeyError {
     InvalidPasskey,
     #[error("the last active MFA factor cannot be revoked")]
     LastActiveFactorRequired,
+    #[error("too many pending passkey ceremonies")]
+    TooManyPendingCeremonies,
     #[error("passkey already exists")]
     DuplicateCredential,
     #[error("operating-system random generator failed")]
@@ -141,19 +145,6 @@ pub async fn begin_enrollment(
     .fetch_optional(pool)
     .await?
     .ok_or(PasskeyError::Unavailable)?;
-    let session_is_live = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM account_sessions \
-         WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL \
-           AND access_expires_at > NOW() AND refresh_expires_at > NOW())",
-    )
-    .bind(session_id)
-    .bind(account_id)
-    .fetch_one(pool)
-    .await?;
-    if !session_is_live {
-        return Err(PasskeyError::Unavailable);
-    }
-
     let existing = load_passkeys(pool, account_id).await?;
     let excluded = existing
         .iter()
@@ -173,6 +164,39 @@ pub async fn begin_enrollment(
     let mut random = Zeroizing::new([0_u8; LOGIN_TOKEN_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| PasskeyError::RandomFailure)?;
     let challenge_hash: [u8; 32] = Sha256::digest(*random).into();
+    let mut tx = pool.begin().await?;
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if active_account.is_none() {
+        return Err(PasskeyError::Unavailable);
+    }
+    let live_session = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM account_sessions WHERE id = $1 AND account_id = $2 \
+         AND revoked_at IS NULL AND access_expires_at > NOW() AND refresh_expires_at > NOW() \
+         FOR UPDATE",
+    )
+    .bind(session_id)
+    .bind(account_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if live_session.is_none() {
+        return Err(PasskeyError::Unavailable);
+    }
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM mfa_challenges WHERE account_id = $1 \
+         AND purpose = 'webauthn_registration' AND method = 'webauthn' \
+         AND consumed_at IS NULL AND expires_at > NOW()",
+    )
+    .bind(account_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if pending >= MAX_PENDING_REGISTRATION_CHALLENGES {
+        return Err(PasskeyError::TooManyPendingCeremonies);
+    }
     let expires_at_unix = sqlx::query_scalar::<_, i64>(
         "INSERT INTO mfa_challenges \
          (id, account_id, purpose, method, challenge_hash, challenge_state, expires_at) \
@@ -185,8 +209,9 @@ pub async fn begin_enrollment(
     .bind(challenge_hash.as_slice())
     .bind(state)
     .bind(CEREMONY_LIFETIME_MINUTES)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
+    tx.commit().await?;
 
     Ok(PasskeyEnrollmentStart {
         challenge_id,
@@ -365,6 +390,47 @@ pub async fn begin_login(
     let state = serde_json::to_value(StoredAuthentication { state })
         .map_err(|_| PasskeyError::Serialization)?;
     let webauthn_challenge_id = Uuid::new_v4();
+    let mut tx = pool.begin().await?;
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if active_account.is_none() {
+        tx.rollback().await?;
+        return Ok(None);
+    }
+    let password_challenge = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM mfa_challenges \
+         WHERE id = $1 AND account_id = $2 AND pre_auth_session_id = $3 \
+           AND purpose = 'login' AND method = 'totp' AND challenge_hash = $4 \
+           AND consumed_at IS NULL AND expires_at > NOW() AND attempts < $5 FOR UPDATE",
+    )
+    .bind(challenge_id)
+    .bind(account_id)
+    .bind(pre_auth_session_id)
+    .bind(token_hash.as_slice())
+    .bind(MAX_CEREMONY_ATTEMPTS)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if password_challenge.is_none() {
+        tx.rollback().await?;
+        return Ok(None);
+    }
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM mfa_challenges WHERE account_id = $1 \
+         AND pre_auth_session_id = $2 AND purpose = 'login' AND method = 'webauthn' \
+         AND consumed_at IS NULL AND expires_at > NOW()",
+    )
+    .bind(account_id)
+    .bind(pre_auth_session_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if pending >= MAX_PENDING_LOGIN_CHALLENGES {
+        tx.rollback().await?;
+        return Err(PasskeyError::TooManyPendingCeremonies);
+    }
     let expires_at_unix = sqlx::query_scalar::<_, i64>(
         "INSERT INTO mfa_challenges \
          (id, account_id, pre_auth_session_id, purpose, method, challenge_hash, challenge_state, expires_at) \
@@ -378,8 +444,9 @@ pub async fn begin_login(
     .bind(token_hash.as_slice())
     .bind(state)
     .bind(CEREMONY_LIFETIME_MINUTES)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(Some(PasskeyLoginStart {
         challenge_id: webauthn_challenge_id,
         options,
