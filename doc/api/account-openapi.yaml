@@ -583,7 +583,7 @@ components:
             - { type: 'null' }
     SessionTokens:
       type: object
-      required: [session_id, access_token, refresh_token, token_type, access_expires_at_unix, refresh_expires_at_unix]
+      required: [session_id, access_token, refresh_token, token_type, access_expires_at_unix, refresh_expires_at_unix, refresh_request_id]
       properties:
         session_id: { type: string, format: uuid }
         access_token: { type: string, writeOnly: true }
@@ -591,6 +591,7 @@ components:
         token_type: { type: string, const: Bearer }
         access_expires_at_unix: { type: integer, format: int64 }
         refresh_expires_at_unix: { type: integer, format: int64 }
+        refresh_request_id: { type: string, format: uuid }
     MfaFactor:
       type: object
       required: [id, display_name]
