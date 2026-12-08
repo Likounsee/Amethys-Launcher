@@ -493,7 +493,7 @@ components:
           type: array
           minItems: 10
           maxItems: 10
-          items: { type: string, minLength: 26, maxLength: 26, writeOnly: true }
+          items: { type: string, minLength: 26, maxLength: 26 }
     RefreshRequest:
       type: object
       required: [refresh_token]
