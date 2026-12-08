@@ -57,7 +57,7 @@ pub struct AppState {
     mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
     account_mailer: Option<Arc<dyn crate::mailer::AccountMailDelivery>>,
     endpoint_limiter: LocalEndpointRateLimiter,
-    password_endpoint_limiter: Option<LoginAttemptLimiter>,
+    password_login_limiter: Option<LoginAttemptLimiter>,
 }
 
 impl AppState {
@@ -67,18 +67,18 @@ impl AppState {
             mfa_totp_keyring,
             account_mailer: None,
             endpoint_limiter: LocalEndpointRateLimiter::default(),
-            password_endpoint_limiter: None,
+            password_login_limiter: None,
         }
     }
 
     /// Configure the mandatory shared PostgreSQL password-login limiter.
-    pub fn with_password_endpoint_limiter(
+    pub fn with_password_login_limiter(
         mut self,
         key_ring: Arc<LoginRateLimitKeyRing>,
         email_limit: u32,
         ip_limit: u32,
     ) -> Self {
-        self.password_endpoint_limiter =
+        self.password_login_limiter =
             Some(LoginAttemptLimiter::new(key_ring, email_limit, ip_limit));
         self
     }
@@ -574,7 +574,7 @@ async fn login(
     }
 
     let limiter = state
-        .password_endpoint_limiter
+        .password_login_limiter
         .as_ref()
         .ok_or_else(ApiError::login_rate_limit_unavailable)?;
     let allowed = limiter
