@@ -30,7 +30,10 @@ impl fmt::Debug for Config {
             .field("account_mailer_configured", &self.account_mailer.is_some())
             .field(
                 "mail_outbox_keyring",
-                &self.mail_outbox_keyring.as_ref().map(|ring| ring.active_version()),
+                &self
+                    .mail_outbox_keyring
+                    .as_ref()
+                    .map(|ring| ring.active_version()),
             )
             .field(
                 "mfa_totp_keyring",
@@ -55,7 +58,9 @@ pub enum ConfigError {
     InvalidMaxConnections,
     #[error("MFA_TOTP_KEYS or MFA_TOTP_ACTIVE_KEY_VERSION is invalid or incomplete")]
     InvalidTotpKeyring,
-    #[error("ACCOUNT_MAIL_ENCRYPTION_KEYS or ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION is invalid or incomplete")]
+    #[error(
+        "ACCOUNT_MAIL_ENCRYPTION_KEYS or ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION is invalid or incomplete"
+    )]
     InvalidMailOutboxKeyring,
     #[error("ACCOUNT_SMTP_* and ACCOUNT_PUBLIC_BASE_URL configuration is invalid or incomplete")]
     InvalidAccountMailer,
@@ -247,7 +252,9 @@ fn load_mail_outbox_keyring() -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
                 Ok(None)
             };
         }
-        Err(std::env::VarError::NotUnicode(_)) => return Err(ConfigError::InvalidMailOutboxKeyring),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            return Err(ConfigError::InvalidMailOutboxKeyring);
+        }
     };
     let active_version = std::env::var("ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION")
         .map_err(|_| ConfigError::InvalidMailOutboxKeyring)?;
