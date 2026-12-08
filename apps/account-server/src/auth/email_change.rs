@@ -248,17 +248,27 @@ pub async fn update_display_name(
     display_name: &str,
 ) -> Result<(), EmailChangeError> {
     let name = validate_display_name(display_name)?;
+    let mut tx = pool.begin().await?;
     let result = sqlx::query(
         "UPDATE accounts SET display_name = $1, updated_at = NOW() WHERE id = $2 AND status = 'active'",
     )
     .bind(name)
     .bind(account_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
     if result.rows_affected() != 1 {
+        tx.rollback().await?;
         return Err(EmailChangeError::Database(sqlx::Error::RowNotFound));
     }
-    Ok(())
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type) \
+         VALUES ($1, $2, 'account.profile.updated')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
 }
 
 pub async fn get_profile(
