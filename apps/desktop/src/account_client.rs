@@ -543,7 +543,7 @@ impl AccountClient {
         access_token: &str,
         credential_id: &str,
     ) -> Result<(), AccountApiError> {
-        if !is_canonical_session_id(credential_id) {
+        if !is_canonical_uuid(credential_id) {
             return Err(error(None, "L'identifiant du facteur MFA est invalide."));
         }
         self.delete(&format!("auth/mfa/factors/{credential_id}"), access_token)
@@ -558,7 +558,7 @@ impl AccountClient {
         access_token: &str,
         session_id: &str,
     ) -> Result<(), AccountApiError> {
-        if !is_canonical_session_id(session_id) {
+        if !is_canonical_uuid(session_id) {
             return Err(error(None, "L'identifiant de session est invalide."));
         }
         self.delete(&format!("sessions/{session_id}"), access_token)
@@ -746,9 +746,9 @@ impl AccountClient {
     }
 }
 
-/// Accepts only the canonical UUID path segment returned by the account API.
-/// This prevents an untrusted session identifier from changing the DELETE route.
-fn is_canonical_session_id(value: &str) -> bool {
+/// Accepts only a canonical UUID path segment returned by the account API.
+/// This prevents untrusted identifiers from changing DELETE route paths.
+fn is_canonical_uuid(value: &str) -> bool {
     value.len() == 36
         && value.bytes().enumerate().all(|(index, byte)| match index {
             8 | 13 | 18 | 23 => byte == b'-',
@@ -949,7 +949,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_session_ids_that_could_escape_the_sessions_route() {
+    fn rejects_uuid_path_segments_that_could_escape_delete_routes() {
         for value in [
             "",
             "../auth/logout",
@@ -958,11 +958,11 @@ mod tests {
             "00000000-0000-0000-0000-00000000000g",
         ] {
             assert!(
-                !is_canonical_session_id(value),
-                "accepted unsafe session id: {value}"
+                !is_canonical_uuid(value),
+                "accepted unsafe UUID path segment: {value}"
             );
         }
-        assert!(is_canonical_session_id(
+        assert!(is_canonical_uuid(
             "00000000-0000-0000-0000-000000000000"
         ));
     }
