@@ -172,6 +172,7 @@ async fn begin_email_change_inner(
         enqueue_in_transaction(
             &mut tx,
             keyring,
+            account_id,
             MailKind::EmailChange,
             &email,
             token.as_str(),
