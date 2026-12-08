@@ -3,7 +3,7 @@ use amethys_desktop::account_store;
 #[test]
 fn native_credential_vault_round_trips_and_deletes_the_persistent_session() {
     let email = "vault-integration@example.test";
-    let refresh_token = format!("am_rt_{}", uuid::Uuid::new_v4().simple());
+    let refresh_token = format!("am_rt_{}{}", uuid::Uuid::new_v4().simple(), "A".repeat(11));
 
     account_store::delete().expect("clear any previous test credential");
     account_store::save(email, &refresh_token)
