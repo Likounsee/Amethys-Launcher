@@ -1035,8 +1035,7 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
         "exactly one concurrent rotation succeeds"
     );
     assert_ne!(
-        first_reused,
-        second_reused,
+        first_reused, second_reused,
         "the losing request detects token reuse"
     );
     let concurrent_access_token = first
