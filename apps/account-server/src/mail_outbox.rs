@@ -277,17 +277,14 @@ pub async fn run_worker(
 
 #[cfg(test)]
 mod tests {
-    use super::{MailKind, AAD_PREFIX};
+    use super::{AAD_PREFIX, MailKind};
     use crate::mfa::secret::{TotpKeyRing, TotpSecretKey};
     use uuid::Uuid;
 
     #[test]
     fn encrypted_mail_proofs_are_bound_to_the_outbox_row_and_key_version() {
-        let old_ring = TotpKeyRing::new(
-            "mail-v1",
-            [TotpSecretKey::new("mail-v1", [0x11; 32])],
-        )
-        .expect("construct initial mail key ring");
+        let old_ring = TotpKeyRing::new("mail-v1", [TotpSecretKey::new("mail-v1", [0x11; 32])])
+            .expect("construct initial mail key ring");
         let row_id = Uuid::new_v4();
         let context = format!("{AAD_PREFIX}{row_id}");
         let token = "am_pw_a-long-one-time-secret";
@@ -319,11 +316,7 @@ mod tests {
         );
         assert!(
             rotated_ring
-                .decrypt_with_context(
-                    &version,
-                    b"amethys/account/totp/v1",
-                    &ciphertext,
-                )
+                .decrypt_with_context(&version, b"amethys/account/totp/v1", &ciphertext,)
                 .is_err(),
             "mail payloads must not be reusable across encryption domains"
         );
@@ -331,9 +324,18 @@ mod tests {
 
     #[test]
     fn mail_kind_parser_rejects_unknown_database_values() {
-        assert_eq!(MailKind::parse("verification").unwrap(), MailKind::Verification);
-        assert_eq!(MailKind::parse("password_reset").unwrap(), MailKind::PasswordReset);
-        assert_eq!(MailKind::parse("email_change").unwrap(), MailKind::EmailChange);
+        assert_eq!(
+            MailKind::parse("verification").unwrap(),
+            MailKind::Verification
+        );
+        assert_eq!(
+            MailKind::parse("password_reset").unwrap(),
+            MailKind::PasswordReset
+        );
+        assert_eq!(
+            MailKind::parse("email_change").unwrap(),
+            MailKind::EmailChange
+        );
         assert!(MailKind::parse("arbitrary").is_err());
     }
 }
