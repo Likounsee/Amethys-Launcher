@@ -56,6 +56,7 @@ pub struct SessionTokens {
     pub refresh_token: Zeroizing<String>,
     pub access_expires_at_unix: i64,
     pub refresh_expires_at_unix: i64,
+    pub refresh_request_id: Uuid,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -303,6 +304,7 @@ pub async fn reauthenticate_session_with_totp(
 struct RefreshReceiptPayload {
     session_id: Uuid,
     request_id: Uuid,
+    refresh_request_id: Uuid,
     access_token: String,
     refresh_token: String,
     access_expires_at_unix: i64,
@@ -413,6 +415,7 @@ pub async fn rotate_refresh_token_idempotent(
                         refresh_token: Zeroizing::new(payload.refresh_token.clone()),
                         access_expires_at_unix: payload.access_expires_at_unix,
                         refresh_expires_at_unix: payload.refresh_expires_at_unix,
+                        refresh_request_id: payload.refresh_request_id,
                     });
                 }
             }
@@ -521,9 +524,14 @@ pub async fn rotate_refresh_token_idempotent(
     .fetch_one(&mut *transaction)
     .await?;
 
+    let mut refresh_request_id = Uuid::new_v4();
+    while refresh_request_id == request_id {
+        refresh_request_id = Uuid::new_v4();
+    }
     let payload = RefreshReceiptPayload {
         session_id,
         request_id,
+        refresh_request_id,
         access_token: access_token.to_string(),
         refresh_token: next_refresh_token.to_string(),
         access_expires_at_unix,
@@ -564,6 +572,7 @@ pub async fn rotate_refresh_token_idempotent(
         refresh_token: next_refresh_token,
         access_expires_at_unix,
         refresh_expires_at_unix,
+        refresh_request_id,
     })
 }
 
