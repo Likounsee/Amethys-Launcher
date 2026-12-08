@@ -842,7 +842,7 @@ async fn verify_totp_login(
         return Err(ApiError::invalid_credentials());
     }
 
-    let pre_auth_token = Zeroizing::new(std::mem::take(&mut request.pre_auth_token));
+    let pre_auth_token = Zeroizing::new(request.pre_auth_token);
     let tokens = verify_totp_login_challenge(
         &state.database,
         key_ring,
@@ -1520,7 +1520,7 @@ async fn begin_passkey_login(
         .webauthn
         .as_deref()
         .ok_or_else(ApiError::mfa_unavailable)?;
-    let pre_auth_token = Zeroizing::new(request.pre_auth_token);
+    let pre_auth_token = Zeroizing::new(std::mem::take(&mut request.pre_auth_token));
     let result = crate::mfa::webauthn::begin_login(
         &state.database,
         webauthn,
