@@ -938,11 +938,10 @@ components:
         expires_at_unix: { type: integer, format: int64 }
     PasskeyEnrollmentFinishRequest:
       type: object
-      required: [challenge_id, credential, display_name]
+      required: [challenge_id, credential]
       properties:
         challenge_id: { type: string, format: uuid }
         credential: { type: object, additionalProperties: true }
-        display_name: { type: string, minLength: 1, maxLength: 80 }
     PasskeyLoginBeginRequest:
       type: object
       required: [challenge_id, pre_auth_session_id, pre_auth_token]
