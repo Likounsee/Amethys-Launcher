@@ -144,10 +144,23 @@ pub async fn confirm_email_change(
         return Ok(false);
     };
     let mut tx = pool.begin().await?;
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if active_account.is_none() {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+
+    // Read the immutable target address first, then lock it. Account-row locks
+    // are always acquired before address advisory locks across both flows.
     let row = sqlx::query(
         "SELECT id, pending_email_normalized FROM account_email_change_tokens \
          WHERE account_id = $1 AND token_hash = $2 AND consumed_at IS NULL \
-           AND expires_at > NOW() FOR UPDATE",
+           AND expires_at > NOW()",
     )
     .bind(account_id)
     .bind(token_hash.as_slice())
@@ -164,6 +177,19 @@ pub async fn confirm_email_change(
         .bind(&email)
         .execute(&mut *tx)
         .await?;
+
+    let locked_token = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM account_email_change_tokens \
+         WHERE id = $1 AND account_id = $2 AND consumed_at IS NULL AND expires_at > NOW() FOR UPDATE",
+    )
+    .bind(token_id)
+    .bind(account_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if locked_token.is_none() {
+        tx.rollback().await?;
+        return Ok(false);
+    }
 
     let updated = match sqlx::query(
         "UPDATE accounts SET email_normalized = $1, email_verified_at = NOW(), updated_at = NOW() \\
