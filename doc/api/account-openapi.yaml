@@ -278,7 +278,7 @@ paths:
         - name: Idempotency-Key
           in: header
           required: true
-          description: Stable UUID generated once per refresh attempt and reused for retries of that exact attempt.
+          description: Server-issued UUID from the previous token response. Reuse it for retries of this exact attempt; a successful response supplies the ID for the next rotation.
           schema: { type: string, format: uuid }
       requestBody:
         required: true
