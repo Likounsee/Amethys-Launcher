@@ -943,10 +943,12 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
             .is_err(),
         "injected database failure must abort refresh rotation"
     );
+    let original_refresh_hash = Sha256::digest(original.refresh_token.as_bytes());
     let rollback_state = sqlx::query(
-        "SELECT used_at IS NULL AS token_unused, replaced_by_hash IS NULL AS no_replacement          FROM account_session_refresh_tokens WHERE token_hash = $1",
+        "SELECT used_at IS NULL AS token_unused, replaced_by_hash IS NULL AS no_replacement \
+         FROM account_session_refresh_tokens WHERE token_hash = $1",
     )
-    .bind(Sha256::digest(original.refresh_token.as_bytes()).as_slice())
+    .bind(original_refresh_hash.as_slice())
     .fetch_one(&pool)
     .await
     .expect("read refresh token after rolled-back rotation");
