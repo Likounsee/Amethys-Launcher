@@ -246,6 +246,21 @@ async fn recovery_login_consumes_code_and_challenge_with_session_atomically() {
             .expect("check recovery code replay"),
         "a code used to create a session must already be consumed"
     );
+
+    let pending_sibling_challenges = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM mfa_challenges \
+         WHERE account_id = $1 AND pre_auth_session_id = $2 \
+           AND purpose = 'login' AND consumed_at IS NULL",
+    )
+    .bind(account_id)
+    .bind(challenge.pre_auth_session_id)
+    .fetch_one(&pool)
+    .await
+    .expect("check sibling challenge invalidation");
+    assert_eq!(
+        pending_sibling_challenges, 0,
+        "using a recovery code must invalidate the sibling TOTP challenge"
+    );
     assert!(
         verify_recovery_login_challenge(
             &pool,
