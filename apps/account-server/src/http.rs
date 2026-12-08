@@ -33,7 +33,9 @@ use crate::{
             verify_totp_login_challenge,
         },
         login_rate_limit::{LoginAttemptLimiter, LoginRateLimitKeyRing},
-        password::{PasswordError, verify_login_password},
+        password::{
+            PasswordError, change_password as change_account_password, verify_login_password,
+        },
         session::{
             SessionError, SessionIdentity, SessionSummary, SessionTokens,
             authenticate_access_token, list_active_sessions, reauthenticate_session_with_totp,
@@ -131,6 +133,7 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/auth/mfa/recovery-codes",
             post(regenerate_recovery_codes),
         )
+        .route("/api/v1/auth/password/change", post(change_password_http))
         .route(
             "/api/v1/auth/mfa/totp/reauthenticate",
             post(reauthenticate_totp),
@@ -785,6 +788,46 @@ async fn regenerate_recovery_codes(
 }
 
 #[derive(Deserialize)]
+struct ChangePasswordRequest {
+    current_password: String,
+    new_password: String,
+}
+
+async fn change_password_http(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(request): Json<ChangePasswordRequest>,
+) -> Result<StatusCode, ApiError> {
+    // Wrap secrets immediately after JSON deserialization so every early
+    // return (validation, authentication, or rate limiting) zeroizes them.
+    let current_password = Zeroizing::new(request.current_password);
+    let new_password = Zeroizing::new(request.new_password);
+    if current_password.is_empty() || current_password.len() > 1024 || new_password.len() > 1024 {
+        return Err(ApiError::invalid_password());
+    }
+
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !state
+        .endpoint_limiter
+        .allow(&identity.account_id.to_string(), &peer.ip().to_string())
+    {
+        return Err(ApiError::rate_limited());
+    }
+    change_account_password(
+        &state.database,
+        identity.account_id,
+        current_password.as_str(),
+        new_password.as_str(),
+        identity.session_id,
+    )
+    .await
+    .map_err(map_password_change_error)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
 struct RefreshRequest {
     refresh_token: String,
 }
@@ -1069,6 +1112,30 @@ impl ApiError {
         )
     }
 
+    fn invalid_password() -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "ACCOUNT_PASSWORD_INVALID",
+            "account.password_invalid",
+        )
+    }
+
+    fn password_reused() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "ACCOUNT_PASSWORD_REUSED",
+            "account.password_reused",
+        )
+    }
+
+    fn recent_mfa_required() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "AUTH_RECENT_MFA_REQUIRED",
+            "auth.recent_mfa_required",
+        )
+    }
+
     fn invalid_credentials() -> Self {
         Self::new(
             StatusCode::UNAUTHORIZED,
@@ -1158,6 +1225,22 @@ fn map_onboarding_error(error: crate::mfa::onboarding::OnboardingError) -> ApiEr
         | OnboardingError::Secret(_)
         | OnboardingError::Provisioning(_)
         | OnboardingError::Verification(_) => ApiError::internal(),
+    }
+}
+
+fn map_password_change_error(error: PasswordError) -> ApiError {
+    match error {
+        PasswordError::InvalidPassword => ApiError::invalid_password(),
+        PasswordError::PasswordReuse => ApiError::password_reused(),
+        PasswordError::CurrentPasswordInvalid | PasswordError::AccountUnavailable => {
+            ApiError::invalid_credentials()
+        }
+        PasswordError::RecentMfaAuthenticationRequired => ApiError::recent_mfa_required(),
+        PasswordError::Database(_)
+        | PasswordError::HashFailure
+        | PasswordError::RandomFailure
+        | PasswordError::InvalidSystemClock
+        | PasswordError::CredentialAlreadyExists => ApiError::internal(),
     }
 }
 
