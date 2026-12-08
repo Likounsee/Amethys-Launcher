@@ -8,6 +8,7 @@ use amethys_account_server::{
             verify_totp_login_challenge,
         },
         password::{PasswordError, change_password, set_initial_password, verify_login_password},
+        password_reset::{request_password_reset, reset_password},
         session::{
             SessionError, authenticate_access_token, list_active_sessions,
             reauthenticate_session_with_totp, revoke_current_session, revoke_other_sessions,
@@ -1439,6 +1440,86 @@ async fn expired_refresh_receipt_cannot_recover_a_rotated_session() {
         .execute(&pool)
         .await
         .expect("delete expired-receipt test account");
+}
+
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
+async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
+    let pool = test_pool().await;
+    let account_id = create_active_account(&pool).await;
+    let email = format!("{account_id}@example.test");
+    sqlx::query("UPDATE accounts SET email_verified_at = NOW() WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("mark reset fixture email as verified");
+
+    let old_password = "a sufficiently long original password";
+    let new_password = "a sufficiently long replacement password";
+    set_initial_password(&pool, account_id, old_password)
+        .await
+        .expect("set original password");
+
+    assert!(
+        request_password_reset(&pool, "unknown-address@example.test")
+            .await
+            .expect("request reset for unknown address")
+            .is_none(),
+        "unknown addresses must not receive reset proofs"
+    );
+
+    let proof = request_password_reset(&pool, &email)
+        .await
+        .expect("request password reset")
+        .expect("verified active account receives reset proof");
+    assert!(proof.token.starts_with("am_pw_"));
+    let stored_hash = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT token_hash FROM account_password_reset_tokens WHERE account_id = $1",
+    )
+    .bind(account_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read stored password-reset digest");
+    assert_eq!(stored_hash.len(), 32);
+    assert_ne!(
+        stored_hash.as_slice(),
+        proof.token.as_bytes(),
+        "the reset bearer token must never be persisted in plaintext"
+    );
+
+    assert!(
+        reset_password(&pool, proof.token.as_str(), new_password)
+            .await
+            .expect("consume password reset proof"),
+        "valid reset proof must replace the password"
+    );
+    assert!(
+        !reset_password(&pool, proof.token.as_str(), "another sufficiently long password")
+            .await
+            .expect("reject consumed reset proof"),
+        "a reset proof must be one-time"
+    );
+    assert!(
+        verify_login_password(&pool, &email, old_password)
+            .await
+            .expect("verify old password")
+            .is_none(),
+        "the previous password must no longer authenticate"
+    );
+    assert!(
+        verify_login_password(&pool, &email, new_password)
+            .await
+            .expect("verify replacement password")
+            .is_some(),
+        "the replacement password must authenticate"
+    );
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("delete password-reset test account");
 }
 
 #[tokio::test]
