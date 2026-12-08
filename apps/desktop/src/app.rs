@@ -22,6 +22,7 @@ use amethys_ipc::{IpcCatalogGameDetail, IpcCatalogSearchEntry, IpcGameEntry};
 use ghostengine::{
     Color, Framebuffer, InputState, LayoutDirection, Point, Rect, ScrollViewport, UiInteraction,
 };
+use zeroize::Zeroizing;
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
@@ -181,8 +182,8 @@ enum AccountTask {
     },
     ChangePassword {
         access_token: String,
-        current_password: String,
-        new_password: String,
+        current_password: Zeroizing<String>,
+        new_password: Zeroizing<String>,
     },
 }
 
@@ -1267,8 +1268,8 @@ pub struct App {
     account_receiver: Option<std::sync::mpsc::Receiver<AccountTaskResult>>,
     account_stage: pages::AccountStage,
     account_email: String,
-    account_password: String,
-    account_proof: String,
+    account_password: Zeroizing<String>,
+    account_proof: Zeroizing<String>,
     account_code: String,
     account_input: Option<pages::AccountField>,
     account_onboarding: Option<crate::account_client::OnboardingToken>,
@@ -1547,8 +1548,8 @@ impl App {
             account_receiver: None,
             account_stage: pages::AccountStage::Login,
             account_email: String::new(),
-            account_password: String::new(),
-            account_proof: String::new(),
+            account_password: Zeroizing::default(),
+            account_proof: Zeroizing::default(),
             account_code: String::new(),
             account_input: None,
             account_onboarding: None,
@@ -1887,7 +1888,7 @@ impl App {
                     new_password,
                 } => AccountTaskResult::PasswordChanged(
                     AccountClient::from_env().and_then(|client| {
-                        client.change_password(&access_token, &current_password, &new_password)
+                        client.change_password(&access_token, current_password.as_str(), new_password.as_str())
                     }),
                 ),
             };
