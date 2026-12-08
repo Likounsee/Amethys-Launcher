@@ -112,6 +112,23 @@ pub(crate) async fn create_recovery_authenticated_session_in_transaction(
     create_session_in_transaction(transaction, account_id, None, None, device_name).await
 }
 
+/// Create a session after a passkey assertion was verified in the same transaction.
+pub(crate) async fn create_factor_authenticated_session_in_transaction(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+    verified_factor_id: Uuid,
+    device_name: Option<&str>,
+) -> Result<SessionTokens, SessionError> {
+    create_session_in_transaction(
+        transaction,
+        account_id,
+        Some(verified_factor_id),
+        None,
+        device_name,
+    )
+    .await
+}
+
 async fn create_session_in_transaction(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     account_id: Uuid,
