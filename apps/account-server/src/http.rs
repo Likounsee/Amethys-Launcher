@@ -113,6 +113,14 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/accounts/email/resend",
             post(resend_email_verification),
         )
+        .route(
+            "/api/v1/accounts/password/reset/request",
+            post(request_password_reset),
+        )
+        .route(
+            "/api/v1/accounts/password/reset/confirm",
+            post(confirm_password_reset),
+        )
         .route("/api/v1/accounts/email/verify", post(verify_email))
         .route(
             "/api/v1/accounts/mfa/totp/bootstrap",
@@ -292,6 +300,72 @@ async fn resend_email_verification(
     }
 
     Ok(registration_accepted())
+}
+
+#[derive(Deserialize)]
+struct PasswordResetRequest {
+    email: String,
+}
+
+#[derive(Deserialize)]
+struct PasswordResetConfirmRequest {
+    token: String,
+    new_password: String,
+}
+
+/// Always returns the same accepted response for known and unknown addresses.
+async fn request_password_reset(
+    State(state): State<AppState>,
+    Json(request): Json<PasswordResetRequest>,
+) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
+    let mailer = state
+        .account_mailer
+        .as_ref()
+        .ok_or_else(ApiError::registration_unavailable)?;
+    if request.email.len() > 254 {
+        return Err(ApiError::invalid_registration());
+    }
+    let email = request.email.trim().to_ascii_lowercase();
+    if !state.endpoint_limiter.allow(&format!("password-reset:{email}")) {
+        return Err(ApiError::rate_limited());
+    }
+
+    let proof = crate::auth::password_reset::request_password_reset(&state.database, &email)
+        .await
+        .map_err(map_password_reset_error)?;
+    if let Some(proof) = proof
+        && mailer.send_password_reset(&email, &proof.token).await.is_err()
+    {
+        // Keep account existence and SMTP diagnostics out of logs and responses.
+        warn!("password reset email delivery failed");
+    }
+    Ok(registration_accepted())
+}
+
+async fn confirm_password_reset(
+    State(state): State<AppState>,
+    Json(request): Json<PasswordResetConfirmRequest>,
+) -> Result<StatusCode, ApiError> {
+    if request.token.len() > 64 || request.new_password.len() > 1024 {
+        return Err(ApiError::invalid_password());
+    }
+    let token = Zeroizing::new(request.token);
+    let new_password = Zeroizing::new(request.new_password);
+    if !state.endpoint_limiter.allow(token.as_str()) {
+        return Err(ApiError::rate_limited());
+    }
+
+    let reset = crate::auth::password_reset::reset_password(
+        &state.database,
+        token.as_str(),
+        new_password.as_str(),
+    )
+    .await
+    .map_err(map_password_reset_error)?;
+    if !reset {
+        return Err(ApiError::invalid_credentials());
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -1261,6 +1335,19 @@ impl IntoResponse for ApiError {
             },
         });
         (self.status, body).into_response()
+    }
+}
+
+fn map_password_reset_error(
+    error: crate::auth::password_reset::PasswordResetError,
+) -> ApiError {
+    use crate::auth::password_reset::PasswordResetError;
+    match error {
+        PasswordResetError::InvalidEmail => ApiError::invalid_registration(),
+        PasswordResetError::InvalidPassword => ApiError::invalid_password(),
+        PasswordResetError::Database(_)
+        | PasswordResetError::Password(_)
+        | PasswordResetError::RandomFailure => ApiError::internal(),
     }
 }
 
