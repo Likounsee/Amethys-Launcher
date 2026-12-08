@@ -17,15 +17,14 @@ fn native_credential_vault_round_trips_and_deletes_the_persistent_session() {
     assert_eq!(stored.refresh_token.as_str(), refresh_token);
     assert_eq!(stored.refresh_request_id, request_id);
 
-    let replacement_token =
-        format!("am_rt_{}{}", uuid::Uuid::new_v4().simple(), "B".repeat(11));
+    let replacement_token = format!("am_rt_{}{}", uuid::Uuid::new_v4().simple(), "B".repeat(11));
     assert!(
         account_store::replace_session(
             "invalid\nemail@example.test",
             &replacement_token,
             uuid::Uuid::new_v4(),
         )
-            .is_err(),
+        .is_err(),
         "invalid replacement must be rejected"
     );
     let unchanged = account_store::load()
@@ -40,7 +39,7 @@ fn native_credential_vault_round_trips_and_deletes_the_persistent_session() {
         &replacement_token,
         replacement_request_id,
     )
-        .expect("replace native credential");
+    .expect("replace native credential");
     let replaced = account_store::load()
         .expect("read replaced native credential")
         .expect("replacement credential is present");
