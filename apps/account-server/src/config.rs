@@ -52,7 +52,9 @@ pub enum ConfigError {
     InvalidTotpKeyring,
     #[error("ACCOUNT_SMTP_* and ACCOUNT_PUBLIC_BASE_URL configuration is invalid or incomplete")]
     InvalidAccountMailer,
-    #[error("ACCOUNT_LOGIN_RATE_LIMIT_KEYS or ACCOUNT_LOGIN_RATE_LIMIT_ACTIVE_KEY_ID is invalid or missing")]
+    #[error(
+        "ACCOUNT_LOGIN_RATE_LIMIT_KEYS or ACCOUNT_LOGIN_RATE_LIMIT_ACTIVE_KEY_ID is invalid or missing"
+    )]
     InvalidLoginRateLimitKeyring,
     #[error("ACCOUNT_LOGIN_EMAIL_LIMIT and ACCOUNT_LOGIN_IP_LIMIT must be positive integers")]
     InvalidLoginRateLimitLimits,
@@ -269,7 +271,9 @@ fn hex_nibble(byte: u8) -> Option<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, ConfigError, decode_hex_key, parse_login_rate_limit_keyring, parse_totp_keyring};
+    use super::{
+        Config, ConfigError, decode_hex_key, parse_login_rate_limit_keyring, parse_totp_keyring,
+    };
 
     #[test]
     fn parses_versioned_totp_key_ring_and_rejects_bad_material() {
@@ -288,11 +292,9 @@ mod tests {
     fn parses_overlapping_login_rate_limit_hmac_keys() {
         let old_key = "11".repeat(32);
         let new_key = "22".repeat(32);
-        let ring = parse_login_rate_limit_keyring(
-            "key-v2",
-            &format!("key-v1={old_key};key-v2={new_key}"),
-        )
-        .expect("valid overlapping login rate-limit key ring");
+        let ring =
+            parse_login_rate_limit_keyring("key-v2", &format!("key-v1={old_key};key-v2={new_key}"))
+                .expect("valid overlapping login rate-limit key ring");
         assert!(format!("{ring:?}").contains("key-v2"));
         assert!(!format!("{ring:?}").contains(&old_key));
         assert!(parse_login_rate_limit_keyring("missing", &format!("key-v1={old_key}")).is_err());
