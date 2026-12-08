@@ -157,16 +157,67 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
             .expect("record after window expiration")
     );
 
+    // A normal request performs bounded cleanup of expired attempt and key rows.
+    let expired_attempt_id = uuid::Uuid::new_v4();
+    let expired_digest = vec![0xA5_u8; 32];
+    sqlx::query(
+        r#"INSERT INTO account_login_rate_limit_keys
+           (subject_kind, key_id, digest, last_seen_at)
+           VALUES ('email', 'expired-test-key', $1, NOW() - INTERVAL '16 minutes')"#,
+    )
+    .bind(&expired_digest)
+    .execute(&pool_a)
+    .await
+    .expect("insert expired limiter key");
+    sqlx::query(
+        r#"INSERT INTO account_login_rate_limit_attempts
+           (attempt_id, subject_kind, key_id, digest, created_at)
+           VALUES ($1, 'email', 'expired-test-key', $2, NOW() - INTERVAL '16 minutes')"#,
+    )
+    .bind(expired_attempt_id)
+    .bind(&expired_digest)
+    .execute(&pool_a)
+    .await
+    .expect("insert expired limiter attempt");
+
+    let cleanup_email = format!("cleanup-{}@example.test", uuid::Uuid::new_v4());
+    let cleanup_ip = "198.51.100.79";
+    assert!(
+        rotating_instance
+            .check_and_record(&pool_a, &cleanup_email, cleanup_ip)
+            .await
+            .expect("new request triggers expired-row cleanup")
+    );
+    let expired_rows_remain = sqlx::query_scalar::<_, bool>(
+        r#"SELECT EXISTS (
+             SELECT 1 FROM account_login_rate_limit_attempts
+             WHERE attempt_id = $1 AND subject_kind = 'email'
+           ) OR EXISTS (
+             SELECT 1 FROM account_login_rate_limit_keys
+             WHERE subject_kind = 'email' AND key_id = 'expired-test-key' AND digest = $2
+           )"#,
+    )
+    .bind(expired_attempt_id)
+    .bind(&expired_digest)
+    .fetch_one(&pool_a)
+    .await
+    .expect("check expired limiter cleanup");
+    assert!(!expired_rows_remain, "expired limiter rows must be deleted");
+
     // Remove only this test's rows, including both HMAC versions and the
     // separate IP-limit scenario.
     let ip_digests = vec![
         expected_digest(0x11, "ip", ip),
         expected_digest(0x22, "ip", ip),
         expected_digest(0x22, "ip", isolated_ip),
+        expected_digest(0x11, "ip", cleanup_ip),
+        expected_digest(0x22, "ip", cleanup_ip),
     ];
     let extra_email_digests = vec![
         expected_digest(0x22, "email", &first_email),
         expected_digest(0x22, "email", &second_email),
+        expected_digest(0x11, "email", &cleanup_email),
+        expected_digest(0x22, "email", &cleanup_email),
     ];
     for (kind, digests) in [
         ("email", email_digests),
