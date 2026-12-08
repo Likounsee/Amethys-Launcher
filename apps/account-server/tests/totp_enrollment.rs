@@ -948,7 +948,7 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
         "SELECT used_at IS NULL AS token_unused, replaced_by_hash IS NULL AS no_replacement \
          FROM account_session_refresh_tokens WHERE token_hash = $1",
     )
-    .bind(original_refresh_hash.as_slice())
+    .bind(&original_refresh_hash[..])
     .fetch_one(&pool)
     .await
     .expect("read refresh token after rolled-back rotation");
