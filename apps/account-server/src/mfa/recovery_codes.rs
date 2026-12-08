@@ -70,9 +70,9 @@ pub async fn generate_recovery_codes_for_session(
     lock_active_account(&mut transaction, account_id).await?;
 
     let authenticated_at = sqlx::query_scalar::<_, i64>(
-        "SELECT FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT \\
-         FROM account_sessions WHERE id = $1 AND account_id = $2 \\
-           AND revoked_at IS NULL AND access_expires_at > NOW() \\
+        "SELECT FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT \
+         FROM account_sessions WHERE id = $1 AND account_id = $2 \
+           AND revoked_at IS NULL AND access_expires_at > NOW() \
            AND refresh_expires_at > NOW() FOR UPDATE",
     )
     .bind(session_id)
@@ -135,7 +135,7 @@ async fn persist_recovery_code_set(
     stored_hashes: Vec<Vec<u8>>,
 ) -> Result<(), RecoveryCodeError> {
     let has_active_factor = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM mfa_credentials \\
+        "SELECT EXISTS(SELECT 1 FROM mfa_credentials \
          WHERE account_id = $1 AND status = 'active')",
     )
     .bind(account_id)
@@ -152,7 +152,7 @@ async fn persist_recovery_code_set(
 
     for code_hash in stored_hashes {
         sqlx::query(
-            "INSERT INTO mfa_recovery_codes (id, account_id, code_hash) \\
+            "INSERT INTO mfa_recovery_codes (id, account_id, code_hash) \
              VALUES ($1, $2, $3)",
         )
         .bind(Uuid::new_v4())
@@ -163,8 +163,8 @@ async fn persist_recovery_code_set(
     }
 
     sqlx::query(
-        "INSERT INTO security_events (id, account_id, event_type, metadata) \\
-         VALUES ($1, $2, 'mfa.recovery_codes.regenerated', \\
+        "INSERT INTO security_events (id, account_id, event_type, metadata) \
+         VALUES ($1, $2, 'mfa.recovery_codes.regenerated', \
                  jsonb_build_object('count', $3))",
     )
     .bind(Uuid::new_v4())
@@ -187,10 +187,10 @@ pub(crate) async fn find_recovery_code_id(
     };
 
     let rows = sqlx::query(
-        "SELECT r.id, r.code_hash \\
-         FROM mfa_recovery_codes AS r \\
-         INNER JOIN accounts AS a ON a.id = r.account_id \\
-         WHERE r.account_id = $1 AND r.consumed_at IS NULL AND a.status = 'active' \\
+        "SELECT r.id, r.code_hash \
+         FROM mfa_recovery_codes AS r \
+         INNER JOIN accounts AS a ON a.id = r.account_id \
+         WHERE r.account_id = $1 AND r.consumed_at IS NULL AND a.status = 'active' \
          ORDER BY r.created_at, r.id",
     )
     .bind(account_id)
@@ -217,7 +217,7 @@ pub(crate) async fn consume_recovery_code_in_transaction(
     recovery_code_id: Uuid,
 ) -> Result<bool, RecoveryCodeError> {
     let result = sqlx::query(
-        "UPDATE mfa_recovery_codes SET consumed_at = NOW() \\
+        "UPDATE mfa_recovery_codes SET consumed_at = NOW() \
          WHERE id = $1 AND account_id = $2 AND consumed_at IS NULL",
     )
     .bind(recovery_code_id)
@@ -229,8 +229,8 @@ pub(crate) async fn consume_recovery_code_in_transaction(
     }
 
     sqlx::query(
-        "INSERT INTO security_events (id, account_id, event_type, metadata) \\
-         VALUES ($1, $2, 'mfa.recovery_code.consumed', \\
+        "INSERT INTO security_events (id, account_id, event_type, metadata) \
+         VALUES ($1, $2, 'mfa.recovery_code.consumed', \
                  jsonb_build_object('recovery_code_id', $3::TEXT))",
     )
     .bind(Uuid::new_v4())
