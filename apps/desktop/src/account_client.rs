@@ -6,6 +6,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{io::Read, time::Duration};
 use url::{Host, Url};
+use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
 const API_PREFIX: &str = "api/v1/";
@@ -106,6 +107,9 @@ pub struct SessionTokens {
     pub token_type: String,
     pub access_expires_at_unix: i64,
     pub refresh_expires_at_unix: i64,
+    /// Stable across retries of this exact refresh-token rotation.
+    #[serde(skip, default = "Uuid::new_v4")]
+    pub refresh_request_id: Uuid,
 }
 
 impl Drop for SessionTokens {
@@ -425,8 +429,24 @@ impl AccountClient {
         )
     }
 
-    pub fn refresh(&self, refresh_token: &str) -> Result<SessionTokens, AccountApiError> {
-        self.post("auth/refresh", &RefreshRequest { refresh_token }, None)
+    pub fn refresh(
+        &self,
+        refresh_token: &str,
+        request_id: Uuid,
+    ) -> Result<SessionTokens, AccountApiError> {
+        if request_id.is_nil() {
+            return Err(error(None, "L'identifiant de renouvellement est invalide."));
+        }
+        let request_id = request_id.to_string();
+        let response = self.send_with_header(
+            "POST",
+            "auth/refresh",
+            Some(&RefreshRequest { refresh_token }),
+            None,
+            Some(("Idempotency-Key", request_id.as_str())),
+        )?;
+        serde_json::from_str(&response)
+            .map_err(|_| error(None, "La réponse du service de compte est invalide."))
     }
 
     pub fn logout(&self, access_token: &str) -> Result<(), AccountApiError> {
@@ -533,6 +553,17 @@ impl AccountClient {
         body: Option<&B>,
         bearer: Option<&str>,
     ) -> Result<Zeroizing<String>, AccountApiError> {
+        self.send_with_header(method, path, body, bearer, None)
+    }
+
+    fn send_with_header<B: Serialize>(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&B>,
+        bearer: Option<&str>,
+        extra_header: Option<(&str, &str)>,
+    ) -> Result<Zeroizing<String>, AccountApiError> {
         let url = self.endpoint(path)?;
         let mut request = self
             .agent
@@ -557,6 +588,9 @@ impl AccountClient {
         };
         if let Some(value) = authorization.as_deref() {
             request = request.set("Authorization", value);
+        }
+        if let Some((name, value)) = extra_header {
+            request = request.set(name, value);
         }
 
         let response = if let Some(body) = body {
