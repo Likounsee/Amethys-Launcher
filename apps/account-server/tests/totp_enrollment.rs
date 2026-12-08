@@ -968,6 +968,14 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
             .try_get::<bool, _>("no_replacement")
             .expect("replacement marker")
     );
+    let receipt_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM account_session_refresh_receipts WHERE refresh_token_hash = $1",
+    )
+    .bind(&original_refresh_hash[..])
+    .fetch_one(&pool)
+    .await
+    .expect("read receipt count after rolled-back rotation");
+    assert_eq!(receipt_count, 0, "a rolled-back rotation cannot leave a receipt");
     assert!(
         authenticate_access_token(&pool, original.access_token.as_str())
             .await
