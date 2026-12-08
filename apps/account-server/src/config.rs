@@ -15,6 +15,8 @@ pub struct Config {
     pub mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
     pub account_mailer: Option<Arc<AccountMailer>>,
     pub login_rate_limit_keyring: Option<Arc<LoginRateLimitKeyRing>>,
+    pub login_email_limit: u32,
+    pub login_ip_limit: u32,
 }
 
 impl fmt::Debug for Config {
@@ -52,6 +54,8 @@ pub enum ConfigError {
     InvalidAccountMailer,
     #[error("ACCOUNT_LOGIN_RATE_LIMIT_KEYS or ACCOUNT_LOGIN_RATE_LIMIT_ACTIVE_KEY_ID is invalid or missing")]
     InvalidLoginRateLimitKeyring,
+    #[error("ACCOUNT_LOGIN_EMAIL_LIMIT and ACCOUNT_LOGIN_IP_LIMIT must be positive integers")]
+    InvalidLoginRateLimitLimits,
 }
 
 impl Config {
@@ -68,6 +72,8 @@ impl Config {
         config.mfa_totp_keyring = load_totp_keyring()?;
         config.account_mailer = load_account_mailer()?;
         config.login_rate_limit_keyring = Some(load_login_rate_limit_keyring()?);
+        config.login_email_limit = load_positive_limit("ACCOUNT_LOGIN_EMAIL_LIMIT", 8)?;
+        config.login_ip_limit = load_positive_limit("ACCOUNT_LOGIN_IP_LIMIT", 60)?;
         Ok(config)
     }
 
@@ -96,6 +102,8 @@ impl Config {
             mfa_totp_keyring: None,
             account_mailer: None,
             login_rate_limit_keyring: None,
+            login_email_limit: 8,
+            login_ip_limit: 60,
         })
     }
 }
@@ -143,6 +151,18 @@ fn load_account_mailer() -> Result<Option<Arc<AccountMailer>>, ConfigError> {
     )
     .map(Some)
     .map_err(|_| ConfigError::InvalidAccountMailer)
+}
+
+fn load_positive_limit(name: &str, default: u32) -> Result<u32, ConfigError> {
+    match std::env::var(name) {
+        Ok(value) => value
+            .parse::<u32>()
+            .ok()
+            .filter(|value| *value > 0)
+            .ok_or(ConfigError::InvalidLoginRateLimitLimits),
+        Err(std::env::VarError::NotPresent) => Ok(default),
+        Err(std::env::VarError::NotUnicode(_)) => Err(ConfigError::InvalidLoginRateLimitLimits),
+    }
 }
 
 fn load_login_rate_limit_keyring() -> Result<LoginRateLimitKeyRing, ConfigError> {
