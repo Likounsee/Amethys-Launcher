@@ -75,11 +75,13 @@ impl AppState {
     pub fn with_password_login_limiter(
         mut self,
         key_ring: Arc<LoginRateLimitKeyRing>,
+        email_limit: u32,
+        ip_limit: u32,
     ) -> Self {
         self.password_login_limiter = Some(LoginAttemptLimiter::new(
             key_ring,
-            LOGIN_EMAIL_LIMIT as u32,
-            LOGIN_IP_LIMIT as u32,
+            email_limit,
+            ip_limit,
         ));
         self
     }
