@@ -209,11 +209,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/auth/mfa/webauthn/enroll/begin",
-            post(begin_passkey_enrollment),
+            post(begin_passkey_enrollment).layer(DefaultBodyLimit::max(64 * 1024)),
         )
         .route(
             "/api/v1/auth/mfa/webauthn/enroll/finish",
-            post(finish_passkey_enrollment),
+            post(finish_passkey_enrollment).layer(DefaultBodyLimit::max(64 * 1024)),
         )
         .route(
             "/api/v1/auth/mfa/webauthn/factors",
@@ -225,11 +225,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/auth/mfa/webauthn/login/begin",
-            post(begin_passkey_login),
+            post(begin_passkey_login).layer(DefaultBodyLimit::max(64 * 1024)),
         )
         .route(
             "/api/v1/auth/mfa/webauthn/login/finish",
-            post(finish_passkey_login),
+            post(finish_passkey_login).layer(DefaultBodyLimit::max(64 * 1024)),
         )
         .route("/api/v1/auth/mfa/factors", get(mfa_factors))
         .route("/api/v1/auth/refresh", post(refresh))
