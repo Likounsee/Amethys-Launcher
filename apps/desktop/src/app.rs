@@ -157,7 +157,7 @@ enum AccountTask {
     },
     ClearRememberedSession,
     Refresh {
-        refresh_token: String,
+        refresh_token: Zeroizing<String>,
         email: String,
         remember_me: bool,
     },
@@ -1921,7 +1921,7 @@ impl App {
                 (self.account_refresh_due_unix, self.account_tokens.as_ref())
             {
                 if unix_now() >= due {
-                    let refresh_token = tokens.refresh_token.clone();
+                    let refresh_token = Zeroizing::new(tokens.refresh_token.clone());
                     let email = self.account_email.clone();
                     let remember_me = self.account_remember_me;
                     self.start_account_task(AccountTask::Refresh {
