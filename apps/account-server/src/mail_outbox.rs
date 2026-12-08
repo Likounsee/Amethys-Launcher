@@ -17,7 +17,7 @@ use crate::{
 const AAD_PREFIX: &str = "amethys/account/mail-outbox/v1/";
 const MAX_ATTEMPTS: i16 = 12;
 const LEASE_SECONDS: i64 = 90;
-const BATCH_SIZE: i64 = 20;
+const BATCH_SIZE: i64 = 5;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MailKind {
