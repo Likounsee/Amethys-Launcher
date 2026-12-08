@@ -245,6 +245,14 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         Ok(_) => panic!("recovery-code rotation must reject stale MFA"),
     };
     assert_eq!(stale_recovery_rotation.status, Some(403));
+    let stale_password_change = client
+        .change_password(
+            &session.access_token,
+            password,
+            "a replacement password for Amethys",
+        )
+        .expect_err("password change must reject stale MFA");
+    assert_eq!(stale_password_change.status, Some(403));
 
     wait_for_next_totp_step();
     let step_up_code = totp_code(&enrollment.otpauth_uri, 1);
@@ -302,10 +310,6 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         replayed_recovery.is_err(),
         "the consumed recovery challenge and code must not be replayable"
     );
-    client
-        .logout(&recovery_session.access_token)
-        .expect("logout recovery-created session");
-
     let invalid_new_password = client
         .change_password(&rotated.access_token, password, "too short")
         .expect_err("password policy must be enforced over HTTP");
@@ -334,6 +338,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         client.sessions(&rotated.access_token).is_ok(),
         "the current session remains active after password change"
     );
+    let revoked_recovery_session = client
+        .sessions(&recovery_session.access_token)
+        .expect_err("password change must revoke all other active sessions");
+    assert_eq!(revoked_recovery_session.status, Some(401));
     let old_password_login = client
         .login(&email, password, Some("Old password must fail"))
         .expect_err("the old password must no longer authenticate");
