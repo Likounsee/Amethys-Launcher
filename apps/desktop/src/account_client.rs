@@ -503,7 +503,7 @@ impl AccountClient {
         path: &str,
         body: Option<&B>,
         bearer: Option<&str>,
-    ) -> Result<String, AccountApiError> {
+    ) -> Result<Zeroizing<String>, AccountApiError> {
         let url = self.endpoint(path)?;
         let mut request = self
             .agent
@@ -522,7 +522,7 @@ impl AccountClient {
             {
                 return Err(error(None, "La session de compte est invalide."));
             }
-            Some(format!("Bearer {token}"))
+            Some(Zeroizing::new(format!("Bearer {token}")))
         } else {
             None
         };
@@ -551,17 +551,17 @@ impl AccountClient {
         let response = match response {
             Ok(response) => response,
             Err(ureq::Error::Status(status, response)) => {
-                let mut bytes = Vec::new();
+                let mut bytes = Zeroizing::new(Vec::new());
                 let _ = response
                     .into_reader()
                     .take(MAX_RESPONSE_BYTES + 1)
                     .read_to_end(&mut bytes);
                 let body = if bytes.len() as u64 <= MAX_RESPONSE_BYTES {
-                    String::from_utf8(bytes).unwrap_or_default()
+                    std::str::from_utf8(&bytes).unwrap_or_default()
                 } else {
-                    String::new()
+                    ""
                 };
-                let parsed = serde_json::from_str::<ErrorBody>(&body).ok();
+                let parsed = serde_json::from_str::<ErrorBody>(body).ok();
                 return Err(AccountApiError {
                     status: Some(status),
                     code: parsed.as_ref().map(|value| value.error.code.clone()),
@@ -587,7 +587,7 @@ impl AccountClient {
             });
         }
 
-        let mut bytes = Vec::new();
+        let mut bytes = Zeroizing::new(Vec::new());
         response
             .into_reader()
             .take(MAX_RESPONSE_BYTES + 1)
@@ -599,8 +599,9 @@ impl AccountClient {
                 "La réponse du service de compte est trop volumineuse.",
             ));
         }
-        String::from_utf8(bytes)
-            .map_err(|_| error(None, "La réponse du service de compte n'est pas UTF-8."))
+        let body = String::from_utf8(std::mem::take(&mut *bytes))
+            .map_err(|_| error(None, "La réponse du service de compte n'est pas UTF-8."))?;
+        Ok(Zeroizing::new(body))
     }
 }
 
