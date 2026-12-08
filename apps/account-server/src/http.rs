@@ -39,7 +39,8 @@ use crate::{
         session::{
             SessionError, SessionIdentity, SessionSummary, SessionTokens,
             authenticate_access_token, list_active_sessions, reauthenticate_session_with_totp,
-            revoke_current_session, revoke_other_sessions, revoke_session,\n            rotate_refresh_token_idempotent,
+            revoke_current_session, revoke_other_sessions, revoke_session,
+            rotate_refresh_token_idempotent,
         },
     },
     mfa::{
