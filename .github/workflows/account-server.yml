@@ -106,6 +106,8 @@ jobs:
           test "$expiry_constraint_count" = "2"
           session_mfa_column_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'account_sessions' AND column_name = 'mfa_authenticated_at'")"
           test "$session_mfa_column_count" = "1"
+          webauthn_state_column_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'mfa_challenges' AND column_name = 'challenge_state'")"
+          test "$webauthn_state_column_count" = "1"
 
       - name: Run TOTP enrollment PostgreSQL integration tests
         env:
@@ -139,7 +141,7 @@ jobs:
 
       - name: Verify the runtime role can access account session data
         run: |
-          PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "SELECT (SELECT COUNT(*) FROM account_sessions) + (SELECT COUNT(*) FROM password_credentials) + (SELECT COUNT(*) FROM account_email_verification_tokens) + (SELECT COUNT(*) FROM account_onboarding_tokens) + (SELECT COUNT(*) FROM account_login_rate_limit_keys) + (SELECT COUNT(*) FROM account_login_rate_limit_attempts) + (SELECT COUNT(*) FROM account_session_refresh_receipts) + (SELECT COUNT(*) FROM account_password_reset_tokens) + (SELECT COUNT(*) FROM account_email_change_tokens) + (SELECT COUNT(*) FROM account_mail_outbox)" >/dev/null
+          PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "SELECT (SELECT COUNT(*) FROM account_sessions) + (SELECT COUNT(*) FROM password_credentials) + (SELECT COUNT(*) FROM account_email_verification_tokens) + (SELECT COUNT(*) FROM account_onboarding_tokens) + (SELECT COUNT(*) FROM account_login_rate_limit_keys) + (SELECT COUNT(*) FROM account_login_rate_limit_attempts) + (SELECT COUNT(*) FROM account_session_refresh_receipts) + (SELECT COUNT(*) FROM account_password_reset_tokens) + (SELECT COUNT(*) FROM account_email_change_tokens) + (SELECT COUNT(*) FROM account_mail_outbox) + (SELECT COUNT(*) FROM mfa_challenges)" >/dev/null
 
       - name: Verify the runtime role cannot alter the schema
         run: |
