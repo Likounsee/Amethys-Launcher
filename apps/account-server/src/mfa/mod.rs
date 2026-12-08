@@ -26,3 +26,4 @@ pub mod revocation;
 pub mod secret;
 pub mod totp;
 pub mod verification;
+pub mod webauthn;
