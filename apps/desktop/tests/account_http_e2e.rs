@@ -2,7 +2,7 @@ use std::{
     net::SocketAddr,
     sync::{mpsc, Arc, Mutex},
     thread::{self, JoinHandle},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use amethys_account_server::{
@@ -121,6 +121,15 @@ fn test_pool(runtime: &tokio::runtime::Runtime) -> PgPool {
     })
 }
 
+fn wait_for_next_totp_step() {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock after Unix epoch")
+        .as_secs();
+    let seconds_until_next_step = 30 - (now % 30) + 1;
+    std::thread::sleep(Duration::from_secs(seconds_until_next_step));
+}
+
 fn totp_code(uri: &str, step_offset: u64) -> String {
     let encoded_secret = uri
         .split_once("?secret=")
@@ -222,7 +231,8 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     assert!(sessions[0].is_current);
     assert_eq!(sessions[0].session_id, session.session_id);
 
-    let step_up_code = totp_code(&enrollment.otpauth_uri, 2);
+    wait_for_next_totp_step();
+    let step_up_code = totp_code(&enrollment.otpauth_uri, 1);
     client
         .reauthenticate_totp(&session.access_token, &factor_id, &step_up_code)
         .expect("perform recent TOTP step-up over HTTP");
