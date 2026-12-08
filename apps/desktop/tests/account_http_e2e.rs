@@ -307,7 +307,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     let (stored_version, stored_ciphertext): (String, Vec<u8>) = runtime
         .block_on(
             sqlx::query_as(
-                "SELECT encryption_key_version, encrypted_secret FROM totp_credentials \\
+                "SELECT encryption_key_version, encrypted_secret FROM totp_credentials \
              WHERE mfa_credential_id = $1",
             )
             .bind(credential_id)
@@ -323,7 +323,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     runtime
         .block_on(
             sqlx::query(
-                "UPDATE totp_credentials SET encryption_key_version = $2, encrypted_secret = $3 \\
+                "UPDATE totp_credentials SET encryption_key_version = $2, encrypted_secret = $3 \
              WHERE mfa_credential_id = $1",
             )
             .bind(credential_id)
@@ -630,9 +630,9 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             .encrypt_with_context(rotation_context.as_bytes(), rotation_token.as_bytes())
             .expect("encrypt queued proof with retiring mail key");
         sqlx::query(
-            "INSERT INTO account_mail_outbox \\
-             (id, account_id, message_kind, recipient_normalized, encryption_key_version, \\
-              encrypted_token, proof_expires_at) \\
+            "INSERT INTO account_mail_outbox \
+             (id, account_id, message_kind, recipient_normalized, encryption_key_version, \
+              encrypted_token, proof_expires_at) \
              VALUES ($1, $2, 'password_reset', $3, $4, $5, NOW() + INTERVAL '1 hour')",
         )
         .bind(rotation_id)
@@ -654,9 +654,9 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             )
             .expect("encrypt fixture with a deliberately unavailable key version");
         sqlx::query(
-            "INSERT INTO account_mail_outbox \\
-             (id, account_id, message_kind, recipient_normalized, encryption_key_version, \\
-              encrypted_token, proof_expires_at) \\
+            "INSERT INTO account_mail_outbox \
+             (id, account_id, message_kind, recipient_normalized, encryption_key_version, \
+              encrypted_token, proof_expires_at) \
              VALUES ($1, $2, 'password_reset', $3, 'missing-mail-v0', $4, NOW() + INTERVAL '1 hour')",
         )
         .bind(invalid_rotation_id)
@@ -704,7 +704,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             .expect("decrypt rotated mail proof with active key");
         assert_eq!(rotated_token.as_slice(), rotation_token.as_bytes());
         sqlx::query(
-            "UPDATE account_mail_outbox SET status = 'delivered', delivered_at = NOW(), \\
+            "UPDATE account_mail_outbox SET status = 'delivered', delivered_at = NOW(), \
              encrypted_token = NULL WHERE id = $1",
         )
         .bind(rotation_id)
