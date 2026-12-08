@@ -224,6 +224,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             Some("Amethys desktop E2E"),
         )
         .expect("complete TOTP login over HTTP");
+    assert!(!session.refresh_request_id.is_nil());
 
     let factors = client
         .factors(&session.access_token)
