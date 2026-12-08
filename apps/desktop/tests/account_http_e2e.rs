@@ -41,6 +41,19 @@ impl CapturingMailer {
         panic!("registration did not deliver a verification email");
     }
 
+    fn take_email_change_token(&self, expected_recipient: &str) -> String {
+        for _ in 0..200 {
+            if let Some((recipient, token)) =
+                self.messages.lock().expect("lock captured mail").pop()
+            {
+                assert_eq!(recipient, expected_recipient);
+                return token;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("email change did not deliver a verification code");
+    }
+
     fn take_password_reset_token(&self, expected_recipient: &str) -> String {
         for _ in 0..200 {
             if let Some((recipient, token)) =
@@ -71,6 +84,18 @@ impl AccountMailDelivery for CapturingMailer {
     }
 
     async fn send_password_reset(
+        &self,
+        recipient: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError> {
+        self.messages
+            .lock()
+            .expect("lock captured mail")
+            .push((recipient.to_owned(), token.as_str().to_owned()));
+        Ok(())
+    }
+
+    async fn send_email_change(
         &self,
         recipient: &str,
         token: &Zeroizing<String>,
@@ -207,7 +232,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     let client = AccountClient::new(&format!("http://{}", server.address))
         .expect("construct desktop account API client");
 
-    let email = format!("desktop-e2e-{}@example.test", Uuid::new_v4());
+    let mut email = format!("desktop-e2e-{}@example.test", Uuid::new_v4());
     let password = "a sufficiently long e2e password";
 
     let accepted = client
@@ -259,6 +284,34 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("list authenticated TOTP factors");
     assert_eq!(factors.len(), 1);
     assert_eq!(factors[0].id, factor_id);
+
+    let profile = client
+        .account_profile(&session.access_token)
+        .expect("read authenticated account profile");
+    assert_eq!(profile.email, email);
+    client
+        .update_account_display_name(&session.access_token, "Desktop E2E Player")
+        .expect("update account display name");
+    let updated_profile = client
+        .account_profile(&session.access_token)
+        .expect("read updated account profile");
+    assert_eq!(updated_profile.display_name.as_deref(), Some("Desktop E2E Player"));
+
+    let new_email = format!("desktop-e2e-new-{}@example.test", Uuid::new_v4());
+    let email_change = client
+        .request_email_change(&session.access_token, &new_email)
+        .expect("request email change after recent MFA");
+    assert_eq!(email_change.status, "verification_sent");
+    let email_change_token = mailer.take_email_change_token(&new_email);
+    client
+        .confirm_email_change(&session.access_token, &email_change_token)
+        .expect("confirm one-time email change proof");
+    email = new_email;
+    let changed_profile = client
+        .account_profile(&session.access_token)
+        .expect("read profile after email change");
+    assert_eq!(changed_profile.email, email);
+    assert_eq!(changed_profile.display_name.as_deref(), Some("Desktop E2E Player"));
 
     let sessions = client
         .sessions(&session.access_token)
