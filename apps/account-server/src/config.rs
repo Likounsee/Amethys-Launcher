@@ -495,8 +495,9 @@ fn load_totp_keyring(
     Ok(Some(Arc::new(keyring)))
 }
 
-/// Parse version=key entries separated by semicolons. Keys are either 64
-/// hexadecimal characters from the environment or Vault Transit ciphertexts.
+/// Parse environment-hex entries for unit tests. Production startup always
+/// supplies the configured key-material provider explicitly.
+#[cfg(test)]
 fn parse_totp_keyring(
     active_version: &str,
     encoded_keys: &str,
