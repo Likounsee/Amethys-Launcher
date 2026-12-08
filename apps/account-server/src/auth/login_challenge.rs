@@ -21,11 +21,14 @@ use crate::{
 const PRE_AUTH_TOKEN_PREFIX: &str = "am_pa_";
 const PRE_AUTH_RANDOM_BYTES: usize = 32;
 const MAX_CHALLENGE_ATTEMPTS: i16 = 5;
+const MAX_LOGIN_CHALLENGES_PER_WINDOW: i64 = 8;
 
 #[derive(Debug, Error)]
 pub enum LoginChallengeError {
     #[error("account has no active TOTP factor")]
     NoActiveTotpFactor,
+    #[error("too many login challenges were created for this account")]
+    RateLimited,
     #[error("recent password authentication is required")]
     RecentPasswordAuthenticationRequired,
     #[error("operating-system random generator failed")]
@@ -92,6 +95,22 @@ pub async fn begin_totp_login_challenge(
     .await?;
     if !has_active_totp {
         return Err(LoginChallengeError::NoActiveTotpFactor);
+    }
+
+    // The in-memory HTTP limiter is useful for per-process IP protection, but
+    // it cannot enforce an account-wide limit across multiple server replicas.
+    // The account row is already locked above, so this check and the following
+    // challenge insert are serialized for this account across all instances.
+    let recent_challenge_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM mfa_challenges \\
+         WHERE account_id = $1 AND purpose = 'login' AND method = 'totp' \\
+           AND created_at > NOW() - INTERVAL '15 minutes'",
+    )
+    .bind(account_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if recent_challenge_count >= MAX_LOGIN_CHALLENGES_PER_WINDOW {
+        return Err(LoginChallengeError::RateLimited);
     }
 
     let expiry = sqlx::query_scalar::<_, i64>(
