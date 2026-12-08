@@ -274,3 +274,66 @@ pub async fn run_worker(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{MailKind, AAD_PREFIX};
+    use crate::mfa::secret::{TotpKeyRing, TotpSecretKey};
+    use uuid::Uuid;
+
+    #[test]
+    fn encrypted_mail_proofs_are_bound_to_the_outbox_row_and_key_version() {
+        let old_ring = TotpKeyRing::new(
+            "mail-v1",
+            [TotpSecretKey::new("mail-v1", [0x11; 32])],
+        )
+        .expect("construct initial mail key ring");
+        let row_id = Uuid::new_v4();
+        let context = format!("{AAD_PREFIX}{row_id}");
+        let token = "am_pw_a-long-one-time-secret";
+        let (version, ciphertext) = old_ring
+            .encrypt_with_context(context.as_bytes(), token.as_bytes())
+            .expect("encrypt mail proof");
+        assert_eq!(version, "mail-v1");
+        assert_ne!(ciphertext.as_slice(), token.as_bytes());
+
+        let rotated_ring = TotpKeyRing::new(
+            "mail-v2",
+            [
+                TotpSecretKey::new("mail-v1", [0x11; 32]),
+                TotpSecretKey::new("mail-v2", [0x22; 32]),
+            ],
+        )
+        .expect("construct overlapping mail key ring");
+        let plaintext = rotated_ring
+            .decrypt_with_context(&version, context.as_bytes(), &ciphertext)
+            .expect("old outbox ciphertext remains decryptable during rotation");
+        assert_eq!(plaintext.as_slice(), token.as_bytes());
+
+        let wrong_context = format!("{AAD_PREFIX}{}", Uuid::new_v4());
+        assert!(
+            rotated_ring
+                .decrypt_with_context(&version, wrong_context.as_bytes(), &ciphertext)
+                .is_err(),
+            "a ciphertext must not be transferable to another outbox row"
+        );
+        assert!(
+            rotated_ring
+                .decrypt_with_context(
+                    &version,
+                    b"amethys/account/totp/v1",
+                    &ciphertext,
+                )
+                .is_err(),
+            "mail payloads must not be reusable across encryption domains"
+        );
+    }
+
+    #[test]
+    fn mail_kind_parser_rejects_unknown_database_values() {
+        assert_eq!(MailKind::parse("verification").unwrap(), MailKind::Verification);
+        assert_eq!(MailKind::parse("password_reset").unwrap(), MailKind::PasswordReset);
+        assert_eq!(MailKind::parse("email_change").unwrap(), MailKind::EmailChange);
+        assert!(MailKind::parse("arbitrary").is_err());
+    }
+}
