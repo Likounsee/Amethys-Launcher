@@ -108,7 +108,7 @@ pub struct SessionTokens {
     pub access_expires_at_unix: i64,
     pub refresh_expires_at_unix: i64,
     /// Stable across retries of this exact refresh-token rotation.
-    #[serde(skip, default = "Uuid::new_v4")]
+    #[serde(default = "Uuid::new_v4")]
     pub refresh_request_id: Uuid,
 }
 
