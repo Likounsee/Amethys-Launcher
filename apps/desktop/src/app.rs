@@ -1823,7 +1823,7 @@ impl App {
                         result: Err(error),
                         rotation_attempted: false,
                     },
-                    Ok(client) => match client.refresh(&refresh_token, request_id) {
+                    Ok(client) => match client.refresh_with_id(&refresh_token, request_id) {
                         Ok(tokens) => {
                             let persistence_error = if remember_me {
                                 crate::account_store::replace_after_refresh(
@@ -1860,7 +1860,7 @@ impl App {
                     let result = crate::account_store::load().and_then(|stored| {
                         let Some(stored) = stored else { return Ok(None) };
                         let client = AccountClient::from_env().map_err(|error| error.message)?;
-                        match client.refresh(&stored.refresh_token, stored.refresh_request_id) {
+                        match client.refresh_with_id(&stored.refresh_token, stored.refresh_request_id) {
                             Ok(tokens) => {
                                 let persistence_error = crate::account_store::replace_after_refresh(
                                     &stored.email,
