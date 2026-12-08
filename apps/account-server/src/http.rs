@@ -230,6 +230,16 @@ fn registration_accepted() -> (StatusCode, Json<RegistrationAcceptedResponse>) {
     )
 }
 
+fn password_reset_accepted() -> (StatusCode, Json<RegistrationAcceptedResponse>) {
+    (
+        StatusCode::ACCEPTED,
+        Json(RegistrationAcceptedResponse {
+            status: "accepted",
+            message_key: "account.password_reset_if_eligible",
+        }),
+    )
+}
+
 async fn register_account(
     State(state): State<AppState>,
     Json(request): Json<RegistrationRequest>,
@@ -339,7 +349,7 @@ async fn request_password_reset(
         // Keep account existence and SMTP diagnostics out of logs and responses.
         warn!("password reset email delivery failed");
     }
-    Ok(registration_accepted())
+    Ok(password_reset_accepted())
 }
 
 async fn confirm_password_reset(
