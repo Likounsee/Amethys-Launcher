@@ -73,7 +73,17 @@ impl TotpSecretKey {
     /// Encrypt a secret and bind it to its owning MFA credential.
     /// Stored format: format-version || 24-byte nonce || AEAD ciphertext/tag.
     pub fn encrypt(&self, credential_id: Uuid, plaintext: &[u8]) -> Result<Vec<u8>, SecretError> {
-        if plaintext.is_empty() {
+        self.encrypt_with_context(&associated_data(credential_id), plaintext)
+    }
+
+    /// Encrypt arbitrary short-lived application material with explicit,
+    /// domain-separated AEAD associated data.
+    pub fn encrypt_with_context(
+        &self,
+        aad: &[u8],
+        plaintext: &[u8],
+    ) -> Result<Vec<u8>, SecretError> {
+        if plaintext.is_empty() || aad.is_empty() {
             return Err(SecretError::InvalidCiphertext);
         }
 
@@ -81,15 +91,10 @@ impl TotpSecretKey {
             .map_err(|_| SecretError::Encryption)?;
         let mut nonce = [0_u8; NONCE_LEN];
         getrandom::fill(&mut nonce).map_err(|_| SecretError::Random)?;
-
-        let aad = associated_data(credential_id);
         let ciphertext = cipher
             .encrypt(
                 XNonce::from_slice(&nonce),
-                Payload {
-                    msg: plaintext,
-                    aad: &aad,
-                },
+                Payload { msg: plaintext, aad },
             )
             .map_err(|_| SecretError::Encryption)?;
 
@@ -110,16 +115,28 @@ impl TotpSecretKey {
             return Err(SecretError::InvalidCiphertext);
         }
 
+        self.decrypt_with_context(&associated_data(credential_id), encrypted)
+    }
+
+    /// Decrypt arbitrary application material only with its original context.
+    pub fn decrypt_with_context(
+        &self,
+        aad: &[u8],
+        encrypted: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, SecretError> {
+        if aad.is_empty() || encrypted.len() <= 1 + NONCE_LEN + 16 || encrypted[0] != FORMAT_VERSION {
+            return Err(SecretError::InvalidCiphertext);
+        }
+
         let cipher = XChaCha20Poly1305::new_from_slice(self.key.as_slice())
             .map_err(|_| SecretError::Authentication)?;
         let nonce = XNonce::from_slice(&encrypted[1..1 + NONCE_LEN]);
-        let aad = associated_data(credential_id);
         let plaintext = cipher
             .decrypt(
                 nonce,
                 Payload {
                     msg: &encrypted[1 + NONCE_LEN..],
-                    aad: &aad,
+                    aad,
                 },
             )
             .map_err(|_| SecretError::Authentication)?;
@@ -198,6 +215,36 @@ impl TotpKeyRing {
             .get(key_version)
             .ok_or(SecretError::UnknownKeyVersion)?;
         key.decrypt(credential_id, ciphertext)
+    }
+
+    /// Encrypt a short-lived receipt using the active key and caller-supplied AAD.
+    pub fn encrypt_with_context(
+        &self,
+        context: &[u8],
+        plaintext: &[u8],
+    ) -> Result<(String, Vec<u8>), SecretError> {
+        let key = self
+            .keys
+            .get(&self.active_version)
+            .ok_or(SecretError::MissingActiveKey)?;
+        Ok((
+            self.active_version.clone(),
+            key.encrypt_with_context(context, plaintext)?,
+        ))
+    }
+
+    /// Decrypt a receipt with its recorded key version and exact AAD context.
+    pub fn decrypt_with_context(
+        &self,
+        key_version: &str,
+        context: &[u8],
+        ciphertext: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, SecretError> {
+        let key = self
+            .keys
+            .get(key_version)
+            .ok_or(SecretError::UnknownKeyVersion)?;
+        key.decrypt_with_context(context, ciphertext)
     }
 }
 
