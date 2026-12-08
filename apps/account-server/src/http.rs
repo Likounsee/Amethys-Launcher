@@ -262,7 +262,6 @@ async fn register_account(
 
 async fn resend_email_verification(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<EmailResendRequest>,
 ) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
     let mailer = state
@@ -273,7 +272,7 @@ async fn resend_email_verification(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state.endpoint_limiter.allow(&email, &peer.ip().to_string()) {
+    if !state.endpoint_limiter.allow(&email) {
         return Err(ApiError::rate_limited());
     }
 
@@ -307,7 +306,6 @@ struct EmailVerificationResponse {
 
 async fn verify_email(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<EmailVerificationRequest>,
 ) -> Result<
     (
@@ -360,7 +358,6 @@ struct InitialTotpBootstrapResponse {
 
 async fn renew_initial_totp_bootstrap(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<InitialTotpBootstrapRequest>,
 ) -> Result<
     (
@@ -377,7 +374,7 @@ async fn renew_initial_totp_bootstrap(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state.endpoint_limiter.allow(&email, &peer.ip().to_string()) {
+    if !state.endpoint_limiter.allow(&email) {
         return Err(ApiError::rate_limited());
     }
     let password = Zeroizing::new(request.password);
@@ -416,7 +413,6 @@ struct InitialTotpBeginResponse {
 
 async fn begin_initial_totp(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<InitialTotpBeginRequest>,
 ) -> Result<
     (
@@ -473,7 +469,6 @@ struct InitialTotpConfirmRequest {
 
 async fn confirm_initial_totp(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<InitialTotpConfirmRequest>,
 ) -> Result<StatusCode, ApiError> {
     if request.onboarding_token.len() > 64 || request.code.len() > 8 {
@@ -486,7 +481,7 @@ async fn confirm_initial_totp(
     let onboarding_token = Zeroizing::new(request.onboarding_token);
     if !state
         .endpoint_limiter
-        .allow(onboarding_token.as_str(), &peer.ip().to_string())
+        .allow(onboarding_token.as_str())
     {
         return Err(ApiError::rate_limited());
     }
@@ -546,7 +541,6 @@ struct LoginChallengeResponse {
 
 async fn login(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<LoginRequest>,
 ) -> Result<
@@ -698,7 +692,6 @@ struct RecoveryLoginRequest {
 
 async fn verify_recovery_login(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<RecoveryLoginRequest>,
 ) -> Result<
     (
@@ -753,7 +746,6 @@ struct RecoveryCodesResponse {
 
 async fn regenerate_recovery_codes(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Result<
     (
@@ -794,7 +786,6 @@ struct ChangePasswordRequest {
 
 async fn change_password_http(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<ChangePasswordRequest>,
 ) -> Result<StatusCode, ApiError> {
@@ -809,7 +800,7 @@ async fn change_password_http(
     let identity = authenticated_identity(&state, &headers).await?;
     if !state
         .endpoint_limiter
-        .allow(&identity.account_id.to_string(), &peer.ip().to_string())
+        .allow(&identity.account_id.to_string())
     {
         return Err(ApiError::rate_limited());
     }
@@ -919,7 +910,6 @@ struct TotpReauthenticationResponse {
 
 async fn reauthenticate_totp(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<TotpReauthenticationRequest>,
 ) -> Result<Json<TotpReauthenticationResponse>, ApiError> {
@@ -929,7 +919,7 @@ async fn reauthenticate_totp(
     }
     if !state
         .endpoint_limiter
-        .allow(&identity.account_id.to_string(), &peer.ip().to_string())
+        .allow(&identity.account_id.to_string())
     {
         return Err(ApiError::rate_limited());
     }
