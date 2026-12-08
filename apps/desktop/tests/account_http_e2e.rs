@@ -231,6 +231,20 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     assert!(sessions[0].is_current);
     assert_eq!(sessions[0].session_id, session.session_id);
 
+    runtime.block_on(async {
+        sqlx::query(
+            "UPDATE account_sessions SET mfa_authenticated_at = NOW() - INTERVAL '6 minutes' WHERE id = $1",
+        )
+        .bind(Uuid::parse_str(&session.session_id).expect("parse current session ID"))
+        .execute(&pool)
+        .await
+        .expect("age the current session MFA timestamp");
+    });
+    let stale_recovery_rotation = client
+        .regenerate_recovery_codes(&session.access_token)
+        .expect_err("recovery-code rotation must reject stale MFA");
+    assert_eq!(stale_recovery_rotation.status, Some(403));
+
     wait_for_next_totp_step();
     let step_up_code = totp_code(&enrollment.otpauth_uri, 1);
     client
