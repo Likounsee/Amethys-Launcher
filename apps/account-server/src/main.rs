@@ -28,7 +28,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     if let (Some(keyring), Some(mailer)) = (&mail_outbox_keyring, &account_mailer) {
         let worker_keyring = Arc::clone(keyring);
         let worker_mailer: Arc<dyn amethys_account_server::mailer::AccountMailDelivery> =
-            Arc::clone(mailer);
+            mailer.clone();
         tokio::spawn(amethys_account_server::mail_outbox::run_worker(
             database.clone(),
             worker_keyring,
