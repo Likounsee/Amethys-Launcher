@@ -56,7 +56,9 @@ pub enum ConfigError {
         "ACCOUNT_LOGIN_RATE_LIMIT_KEYS or ACCOUNT_LOGIN_RATE_LIMIT_ACTIVE_KEY_ID is invalid or missing"
     )]
     InvalidLoginRateLimitKeyring,
-    #[error("ACCOUNT_LOGIN_EMAIL_LIMIT must be positive and ACCOUNT_LOGIN_IP_LIMIT must be non-negative")]
+    #[error(
+        "ACCOUNT_LOGIN_EMAIL_LIMIT must be positive and ACCOUNT_LOGIN_IP_LIMIT must be non-negative"
+    )]
     InvalidLoginRateLimitLimits,
 }
 
