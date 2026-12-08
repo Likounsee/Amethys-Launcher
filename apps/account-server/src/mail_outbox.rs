@@ -172,7 +172,7 @@ async fn retry_or_dead_letter(
     // Exponential backoff, capped at six hours; jitter is unnecessary for
     // correctness because SKIP LOCKED and bounded batches already spread load.
     let delay_seconds = 30_i64
-        .saturating_mul(1_i64 << message.attempts.min(10) as u32)
+        .saturating_mul(1_i64 << message.attempts.saturating_sub(1).min(10) as u32)
         .min(21_600);
     sqlx::query(
         "UPDATE account_mail_outbox SET status = $2, lease_until = NULL, \
