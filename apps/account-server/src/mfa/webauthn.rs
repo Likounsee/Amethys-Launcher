@@ -34,6 +34,8 @@ pub enum PasskeyError {
     InvalidCeremony,
     #[error("passkey is invalid")]
     InvalidPasskey,
+    #[error("the last active MFA factor cannot be revoked")]
+    LastActiveFactorRequired,
     #[error("passkey already exists")]
     DuplicateCredential,
     #[error("operating-system random generator failed")]
@@ -198,6 +200,15 @@ pub async fn finish_enrollment(
     let state_value: serde_json::Value = row.try_get("challenge_state")?;
     let stored: StoredRegistration =
         serde_json::from_value(state_value).map_err(|_| PasskeyError::Serialization)?;
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if active_account.is_none() {
+        return Err(PasskeyError::Unavailable);
+    }
     let passkey = webauthn
         .finish_passkey_registration(&submission.credential, &stored.state)
         .map_err(|_| PasskeyError::InvalidPasskey)?;
@@ -356,7 +367,17 @@ pub async fn finish_login(
         "SELECT account_id, challenge_state FROM mfa_challenges \
          WHERE id = $1 AND pre_auth_session_id = $2 AND purpose = 'login' \
            AND method = 'webauthn' AND challenge_hash = $3 AND consumed_at IS NULL \
-           AND expires_at > NOW() AND attempts < $4 FOR UPDATE",
+           AND expires_at > NOW() AND attempts < $4
+           AND EXISTS (
+               SELECT 1 FROM mfa_challenges AS password_challenge
+               WHERE password_challenge.account_id = mfa_challenges.account_id
+                 AND password_challenge.pre_auth_session_id = $2
+                 AND password_challenge.purpose = 'login'
+                 AND password_challenge.method = 'totp'
+                 AND password_challenge.challenge_hash = $3
+                 AND password_challenge.consumed_at IS NULL
+                 AND password_challenge.expires_at > NOW()
+           ) FOR UPDATE",
     )
     .bind(submission.challenge_id)
     .bind(submission.pre_auth_session_id)
@@ -531,7 +552,7 @@ pub async fn revoke_factor(
     .await?;
     if active_totp_count + active_passkey_count <= 1 {
         tx.rollback().await?;
-        return Err(PasskeyError::InvalidCeremony);
+        return Err(PasskeyError::LastActiveFactorRequired);
     }
     let changed = sqlx::query(
         "UPDATE mfa_credentials SET status = 'revoked', revoked_at = NOW() \
