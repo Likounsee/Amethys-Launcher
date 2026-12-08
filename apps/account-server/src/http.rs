@@ -842,7 +842,7 @@ async fn verify_totp_login(
         return Err(ApiError::invalid_credentials());
     }
 
-    let pre_auth_token = Zeroizing::new(request.pre_auth_token);
+    let pre_auth_token = Zeroizing::new(std::mem::take(&mut request.pre_auth_token));
     let tokens = verify_totp_login_challenge(
         &state.database,
         key_ring,
@@ -1499,7 +1499,7 @@ impl Drop for PasskeyLoginBeginRequest {
 
 async fn begin_passkey_login(
     State(state): State<AppState>,
-    Json(request): Json<PasskeyLoginBeginRequest>,
+    Json(mut request): Json<PasskeyLoginBeginRequest>,
 ) -> Result<
     (
         [(axum::http::header::HeaderName, &'static str); 1],
