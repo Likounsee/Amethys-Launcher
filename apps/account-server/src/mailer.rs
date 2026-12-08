@@ -123,7 +123,7 @@ impl AccountMailer {
             .subject("Reset your Amethys password")
             .header(lettre::message::header::ContentType::TEXT_PLAIN)
             .body(format!(
-                "A password reset was requested for your Amethys account.\\n\\nOpen this link to choose a new password:\\n{url}\\n\\nThis link expires in 30 minutes and can only be used once. All active sessions will be revoked after a successful reset. If you did not request this, you can ignore this message.\\n"
+                "A password reset was requested for your Amethys account.\n\nOpen this link to choose a new password:\n{url}\n\nThis link expires in 30 minutes and can only be used once. All active sessions will be revoked after a successful reset. If you did not request this, you can ignore this message.\n"
             ))
             .map_err(|_| MailerError::InvalidMessage)?;
 
