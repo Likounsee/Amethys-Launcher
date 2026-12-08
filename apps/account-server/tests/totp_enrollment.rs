@@ -1483,12 +1483,13 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
             .expect("reject replaced reset proof"),
         "requesting a replacement must invalidate the previous proof"
     );
+    let expired_proof_hash = Sha256::digest(expired_proof.token.as_bytes());
     sqlx::query(
         "UPDATE account_password_reset_tokens SET expires_at = NOW() - INTERVAL '1 second' \
          WHERE account_id = $1 AND token_hash = $2",
     )
     .bind(account_id)
-    .bind(Sha256::digest(expired_proof.token.as_bytes()).as_slice())
+    .bind(expired_proof_hash.as_slice())
     .execute(&pool)
     .await
     .expect("expire replacement reset proof");
@@ -1504,11 +1505,12 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
         .expect("request final password reset")
         .expect("verified active account receives reset proof");
     assert!(proof.token.starts_with("am_pw_"));
+    let proof_hash = Sha256::digest(proof.token.as_bytes());
     let stored_hash = sqlx::query_scalar::<_, Vec<u8>>(
         "SELECT token_hash FROM account_password_reset_tokens WHERE account_id = $1 AND token_hash = $2",
     )
     .bind(account_id)
-    .bind(Sha256::digest(proof.token.as_bytes()).as_slice())
+    .bind(proof_hash.as_slice())
     .fetch_one(&pool)
     .await
     .expect("read stored password-reset digest");
