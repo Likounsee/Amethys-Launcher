@@ -29,14 +29,19 @@ struct CapturingMailer {
 
 impl CapturingMailer {
     fn take_verification_token(&self, expected_recipient: &str) -> String {
-        let (recipient, token) = self
-            .messages
-            .lock()
-            .expect("lock captured mail")
-            .pop()
-            .expect("registration sent a verification email");
-        assert_eq!(recipient, expected_recipient);
-        token
+        for _ in 0..200 {
+            if let Some((recipient, token)) = self
+                .messages
+                .lock()
+                .expect("lock captured mail")
+                .pop()
+            {
+                assert_eq!(recipient, expected_recipient);
+                return token;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("registration did not deliver a verification email");
     }
 
 }
