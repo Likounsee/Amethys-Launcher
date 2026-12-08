@@ -113,7 +113,7 @@ impl AccountMailer {
             .parse::<Mailbox>()
             .map_err(|_| MailerError::InvalidMessage)?;
         let url = format!(
-            "{}/reset-password#token={}",
+            "{}/reset-password.html#token={}",
             self.public_base_url,
             token.as_str()
         );
