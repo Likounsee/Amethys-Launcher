@@ -990,6 +990,7 @@ async fn request_email_change(
     Json(request): Json<EmailChangeRequest>,
 ) -> Result<
     (
+        StatusCode,
         [(axum::http::header::HeaderName, &'static str); 1],
         Json<EmailChangeAcceptedResponse>,
     ),
@@ -1052,7 +1053,10 @@ async fn confirm_email_change(
         return Err(ApiError::recent_mfa_required());
     }
     let token = Zeroizing::new(request.token);
-    if token.len() > 64 || !state.endpoint_limiter.allow(token.as_str()) {
+    if token.len() > 64 {
+        return Err(ApiError::invalid_credentials());
+    }
+    if !state.endpoint_limiter.allow(token.as_str()) {
         return Err(ApiError::rate_limited());
     }
     let changed = crate::auth::email_change::confirm_email_change(
