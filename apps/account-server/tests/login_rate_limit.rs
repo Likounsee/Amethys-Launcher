@@ -139,14 +139,18 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
     let proxy_peer = "203.0.113.200";
     let proxy_email_a = format!("proxy-a-{}@example.test", uuid::Uuid::new_v4());
     let proxy_email_b = format!("proxy-b-{}@example.test", uuid::Uuid::new_v4());
-    assert!(no_proxy_ip_bucket
-        .check_and_record(&pool_a, &proxy_email_a, proxy_peer)
-        .await
-        .expect("first user behind proxy is allowed"));
-    assert!(no_proxy_ip_bucket
-        .check_and_record(&pool_b, &proxy_email_b, proxy_peer)
-        .await
-        .expect("second user behind same proxy is not globally throttled"));
+    assert!(
+        no_proxy_ip_bucket
+            .check_and_record(&pool_a, &proxy_email_a, proxy_peer)
+            .await
+            .expect("first user behind proxy is allowed")
+    );
+    assert!(
+        no_proxy_ip_bucket
+            .check_and_record(&pool_b, &proxy_email_b, proxy_peer)
+            .await
+            .expect("second user behind same proxy is not globally throttled")
+    );
     let proxy_ip_digest = expected_digest(0x22, "ip", proxy_peer);
     let proxy_ip_was_persisted = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM account_login_rate_limit_keys WHERE subject_kind = 'ip' AND digest = $1)",
@@ -155,7 +159,10 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
     .fetch_one(&pool_a)
     .await
     .expect("check disabled proxy IP dimension");
-    assert!(!proxy_ip_was_persisted, "disabled IP dimensions must not be stored");
+    assert!(
+        !proxy_ip_was_persisted,
+        "disabled IP dimensions must not be stored"
+    );
 
     // Verify the exact persisted values are HMACs under both rotation keys.
     let email_digests = vec![
