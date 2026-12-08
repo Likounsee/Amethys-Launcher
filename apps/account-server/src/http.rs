@@ -822,6 +822,7 @@ struct TokenResponse {
     token_type: &'static str,
     access_expires_at_unix: i64,
     refresh_expires_at_unix: i64,
+    refresh_request_id: Uuid,
 }
 
 impl From<SessionTokens> for TokenResponse {
@@ -833,6 +834,7 @@ impl From<SessionTokens> for TokenResponse {
             token_type: "Bearer",
             access_expires_at_unix: tokens.access_expires_at_unix,
             refresh_expires_at_unix: tokens.refresh_expires_at_unix,
+            refresh_request_id: tokens.refresh_request_id,
         }
     }
 }
