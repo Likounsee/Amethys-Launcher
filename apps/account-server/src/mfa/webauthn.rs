@@ -3,7 +3,6 @@
 //! Ceremony state is persisted server-side in PostgreSQL and consumed once.
 //! The webauthn-rs serialization feature is intentionally used only for this
 //! private database state, never for client-controlled cookies or tokens.
-use data_encoding::BASE64URL_NOPAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
@@ -61,20 +60,27 @@ pub struct PasskeyLoginStart {
     pub expires_at_unix: i64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct PasskeyEnrollmentFinish {
     pub challenge_id: Uuid,
     pub credential: RegisterPublicKeyCredential,
     pub display_name: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct PasskeyLoginFinish {
     pub challenge_id: Uuid,
     pub pre_auth_session_id: Uuid,
     pub pre_auth_token: String,
     pub credential: PublicKeyCredential,
     pub device_name: Option<String>,
+}
+
+impl Drop for PasskeyLoginFinish {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.pre_auth_token.zeroize();
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -382,7 +388,7 @@ pub async fn finish_login(
         let public_key: Vec<u8> = row.try_get("public_key")?;
         let passkey: Passkey =
             serde_json::from_slice(&public_key).map_err(|_| PasskeyError::Serialization)?;
-        if passkey.cred_id() == submission.credential.raw_id.as_ref() {
+        if passkey.cred_id().as_ref() == submission.credential.raw_id.as_ref() {
             matched = Some((factor_id, passkey));
             break;
         }
