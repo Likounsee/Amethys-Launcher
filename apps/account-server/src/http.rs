@@ -1359,6 +1359,182 @@ async fn confirm_authenticated_totp_enrollment(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+struct PasskeyEnrollmentBeginRequest {
+    display_name: String,
+}
+
+#[derive(Serialize)]
+struct PasskeyEnrollmentBeginResponse {
+    challenge_id: Uuid,
+    options: webauthn_rs::prelude::CreationChallengeResponse,
+    expires_at_unix: i64,
+}
+
+async fn begin_passkey_enrollment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<PasskeyEnrollmentBeginRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<PasskeyEnrollmentBeginResponse>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !state.endpoint_limiter.allow(&identity.account_id.to_string()) {
+        return Err(ApiError::rate_limited());
+    }
+    let webauthn = state.webauthn.as_deref().ok_or_else(ApiError::mfa_unavailable)?;
+    let result = crate::mfa::webauthn::begin_enrollment(
+        &state.database,
+        webauthn,
+        identity.account_id,
+        identity.session_id,
+        identity.mfa_authenticated_at_unix,
+        &request.display_name,
+    )
+    .await
+    .map_err(map_passkey_error)?;
+    Ok(no_store_json(PasskeyEnrollmentBeginResponse {
+        challenge_id: result.challenge_id,
+        options: result.options,
+        expires_at_unix: result.expires_at_unix,
+    }))
+}
+
+async fn finish_passkey_enrollment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<crate::mfa::webauthn::PasskeyEnrollmentFinish>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<serde_json::Value>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !state.endpoint_limiter.allow(&identity.account_id.to_string()) {
+        return Err(ApiError::rate_limited());
+    }
+    let webauthn = state.webauthn.as_deref().ok_or_else(ApiError::mfa_unavailable)?;
+    let factor_id = crate::mfa::webauthn::finish_enrollment(
+        &state.database,
+        webauthn,
+        identity.account_id,
+        identity.session_id,
+        identity.mfa_authenticated_at_unix,
+        request,
+    )
+    .await
+    .map_err(map_passkey_error)?;
+    Ok(no_store_json(serde_json::json!({ "credential_id": factor_id })))
+}
+
+async fn passkey_factors(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<Vec<crate::mfa::webauthn::PasskeyFactor>>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let factors = crate::mfa::webauthn::list_factors(&state.database, identity.account_id)
+        .await
+        .map_err(map_passkey_error)?;
+    Ok(no_store_json(factors))
+}
+
+async fn revoke_passkey_factor(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(credential_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !state.endpoint_limiter.allow(&identity.account_id.to_string()) {
+        return Err(ApiError::rate_limited());
+    }
+    let revoked = crate::mfa::webauthn::revoke_factor(
+        &state.database,
+        identity.account_id,
+        credential_id,
+        identity.mfa_authenticated_at_unix,
+    )
+    .await
+    .map_err(map_passkey_error)?;
+    if !revoked {
+        return Err(ApiError::not_found());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct PasskeyLoginBeginRequest {
+    challenge_id: Uuid,
+    pre_auth_session_id: Uuid,
+    pre_auth_token: String,
+}
+
+async fn begin_passkey_login(
+    State(state): State<AppState>,
+    Json(request): Json<PasskeyLoginBeginRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<crate::mfa::webauthn::PasskeyLoginStart>,
+    ),
+    ApiError,
+> {
+    if request.pre_auth_token.len() > 64 {
+        return Err(ApiError::invalid_credentials());
+    }
+    if !state.endpoint_limiter.allow(&request.challenge_id.to_string()) {
+        return Err(ApiError::rate_limited());
+    }
+    let webauthn = state.webauthn.as_deref().ok_or_else(ApiError::mfa_unavailable)?;
+    let pre_auth_token = Zeroizing::new(request.pre_auth_token);
+    let result = crate::mfa::webauthn::begin_login(
+        &state.database,
+        webauthn,
+        request.challenge_id,
+        request.pre_auth_session_id,
+        pre_auth_token.as_str(),
+    )
+    .await
+    .map_err(map_passkey_error)?
+    .ok_or_else(ApiError::invalid_credentials)?;
+    Ok(no_store_json(result))
+}
+
+async fn finish_passkey_login(
+    State(state): State<AppState>,
+    Json(request): Json<crate::mfa::webauthn::PasskeyLoginFinish>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<TokenResponse>,
+    ),
+    ApiError,
+> {
+    if request.pre_auth_token.len() > 64 {
+        return Err(ApiError::invalid_credentials());
+    }
+    if !state.endpoint_limiter.allow(&request.challenge_id.to_string()) {
+        return Err(ApiError::rate_limited());
+    }
+    let webauthn = state.webauthn.as_deref().ok_or_else(ApiError::mfa_unavailable)?;
+    let tokens = crate::mfa::webauthn::finish_login(&state.database, webauthn, request)
+        .await
+        .map_err(map_passkey_error)?
+        .ok_or_else(ApiError::invalid_credentials)?;
+    Ok(no_store_json(TokenResponse::from(tokens)))
+}
+
 async fn revoke_mfa_factor(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1735,6 +1911,20 @@ impl IntoResponse for ApiError {
             },
         });
         (self.status, body).into_response()
+    }
+}
+
+fn map_passkey_error(error: crate::mfa::webauthn::PasskeyError) -> ApiError {
+    use crate::mfa::webauthn::PasskeyError;
+    match error {
+        PasskeyError::RecentMfaRequired => ApiError::recent_mfa_required(),
+        PasskeyError::Unavailable => ApiError::unauthorized(),
+        PasskeyError::InvalidCeremony | PasskeyError::InvalidPasskey => ApiError::invalid_credentials(),
+        PasskeyError::DuplicateCredential => ApiError::conflict(),
+        PasskeyError::RandomFailure
+        | PasskeyError::Serialization
+        | PasskeyError::Database(_)
+        | PasskeyError::Session(_) => ApiError::internal(),
     }
 }
 
