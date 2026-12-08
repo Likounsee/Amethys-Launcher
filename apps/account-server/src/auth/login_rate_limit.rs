@@ -119,7 +119,7 @@ pub enum LoginRateLimitError {
 pub struct LoginAttemptLimiter {
     key_ring: Arc<LoginRateLimitKeyRing>,
     email_limit: i64,
-    ip_limit: i64,
+    ip_limit: Option<i64>,
 }
 
 impl LoginAttemptLimiter {
@@ -127,7 +127,7 @@ impl LoginAttemptLimiter {
         Self {
             key_ring,
             email_limit: i64::from(email_limit.max(1)),
-            ip_limit: i64::from(ip_limit.max(1)),
+            ip_limit: (ip_limit > 0).then_some(i64::from(ip_limit)),
         }
     }
 
@@ -140,7 +140,11 @@ impl LoginAttemptLimiter {
         peer_ip: &str,
     ) -> Result<bool, LoginRateLimitError> {
         let email_digests = self.key_ring.digests("email", normalized_email);
-        let ip_digests = self.key_ring.digests("ip", peer_ip);
+        let ip_digests = if self.ip_limit.is_some() {
+            self.key_ring.digests("ip", peer_ip)
+        } else {
+            Vec::new()
+        };
         let mut locks = email_digests
             .iter()
             .map(|(key_id, digest)| lock_name("email", key_id, digest))
@@ -264,7 +268,7 @@ impl LoginAttemptLimiter {
         let email_count = count_attempts(&mut transaction, "email", &email_hashes).await?;
         let ip_count = count_attempts(&mut transaction, "ip", &ip_hashes).await?;
         let email_limited = email_count >= self.email_limit;
-        let ip_limited = ip_count >= self.ip_limit;
+        let ip_limited = self.ip_limit.is_some_and(|limit| ip_count >= limit);
         let allowed = !email_limited && !ip_limited;
         tracing::debug!(
             email_limited,
