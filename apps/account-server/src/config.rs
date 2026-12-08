@@ -56,7 +56,7 @@ pub enum ConfigError {
         "ACCOUNT_LOGIN_RATE_LIMIT_KEYS or ACCOUNT_LOGIN_RATE_LIMIT_ACTIVE_KEY_ID is invalid or missing"
     )]
     InvalidLoginRateLimitKeyring,
-    #[error("ACCOUNT_LOGIN_EMAIL_LIMIT and ACCOUNT_LOGIN_IP_LIMIT must be positive integers")]
+    #[error("ACCOUNT_LOGIN_EMAIL_LIMIT must be positive and ACCOUNT_LOGIN_IP_LIMIT must be non-negative")]
     InvalidLoginRateLimitLimits,
 }
 
@@ -75,7 +75,7 @@ impl Config {
         config.account_mailer = load_account_mailer()?;
         config.login_rate_limit_keyring = Some(Arc::new(load_login_rate_limit_keyring()?));
         config.login_email_limit = load_positive_limit("ACCOUNT_LOGIN_EMAIL_LIMIT", 8)?;
-        config.login_ip_limit = load_positive_limit("ACCOUNT_LOGIN_IP_LIMIT", 60)?;
+        config.login_ip_limit = load_non_negative_limit("ACCOUNT_LOGIN_IP_LIMIT", 60)?;
         Ok(config)
     }
 
@@ -162,6 +162,19 @@ fn load_positive_limit(name: &str, default: u32) -> Result<u32, ConfigError> {
             .ok()
             .filter(|value| *value > 0)
             .ok_or(ConfigError::InvalidLoginRateLimitLimits),
+        Err(std::env::VarError::NotPresent) => Ok(default),
+        Err(std::env::VarError::NotUnicode(_)) => Err(ConfigError::InvalidLoginRateLimitLimits),
+    }
+}
+
+/// A zero IP threshold disables the application-level peer-IP dimension.
+/// This is required behind a reverse proxy unless trusted client-IP extraction
+/// is explicitly implemented; ingress/WAF must then enforce per-client limits.
+fn load_non_negative_limit(name: &str, default: u32) -> Result<u32, ConfigError> {
+    match std::env::var(name) {
+        Ok(value) => value
+            .parse::<u32>()
+            .map_err(|_| ConfigError::InvalidLoginRateLimitLimits),
         Err(std::env::VarError::NotPresent) => Ok(default),
         Err(std::env::VarError::NotUnicode(_)) => Err(ConfigError::InvalidLoginRateLimitLimits),
     }
