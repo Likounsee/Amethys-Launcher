@@ -1,0 +1,68 @@
+(() => {
+  "use strict";
+
+  const form = document.getElementById("reset-form");
+  const passwordInput = document.getElementById("new-password");
+  const confirmationInput = document.getElementById("confirm-password");
+  const submitButton = document.getElementById("submit-button");
+  const status = document.getElementById("status");
+
+  const fragment = new URLSearchParams(window.location.hash.slice(1));
+  let token = fragment.get("token") || "";
+  // Remove the bearer proof from the address bar and browser history immediately.
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+
+  const setStatus = (message, state) => {
+    status.textContent = message;
+    status.dataset.state = state;
+  };
+
+  if (!token || token.length > 64) {
+    form.hidden = true;
+    setStatus("This password-reset link is missing or invalid. Request a new one from Amethys.", "error");
+    return;
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const password = passwordInput.value;
+    const confirmation = confirmationInput.value;
+    if (password.length < 12 || [...password].length > 128 || new TextEncoder().encode(password).length > 1024) {
+      setStatus("Your password must contain 12 to 128 characters.", "error");
+      return;
+    }
+    if (password !== confirmation) {
+      setStatus("The passwords do not match.", "error");
+      confirmationInput.focus();
+      return;
+    }
+
+    submitButton.disabled = true;
+    setStatus("Updating your password…", "pending");
+    try {
+      const response = await fetch("/api/v1/accounts/password/reset/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        credentials: "same-origin",
+        redirect: "error",
+        body: JSON.stringify({ token, new_password: password })
+      });
+      if (response.status !== 204) {
+        setStatus(response.status === 401
+          ? "This link has expired or has already been used. Request a new one from Amethys."
+          : "The password could not be updated. Please try again later.", "error");
+        return;
+      }
+      token = "";
+      passwordInput.value = "";
+      confirmationInput.value = "";
+      form.hidden = true;
+      setStatus("Your password has been updated. All previous sessions have been signed out.", "success");
+    } catch {
+      setStatus("The account service could not be reached. You can retry while this link remains valid.", "error");
+    } finally {
+      submitButton.disabled = false;
+    }
+  });
+})();
