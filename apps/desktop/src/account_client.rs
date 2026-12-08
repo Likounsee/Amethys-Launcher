@@ -134,7 +134,7 @@ pub struct AccountProfile {
 #[derive(Debug, Deserialize)]
 pub struct EmailChangeAccepted {
     pub status: String,
-    pub expires_at_unix: i64,
+    pub message_key: String,
 }
 
 #[derive(Debug, Deserialize)]
