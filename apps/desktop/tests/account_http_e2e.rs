@@ -535,6 +535,50 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("inspect durable mail outbox lifecycle");
         assert!(delivered >= 3, "verification, email-change and reset mail must be acknowledged");
         assert_eq!(pending, 0, "all test mail must leave the pending queue");
+
+        let expired_id = Uuid::new_v4();
+        let expired_context = format!("amethys/account/mail-outbox/v1/{expired_id}");
+        let expired_token = "am_pw_expired-proof-test";
+        let (mail_key_version, encrypted_token) = mail_key_ring
+            .encrypt_with_context(expired_context.as_bytes(), expired_token.as_bytes())
+            .expect("encrypt expired outbox proof");
+        sqlx::query(
+            "INSERT INTO account_mail_outbox \
+             (id, account_id, message_kind, recipient_normalized, encryption_key_version, \
+              encrypted_token, created_at, proof_expires_at) \
+             VALUES ($1, $2, 'password_reset', $3, $4, $5, NOW() - INTERVAL '1 hour', NOW() - INTERVAL '30 minutes')",
+        )
+        .bind(expired_id)
+        .bind(account_id)
+        .bind(&email)
+        .bind(mail_key_version)
+        .bind(encrypted_token)
+        .execute(&pool)
+        .await
+        .expect("insert expired mail outbox fixture");
+        let captured_before = mailer.messages.lock().expect("lock captured mail").len();
+        amethys_account_server::mail_outbox::deliver_pending_batch(
+            &pool,
+            &mail_key_ring,
+            mailer.as_ref(),
+        )
+        .await
+        .expect("process expired outbox proof");
+        let expired_status: (String, Option<Vec<u8>>) = sqlx::query_as(
+            "SELECT status, encrypted_token FROM account_mail_outbox WHERE id = $1",
+        )
+        .bind(expired_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read expired outbox state");
+        assert_eq!(expired_status.0, "dead");
+        assert!(expired_status.1.is_none(), "expired proof ciphertext must be erased");
+        assert_eq!(
+            mailer.messages.lock().expect("lock captured mail").len(),
+            captured_before,
+            "expired proof must never be delivered"
+        );
+
         sqlx::query("DELETE FROM accounts WHERE email_normalized = $1")
             .bind(&email)
             .execute(&pool)
