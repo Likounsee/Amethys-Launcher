@@ -57,9 +57,17 @@ pub async fn begin_email_change(
         .bind(&email)
         .execute(&mut *tx)
         .await?;
+    sqlx::query(
+        "UPDATE account_email_change_tokens SET consumed_at = NOW() \\
+         WHERE pending_email_normalized = $1 AND consumed_at IS NULL AND expires_at <= NOW()",
+    )
+    .bind(&email)
+    .execute(&mut *tx)
+    .await?;
+
     let unavailable = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM accounts WHERE email_normalized = $1) \
-         OR EXISTS(SELECT 1 FROM account_email_change_tokens WHERE pending_email_normalized = $1 AND consumed_at IS NULL)",
+        "SELECT EXISTS(SELECT 1 FROM accounts WHERE email_normalized = $1) \\
+         OR EXISTS(SELECT 1 FROM account_email_change_tokens WHERE pending_email_normalized = $1 AND consumed_at IS NULL AND expires_at > NOW())",
     )
     .bind(&email)
     .fetch_one(&mut *tx)
@@ -138,16 +146,23 @@ pub async fn confirm_email_change(
         .execute(&mut *tx)
         .await?;
 
-    let updated = sqlx::query(
-        "UPDATE accounts SET email_normalized = $1, email_verified_at = NOW(), updated_at = NOW() \
-         WHERE id = $2 AND status = 'active' AND NOT EXISTS (\
-             SELECT 1 FROM accounts WHERE email_normalized = $1 AND id <> $2\
+    let updated = match sqlx::query(
+        "UPDATE accounts SET email_normalized = $1, email_verified_at = NOW(), updated_at = NOW() \\
+         WHERE id = $2 AND status = 'active' AND NOT EXISTS (\\
+             SELECT 1 FROM accounts WHERE email_normalized = $1 AND id <> $2\\
          )",
     )
     .bind(&email)
     .bind(account_id)
     .execute(&mut *tx)
-    .await?;
+    .await {
+        Ok(result) => result,
+        Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("23505") => {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        Err(error) => return Err(EmailChangeError::Database(error)),
+    };
     if updated.rows_affected() != 1 {
         tx.rollback().await?;
         return Ok(false);
