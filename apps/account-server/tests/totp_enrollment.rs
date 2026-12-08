@@ -1442,7 +1442,6 @@ async fn expired_refresh_receipt_cannot_recover_a_rotated_session() {
         .expect("delete expired-receipt test account");
 }
 
-
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
 async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
@@ -1569,9 +1568,13 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
         "valid reset proof must replace the password"
     );
     assert!(
-        !reset_password(&pool, proof.token.as_str(), "another sufficiently long password")
-            .await
-            .expect("reject consumed reset proof"),
+        !reset_password(
+            &pool,
+            proof.token.as_str(),
+            "another sufficiently long password"
+        )
+        .await
+        .expect("reject consumed reset proof"),
         "a reset proof must be one-time"
     );
     assert!(
