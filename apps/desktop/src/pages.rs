@@ -4757,7 +4757,7 @@ fn account_settings_content(
     let panel_height = if view.stage == AccountStage::SetupTotp && view.totp_uri.is_some() {
         600
     } else if view.stage == AccountStage::SignedIn {
-        930 + visible_sessions as i32 * 52
+        990 + visible_sessions as i32 * 52
             + if view.factors.len() > 1 {
                 view.factors.len() as i32 * 42 + 24
             } else {
