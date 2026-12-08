@@ -169,6 +169,18 @@ pub async fn begin_totp_login_challenge(
     .execute(&mut *transaction)
     .await?;
 
+    if recovery_challenge.is_some() {
+        sqlx::query(
+            "INSERT INTO security_events (id, account_id, event_type, metadata) \
+             VALUES ($1, $2, 'auth.mfa.challenge.created', \
+                     jsonb_build_object('method', 'recovery'))",
+        )
+        .bind(Uuid::new_v4())
+        .bind(account_id)
+        .execute(&mut *transaction)
+        .await?;
+    }
+
     transaction.commit().await?;
 
     Ok(PreAuthChallenge {
