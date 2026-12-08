@@ -23,3 +23,18 @@ CREATE INDEX account_login_rate_limit_attempts_window_idx
 
 CREATE INDEX account_login_rate_limit_keys_expiry_idx
     ON account_login_rate_limit_keys (last_seen_at);
+
+
+-- The HTTP runtime may update rate-limit state but never alter its schema.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'account_runtime') THEN
+        RAISE EXCEPTION 'required PostgreSQL role account_runtime does not exist';
+    END IF;
+END
+$$;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+    account_login_rate_limit_keys,
+    account_login_rate_limit_attempts
+TO account_runtime;
