@@ -40,5 +40,8 @@ uuid.workspace = true
 ureq = { version = "=2.12.1", default-features = false, features = ["tls", "native-certs"] }
 webauthn-rs = { version = "=0.5.5", default-features = false, features = ["danger-allow-state-serialisation"] }
 
+[dev-dependencies]
+webauthn-authenticator-rs = { version = "=0.5.5", default-features = false, features = ["softpasskey"] }
+
 [lints]
 workspace = true
