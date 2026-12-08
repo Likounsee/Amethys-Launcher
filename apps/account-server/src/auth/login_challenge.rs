@@ -102,8 +102,8 @@ pub async fn begin_totp_login_challenge(
     // The account row is already locked above, so this check and the following
     // challenge insert are serialized for this account across all instances.
     let recent_challenge_count = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM mfa_challenges \\
-         WHERE account_id = $1 AND purpose = 'login' AND method = 'totp' \\
+        "SELECT COUNT(*) FROM mfa_challenges \
+         WHERE account_id = $1 AND purpose = 'login' AND method = 'totp' \
            AND created_at > NOW() - INTERVAL '15 minutes'",
     )
     .bind(account_id)
