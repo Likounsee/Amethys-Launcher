@@ -4,10 +4,23 @@ This document records the implementation constraints for the account capabilitie
 
 ## 1. Durable transactional email outbox
 
-### Current limitation
-Verification, password-reset and email-change messages are dispatched asynchronously with `tokio::spawn`. This avoids exposing SMTP latency in generic responses, but a process crash can lose a queued message.
+<badge>Implemented in migration 0014 and `mail_outbox.rs`</badge>
 
-### Required design
+### Implemented behavior
+- Proof creation and outbox insertion occur in the same PostgreSQL transaction for registration verification, verification resend, password reset and email change.
+- The token is encrypted with XChaCha20-Poly1305 using a dedicated mail key ring and a row-specific associated-data context. The database stores only the token hash in proof tables and encrypted token material in the outbox.
+- Workers claim batches of at most 20 with `FOR UPDATE SKIP LOCKED`, a 90-second lease, and bounded retry scheduling. Expired leases are recoverable after process failure.
+- Transient SMTP failures retry with bounded exponential backoff; permanent failures and exhausted attempts are dead-lettered. Delivered/dead payloads are erased; terminal metadata is purged in bounded batches after 30 days.
+- The service starts a continuous worker and also kicks a bounded batch after each public email request. Multiple replicas may run workers concurrently.
+- The account ID is attached to each row with `ON DELETE CASCADE`, so a future account purge removes queued mail for that account.
+- Delivery is at-least-once. A crash after SMTP acceptance but before acknowledgement can cause duplicate mail; each proof remains single-use.
+
+### Remaining operational work
+- Provision `ACCOUNT_MAIL_ENCRYPTION_KEYS` and `ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION` independently from MFA keys using a secret manager.
+- Monitor pending age, retry volume and dead-letter counts; validate SMTP delivery and key rotation in staging.
+- The current key ring is injected through environment configuration. A cloud KMS/secret-manager provider adapter and automated re-encryption/retirement workflow are not implemented.
+
+### Acceptance tests
 - Insert an outbox row in the same PostgreSQL transaction that creates or rotates the corresponding one-time proof. The HTTP handler must not be responsible for making the proof durable.
 - Persist the recipient and message kind as bounded metadata. Never persist a bearer token in plaintext.
 - Encrypt the message payload with authenticated encryption and domain-separated associated data. Store the key version next to the ciphertext and use the existing rotating TOTP key ring only as an interim envelope-encryption source; a dedicated mail-payload key or KMS integration is preferable before production scale.
@@ -83,9 +96,8 @@ Before production:
 
 ## Delivery order
 
-1. Durable email outbox (it closes a reliability gap affecting every email proof).
-2. External KMS abstraction and resumable key rotation (required to operate encrypted outbox payloads safely).
-3. WebAuthn/passkeys (after RP/origin policy and platform test matrix are approved).
-4. Account deletion lifecycle (after retention and legal-hold policy is explicitly approved).
+1. External KMS/secret-manager provider abstraction and resumable key rotation for TOTP and mail-outbox ciphertext.
+2. WebAuthn/passkeys (after RP/origin policy and platform test matrix are approved).
+3. Account deletion lifecycle (after retention and legal-hold policy is explicitly approved).
 
-Until each acceptance checklist is complete, these capabilities must remain described as planned, not supported.
+The durable outbox is implemented but still requires staging validation and operational monitoring. Until the remaining acceptance checklists are complete, KMS-backed key management, WebAuthn/passkeys and account deletion must remain described as planned, not supported.
