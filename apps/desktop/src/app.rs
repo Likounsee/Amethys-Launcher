@@ -1274,7 +1274,7 @@ pub struct App {
     account_input: Option<pages::AccountField>,
     account_onboarding: Option<crate::account_client::OnboardingToken>,
     account_totp: Option<crate::account_client::TotpEnrollment>,
-    account_clipboard_request: Option<String>,
+    account_clipboard_request: Option<Zeroizing<String>>,
     account_challenge: Option<crate::account_client::LoginChallenge>,
     account_tokens: Option<crate::account_client::SessionTokens>,
     account_remember_me: bool,
@@ -3421,6 +3421,38 @@ impl App {
     }
 
     fn apply(&mut self, action: Action) {
+        // Reject account mutations before they take passwords, proofs or MFA
+        // codes out of the UI buffers. The worker receiver remains the source
+        // of truth; controls can be retried once the active operation completes.
+        if self.account_loading
+            && matches!(
+                action,
+                Action::AccountChangePassword
+                    | Action::AccountSwitchLogin
+                    | Action::AccountSwitchRegistration
+                    | Action::AccountToggleRemember
+                    | Action::AccountSubmitLogin
+                    | Action::AccountSubmitRegistration
+                    | Action::AccountVerifyEmail
+                    | Action::AccountResendVerification
+                    | Action::AccountBeginTotp
+                    | Action::AccountRecoverTotp
+                    | Action::AccountCopyTotpUri
+                    | Action::AccountConfirmTotp
+                    | Action::AccountSubmitTotpLogin
+                    | Action::AccountReauthenticate
+                    | Action::AccountRevokeSession(_)
+                    | Action::AccountRevokeOthers
+                    | Action::AccountLogout
+            )
+        {
+            self.account_error = Some(
+                "Une opération de compte est déjà en cours. Attends sa fin avant de réessayer."
+                    .to_owned(),
+            );
+            self.render(false);
+            return;
+        }
         if !matches!(
             action,
             Action::FocusAccountEmail
@@ -3890,7 +3922,7 @@ impl App {
             }
             Action::AccountCopyTotpUri => {
                 if let Some(totp) = self.account_totp.as_ref() {
-                    self.account_clipboard_request = Some(totp.otpauth_uri.clone());
+                    self.account_clipboard_request = Some(Zeroizing::new(totp.otpauth_uri.clone()));
                 } else {
                     self.account_error =
                         Some("La configuration TOTP n'est plus disponible.".to_owned());
@@ -5658,7 +5690,7 @@ impl App {
     /// Runs one frame: input -> state -> pixels. The result tells the window whether to
     /// close and whether another frame is needed right away (animation in progress).
     /// Takes a one-shot sensitive value requested by the account UI for native clipboard delivery.
-    pub fn take_account_clipboard_request(&mut self) -> Option<String> {
+    pub fn take_account_clipboard_request(&mut self) -> Option<Zeroizing<String>> {
         self.account_clipboard_request.take()
     }
 
