@@ -134,7 +134,9 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
     .expect("read test email digests");
     assert_eq!(stored.len(), 2);
     assert!(
-        email_digests.iter().all(|expected| stored.contains(expected)),
+        email_digests
+            .iter()
+            .all(|expected| stored.contains(expected)),
         "only keyed HMAC digests for the supplied email should be persisted"
     );
     assert!(stored.iter().all(|digest| digest.len() == 32));
