@@ -1525,6 +1525,7 @@ fn map_password_reset_error(
     match error {
         PasswordResetError::InvalidEmail => ApiError::invalid_registration(),
         PasswordResetError::InvalidPassword => ApiError::invalid_password(),
+        PasswordResetError::PasswordReuse => ApiError::password_reused(),
         PasswordResetError::Database(_)
         | PasswordResetError::Password(_)
         | PasswordResetError::RandomFailure => ApiError::internal(),
