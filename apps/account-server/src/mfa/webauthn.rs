@@ -68,7 +68,6 @@ pub struct PasskeyLoginStart {
 pub struct PasskeyEnrollmentFinish {
     pub challenge_id: Uuid,
     pub credential: RegisterPublicKeyCredential,
-    pub display_name: String,
 }
 
 #[derive(Deserialize)]
@@ -97,6 +96,7 @@ pub struct PasskeyFactor {
 #[derive(Serialize, Deserialize)]
 struct StoredRegistration {
     state: PasskeyRegistration,
+    display_name: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -131,6 +131,7 @@ pub async fn begin_enrollment(
     if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
         return Err(PasskeyError::RecentMfaRequired);
     }
+    let display_name = validate_display_name(display_name)?.to_owned();
     clear_expired_ceremony_state(pool).await?;
     let (email, account_display_name) = sqlx::query_as::<_, (String, Option<String>)>(
         "SELECT email_normalized, display_name FROM accounts \
@@ -164,8 +165,11 @@ pub async fn begin_enrollment(
         .map_err(|_| PasskeyError::InvalidPasskey)?;
 
     let challenge_id = Uuid::new_v4();
-    let state = serde_json::to_value(StoredRegistration { state })
-        .map_err(|_| PasskeyError::Serialization)?;
+    let state = serde_json::to_value(StoredRegistration {
+        state,
+        display_name,
+    })
+    .map_err(|_| PasskeyError::Serialization)?;
     let mut random = Zeroizing::new([0_u8; LOGIN_TOKEN_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| PasskeyError::RandomFailure)?;
     let challenge_hash: [u8; 32] = Sha256::digest(&*random).into();
@@ -203,7 +207,6 @@ pub async fn finish_enrollment(
     if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
         return Err(PasskeyError::RecentMfaRequired);
     }
-    let display_name = validate_display_name(&submission.display_name)?;
     let mut tx = pool.begin().await?;
     let active_account = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
@@ -229,6 +232,7 @@ pub async fn finish_enrollment(
     let state_value: serde_json::Value = row.try_get("challenge_state")?;
     let stored: StoredRegistration =
         serde_json::from_value(state_value).map_err(|_| PasskeyError::Serialization)?;
+    let display_name = validate_display_name(&stored.display_name)?.to_owned();
     let passkey = match webauthn.finish_passkey_registration(&submission.credential, &stored.state)
     {
         Ok(passkey) => passkey,
