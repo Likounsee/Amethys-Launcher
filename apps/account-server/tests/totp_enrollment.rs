@@ -1185,9 +1185,9 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
 
     let factor_id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO mfa_credentials \\
-         (id, account_id, kind, display_name, status, verified_at) \\
-         VALUES ($1, $2, 'totp', 'Rate-limit test factor', 'active', NOW())",
+        r#"INSERT INTO mfa_credentials
+           (id, account_id, kind, display_name, status, verified_at)
+           VALUES ($1, $2, 'totp', 'Rate-limit test factor', 'active', NOW())"#,
     )
     .bind(factor_id)
     .bind(account_id)
@@ -1235,8 +1235,9 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
     );
 
     sqlx::query(
-        "UPDATE mfa_challenges SET created_at = NOW() - INTERVAL '16 minutes' \\
-         WHERE account_id = $1 AND purpose = 'login' AND method = 'totp'",
+        r#"UPDATE mfa_challenges
+           SET created_at = NOW() - INTERVAL '16 minutes'
+           WHERE account_id = $1 AND purpose = 'login' AND method = 'totp'"#,
     )
     .bind(account_id)
     .execute(&pool_a)
