@@ -791,9 +791,9 @@ async fn login(
             }),
             passkey_available: if state.webauthn.is_some() {
                 sqlx::query_scalar::<_, bool>(
-                    "SELECT EXISTS(SELECT 1 FROM webauthn_credentials w \\
-                     INNER JOIN mfa_credentials m ON m.id = w.mfa_credential_id \\
-                     WHERE m.account_id = (SELECT account_id FROM mfa_challenges WHERE id = $1) \\
+                    "SELECT EXISTS(SELECT 1 FROM webauthn_credentials w \
+                     INNER JOIN mfa_credentials m ON m.id = w.mfa_credential_id \
+                     WHERE m.account_id = (SELECT account_id FROM mfa_challenges WHERE id = $1) \
                        AND m.kind = 'webauthn' AND m.status = 'active')",
                 )
                 .bind(challenge.challenge_id)
