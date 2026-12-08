@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod http;
+pub mod key_rotation;
 pub mod mail_outbox;
 pub mod mailer;
 pub mod mfa;
