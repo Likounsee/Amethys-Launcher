@@ -1237,9 +1237,9 @@ impl LoginRateLimiter {
 
 fn rate_limit_key(kind: &str, value: &str) -> String {
     let mut digest = Sha256::new();
-    digest.update(b"amethys-account-login-rate-limit-v1\\0");
+    digest.update(b"amethys-account-login-rate-limit-v1\0");
     digest.update(kind.as_bytes());
-    digest.update(b"\\0");
+    digest.update(b"\0");
     digest.update(value.as_bytes());
     BASE64URL_NOPAD.encode(&digest.finalize())
 }
