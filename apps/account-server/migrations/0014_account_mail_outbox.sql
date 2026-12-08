@@ -21,6 +21,7 @@ CREATE TABLE account_mail_outbox (
     last_error_code TEXT CHECK (last_error_code IS NULL OR length(last_error_code) <= 64),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     delivered_at TIMESTAMPTZ,
+    CHECK (proof_expires_at > created_at),
     CHECK (
         (status = 'processing' AND lease_until IS NOT NULL)
         OR (status <> 'processing' AND lease_until IS NULL)
