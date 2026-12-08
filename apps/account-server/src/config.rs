@@ -1,11 +1,4 @@
-use std::{
-    fmt,
-    io::Read,
-    net::SocketAddr,
-    num::NonZeroU32,
-    sync::Arc,
-    time::Duration,
-};
+use std::{fmt, io::Read, net::SocketAddr, num::NonZeroU32, sync::Arc, time::Duration};
 
 use amethys_account_server::{
     auth::login_rate_limit::LoginRateLimitKeyRing,
@@ -396,10 +389,7 @@ impl VaultTransitUnwrapper {
         {
             return Err(ConfigError::InvalidKeyProvider);
         }
-        let url = format!(
-            "{}/v1/transit/decrypt/{}",
-            self.address, self.transit_key
-        );
+        let url = format!("{}/v1/transit/decrypt/{}", self.address, self.transit_key);
         let payload = serde_json::json!({ "ciphertext": ciphertext }).to_string();
         let mut request = self
             .agent
@@ -510,7 +500,11 @@ fn parse_totp_keyring(
     active_version: &str,
     encoded_keys: &str,
 ) -> Result<TotpKeyRing, ConfigError> {
-    parse_totp_keyring_with_provider(active_version, encoded_keys, &KeyMaterialProvider::Environment)
+    parse_totp_keyring_with_provider(
+        active_version,
+        encoded_keys,
+        &KeyMaterialProvider::Environment,
+    )
 }
 
 fn parse_totp_keyring_with_provider(
@@ -561,8 +555,8 @@ fn hex_nibble(byte: u8) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Config, ConfigError, VaultTransitUnwrapper, decode_hex_key, parse_login_rate_limit_keyring,
-        BASE64, parse_totp_keyring, validate_vault_address,
+        BASE64, Config, ConfigError, VaultTransitUnwrapper, decode_hex_key,
+        parse_login_rate_limit_keyring, parse_totp_keyring, validate_vault_address,
     };
     use std::{
         io::{Read, Write},
