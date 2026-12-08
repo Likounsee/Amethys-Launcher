@@ -306,6 +306,54 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .logout(&recovery_session.access_token)
         .expect("logout recovery-created session");
 
+    let invalid_new_password = client
+        .change_password(&rotated.access_token, password, "too short")
+        .expect_err("password policy must be enforced over HTTP");
+    assert_eq!(invalid_new_password.status, Some(400));
+
+    let wrong_current_password = client
+        .change_password(
+            &rotated.access_token,
+            "a different current password",
+            "a replacement password for Amethys",
+        )
+        .expect_err("current password must be verified");
+    assert_eq!(wrong_current_password.status, Some(401));
+
+    let reused_password = client
+        .change_password(&rotated.access_token, password, password)
+        .expect_err("the current password cannot be reused");
+    assert_eq!(reused_password.status, Some(409));
+
+    let replacement_password = "a replacement password for Amethys";
+    client
+        .change_password(&rotated.access_token, password, replacement_password)
+        .expect("change password after fresh TOTP reauthentication");
+
+    assert!(
+        client.sessions(&rotated.access_token).is_ok(),
+        "the current session remains active after password change"
+    );
+    let old_password_login = client
+        .login(&email, password, Some("Old password must fail"))
+        .expect_err("the old password must no longer authenticate");
+    assert_eq!(old_password_login.status, Some(401));
+
+    let replacement_challenge = client
+        .login(&email, replacement_password, Some("Amethys password-change E2E"))
+        .expect("the replacement password must authenticate");
+    let replacement_session = client
+        .verify_login_totp(
+            &replacement_challenge,
+            &factor_id,
+            &totp_code(&enrollment.otpauth_uri, 1),
+            Some("Amethys password-change E2E"),
+        )
+        .expect("complete MFA login with the replacement password");
+    client
+        .logout(&replacement_session.access_token)
+        .expect("logout replacement-password session");
+
     runtime.block_on(async {
         sqlx::query("DELETE FROM accounts WHERE email_normalized = $1")
             .bind(&email)
