@@ -1542,6 +1542,10 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
         .expect("request final password reset")
         .expect("verified active account receives reset proof");
     assert!(proof.token.starts_with("am_pw_"));
+    assert!(matches!(
+        reset_password(&pool, proof.token.as_str(), old_password).await,
+        Err(amethys_account_server::auth::password_reset::PasswordResetError::PasswordReuse)
+    ));
     let proof_hash = Sha256::digest(proof.token.as_bytes());
     let stored_hash = sqlx::query_scalar::<_, Vec<u8>>(
         "SELECT token_hash FROM account_password_reset_tokens WHERE account_id = $1 AND token_hash = $2",
