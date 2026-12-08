@@ -39,6 +39,10 @@ CREATE INDEX account_mail_outbox_pending_idx
     ON account_mail_outbox (available_at, proof_expires_at, created_at)
     WHERE status IN ('pending', 'processing');
 
+CREATE INDEX account_mail_outbox_expiry_idx
+    ON account_mail_outbox (proof_expires_at, created_at)
+    WHERE status IN ('pending', 'processing');
+
 CREATE INDEX account_mail_outbox_created_idx
     ON account_mail_outbox (created_at);
 
