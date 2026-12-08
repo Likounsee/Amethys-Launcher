@@ -131,6 +131,32 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
             .expect("enforce IP-scoped limit")
     );
 
+    // Behind a reverse proxy, the TCP peer is shared by every user. A zero IP
+    // limit disables that misleading global bucket while preserving per-email
+    // protection; the ingress/WAF remains responsible for client-IP limits.
+    let no_proxy_ip_bucket =
+        LoginAttemptLimiter::new(key_ring(&[("key-v2", 0x22)], "key-v2"), 8, 0);
+    let proxy_peer = "203.0.113.200";
+    let proxy_email_a = format!("proxy-a-{}@example.test", uuid::Uuid::new_v4());
+    let proxy_email_b = format!("proxy-b-{}@example.test", uuid::Uuid::new_v4());
+    assert!(no_proxy_ip_bucket
+        .check_and_record(&pool_a, &proxy_email_a, proxy_peer)
+        .await
+        .expect("first user behind proxy is allowed"));
+    assert!(no_proxy_ip_bucket
+        .check_and_record(&pool_b, &proxy_email_b, proxy_peer)
+        .await
+        .expect("second user behind same proxy is not globally throttled"));
+    let proxy_ip_digest = expected_digest(0x22, "ip", proxy_peer);
+    let proxy_ip_was_persisted = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM account_login_rate_limit_keys WHERE subject_kind = 'ip' AND digest = $1)",
+    )
+    .bind(&proxy_ip_digest)
+    .fetch_one(&pool_a)
+    .await
+    .expect("check disabled proxy IP dimension");
+    assert!(!proxy_ip_was_persisted, "disabled IP dimensions must not be stored");
+
     // Verify the exact persisted values are HMACs under both rotation keys.
     let email_digests = vec![
         expected_digest(0x11, "email", &email),
@@ -232,6 +258,8 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
         expected_digest(0x22, "email", &second_email),
         expected_digest(0x11, "email", &cleanup_email),
         expected_digest(0x22, "email", &cleanup_email),
+        expected_digest(0x22, "email", &proxy_email_a),
+        expected_digest(0x22, "email", &proxy_email_b),
     ];
     for (kind, digests) in [
         ("email", email_digests),
