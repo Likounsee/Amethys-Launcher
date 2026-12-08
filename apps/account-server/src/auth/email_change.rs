@@ -37,7 +37,10 @@ pub async fn begin_email_change(
     let email = normalize_email(new_email)?;
     let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| EmailChangeError::RandomFailure)?;
-    let token = Zeroizing::new(format!("{TOKEN_PREFIX}{}", BASE64URL_NOPAD.encode(&*random)));
+    let token = Zeroizing::new(format!(
+        "{TOKEN_PREFIX}{}",
+        BASE64URL_NOPAD.encode(&*random)
+    ));
     let token_hash = Sha256::digest(token.as_bytes());
 
     let mut tx = pool.begin().await?;
@@ -111,7 +114,10 @@ pub async fn begin_email_change(
     .await?;
     tx.commit().await?;
 
-    Ok(Some(EmailChangeProof { token, expires_at_unix }))
+    Ok(Some(EmailChangeProof {
+        token,
+        expires_at_unix,
+    }))
 }
 
 /// Consume the proof once, update the unique address and revoke every other
@@ -156,7 +162,8 @@ pub async fn confirm_email_change(
     .bind(&email)
     .bind(account_id)
     .execute(&mut *tx)
-    .await {
+    .await
+    {
         Ok(result) => result,
         Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("23505") => {
             tx.rollback().await?;
@@ -313,8 +320,17 @@ mod tests {
             normalize_email("  Person@Example.test ").unwrap(),
             "person@example.test"
         );
-        for value in ["", "@example.test", "person@", "a b@example.test", "a@@b.test"] {
-            assert!(matches!(normalize_email(value), Err(EmailChangeError::InvalidEmail)));
+        for value in [
+            "",
+            "@example.test",
+            "person@",
+            "a b@example.test",
+            "a@@b.test",
+        ] {
+            assert!(matches!(
+                normalize_email(value),
+                Err(EmailChangeError::InvalidEmail)
+            ));
         }
     }
 
@@ -326,6 +342,9 @@ mod tests {
                 Err(EmailChangeError::InvalidDisplayName)
             ));
         }
-        assert_eq!(validate_display_name("  Player One  ").unwrap(), "Player One");
+        assert_eq!(
+            validate_display_name("  Player One  ").unwrap(),
+            "Player One"
+        );
     }
 }
