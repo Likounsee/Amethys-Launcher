@@ -292,14 +292,29 @@ fn normalize_email(email: &str) -> Result<String, EmailChangeError> {
     {
         return Err(EmailChangeError::InvalidEmail);
     }
-    let (local, domain) = normalized.split_once('@').expect("one @ was validated");
-    if local.is_empty()
-        || local.len() > 64
-        || domain.is_empty()
-        || !domain.contains('.')
-        || domain.starts_with('.')
-        || domain.ends_with('.')
-    {
+
+    let (local, domain) = normalized
+        .split_once('@')
+        .expect("exactly one @ was validated");
+    let valid_local = !local.is_empty()
+        && local.len() <= 64
+        && !local.starts_with('.')
+        && !local.ends_with('.')
+        && !local.contains("..")
+        && local.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || b"!#$%&'*+-/=?^_`{|}~.".contains(&byte)
+        });
+    let valid_domain = domain.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    });
+    if !valid_local || !valid_domain || !domain.contains('.') {
         return Err(EmailChangeError::InvalidEmail);
     }
     Ok(normalized)
@@ -333,6 +348,8 @@ mod tests {
             "person@",
             "a b@example.test",
             "a@@b.test",
+            "a@b..test",
+            "a@-bad.test",
         ] {
             assert!(matches!(
                 normalize_email(value),
