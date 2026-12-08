@@ -121,6 +121,7 @@ pub enum Action {
     FocusAccountPassword,
     FocusAccountProof,
     FocusAccountCode,
+    AccountChangePassword,
     AccountSwitchLogin,
     AccountSwitchRegistration,
     AccountToggleRemember,

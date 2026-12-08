@@ -30,6 +30,7 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use zeroize::Zeroizing;
 
 fn unix_now() -> i64 {
     SystemTime::now()
@@ -118,11 +119,11 @@ enum StoreTaskResult {
 enum AccountTask {
     Register {
         email: String,
-        password: String,
+        password: Zeroizing<String>,
     },
     Login {
         email: String,
-        password: String,
+        password: Zeroizing<String>,
     },
     VerifyEmail {
         token: String,
@@ -136,7 +137,7 @@ enum AccountTask {
     },
     RecoverTotp {
         email: String,
-        password: String,
+        password: Zeroizing<String>,
     },
     ConfirmTotp {
         onboarding_token: String,
@@ -178,6 +179,11 @@ enum AccountTask {
     },
     RevokeOthers {
         access_token: String,
+    },
+    ChangePassword {
+        access_token: String,
+        current_password: Zeroizing<String>,
+        new_password: Zeroizing<String>,
     },
 }
 
@@ -229,6 +235,7 @@ enum AccountTaskResult {
     OthersRevoked(
         Result<crate::account_client::RevokedSessions, crate::account_client::AccountApiError>,
     ),
+    PasswordChanged(Result<(), crate::account_client::AccountApiError>),
 }
 
 enum CoreMutationResult {
@@ -1261,8 +1268,8 @@ pub struct App {
     account_receiver: Option<std::sync::mpsc::Receiver<AccountTaskResult>>,
     account_stage: pages::AccountStage,
     account_email: String,
-    account_password: String,
-    account_proof: String,
+    account_password: Zeroizing<String>,
+    account_proof: Zeroizing<String>,
     account_code: String,
     account_input: Option<pages::AccountField>,
     account_onboarding: Option<crate::account_client::OnboardingToken>,
@@ -1541,8 +1548,8 @@ impl App {
             account_receiver: None,
             account_stage: pages::AccountStage::Login,
             account_email: String::new(),
-            account_password: String::new(),
-            account_proof: String::new(),
+            account_password: Zeroizing::default(),
+            account_proof: Zeroizing::default(),
             account_code: String::new(),
             account_input: None,
             account_onboarding: None,
@@ -1707,11 +1714,12 @@ impl App {
             use crate::account_client::AccountClient;
             let result = match task {
                 AccountTask::Register { email, password } => AccountTaskResult::Registered(
-                    AccountClient::from_env().and_then(|client| client.register(&email, &password)),
+                    AccountClient::from_env()
+                        .and_then(|client| client.register(&email, password.as_str())),
                 ),
                 AccountTask::Login { email, password } => {
                     AccountTaskResult::Login(AccountClient::from_env().and_then(|client| {
-                        client.login(&email, &password, Some("Amethys Desktop"))
+                        client.login(&email, password.as_str(), Some("Amethys Desktop"))
                     }))
                 }
                 AccountTask::VerifyEmail { token } => AccountTaskResult::EmailVerified(
@@ -1729,7 +1737,7 @@ impl App {
                 AccountTask::RecoverTotp { email, password } => {
                     AccountTaskResult::TotpBootstrapRenewed(
                         AccountClient::from_env()
-                            .and_then(|client| client.renew_initial_mfa(&email, &password)),
+                            .and_then(|client| client.renew_initial_mfa(&email, password.as_str())),
                     )
                 }
                 AccountTask::ConfirmTotp {
@@ -1875,6 +1883,19 @@ impl App {
                     AccountClient::from_env()
                         .and_then(|client| client.revoke_other_sessions(&access_token)),
                 ),
+                AccountTask::ChangePassword {
+                    access_token,
+                    current_password,
+                    new_password,
+                } => AccountTaskResult::PasswordChanged(AccountClient::from_env().and_then(
+                    |client| {
+                        client.change_password(
+                            &access_token,
+                            current_password.as_str(),
+                            new_password.as_str(),
+                        )
+                    },
+                )),
             };
             let _ = sender.send(result);
         });
@@ -2011,6 +2032,9 @@ impl App {
                 self.account_tokens = Some(tokens);
                 self.account_challenge = None;
                 self.account_code.clear();
+                self.account_password.clear();
+                self.account_proof.clear();
+                self.account_input = None;
                 self.account_stage = pages::AccountStage::SignedIn;
                 self.account_status = Some("Connexion sécurisée établie.".to_owned());
                 self.start_account_task(AccountTask::LoadSessions { access_token });
@@ -2137,6 +2161,13 @@ impl App {
                     return;
                 }
             }
+            AccountTaskResult::PasswordChanged(Ok(())) => {
+                self.account_password.clear();
+                self.account_proof.clear();
+                self.account_sessions.retain(|session| session.is_current);
+                self.account_status =
+                    Some("Mot de passe modifié. Les autres sessions ont été révoquées.".to_owned());
+            }
             AccountTaskResult::OthersRevoked(Ok(result)) => {
                 self.account_status = Some(format!(
                     "{} autre(s) session(s) révoquée(s).",
@@ -2162,7 +2193,8 @@ impl App {
             | AccountTaskResult::LoggedOut(Err(error), _)
             | AccountTaskResult::Reauthenticated(Err(error))
             | AccountTaskResult::SessionRevoked(Err(error))
-            | AccountTaskResult::OthersRevoked(Err(error)) => {
+            | AccountTaskResult::OthersRevoked(Err(error))
+            | AccountTaskResult::PasswordChanged(Err(error)) => {
                 self.account_error = Some(error.message);
             }
         }
@@ -3697,6 +3729,37 @@ impl App {
             Action::FocusAccountCode => {
                 self.account_input = Some(pages::AccountField::Code);
                 self.render(false);
+            }
+            Action::AccountChangePassword => {
+                if !self.account_mfa_fresh() {
+                    self.account_error =
+                        Some("Confirme d'abord ton authentificateur TOTP.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                if self.account_password.is_empty() || self.account_proof.is_empty() {
+                    self.account_error =
+                        Some("Renseigne le mot de passe actuel et le nouveau.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| tokens.access_token.clone())
+                else {
+                    self.account_error = Some("Aucune session active.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                let current_password = std::mem::take(&mut self.account_password);
+                let new_password = std::mem::take(&mut self.account_proof);
+                self.account_input = None;
+                self.start_account_task(AccountTask::ChangePassword {
+                    access_token,
+                    current_password,
+                    new_password,
+                });
             }
             Action::AccountSwitchLogin => {
                 self.account_stage = pages::AccountStage::Login;
@@ -5297,15 +5360,21 @@ impl App {
             let max_chars = match field {
                 pages::AccountField::Email => 254,
                 pages::AccountField::Password => 1024,
-                pages::AccountField::Proof => 512,
+                pages::AccountField::Proof => {
+                    if self.account_tokens.is_some() {
+                        1024
+                    } else {
+                        512
+                    }
+                }
                 pages::AccountField::Code => 8,
             };
             let mut changed = false;
             {
                 let target = match field {
                     pages::AccountField::Email => &mut self.account_email,
-                    pages::AccountField::Password => &mut self.account_password,
-                    pages::AccountField::Proof => &mut self.account_proof,
+                    pages::AccountField::Password => &mut *self.account_password,
+                    pages::AccountField::Proof => &mut *self.account_proof,
                     pages::AccountField::Code => &mut self.account_code,
                 };
                 if input.backspace_pressed {
@@ -5347,12 +5416,20 @@ impl App {
             if input.enter_pressed {
                 let next_action = match field {
                     pages::AccountField::Email => Some(Action::FocusAccountPassword),
-                    pages::AccountField::Password => Some(match self.account_stage {
-                        pages::AccountStage::Register => Action::AccountSubmitRegistration,
-                        pages::AccountStage::SetupTotp => Action::AccountRecoverTotp,
-                        _ => Action::AccountSubmitLogin,
+                    pages::AccountField::Password => Some(if self.account_tokens.is_some() {
+                        Action::FocusAccountProof
+                    } else {
+                        match self.account_stage {
+                            pages::AccountStage::Register => Action::AccountSubmitRegistration,
+                            pages::AccountStage::SetupTotp => Action::AccountRecoverTotp,
+                            _ => Action::AccountSubmitLogin,
+                        }
                     }),
-                    pages::AccountField::Proof => Some(Action::AccountVerifyEmail),
+                    pages::AccountField::Proof => Some(if self.account_tokens.is_some() {
+                        Action::AccountChangePassword
+                    } else {
+                        Action::AccountVerifyEmail
+                    }),
                     pages::AccountField::Code => Some(match self.account_stage {
                         pages::AccountStage::LoginTotp => Action::AccountSubmitTotpLogin,
                         pages::AccountStage::SignedIn => Action::AccountReauthenticate,
