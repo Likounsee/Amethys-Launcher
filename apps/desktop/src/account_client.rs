@@ -647,14 +647,12 @@ impl AccountClient {
         access_token: &str,
         challenge_id: &str,
         credential: &serde_json::Value,
-        display_name: &str,
     ) -> Result<String, AccountApiError> {
         let response: PasskeyEnrollmentResult = self.post(
             "auth/mfa/webauthn/enroll/finish",
             &serde_json::json!({
                 "challenge_id": challenge_id,
                 "credential": credential,
-                "display_name": display_name,
             }),
             Some(access_token),
         )?;
