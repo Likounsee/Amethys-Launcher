@@ -303,9 +303,9 @@ enum KeyMaterialProvider {
 }
 
 impl KeyMaterialProvider {
-    fn decode_key(&self, encoded: &str) -> Result<[u8; 32], ConfigError> {
+    fn decode_key(&self, encoded: &str) -> Result<Zeroizing<[u8; 32]>, ConfigError> {
         match self {
-            Self::Environment => decode_hex_key(encoded),
+            Self::Environment => Ok(Zeroizing::new(decode_hex_key(encoded)?)),
             Self::VaultTransit(vault) => vault.unwrap_key(encoded),
         }
     }
@@ -383,7 +383,7 @@ impl VaultTransitUnwrapper {
         })
     }
 
-    fn unwrap_key(&self, ciphertext: &str) -> Result<[u8; 32], ConfigError> {
+    fn unwrap_key(&self, ciphertext: &str) -> Result<Zeroizing<[u8; 32]>, ConfigError> {
         if ciphertext.len() > 4096
             || !ciphertext.starts_with("vault:v")
             || ciphertext.chars().any(char::is_whitespace)
@@ -416,10 +416,8 @@ impl VaultTransitUnwrapper {
                 .decode(decoded.data.plaintext.as_bytes())
                 .map_err(|_| ConfigError::InvalidKeyProvider)?,
         );
-        let key: [u8; 32] = plaintext
-            .as_slice()
-            .try_into()
-            .map_err(|_| ConfigError::InvalidKeyProvider)?;
+        let mut key = Zeroizing::new([0_u8; 32]);
+        key.copy_from_slice(plaintext.as_slice());
         Ok(key)
     }
 }
@@ -520,7 +518,7 @@ fn parse_totp_keyring_with_provider(
             .split_once('=')
             .ok_or(ConfigError::InvalidTotpKeyring)?;
         let key = provider.decode_key(encoded_key)?;
-        keys.push(TotpSecretKey::new(version, key));
+        keys.push(TotpSecretKey::new(version, *key));
     }
 
     TotpKeyRing::new(active_version, keys).map_err(|_| ConfigError::InvalidTotpKeyring)
@@ -674,7 +672,7 @@ mod tests {
         let key = provider
             .unwrap_key("vault:v1:opaque-ciphertext")
             .expect("unwrap the test DEK");
-        assert_eq!(key, [0x5a; 32]);
+        assert_eq!(*key, [0x5a; 32]);
         server.join().expect("mock Vault server thread");
         assert!(provider.unwrap_key("not-vault-ciphertext").is_err());
     }
