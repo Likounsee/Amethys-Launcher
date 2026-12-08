@@ -41,12 +41,22 @@ pub struct OnboardingToken {
     pub onboarding_token: String,
     pub expires_at_unix: i64,
 }
+impl Drop for OnboardingToken {
+    fn drop(&mut self) {
+        self.onboarding_token.zeroize();
+    }
+}
 
 #[derive(Deserialize)]
 pub struct TotpEnrollment {
     pub credential_id: String,
     pub otpauth_uri: String,
     pub expires_at_unix: i64,
+}
+impl Drop for TotpEnrollment {
+    fn drop(&mut self) {
+        self.otpauth_uri.zeroize();
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -70,10 +80,22 @@ pub struct LoginChallenge {
     pub factors: Vec<LoginFactor>,
     pub recovery_challenge: Option<RecoveryLoginChallenge>,
 }
+impl Drop for LoginChallenge {
+    fn drop(&mut self) {
+        self.pre_auth_token.zeroize();
+    }
+}
 
 #[derive(Deserialize)]
 pub struct RecoveryCodes {
     pub codes: Vec<String>,
+}
+impl Drop for RecoveryCodes {
+    fn drop(&mut self) {
+        for code in &mut self.codes {
+            code.zeroize();
+        }
+    }
 }
 
 #[derive(Deserialize)]
