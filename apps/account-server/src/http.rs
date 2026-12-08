@@ -1954,6 +1954,7 @@ fn map_passkey_error(error: crate::mfa::webauthn::PasskeyError) -> ApiError {
         PasskeyError::DuplicateCredential | PasskeyError::LastActiveFactorRequired => {
             ApiError::conflict()
         }
+        PasskeyError::TooManyPendingCeremonies => ApiError::rate_limited(),
         PasskeyError::RandomFailure
         | PasskeyError::Serialization
         | PasskeyError::Database(_)
