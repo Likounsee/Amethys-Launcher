@@ -538,7 +538,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
 
         let expired_id = Uuid::new_v4();
         let expired_context = format!("amethys/account/mail-outbox/v1/{expired_id}");
-        let expired_token = "am_pw_expired-proof-test";
+        let expired_token = format!("am_pw_{}", "A".repeat(43));
         let (mail_key_version, encrypted_token) = mail_key_ring
             .encrypt_with_context(expired_context.as_bytes(), expired_token.as_bytes())
             .expect("encrypt expired outbox proof");
