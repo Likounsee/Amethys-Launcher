@@ -29,8 +29,8 @@ use crate::{
     auth::{
         login_challenge::{
             LoginTotpFactor, RecoveryLoginSubmission, TotpLoginSubmission,
-            begin_totp_login_challenge, list_login_totp_factors,
-            verify_recovery_login_challenge, verify_totp_login_challenge,
+            begin_totp_login_challenge, list_login_totp_factors, verify_recovery_login_challenge,
+            verify_totp_login_challenge,
         },
         password::{PasswordError, verify_login_password},
         session::{
@@ -39,7 +39,10 @@ use crate::{
             revoke_current_session, revoke_other_sessions, revoke_session, rotate_refresh_token,
         },
     },
-    mfa::{recovery_codes::{RecoveryCodeError, generate_recovery_codes_for_session}, secret::TotpKeyRing},
+    mfa::{
+        recovery_codes::{RecoveryCodeError, generate_recovery_codes_for_session},
+        secret::TotpKeyRing,
+    },
 };
 
 const LOGIN_WINDOW: Duration = Duration::from_secs(15 * 60);
@@ -105,8 +108,14 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/mfa/totp/verify", post(verify_totp_login))
-        .route("/api/v1/auth/mfa/recovery/verify", post(verify_recovery_login))
-        .route("/api/v1/auth/mfa/recovery-codes", post(regenerate_recovery_codes))
+        .route(
+            "/api/v1/auth/mfa/recovery/verify",
+            post(verify_recovery_login),
+        )
+        .route(
+            "/api/v1/auth/mfa/recovery-codes",
+            post(regenerate_recovery_codes),
+        )
         .route(
             "/api/v1/auth/mfa/totp/reauthenticate",
             post(reauthenticate_totp),
@@ -1125,7 +1134,6 @@ fn map_password_error(error: PasswordError) -> ApiError {
         _ => ApiError::invalid_credentials(),
     }
 }
-
 
 fn map_login_challenge_error(error: crate::auth::login_challenge::LoginChallengeError) -> ApiError {
     use crate::auth::login_challenge::LoginChallengeError;
