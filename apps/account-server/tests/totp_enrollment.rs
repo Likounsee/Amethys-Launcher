@@ -1461,6 +1461,43 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
         .await
         .expect("set original password");
 
+    let key_ring = test_key_ring();
+    let enrollment = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        recent_reauthentication_time(),
+        "Password reset fixture factor",
+        &email,
+    )
+    .await
+    .expect("begin password-reset fixture TOTP enrollment");
+    let secret = BASE32_NOPAD
+        .decode(provisioning_secret(enrollment.otpauth_uri()).as_bytes())
+        .expect("decode password-reset fixture TOTP secret");
+    let code = current_totp_code(provisioning_secret(enrollment.otpauth_uri()));
+    assert!(
+        confirm_totp_enrollment(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &code,
+        )
+        .await
+        .expect("confirm password-reset fixture TOTP enrollment")
+    );
+    let session = create_session_with_totp(
+        &pool,
+        &key_ring,
+        account_id,
+        old_password,
+        enrollment.credential_id,
+        &secret,
+        Some("Password reset fixture desktop"),
+    )
+    .await;
+
     assert!(
         request_password_reset(&pool, "unknown-address@example.test")
             .await
@@ -1546,6 +1583,14 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
             .expect("verify replacement password")
             .is_some(),
         "the replacement password must authenticate"
+    );
+
+    assert!(
+        authenticate_access_token(&pool, session.access_token.as_str())
+            .await
+            .expect("check pre-reset session")
+            .is_none(),
+        "password reset must revoke every previously active session"
     );
 
     sqlx::query("DELETE FROM accounts WHERE id = $1")
