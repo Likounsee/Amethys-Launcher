@@ -139,7 +139,7 @@ pub async fn begin_totp_login_challenge(
 
     let recovery_challenge = if has_recovery_codes {
         let recovery_challenge_id = Uuid::new_v4();
-        let recovery_pre_auth_session_id = Uuid::new_v4();
+        let recovery_pre_auth_session_id = pre_auth_session_id;
         sqlx::query(
             "INSERT INTO mfa_challenges \
              (id, account_id, pre_auth_session_id, purpose, method, challenge_hash, expires_at) \
@@ -295,6 +295,18 @@ pub async fn verify_recovery_login_challenge(
         return Ok(None);
     }
 
+    // TOTP and recovery are alternate methods for one password proof. Once
+    // either succeeds, invalidate every sibling challenge from that proof.
+    sqlx::query(
+        "UPDATE mfa_challenges SET consumed_at = NOW() \
+         WHERE account_id = $1 AND pre_auth_session_id = $2 \
+           AND purpose = 'login' AND consumed_at IS NULL",
+    )
+    .bind(account_id)
+    .bind(pre_auth_session_id)
+    .execute(&mut *transaction)
+    .await?;
+
     let session = create_recovery_authenticated_session_in_transaction(
         &mut transaction,
         account_id,
@@ -392,6 +404,17 @@ pub async fn verify_totp_login_challenge(
         transaction.rollback().await?;
         return Ok(None);
     }
+
+    // A successful TOTP proof also invalidates the sibling recovery challenge.
+    sqlx::query(
+        "UPDATE mfa_challenges SET consumed_at = NOW() \
+         WHERE account_id = $1 AND pre_auth_session_id = $2 \
+           AND purpose = 'login' AND consumed_at IS NULL",
+    )
+    .bind(account_id)
+    .bind(pre_auth_session_id)
+    .execute(&mut *transaction)
+    .await?;
 
     let session =
         create_authenticated_session_in_transaction(&mut transaction, verified_totp, device_name)
