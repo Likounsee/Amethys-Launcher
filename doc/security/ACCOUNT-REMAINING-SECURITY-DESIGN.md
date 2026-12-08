@@ -30,25 +30,23 @@ This document records the implementation constraints for the account capabilitie
 
 ## 2. WebAuthn / passkeys
 
-The database already has a `webauthn_credentials` table and the MFA model reserves WebAuthn challenge purposes. This is schema preparation only; no WebAuthn registration or assertion route is currently supported.
+**Implemented** in `webauthn.rs`, migration `0015_webauthn_ceremony_state.sql` and the account HTTP API. The service uses `webauthn-rs 0.5.5`; CBOR, COSE and signature verification are not hand-implemented.
 
-### Ceremony requirements
-- Use a maintained Rust WebAuthn implementation rather than hand-implementing CBOR, COSE, authenticator data or signature verification.
-- Configure RP ID and allowed origins explicitly at deployment. Reject wildcard origins, insecure non-local origins, origin/RP-ID mismatches and cross-origin ceremonies.
-- Require user verification for account authentication and sensitive credential-management ceremonies.
-- Use server-generated, high-entropy, short-lived, single-use challenges. Persist only challenge hashes and consume them atomically with credential/session changes.
-- Registration must bind the credential to the authenticated account, enforce the RP ID/origin, validate user presence and verification, and store the public key and credential metadata only.
-- Assertion must verify the signature, challenge, origin, RP ID, user handle and credential ownership before issuing a session. Challenge consumption and session creation must share one transaction.
-- Treat signature counters as a risk signal rather than assuming every synced passkey has a strictly increasing global counter. Handle backup eligibility and backup state explicitly.
-- Start with self-attestation / no attestation trust requirement unless product security policy explicitly needs authenticator provenance. Do not accept attestation formats implicitly.
-- Provide credential listing, rename and revocation. Protect last-factor removal and ensure recovery codes remain available.
-- Add browser and platform tests for Windows Hello, platform authenticators, roaming security keys and synced passkeys before advertising support.
+### Implemented behavior
+- Explicit RP ID, exact HTTPS origin and RP display name are required together. Partial configuration fails startup; absent configuration disables the feature. HTTP is accepted only for localhost development.
+- Registration and assertion ceremonies are generated and verified by `webauthn-rs`. Their serialized state is stored only in a private PostgreSQL challenge row, expires after five minutes, and is consumed once. It is never sent to or stored by the client.
+- Registration requires an authenticated session with recent MFA, binds the credential to the account UUID, excludes existing credentials, validates the response and stores only public credential material.
+- Passkey login is an alternative second factor after password verification. It remains bound to the existing five-minute password challenge and opaque pre-authentication token. The verifier requires user verification, updates stored counter/backup state and consumes sibling challenges in the same transaction as session creation.
+- The raw WebAuthn credential ID is stored in the credential table; the public key and library metadata are serialized in its public-key field. Private authenticator keys are never stored.
+- Authenticated endpoints support enrollment begin/finish, metadata listing and revocation. The final TOTP factor is deliberately retained as the fallback for the current password-login flow; a passkey cannot silently remove that fallback.
+- Challenge state is cleared in bounded batches after expiry/consumption. Attempts are bounded and invalid assertions do not leave unlimited reusable challenges.
+- Desktop account-client methods, OpenAPI and deployment documentation are present.
 
-### Required configuration and tests
-- Explicit RP ID, allowed-origin list and deployment-specific HTTPS checks.
-- Replay, expired challenge, wrong origin, wrong RP ID, wrong user handle, invalid signature, credential ownership and concurrent consumption tests.
-- Backup-eligible / backup-state behavior and counter anomalies.
-- No raw challenge, private authenticator material or sensitive assertion payload in logs.
+### Remaining validation
+- A software-authenticator integration suite still needs to exercise complete registration/assertion, replay, invalid origin/RP ID, invalid signature, user-handle mismatch and concurrent challenge consumption.
+- Staging/browser validation is still required for Windows Hello, platform authenticators, roaming security keys and synced passkeys. Do not advertise platform-wide compatibility until this matrix passes.
+- Verify synced passkey counter anomalies and backup-state behavior on real providers.
+- The final TOTP fallback factor remains mandatory until passwordless login and recovery policy are separately designed.
 
 ## 3. Account deletion and retention
 
@@ -74,20 +72,23 @@ Decisions required before implementation:
 
 ## 4. External KMS and key rotation
 
-**Application-level key rotation is implemented** in `key_rotation.rs`. The service can load an active key plus retiring versions, then a background worker re-encrypts TOTP seeds and pending email-outbox payloads in bounded batches of 100 using `FOR UPDATE SKIP LOCKED`. Unknown key versions or failed authentication abort the affected batch; ciphertext is never rewritten with unauthenticated plaintext. Refresh receipts remain on their previous key until their maximum 24-hour TTL expires.
+**Application-level key rotation is implemented** in `key_rotation.rs`. The service loads an active key plus retiring versions, then a background worker re-encrypts TOTP seeds and pending email-outbox payloads in bounded batches of 100 using `FOR UPDATE SKIP LOCKED`. Unknown key versions or failed authentication leave the affected ciphertext intact; refresh receipts remain on their previous key until their maximum 24-hour TTL expires.
 
-**External KMS integration remains unimplemented.** The current key ring is still provisioned as environment-injected 256-bit keys. Before production:
-- Add a provider adapter (AWS KMS, Azure Key Vault or HashiCorp Vault must be selected) that unwraps versioned data-encryption keys at startup.
-- Keep KMS master-key permissions separate from database credentials and SMTP secrets; grant decrypt/encrypt only to the account-service workload identity.
-- Define key-version identifiers and a dual-read/active-write rotation process that preserves old wrapped keys until every dependent ciphertext has migrated.
-- Refuse startup or sensitive operations when required key material is missing; never silently generate replacement keys.
-- Test backup/restore with old key versions and prove that key retirement is blocked while ciphertext still depends on that version.
-- Add operational metrics/alerts for remaining ciphertext by key version and rotation backlog.
+**HashiCorp Vault Transit unwrap support is implemented** in `config.rs`. With `ACCOUNT_KEY_PROVIDER=vault-transit`, the service unwraps versioned 256-bit TOTP and mail-outbox data-encryption keys during startup. The provider uses TLS with system trust roots, rejects non-loopback HTTP, disables redirects, bounds request/response sizes and timeouts, sends the Vault token only in the authentication header, and zeroizes token/plaintext buffers. The account workload needs only `update` permission on the relevant `transit/decrypt/<key>` path; it does not need permission to rotate or encrypt the master key. The environment-hex provider remains available for development and backward compatibility.
+
+### Remaining KMS work
+- AWS KMS and Azure Key Vault adapters are not implemented; Vault Transit is the first concrete provider.
+- DEK generation/wrapping and secret-manager publication remain operator-managed. The service unwraps ciphertexts but does not write new wrapped values back to the secret manager.
+- Choose a workload identity/Vault Agent auto-auth method and inject a short-lived token; do not bake Vault tokens into deployment manifests or images.
+- Configure and test the Vault CA trust chain on each supported deployment platform.
+- Keep old Vault Transit key versions available for decrypting wrapped DEKs. App-level DEK rotation is separate: add a new wrapped app-key version, make it active, let the bounded worker migrate database ciphertext, and remove old versions only after checking backups and all replicas.
+- Test Vault outage, revoked token, denied policy, old Transit key versions, restore and app-key rotation in staging.
+- Add operational metrics/alerts for remaining ciphertext by app key version and rotation backlog.
 
 ## Delivery order
 
-1. External KMS/secret-manager provider adapter and automated key provisioning (application-level rotation is implemented).
-2. WebAuthn/passkeys (after RP/origin policy and platform test matrix are approved).
+1. Validate Vault Transit startup unwrap, CA trust, policy and app-key rotation in staging; add AWS/Azure adapters only if deployment requirements justify them.
+2. Add software-authenticator integration tests and validate passkey compatibility on the supported browser/platform matrix.
 3. Account deletion lifecycle (after retention and legal-hold policy is explicitly approved).
 
-The durable outbox is implemented but still requires staging validation and operational monitoring. Until the remaining acceptance checklists are complete, KMS-backed key management, WebAuthn/passkeys and account deletion must remain described as planned, not supported.
+The durable outbox is implemented but still requires staging validation and operational monitoring. Vault Transit key unwrapping and the passkey API are implemented but still require their staging acceptance checks before broad production enablement. Account deletion remains unsupported until the retention and legal-hold policy is approved.
