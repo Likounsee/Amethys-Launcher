@@ -1407,7 +1407,7 @@ async fn expired_refresh_receipt_cannot_recover_a_rotated_session() {
 
     let original_hash = Sha256::digest(original.refresh_token.as_bytes());
     let expired = sqlx::query(
-        "UPDATE account_session_refresh_receipts SET expires_at = NOW() - INTERVAL '1 second' \
+        "UPDATE account_session_refresh_receipts SET created_at = NOW() - INTERVAL '2 days', expires_at = NOW() - INTERVAL '1 second' \
          WHERE refresh_token_hash = $1 AND request_id = $2",
     )
     .bind(&original_hash[..])
