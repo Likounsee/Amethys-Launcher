@@ -1174,53 +1174,79 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
 async fn login_challenges_are_rate_limited_per_account_across_server_instances() {
-    let pool = test_pool().await;
-    let account_id = create_active_account(&pool).await;
+    // Separate pools model independent server instances sharing one PostgreSQL database.
+    let pool_a = test_pool().await;
+    let pool_b = test_pool().await;
+    let account_id = create_active_account(&pool_a).await;
     let password = "a sufficiently long rate-limit test password";
-    set_initial_password(&pool, account_id, password)
+    set_initial_password(&pool_a, account_id, password)
         .await
         .expect("set rate-limit test password");
 
     let factor_id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO mfa_credentials \
-         (id, account_id, kind, display_name, status, verified_at) \
+        "INSERT INTO mfa_credentials \\
+         (id, account_id, kind, display_name, status, verified_at) \\
          VALUES ($1, $2, 'totp', 'Rate-limit test factor', 'active', NOW())",
     )
     .bind(factor_id)
     .bind(account_id)
-    .execute(&pool)
+    .execute(&pool_a)
     .await
     .expect("create active TOTP factor");
 
-    for _ in 0..8 {
-        begin_password_login_challenge(&pool, account_id, password).await;
+    // Fill all but one slot. The final two requests will race from independent pools.
+    for _ in 0..7 {
+        begin_password_login_challenge(&pool_a, account_id, password).await;
     }
 
-    let blocked = verify_login_password(&pool, &format!("{account_id}@example.test"), password)
+    let email = format!("{account_id}@example.test");
+    let proof_a = verify_login_password(&pool_a, &email, password)
         .await
-        .expect("verify password for blocked challenge")
-        .expect("valid password remains valid");
-    assert!(matches!(
-        begin_totp_login_challenge(&pool, blocked).await,
-        Err(amethys_account_server::auth::login_challenge::LoginChallengeError::RateLimited)
-    ));
+        .expect("verify password for first server instance")
+        .expect("valid password yields first login proof");
+    let proof_b = verify_login_password(&pool_b, &email, password)
+        .await
+        .expect("verify password for second server instance")
+        .expect("valid password yields second login proof");
+
+    let (result_a, result_b) = tokio::join!(
+        begin_totp_login_challenge(&pool_a, proof_a),
+        begin_totp_login_challenge(&pool_b, proof_b),
+    );
+    let results = [result_a, result_b];
+    assert_eq!(
+        results.iter().filter(|result| result.is_ok()).count(),
+        1,
+        "exactly one concurrent request must consume the final account-wide slot"
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|result| matches!(
+                result,
+                Err(amethys_account_server::auth::login_challenge::LoginChallengeError::RateLimited)
+            ))
+            .count(),
+        1,
+        "the other server instance must observe the shared rate limit"
+    );
 
     sqlx::query(
-        "UPDATE mfa_challenges SET created_at = NOW() - INTERVAL '16 minutes' \
+        "UPDATE mfa_challenges SET created_at = NOW() - INTERVAL '16 minutes' \\
          WHERE account_id = $1 AND purpose = 'login' AND method = 'totp'",
     )
     .bind(account_id)
-    .execute(&pool)
+    .execute(&pool_a)
     .await
     .expect("age previous login challenges");
 
-    let renewed = begin_password_login_challenge(&pool, account_id, password).await;
+    let renewed = begin_password_login_challenge(&pool_b, account_id, password).await;
     assert!(renewed.expires_at_unix > recent_reauthentication_time());
 
     sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(account_id)
-        .execute(&pool)
+        .execute(&pool_a)
         .await
         .expect("delete test account");
 }
