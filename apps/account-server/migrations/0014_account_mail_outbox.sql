@@ -12,6 +12,7 @@ CREATE TABLE account_mail_outbox (
         AND encryption_key_version ~ '^[A-Za-z0-9_.-]+$'
     ),
     encrypted_token BYTEA CHECK (encrypted_token IS NULL OR octet_length(encrypted_token) BETWEEN 73 AND 256),
+    proof_expires_at TIMESTAMPTZ NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending', 'processing', 'delivered', 'dead')),
     attempts SMALLINT NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 12),
@@ -34,7 +35,7 @@ CREATE TABLE account_mail_outbox (
 CREATE INDEX account_mail_outbox_account_idx ON account_mail_outbox (account_id, created_at);
 
 CREATE INDEX account_mail_outbox_pending_idx
-    ON account_mail_outbox (available_at, created_at)
+    ON account_mail_outbox (available_at, proof_expires_at, created_at)
     WHERE status IN ('pending', 'processing');
 
 CREATE INDEX account_mail_outbox_created_idx
