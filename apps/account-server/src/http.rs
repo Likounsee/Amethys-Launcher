@@ -1279,7 +1279,7 @@ mod tests {
         for _ in 0..8 {
             assert!(limiter.allow("player@example.test"));
         }
-        assert!(!limiter.allow("player@example.test", "192.0.2.1"));
+        assert!(!limiter.allow("player@example.test"));
         assert!(limiter.allow("another@example.test"));
     }
 }
