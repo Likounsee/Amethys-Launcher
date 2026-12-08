@@ -1,6 +1,7 @@
 -- Durable, encrypted, at-least-once delivery for account ownership proofs.
 CREATE TABLE account_mail_outbox (
     id UUID PRIMARY KEY,
+    account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     message_kind TEXT NOT NULL CHECK (message_kind IN ('verification', 'password_reset', 'email_change')),
     recipient_normalized TEXT NOT NULL CHECK (
         length(recipient_normalized) BETWEEN 3 AND 254
@@ -29,6 +30,8 @@ CREATE TABLE account_mail_outbox (
         OR (status IN ('pending', 'processing') AND delivered_at IS NULL AND encrypted_token IS NOT NULL)
     )
 );
+
+CREATE INDEX account_mail_outbox_account_idx ON account_mail_outbox (account_id, created_at);
 
 CREATE INDEX account_mail_outbox_pending_idx
     ON account_mail_outbox (available_at, created_at)
