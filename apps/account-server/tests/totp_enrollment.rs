@@ -4,8 +4,8 @@ use amethys_account_server::{
     auth::{
         login_challenge::{
             PreAuthChallenge, RecoveryLoginSubmission, TotpLoginSubmission,
-            begin_totp_login_challenge, list_login_totp_factors,
-            verify_recovery_login_challenge, verify_totp_login_challenge,
+            begin_totp_login_challenge, list_login_totp_factors, verify_recovery_login_challenge,
+            verify_totp_login_challenge,
         },
         password::{PasswordError, change_password, set_initial_password, verify_login_password},
         session::{
@@ -211,12 +211,8 @@ async fn recovery_login_consumes_code_and_challenge_with_session_atomically() {
     .await
     .expect("create active TOTP factor");
 
-    let recovery_codes = generate_recovery_codes(
-        &pool,
-        account_id,
-        recent_reauthentication_time(),
-    )
-    .await
+    let recovery_codes = generate_recovery_codes(&pool, account_id, recent_reauthentication_time())
+        .await
     .expect("generate one-time recovery codes");
     let recovery_code = recovery_codes[0].to_string();
     let challenge = begin_password_login_challenge(&pool, account_id, password).await;
