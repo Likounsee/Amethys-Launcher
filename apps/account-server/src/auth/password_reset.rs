@@ -63,6 +63,20 @@ pub async fn request_password_reset(
         return Ok(None);
     };
 
+    // Bound opportunistic cleanup so expired/consumed proofs cannot grow the
+    // table indefinitely without adding an unbounded write to reset requests.
+    sqlx::query(
+        "WITH stale AS ( \
+             SELECT id FROM account_password_reset_tokens \
+             WHERE expires_at < NOW() - INTERVAL '1 day' \
+                OR consumed_at < NOW() - INTERVAL '1 day' \
+             ORDER BY created_at LIMIT 1000 FOR UPDATE SKIP LOCKED \
+         ) DELETE FROM account_password_reset_tokens AS token \
+           USING stale WHERE token.id = stale.id",
+    )
+    .execute(&mut *transaction)
+    .await?;
+
     sqlx::query(
         "UPDATE account_password_reset_tokens SET consumed_at = NOW() \
          WHERE account_id = $1 AND consumed_at IS NULL",
