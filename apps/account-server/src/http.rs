@@ -1722,7 +1722,9 @@ fn map_email_change_error(error: crate::auth::email_change::EmailChangeError) ->
         }
         EmailChangeError::RecentMfaAuthenticationRequired => ApiError::recent_mfa_required(),
         EmailChangeError::SessionUnavailable => ApiError::unauthorized(),
-        EmailChangeError::Database(_) | EmailChangeError::RandomFailure => ApiError::internal(),
+        EmailChangeError::Database(_)
+        | EmailChangeError::RandomFailure
+        | EmailChangeError::MailOutbox(_) => ApiError::internal(),
     }
 }
 
@@ -1734,7 +1736,8 @@ fn map_password_reset_error(error: crate::auth::password_reset::PasswordResetErr
         PasswordResetError::PasswordReuse => ApiError::password_reused(),
         PasswordResetError::Database(_)
         | PasswordResetError::Password(_)
-        | PasswordResetError::RandomFailure => ApiError::internal(),
+        | PasswordResetError::RandomFailure
+        | PasswordResetError::MailOutbox(_) => ApiError::internal(),
     }
 }
 
@@ -1747,7 +1750,8 @@ fn map_registration_error(error: crate::auth::registration::RegistrationError) -
         }
         RegistrationError::Database(_)
         | RegistrationError::Password(_)
-        | RegistrationError::RandomFailure => ApiError::internal(),
+        | RegistrationError::RandomFailure
+        | RegistrationError::MailOutbox(_) => ApiError::internal(),
     }
 }
 
