@@ -362,7 +362,7 @@ async fn request_password_reset(
         // Do not wait for SMTP: mail delivery latency must not reveal whether
         // the submitted address belongs to an eligible account.
         let mailer = Arc::clone(mailer);
-        tokio::spawn(async move {
+        let _delivery = tokio::spawn(async move {
             if mailer
                 .send_password_reset(&email, &proof.token)
                 .await
