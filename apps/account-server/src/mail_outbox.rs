@@ -240,7 +240,9 @@ pub async fn deliver_pending_batch(
         };
         let token = match String::from_utf8(std::mem::take(&mut *plaintext)) {
             Ok(token) => Zeroizing::new(token),
-            Err(_) => {
+            Err(error) => {
+                let mut invalid_bytes = error.into_bytes();
+                invalid_bytes.zeroize();
                 sqlx::query(
                     "UPDATE account_mail_outbox SET status = 'dead', lease_until = NULL, \
                      encrypted_token = NULL, last_error_code = 'invalid_payload' \
