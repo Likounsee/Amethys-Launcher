@@ -106,9 +106,9 @@ async fn begin_email_change_inner(
         return Ok(None);
     }
     let session_mfa_time = sqlx::query_scalar::<_, i64>(
-        "SELECT FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT \\
-         FROM account_sessions WHERE id = $1 AND account_id = $2 \\
-           AND revoked_at IS NULL AND access_expires_at > NOW() \\
+        "SELECT FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT \
+         FROM account_sessions WHERE id = $1 AND account_id = $2 \
+           AND revoked_at IS NULL AND access_expires_at > NOW() \
            AND refresh_expires_at > NOW() FOR UPDATE",
     )
     .bind(current_session_id)
@@ -126,7 +126,7 @@ async fn begin_email_change_inner(
         .execute(&mut *tx)
         .await?;
     sqlx::query(
-        "UPDATE account_email_change_tokens SET consumed_at = NOW() \\
+        "UPDATE account_email_change_tokens SET consumed_at = NOW() \
          WHERE pending_email_normalized = $1 AND consumed_at IS NULL AND expires_at <= NOW()",
     )
     .bind(&email)
@@ -134,7 +134,7 @@ async fn begin_email_change_inner(
     .await?;
 
     let unavailable = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM accounts WHERE email_normalized = $1) \\
+        "SELECT EXISTS(SELECT 1 FROM accounts WHERE email_normalized = $1) \
          OR EXISTS(SELECT 1 FROM account_email_change_tokens WHERE pending_email_normalized = $1 AND account_id <> $2 AND consumed_at IS NULL AND expires_at > NOW())",
     )
     .bind(&email)
@@ -221,9 +221,9 @@ pub async fn confirm_email_change(
         return Ok(false);
     }
     let session_mfa_time = sqlx::query_scalar::<_, i64>(
-        "SELECT FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT \\
-         FROM account_sessions WHERE id = $1 AND account_id = $2 \\
-           AND revoked_at IS NULL AND access_expires_at > NOW() \\
+        "SELECT FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT \
+         FROM account_sessions WHERE id = $1 AND account_id = $2 \
+           AND revoked_at IS NULL AND access_expires_at > NOW() \
            AND refresh_expires_at > NOW() FOR UPDATE",
     )
     .bind(current_session_id)
@@ -272,9 +272,9 @@ pub async fn confirm_email_change(
     }
 
     let updated = match sqlx::query(
-        "UPDATE accounts SET email_normalized = $1, email_verified_at = NOW(), updated_at = NOW() \\
-         WHERE id = $2 AND status = 'active' AND NOT EXISTS (\\
-             SELECT 1 FROM accounts WHERE email_normalized = $1 AND id <> $2\\
+        "UPDATE accounts SET email_normalized = $1, email_verified_at = NOW(), updated_at = NOW() \
+         WHERE id = $2 AND status = 'active' AND NOT EXISTS (\
+             SELECT 1 FROM accounts WHERE email_normalized = $1 AND id <> $2\
          )",
     )
     .bind(&email)
