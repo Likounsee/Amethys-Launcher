@@ -1074,7 +1074,6 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         .expect("delete test account");
 }
 
-
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
 async fn login_challenges_are_rate_limited_per_account_across_server_instances() {
@@ -1101,12 +1100,8 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
         begin_password_login_challenge(&pool, account_id, password).await;
     }
 
-    let blocked = verify_login_password(
-        &pool,
-        &format!("{account_id}@example.test"),
-        password,
-    )
-    .await
+    let blocked = verify_login_password(&pool, &format!("{account_id}@example.test"), password)
+        .await
     .expect("verify password for blocked challenge")
     .expect("valid password remains valid");
     assert!(matches!(
