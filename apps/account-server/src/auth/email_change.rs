@@ -41,13 +41,13 @@ pub async fn begin_email_change(
     let token_hash = Sha256::digest(token.as_bytes());
 
     let mut tx = pool.begin().await?;
-    let account_exists = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM accounts WHERE id = $1 AND status = 'active' AND email_verified_at IS NOT NULL) FOR UPDATE",
+    let account_exists = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' AND email_verified_at IS NOT NULL FOR UPDATE",
     )
     .bind(account_id)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
-    if !account_exists {
+    if account_exists.is_none() {
         tx.rollback().await?;
         return Ok(None);
     }
@@ -194,11 +194,7 @@ pub async fn confirm_email_change(
     Ok(true)
 }
 
-pub async fn update_display_name(
-    pool: &PgPool,
-    account_id: Uuid,
-    display_name: &str,
-) -> Result<(), EmailChangeError> {
+pub fn validate_display_name(display_name: &str) -> Result<&str, EmailChangeError> {
     let name = display_name.trim();
     if name.is_empty()
         || name.chars().count() > 80
@@ -206,6 +202,15 @@ pub async fn update_display_name(
     {
         return Err(EmailChangeError::InvalidDisplayName);
     }
+    Ok(name)
+}
+
+pub async fn update_display_name(
+    pool: &PgPool,
+    account_id: Uuid,
+    display_name: &str,
+) -> Result<(), EmailChangeError> {
+    let name = validate_display_name(display_name)?;
     let result = sqlx::query(
         "UPDATE accounts SET display_name = $1, updated_at = NOW() WHERE id = $2 AND status = 'active'",
     )
@@ -277,7 +282,7 @@ fn parse_token_hash(token: &str) -> Option<[u8; 32]> {
 
 #[cfg(test)]
 mod tests {
-    use super::{EmailChangeError, normalize_email};
+    use super::{EmailChangeError, normalize_email, validate_display_name};
 
     #[test]
     fn normalizes_email_and_rejects_ambiguous_values() {
@@ -293,7 +298,11 @@ mod tests {
     #[test]
     fn display_name_validation_rejects_controls_and_blank_values() {
         for value in ["", "  ", "name\nadmin", "x".repeat(81).as_str()] {
-            assert!(value.trim().is_empty() || value.chars().any(char::is_control) || value.chars().count() > 80);
+            assert!(matches!(
+                validate_display_name(value),
+                Err(EmailChangeError::InvalidDisplayName)
+            ));
         }
+        assert_eq!(validate_display_name("  Player One  ").unwrap(), "Player One");
     }
 }
