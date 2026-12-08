@@ -404,6 +404,17 @@ pub async fn verify_totp_login_challenge(
     };
 
     let mut transaction = pool.begin().await?;
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if active_account.is_none() {
+        transaction.rollback().await?;
+        return Ok(None);
+    }
+
     let consumed = sqlx::query_scalar::<_, Uuid>(
         "UPDATE mfa_challenges SET consumed_at = NOW() \
          WHERE id = $1 AND pre_auth_session_id = $2 AND challenge_hash = $3 \
