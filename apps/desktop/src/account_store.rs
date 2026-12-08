@@ -1,6 +1,6 @@
 //! Persistent account-session storage backed by the operating system credential vault.
 //!
-//! Only the rotating refresh token and account email are stored. Access tokens,
+//! Only the rotating refresh token, its stable retry ID, and account email are stored. Access tokens,
 //! MFA proofs, passwords and provisioning secrets are never persisted here.
 use keyring::{Entry, Error as KeyringError};
 use serde::{Deserialize, Serialize};
