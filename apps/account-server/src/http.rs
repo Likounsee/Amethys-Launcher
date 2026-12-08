@@ -775,10 +775,7 @@ async fn change_password_http(
     // return (validation, authentication, or rate limiting) zeroizes them.
     let current_password = Zeroizing::new(request.current_password);
     let new_password = Zeroizing::new(request.new_password);
-    if current_password.is_empty()
-        || current_password.len() > 1024
-        || new_password.len() > 1024
-    {
+    if current_password.is_empty() || current_password.len() > 1024 || new_password.len() > 1024 {
         return Err(ApiError::invalid_password());
     }
 
