@@ -4,7 +4,7 @@ This document records the implementation constraints for the account capabilitie
 
 ## 1. Durable transactional email outbox
 
-<badge>Implemented in migration 0014 and `mail_outbox.rs`</badge>
+**Implemented** in migration `0014` and `mail_outbox.rs`.
 
 ### Implemented behavior
 - Proof creation and outbox insertion occur in the same PostgreSQL transaction for registration verification, verification resend, password reset and email change.
