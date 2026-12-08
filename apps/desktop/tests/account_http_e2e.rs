@@ -39,17 +39,7 @@ impl CapturingMailer {
         token
     }
 
-
-    fn take_password_reset_token(&self, expected_recipient: &str) -> String {
-        let (recipient, token) = self
-            .messages
-            .lock()
-            .expect("lock captured mail")
-            .pop()
-            .expect("reset email was sent");
-        assert_eq!(recipient, expected_recipient);
-        token
-    }}
+}
 
 #[async_trait::async_trait]
 impl AccountMailDelivery for CapturingMailer {
