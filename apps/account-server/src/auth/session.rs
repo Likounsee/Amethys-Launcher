@@ -622,7 +622,7 @@ fn generate_token(prefix: &str) -> Result<Zeroizing<String>, SessionError> {
     let mut random = Zeroizing::new([0_u8; TOKEN_RANDOM_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| SessionError::RandomFailure)?;
 
-    let encoded = BASE64URL_NOPAD.encode(&*random);
+    let encoded = Zeroizing::new(BASE64URL_NOPAD.encode(&*random));
     let mut token = Zeroizing::new(String::with_capacity(prefix.len() + encoded.len()));
     token.push_str(prefix);
     token.push_str(&encoded);
