@@ -27,7 +27,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     auth::{
-        login_rate_limit::{LoginAttemptLimiter, LoginRateLimitError, LoginRateLimitKeyRing},
+        login_rate_limit::{LoginAttemptLimiter, LoginRateLimitKeyRing},
         login_challenge::{
             LoginTotpFactor, RecoveryLoginSubmission, TotpLoginSubmission,
             begin_totp_login_challenge, list_login_totp_factors, verify_recovery_login_challenge,
