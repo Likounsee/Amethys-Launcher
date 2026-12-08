@@ -43,7 +43,7 @@ This document records the implementation constraints for the account capabilitie
 - Desktop account-client methods, OpenAPI and deployment documentation are present.
 
 ### Remaining validation
-- A software-authenticator core round-trip test now exercises registration, serialized state, assertion, credential persistence and wrong-origin rejection. A database/HTTP-level test must still cover one-use challenge consumption, replay, invalid signatures, user-handle mismatch and concurrent challenge consumption.
+- A software-authenticator integration suite still needs to exercise complete passkey registration/assertion, replay, invalid origin/RP ID, invalid signature, user-handle mismatch and concurrent challenge consumption. The available soft authenticator does not implement the user-verification and resident-key capabilities required by the passkey policy, so it is not used as a misleading substitute.
 - Staging/browser validation is still required for Windows Hello, platform authenticators, roaming security keys and synced passkeys. Do not advertise platform-wide compatibility until this matrix passes.
 - Verify synced passkey counter anomalies and backup-state behavior on real providers.
 - The final TOTP fallback factor remains mandatory until passwordless login and recovery policy are separately designed.
