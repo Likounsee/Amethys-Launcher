@@ -331,7 +331,8 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     assert_eq!(revoked_recovery_session.status, Some(401));
     let old_password_login = client
         .login(&email, password, Some("Old password must fail"))
-        .expect_err("the old password must no longer authenticate");
+        .err()
+        .expect("the old password must no longer authenticate");
     assert_eq!(old_password_login.status, Some(401));
 
     // The TOTP step used for password-change reauthentication cannot be replayed.
