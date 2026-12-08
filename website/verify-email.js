@@ -13,7 +13,7 @@
     status.dataset.state = state;
   };
   const fragment = new URLSearchParams(window.location.hash.slice(1));
-  const emailToken = fragment.get("token") || "";
+  let emailToken = fragment.get("token") || "";
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
 
   const post = async (path, body) => {
@@ -39,6 +39,7 @@
         setStatus("This verification link has expired or has already been used. Request a new email from Amethys.", "error");
         return;
       }
+      emailToken = "";
       const onboarding = await verified.json();
       onboardingToken = onboarding.onboarding_token;
       const begun = await post("accounts/mfa/totp/begin", {
