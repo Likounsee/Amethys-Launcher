@@ -30,11 +30,7 @@ struct CapturingMailer {
 impl CapturingMailer {
     fn take_verification_token(&self, expected_recipient: &str) -> String {
         for _ in 0..200 {
-            if let Some((recipient, token)) = self
-                .messages
-                .lock()
-                .expect("lock captured mail")
-                .pop()
+            if let Some((recipient, token)) =\n                self.messages.lock().expect("lock captured mail").pop()
             {
                 assert_eq!(recipient, expected_recipient);
                 return token;
@@ -46,11 +42,7 @@ impl CapturingMailer {
 
     fn take_password_reset_token(&self, expected_recipient: &str) -> String {
         for _ in 0..200 {
-            if let Some((recipient, token)) = self
-                .messages
-                .lock()
-                .expect("lock captured mail")
-                .pop()
+            if let Some((recipient, token)) =\n                self.messages.lock().expect("lock captured mail").pop()
             {
                 assert_eq!(recipient, expected_recipient);
                 return token;
