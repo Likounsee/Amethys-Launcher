@@ -10,9 +10,15 @@ use zeroize::Zeroizing;
 use crate::{
     auth::{
         password::VerifiedPasswordAuthentication,
-        session::{SessionError, SessionTokens, create_authenticated_session_in_transaction},
+        session::{
+            SessionError, SessionTokens, create_authenticated_session_in_transaction,
+            create_recovery_authenticated_session_in_transaction,
+        },
     },
     mfa::{
+        recovery_codes::{
+            RecoveryCodeError, consume_recovery_code_in_transaction, find_recovery_code_id,
+        },
         secret::TotpKeyRing,
         verification::{TotpVerificationError, verify_active_totp_for_session},
     },
@@ -34,8 +40,15 @@ pub enum LoginChallengeError {
     Database(#[from] sqlx::Error),
     #[error("TOTP verification failed")]
     Totp(#[from] TotpVerificationError),
+    #[error("recovery-code verification failed")]
+    RecoveryCode(#[from] RecoveryCodeError),
     #[error("session creation failed")]
     Session(#[from] SessionError),
+}
+
+pub struct RecoveryPreAuthChallenge {
+    pub challenge_id: Uuid,
+    pub pre_auth_session_id: Uuid,
 }
 
 pub struct PreAuthChallenge {
@@ -43,6 +56,7 @@ pub struct PreAuthChallenge {
     pub pre_auth_session_id: Uuid,
     pub pre_auth_token: Zeroizing<String>,
     pub expires_at_unix: i64,
+    pub recovery_challenge: Option<RecoveryPreAuthChallenge>,
 }
 
 /// Caller-provided proof material for one pre-authentication TOTP challenge.
@@ -51,6 +65,14 @@ pub struct TotpLoginSubmission<'a> {
     pub pre_auth_session_id: Uuid,
     pub pre_auth_token: &'a str,
     pub factor_id: Uuid,
+    pub submitted_code: &'a str,
+    pub device_name: Option<&'a str>,
+}
+
+pub struct RecoveryLoginSubmission<'a> {
+    pub challenge_id: Uuid,
+    pub pre_auth_session_id: Uuid,
+    pub pre_auth_token: &'a str,
     pub submitted_code: &'a str,
     pub device_name: Option<&'a str>,
 }
@@ -107,6 +129,36 @@ pub async fn begin_totp_login_challenge(
     .fetch_one(&mut *transaction)
     .await?;
 
+    let has_recovery_codes = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM mfa_recovery_codes \
+         WHERE account_id = $1 AND consumed_at IS NULL)",
+    )
+    .bind(account_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+
+    let recovery_challenge = if has_recovery_codes {
+        let recovery_challenge_id = Uuid::new_v4();
+        let recovery_pre_auth_session_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO mfa_challenges \
+             (id, account_id, pre_auth_session_id, purpose, method, challenge_hash, expires_at) \
+             VALUES ($1, $2, $3, 'login', 'recovery', $4, NOW() + INTERVAL '5 minutes')",
+        )
+        .bind(recovery_challenge_id)
+        .bind(account_id)
+        .bind(recovery_pre_auth_session_id)
+        .bind(challenge_hash.as_slice())
+        .execute(&mut *transaction)
+        .await?;
+        Some(RecoveryPreAuthChallenge {
+            challenge_id: recovery_challenge_id,
+            pre_auth_session_id: recovery_pre_auth_session_id,
+        })
+    } else {
+        None
+    };
+
     sqlx::query(
         "INSERT INTO security_events (id, account_id, event_type, metadata) \
          VALUES ($1, $2, 'auth.mfa.challenge.created', \
@@ -124,7 +176,122 @@ pub async fn begin_totp_login_challenge(
         pre_auth_session_id,
         pre_auth_token,
         expires_at_unix: expiry,
+        recovery_challenge,
     })
+}
+
+/// Verify a recovery-code login challenge and create the session atomically.
+/// The code, challenge and session are committed together; replaying either the
+/// challenge or the recovery code cannot create a second authenticated session.
+pub async fn verify_recovery_login_challenge(
+    pool: &PgPool,
+    submission: RecoveryLoginSubmission<'_>,
+) -> Result<Option<SessionTokens>, LoginChallengeError> {
+    let RecoveryLoginSubmission {
+        challenge_id,
+        pre_auth_session_id,
+        pre_auth_token,
+        submitted_code,
+        device_name,
+    } = submission;
+
+    let Some(challenge_hash) = parse_and_hash_pre_auth_token(pre_auth_token) else {
+        return Ok(None);
+    };
+
+    let account_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT account_id FROM mfa_challenges \
+         WHERE id = $1 AND pre_auth_session_id = $2 AND purpose = 'login' \
+           AND method = 'recovery' AND challenge_hash = $3 \
+           AND consumed_at IS NULL AND expires_at > NOW() AND attempts < $4",
+    )
+    .bind(challenge_id)
+    .bind(pre_auth_session_id)
+    .bind(challenge_hash.as_slice())
+    .bind(MAX_CHALLENGE_ATTEMPTS)
+    .fetch_optional(pool)
+    .await?;
+    let Some(account_id) = account_id else {
+        return Ok(None);
+    };
+
+    let recovery_code_id = find_recovery_code_id(pool, account_id, submitted_code).await?;
+    let Some(recovery_code_id) = recovery_code_id else {
+        let attempts = sqlx::query_scalar::<_, i16>(
+            "UPDATE mfa_challenges SET attempts = attempts + 1, \
+             consumed_at = CASE WHEN attempts + 1 >= $4 THEN NOW() ELSE consumed_at END \
+             WHERE id = $1 AND pre_auth_session_id = $2 AND challenge_hash = $3 \
+               AND purpose = 'login' AND method = 'recovery' \
+               AND consumed_at IS NULL AND expires_at > NOW() AND attempts < $4 \
+             RETURNING attempts",
+        )
+        .bind(challenge_id)
+        .bind(pre_auth_session_id)
+        .bind(challenge_hash.as_slice())
+        .bind(MAX_CHALLENGE_ATTEMPTS)
+        .fetch_optional(pool)
+        .await?;
+
+        if attempts == Some(MAX_CHALLENGE_ATTEMPTS) {
+            sqlx::query(
+                "INSERT INTO security_events (id, account_id, event_type, metadata) \
+                 VALUES ($1, $2, 'auth.mfa.challenge.exhausted', \
+                         jsonb_build_object('method', 'recovery'))",
+            )
+            .bind(Uuid::new_v4())
+            .bind(account_id)
+            .execute(pool)
+            .await?;
+        }
+        return Ok(None);
+    };
+
+    let mut transaction = pool.begin().await?;
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if active_account.is_none() {
+        transaction.rollback().await?;
+        return Ok(None);
+    }
+
+    let consumed_challenge = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE mfa_challenges SET consumed_at = NOW() \
+         WHERE id = $1 AND account_id = $2 AND pre_auth_session_id = $3 \
+           AND purpose = 'login' AND method = 'recovery' AND challenge_hash = $4 \
+           AND consumed_at IS NULL AND expires_at > NOW() AND attempts < $5 \
+         RETURNING account_id",
+    )
+    .bind(challenge_id)
+    .bind(account_id)
+    .bind(pre_auth_session_id)
+    .bind(challenge_hash.as_slice())
+    .bind(MAX_CHALLENGE_ATTEMPTS)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if consumed_challenge.is_none() {
+        transaction.rollback().await?;
+        return Ok(None);
+    }
+
+    if !consume_recovery_code_in_transaction(&mut transaction, account_id, recovery_code_id)
+        .await?
+    {
+        transaction.rollback().await?;
+        return Ok(None);
+    }
+
+    let session = create_recovery_authenticated_session_in_transaction(
+        &mut transaction,
+        account_id,
+        device_name,
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok(Some(session))
 }
 
 /// Verify one TOTP challenge and create a fully authenticated session.
