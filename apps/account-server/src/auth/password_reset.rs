@@ -48,7 +48,7 @@ pub async fn request_password_reset(
     let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| PasswordResetError::RandomFailure)?;
     let encoded = Zeroizing::new(BASE64URL_NOPAD.encode(&*random));
-    let token = Zeroizing::new(format!("{TOKEN_PREFIX}{encoded}"));
+    let token = Zeroizing::new(format!("{TOKEN_PREFIX}{}", encoded.as_str()));
     let token_hash = Sha256::digest(token.as_bytes());
 
     let mut transaction = pool.begin().await?;
