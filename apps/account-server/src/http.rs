@@ -342,10 +342,13 @@ async fn resend_email_verification(
         return Err(ApiError::rate_limited());
     }
 
-    let registration =
-        crate::auth::registration::resend_email_verification_with_outbox(&state.database, &email, keyring)
-            .await
-            .map_err(map_registration_error)?;
+    let registration = crate::auth::registration::resend_email_verification_with_outbox(
+        &state.database,
+        &email,
+        keyring,
+    )
+    .await
+    .map_err(map_registration_error)?;
     drop(registration);
     kick_mail_outbox(&state);
 
@@ -383,9 +386,13 @@ async fn request_password_reset(
         return Err(ApiError::rate_limited());
     }
 
-    let proof = crate::auth::password_reset::request_password_reset_with_outbox(&state.database, &email, keyring)
-        .await
-        .map_err(map_password_reset_error)?;
+    let proof = crate::auth::password_reset::request_password_reset_with_outbox(
+        &state.database,
+        &email,
+        keyring,
+    )
+    .await
+    .map_err(map_password_reset_error)?;
     drop(proof);
     kick_mail_outbox(&state);
     Ok(password_reset_accepted())
