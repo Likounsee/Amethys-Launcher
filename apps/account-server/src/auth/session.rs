@@ -5,8 +5,8 @@
 //! stores only SHA-256 digests. Refresh-token reuse revokes the whole session.
 
 use data_encoding::BASE64URL_NOPAD;
-use sha2::{Digest, Sha256};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use thiserror::Error;
 use uuid::Uuid;
@@ -402,8 +402,7 @@ pub async fn rotate_refresh_token_idempotent(
                     refresh_receipt_context(session_id, request_id, token_hash.as_slice());
                 if let Ok(plaintext) =
                     key_ring.decrypt_with_context(&key_version, &context, &ciphertext)
-                    && let Ok(payload) =
-                        serde_json::from_slice::<RefreshReceiptPayload>(&plaintext)
+                    && let Ok(payload) = serde_json::from_slice::<RefreshReceiptPayload>(&plaintext)
                     && payload.session_id == session_id
                     && payload.request_id == request_id
                 {
