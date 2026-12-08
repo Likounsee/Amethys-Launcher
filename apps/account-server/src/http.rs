@@ -1018,6 +1018,7 @@ fn map_login_challenge_error(error: crate::auth::login_challenge::LoginChallenge
         | LoginChallengeError::RecentPasswordAuthenticationRequired => {
             ApiError::invalid_credentials()
         }
+        LoginChallengeError::RateLimited => ApiError::rate_limited(),
         LoginChallengeError::Database(_) => ApiError::internal(),
         LoginChallengeError::RandomFailure
         | LoginChallengeError::Totp(_)
