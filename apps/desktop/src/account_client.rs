@@ -324,7 +324,6 @@ impl AccountClient {
         )
     }
 
-
     pub fn renew_initial_mfa(
         &self,
         email: &str,
