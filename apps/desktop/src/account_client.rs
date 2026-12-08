@@ -80,6 +80,8 @@ pub struct LoginChallenge {
     pub expires_at_unix: i64,
     pub factors: Vec<LoginFactor>,
     pub recovery_challenge: Option<RecoveryLoginChallenge>,
+    #[serde(default)]
+    pub passkey_available: bool,
 }
 impl Drop for LoginChallenge {
     fn drop(&mut self) {
@@ -122,6 +124,25 @@ impl Drop for SessionTokens {
 pub struct MfaFactor {
     pub id: String,
     pub display_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PasskeyCeremony {
+    pub challenge_id: String,
+    pub options: serde_json::Value,
+    pub expires_at_unix: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PasskeyFactor {
+    pub id: String,
+    pub display_name: String,
+    pub created_at_unix: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct PasskeyEnrollmentResult {
+    credential_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -418,6 +439,45 @@ impl AccountClient {
         )
     }
 
+    /// Begin a WebAuthn assertion after the password challenge. Ceremony
+    /// options are transient and must not be persisted by the desktop client.
+    pub fn begin_passkey_login(
+        &self,
+        challenge: &LoginChallenge,
+    ) -> Result<PasskeyCeremony, AccountApiError> {
+        self.post(
+            "auth/mfa/webauthn/login/begin",
+            &serde_json::json!({
+                "challenge_id": challenge.challenge_id,
+                "pre_auth_session_id": challenge.pre_auth_session_id,
+                "pre_auth_token": challenge.pre_auth_token,
+            }),
+            None,
+        )
+    }
+
+    /// Finish a browser/platform WebAuthn assertion and exchange it for a
+    /// session. The assertion is passed through unchanged to the verifier.
+    pub fn finish_passkey_login(
+        &self,
+        challenge: &LoginChallenge,
+        passkey_challenge_id: &str,
+        credential: &serde_json::Value,
+        device_name: Option<&str>,
+    ) -> Result<SessionTokens, AccountApiError> {
+        self.post(
+            "auth/mfa/webauthn/login/finish",
+            &serde_json::json!({
+                "challenge_id": passkey_challenge_id,
+                "pre_auth_session_id": challenge.pre_auth_session_id,
+                "pre_auth_token": challenge.pre_auth_token,
+                "credential": credential,
+                "device_name": device_name,
+            }),
+            None,
+        )
+    }
+
     pub fn verify_login_totp(
         &self,
         challenge: &LoginChallenge,
@@ -568,6 +628,58 @@ impl AccountClient {
 
     pub fn factors(&self, access_token: &str) -> Result<Vec<MfaFactor>, AccountApiError> {
         self.get("auth/mfa/factors", Some(access_token))
+    }
+
+    pub fn begin_passkey_enrollment(
+        &self,
+        access_token: &str,
+        display_name: &str,
+    ) -> Result<PasskeyCeremony, AccountApiError> {
+        self.post(
+            "auth/mfa/webauthn/enroll/begin",
+            &serde_json::json!({ "display_name": display_name }),
+            Some(access_token),
+        )
+    }
+
+    pub fn finish_passkey_enrollment(
+        &self,
+        access_token: &str,
+        challenge_id: &str,
+        credential: &serde_json::Value,
+        display_name: &str,
+    ) -> Result<String, AccountApiError> {
+        let response: PasskeyEnrollmentResult = self.post(
+            "auth/mfa/webauthn/enroll/finish",
+            &serde_json::json!({
+                "challenge_id": challenge_id,
+                "credential": credential,
+                "display_name": display_name,
+            }),
+            Some(access_token),
+        )?;
+        Ok(response.credential_id)
+    }
+
+    pub fn passkey_factors(
+        &self,
+        access_token: &str,
+    ) -> Result<Vec<PasskeyFactor>, AccountApiError> {
+        self.get("auth/mfa/webauthn/factors", Some(access_token))
+    }
+
+    pub fn revoke_passkey_factor(
+        &self,
+        access_token: &str,
+        credential_id: &str,
+    ) -> Result<(), AccountApiError> {
+        if !is_canonical_uuid(credential_id) {
+            return Err(error(None, "L'identifiant du passkey est invalide."));
+        }
+        self.delete(
+            &format!("auth/mfa/webauthn/factors/{credential_id}"),
+            access_token,
+        )
     }
 
     pub fn reauthenticate_totp(
