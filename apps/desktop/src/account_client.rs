@@ -108,7 +108,7 @@ pub struct SessionTokens {
     pub access_expires_at_unix: i64,
     pub refresh_expires_at_unix: i64,
     /// Stable across retries of this exact refresh-token rotation.
-    #[serde(default = "Uuid::new_v4")]
+    #[serde(skip_deserializing, default = "Uuid::new_v4")]
     pub refresh_request_id: Uuid,
 }
 
@@ -915,7 +915,8 @@ mod tests {
             "refresh_token": "am_rt_refresh",
             "token_type": "Bearer",
             "access_expires_at_unix": 100,
-            "refresh_expires_at_unix": 200
+            "refresh_expires_at_unix": 200,
+            "refresh_request_id": "00000000-0000-0000-0000-000000000000"
         }"#;
         let first: SessionTokens =
             serde_json::from_str(response).expect("deserialize first token response");
