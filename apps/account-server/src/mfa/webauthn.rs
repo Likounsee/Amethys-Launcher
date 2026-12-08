@@ -131,7 +131,6 @@ pub async fn begin_enrollment(
     if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
         return Err(PasskeyError::RecentMfaRequired);
     }
-    let display_name = validate_display_name(display_name)?;
     clear_expired_ceremony_state(pool).await?;
     let (email, account_display_name) = sqlx::query_as::<_, (String, Option<String>)>(
         "SELECT email_normalized, display_name FROM accounts \
