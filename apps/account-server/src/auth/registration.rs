@@ -226,6 +226,7 @@ async fn resend_email_verification_inner(
             MailKind::Verification,
             &email,
             token.as_str(),
+            expires_at_unix,
         )
         .await?;
     }
