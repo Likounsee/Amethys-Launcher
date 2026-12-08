@@ -1043,11 +1043,11 @@ struct RevokedSessionsResponse {
 }
 
 /// Private account metadata must never be stored by browsers or intermediaries.
-fn no_store_json<T>(body: T) -> (
-    [(axum::http::header::HeaderName, &'static str); 1],
-    Json<T>,
-) {
-    ([(axum::http::header::CACHE_CONTROL, "no-store")], Json(body))
+fn no_store_json<T>(body: T) -> ([(axum::http::header::HeaderName, &'static str); 1], Json<T>) {
+    (
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(body),
+    )
 }
 
 
