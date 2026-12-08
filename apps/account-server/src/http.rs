@@ -1008,7 +1008,6 @@ fn no_store_json<T>(body: T) -> ([(axum::http::header::HeaderName, &'static str)
     )
 }
 
-
 async fn authenticated_identity(
     state: &AppState,
     headers: &HeaderMap,
