@@ -89,8 +89,8 @@ pub async fn generate_recovery_codes_for_session(
     Ok(codes)
 }
 
-fn generate_recovery_code_material(
-) -> Result<(Vec<Zeroizing<String>>, Vec<Vec<u8>>), RecoveryCodeError> {
+fn generate_recovery_code_material()
+-> Result<(Vec<Zeroizing<String>>, Vec<Vec<u8>>), RecoveryCodeError> {
     let argon2 = Argon2::default();
     let mut codes = Vec::with_capacity(RECOVERY_CODE_COUNT);
     let mut stored_hashes = Vec::with_capacity(RECOVERY_CODE_COUNT);
@@ -248,8 +248,7 @@ pub async fn consume_recovery_code(
     account_id: Uuid,
     submitted_code: &str,
 ) -> Result<bool, RecoveryCodeError> {
-    let Some(recovery_code_id) =
-        find_recovery_code_id(pool, account_id, submitted_code).await?
+    let Some(recovery_code_id) = find_recovery_code_id(pool, account_id, submitted_code).await?
     else {
         return Ok(false);
     };
