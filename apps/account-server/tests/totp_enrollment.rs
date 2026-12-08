@@ -1045,9 +1045,9 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
         "replaying a consumed refresh token must revoke the whole session"
     );
 
-    // Two clients racing with the same refresh token must never receive two
-    // valid successor sessions. The row lock serializes the requests: exactly
-    // one rotates, then the other detects reuse and revokes that session.
+    // Two clients racing with the same refresh token but different request IDs
+    // must not receive two valid successor sessions. The row lock serializes
+    // them: one rotates, then the other detects replay and revokes the session.
     let concurrent = create_session_with_totp(
         &pool,
         &key_ring,
