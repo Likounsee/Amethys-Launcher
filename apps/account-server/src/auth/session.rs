@@ -134,7 +134,7 @@ async fn create_session_in_transaction(
 
     if let Some(verified_factor_id) = verified_factor_id {
         let verified_factor = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM mfa_credentials \\
+            "SELECT id FROM mfa_credentials \
              WHERE id = $1 AND account_id = $2 AND status = 'active' FOR UPDATE",
         )
         .bind(verified_factor_id)
@@ -147,12 +147,12 @@ async fn create_session_in_transaction(
     }
 
     let expiry_row = sqlx::query(
-        "INSERT INTO account_sessions \\
-         (id, account_id, device_name, access_token_hash, access_expires_at, refresh_expires_at, \\
-          mfa_authenticated_at) \\
-         VALUES ($1, $2, $3, $4, NOW() + INTERVAL '10 minutes', NOW() + INTERVAL '30 days', \\
-                 COALESCE(to_timestamp($5::BIGINT::DOUBLE PRECISION), NOW())) \\
-         RETURNING FLOOR(EXTRACT(EPOCH FROM access_expires_at))::BIGINT AS access_expires_at_unix, \\
+        "INSERT INTO account_sessions \
+         (id, account_id, device_name, access_token_hash, access_expires_at, refresh_expires_at, \
+          mfa_authenticated_at) \
+         VALUES ($1, $2, $3, $4, NOW() + INTERVAL '10 minutes', NOW() + INTERVAL '30 days', \
+                 COALESCE(to_timestamp($5::BIGINT::DOUBLE PRECISION), NOW())) \
+         RETURNING FLOOR(EXTRACT(EPOCH FROM access_expires_at))::BIGINT AS access_expires_at_unix, \
                    FLOOR(EXTRACT(EPOCH FROM refresh_expires_at))::BIGINT AS refresh_expires_at_unix",
     )
     .bind(session_id)
