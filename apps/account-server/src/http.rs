@@ -142,9 +142,18 @@ pub fn router(state: AppState) -> Router {
             post(regenerate_recovery_codes),
         )
         .route("/api/v1/auth/password/change", post(change_password_http))
-        .route("/api/v1/auth/email/change/request", post(request_email_change))
-        .route("/api/v1/auth/email/change/confirm", post(confirm_email_change))
-        .route("/api/v1/account/profile", get(get_account_profile).patch(update_account_profile))
+        .route(
+            "/api/v1/auth/email/change/request",
+            post(request_email_change),
+        )
+        .route(
+            "/api/v1/auth/email/change/confirm",
+            post(confirm_email_change),
+        )
+        .route(
+            "/api/v1/account/profile",
+            get(get_account_profile).patch(update_account_profile),
+        )
         .route(
             "/api/v1/auth/mfa/totp/reauthenticate",
             post(reauthenticate_totp),
@@ -990,23 +999,36 @@ async fn request_email_change(
     if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
         return Err(ApiError::recent_mfa_required());
     }
-    let mailer = state.account_mailer.as_ref()
+    let mailer = state
+        .account_mailer
+        .as_ref()
         .ok_or_else(ApiError::registration_unavailable)?;
     if request.new_email.len() > 254 {
         return Err(ApiError::invalid_registration());
     }
-    if !state.endpoint_limiter.allow(&format!("email-change:{}", identity.account_id)) {
+    if !state
+        .endpoint_limiter
+        .allow(&format!("email-change:{}", identity.account_id))
+    {
         return Err(ApiError::rate_limited());
     }
     let new_email = request.new_email.trim().to_ascii_lowercase();
     let proof = crate::auth::email_change::begin_email_change(
-        &state.database, identity.account_id, &new_email,
-    ).await.map_err(map_email_change_error)?
-      .ok_or_else(ApiError::conflict)?;
+        &state.database,
+        identity.account_id,
+        &new_email,
+    )
+    .await
+    .map_err(map_email_change_error)?
+    .ok_or_else(ApiError::conflict)?;
     let expires_at_unix = proof.expires_at_unix;
     let mailer = Arc::clone(mailer);
     let _delivery = tokio::spawn(async move {
-        if mailer.send_email_change(&new_email, &proof.token).await.is_err() {
+        if mailer
+            .send_email_change(&new_email, &proof.token)
+            .await
+            .is_err()
+        {
             warn!("email change verification delivery failed");
         }
     });
@@ -1030,8 +1052,13 @@ async fn confirm_email_change(
         return Err(ApiError::rate_limited());
     }
     let changed = crate::auth::email_change::confirm_email_change(
-        &state.database, identity.account_id, identity.session_id, token.as_str(),
-    ).await.map_err(map_email_change_error)?;
+        &state.database,
+        identity.account_id,
+        identity.session_id,
+        token.as_str(),
+    )
+    .await
+    .map_err(map_email_change_error)?;
     if !changed {
         return Err(ApiError::invalid_credentials());
     }
@@ -1063,8 +1090,13 @@ async fn get_account_profile(
     let identity = authenticated_identity(&state, &headers).await?;
     let (email, display_name, created_at_unix) =
         crate::auth::email_change::get_profile(&state.database, identity.account_id)
-            .await.map_err(map_email_change_error)?;
-    Ok(no_store_json(AccountProfileResponse { email, display_name, created_at_unix }))
+            .await
+            .map_err(map_email_change_error)?;
+    Ok(no_store_json(AccountProfileResponse {
+        email,
+        display_name,
+        created_at_unix,
+    }))
 }
 
 async fn update_account_profile(
@@ -1074,8 +1106,12 @@ async fn update_account_profile(
 ) -> Result<StatusCode, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
     crate::auth::email_change::update_display_name(
-        &state.database, identity.account_id, &request.display_name,
-    ).await.map_err(map_email_change_error)?;
+        &state.database,
+        identity.account_id,
+        &request.display_name,
+    )
+    .await
+    .map_err(map_email_change_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1678,7 +1714,9 @@ fn map_totp_revocation_error(error: crate::mfa::revocation::TotpRevocationError)
 fn map_email_change_error(error: crate::auth::email_change::EmailChangeError) -> ApiError {
     use crate::auth::email_change::EmailChangeError;
     match error {
-        EmailChangeError::InvalidEmail | EmailChangeError::InvalidDisplayName => ApiError::invalid_registration(),
+        EmailChangeError::InvalidEmail | EmailChangeError::InvalidDisplayName => {
+            ApiError::invalid_registration()
+        }
         EmailChangeError::Database(_) | EmailChangeError::RandomFailure => ApiError::internal(),
     }
 }
