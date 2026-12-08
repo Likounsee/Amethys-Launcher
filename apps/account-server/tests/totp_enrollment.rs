@@ -1406,7 +1406,7 @@ async fn expired_refresh_receipt_cannot_recover_a_rotated_session() {
 
     let original_hash = Sha256::digest(original.refresh_token.as_bytes());
     let expired = sqlx::query(
-        "UPDATE account_session_refresh_receipts SET expires_at = NOW() - INTERVAL '1 second' \\
+        "UPDATE account_session_refresh_receipts SET expires_at = NOW() - INTERVAL '1 second' \
          WHERE refresh_token_hash = $1 AND request_id = $2",
     )
     .bind(&original_hash[..])
@@ -1798,38 +1798,3 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
     assert_eq!(
         results.iter().filter(|result| result.is_ok()).count(),
         1,
-        "exactly one concurrent request must consume the final account-wide slot"
-    );
-    assert_eq!(
-        results
-            .iter()
-            .filter(|result| matches!(
-                result,
-                Err(
-                    amethys_account_server::auth::login_challenge::LoginChallengeError::RateLimited
-                )
-            ))
-            .count(),
-        1,
-        "the other server instance must observe the shared rate limit"
-    );
-
-    sqlx::query(
-        r#"UPDATE mfa_challenges
-           SET created_at = NOW() - INTERVAL '16 minutes'
-           WHERE account_id = $1 AND purpose = 'login' AND method = 'totp'"#,
-    )
-    .bind(account_id)
-    .execute(&pool_a)
-    .await
-    .expect("age previous login challenges");
-
-    let renewed = begin_password_login_challenge(&pool_b, account_id, password).await;
-    assert!(renewed.expires_at_unix > recent_reauthentication_time());
-
-    sqlx::query("DELETE FROM accounts WHERE id = $1")
-        .bind(account_id)
-        .execute(&pool_a)
-        .await
-        .expect("delete test account");
-}
