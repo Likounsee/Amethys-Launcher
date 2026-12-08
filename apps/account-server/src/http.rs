@@ -46,18 +46,18 @@ use crate::{
     },
 };
 
-const LOGIN_WINDOW: Duration = Duration::from_secs(15 * 60);
-const LOGIN_EMAIL_LIMIT: usize = 8;
-const LOGIN_IP_LIMIT: usize = 60;
-const MAX_RATE_LIMIT_BUCKETS: usize = 10_000;
+const ENDPOINT_RATE_LIMIT_WINDOW: Duration = Duration::from_secs(15 * 60);
+const ENDPOINT_RATE_LIMIT_EMAIL: usize = 8;
+const ENDPOINT_RATE_LIMIT_IP: usize = 60;
+const MAX_ENDPOINT_RATE_LIMIT_BUCKETS: usize = 10_000;
 
 #[derive(Clone)]
 pub struct AppState {
     database: PgPool,
     mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
     account_mailer: Option<Arc<dyn crate::mailer::AccountMailDelivery>>,
-    login_limiter: LoginRateLimiter,
-    password_login_limiter: Option<LoginAttemptLimiter>,
+    endpoint_limiter: LocalEndpointRateLimiter,
+    password_endpoint_limiter: Option<LoginAttemptLimiter>,
 }
 
 impl AppState {
@@ -66,19 +66,19 @@ impl AppState {
             database,
             mfa_totp_keyring,
             account_mailer: None,
-            login_limiter: LoginRateLimiter::default(),
-            password_login_limiter: None,
+            endpoint_limiter: LocalEndpointRateLimiter::default(),
+            password_endpoint_limiter: None,
         }
     }
 
     /// Configure the mandatory shared PostgreSQL password-login limiter.
-    pub fn with_password_login_limiter(
+    pub fn with_password_endpoint_limiter(
         mut self,
         key_ring: Arc<LoginRateLimitKeyRing>,
         email_limit: u32,
         ip_limit: u32,
     ) -> Self {
-        self.password_login_limiter =
+        self.password_endpoint_limiter =
             Some(LoginAttemptLimiter::new(key_ring, email_limit, ip_limit));
         self
     }
@@ -233,7 +233,7 @@ async fn register_account(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state.login_limiter.allow(&email, &peer.ip().to_string()) {
+    if !state.endpoint_limiter.allow(&email, &peer.ip().to_string()) {
         return Err(ApiError::rate_limited());
     }
 
@@ -272,7 +272,7 @@ async fn resend_email_verification(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state.login_limiter.allow(&email, &peer.ip().to_string()) {
+    if !state.endpoint_limiter.allow(&email, &peer.ip().to_string()) {
         return Err(ApiError::rate_limited());
     }
 
@@ -324,7 +324,7 @@ async fn verify_email(
     }
     let token = Zeroizing::new(request.token);
     if !state
-        .login_limiter
+        .endpoint_limiter
         .allow(token.as_str(), &peer.ip().to_string())
     {
         return Err(ApiError::rate_limited());
@@ -376,7 +376,7 @@ async fn renew_initial_totp_bootstrap(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state.login_limiter.allow(&email, &peer.ip().to_string()) {
+    if !state.endpoint_limiter.allow(&email, &peer.ip().to_string()) {
         return Err(ApiError::rate_limited());
     }
     let password = Zeroizing::new(request.password);
@@ -437,7 +437,7 @@ async fn begin_initial_totp(
         .ok_or_else(ApiError::mfa_unavailable)?;
     let onboarding_token = Zeroizing::new(request.onboarding_token);
     if !state
-        .login_limiter
+        .endpoint_limiter
         .allow(onboarding_token.as_str(), &peer.ip().to_string())
     {
         return Err(ApiError::rate_limited());
@@ -484,7 +484,7 @@ async fn confirm_initial_totp(
         .ok_or_else(ApiError::mfa_unavailable)?;
     let onboarding_token = Zeroizing::new(request.onboarding_token);
     if !state
-        .login_limiter
+        .endpoint_limiter
         .allow(onboarding_token.as_str(), &peer.ip().to_string())
     {
         return Err(ApiError::rate_limited());
@@ -574,7 +574,7 @@ async fn login(
     }
 
     let limiter = state
-        .password_login_limiter
+        .password_endpoint_limiter
         .as_ref()
         .ok_or_else(ApiError::login_rate_limit_unavailable)?;
     let allowed = limiter
@@ -718,7 +718,7 @@ async fn verify_recovery_login(
     let pre_auth_token = Zeroizing::new(request.pre_auth_token);
     let code = Zeroizing::new(request.code);
     if !state
-        .login_limiter
+        .endpoint_limiter
         .allow(&request.challenge_id.to_string(), &peer.ip().to_string())
     {
         return Err(ApiError::rate_limited());
@@ -762,7 +762,7 @@ async fn regenerate_recovery_codes(
 > {
     let identity = authenticated_identity(&state, &headers).await?;
     if !state
-        .login_limiter
+        .endpoint_limiter
         .allow(&identity.account_id.to_string(), &peer.ip().to_string())
     {
         return Err(ApiError::rate_limited());
@@ -886,7 +886,7 @@ async fn reauthenticate_totp(
         return Err(ApiError::invalid_credentials());
     }
     if !state
-        .login_limiter
+        .endpoint_limiter
         .allow(&identity.account_id.to_string(), &peer.ip().to_string())
     {
         return Err(ApiError::rate_limited());
@@ -1224,16 +1224,16 @@ fn map_session_error(error: SessionError) -> ApiError {
 }
 
 #[derive(Clone, Default)]
-struct LoginRateLimiter {
+struct LocalEndpointRateLimiter {
     buckets: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
 }
 
-impl LoginRateLimiter {
+impl LocalEndpointRateLimiter {
     fn allow(&self, email: &str, ip: &str) -> bool {
-        let email_key = rate_limit_key("email", email);
-        let ip_key = rate_limit_key("ip", ip);
+        let email_key = endpoint_rate_limit_key("email", email);
+        let ip_key = endpoint_rate_limit_key("ip", ip);
         let now = Instant::now();
-        let cutoff = now - LOGIN_WINDOW;
+        let cutoff = now - ENDPOINT_RATE_LIMIT_WINDOW;
         let mut buckets = self
             .buckets
             .lock()
@@ -1249,15 +1249,15 @@ impl LoginRateLimiter {
 
         let email_blocked = buckets
             .get(&email_key)
-            .is_some_and(|attempts| attempts.len() >= LOGIN_EMAIL_LIMIT);
+            .is_some_and(|attempts| attempts.len() >= ENDPOINT_RATE_LIMIT_EMAIL);
         let ip_blocked = buckets
             .get(&ip_key)
-            .is_some_and(|attempts| attempts.len() >= LOGIN_IP_LIMIT);
+            .is_some_and(|attempts| attempts.len() >= ENDPOINT_RATE_LIMIT_IP);
         if email_blocked || ip_blocked {
             return false;
         }
 
-        if buckets.len() >= MAX_RATE_LIMIT_BUCKETS
+        if buckets.len() >= MAX_ENDPOINT_RATE_LIMIT_BUCKETS
             && (!buckets.contains_key(&email_key) || !buckets.contains_key(&ip_key))
         {
             buckets.retain(|_, attempts| {
@@ -1266,7 +1266,7 @@ impl LoginRateLimiter {
                 }
                 !attempts.is_empty()
             });
-            if buckets.len() >= MAX_RATE_LIMIT_BUCKETS
+            if buckets.len() >= MAX_ENDPOINT_RATE_LIMIT_BUCKETS
                 && (!buckets.contains_key(&email_key) || !buckets.contains_key(&ip_key))
             {
                 return false;
@@ -1279,7 +1279,7 @@ impl LoginRateLimiter {
     }
 }
 
-fn rate_limit_key(kind: &str, value: &str) -> String {
+fn endpoint_rate_limit_key(kind: &str, value: &str) -> String {
     let mut digest = Sha256::new();
     digest.update(b"amethys-account-login-rate-limit-v1\0");
     digest.update(kind.as_bytes());
@@ -1290,7 +1290,7 @@ fn rate_limit_key(kind: &str, value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{LoginRateLimiter, map_login_challenge_error};
+    use super::{LocalEndpointRateLimiter, map_login_challenge_error};
     use axum::http::StatusCode;
 
     #[test]
@@ -1303,8 +1303,8 @@ mod tests {
     }
 
     #[test]
-    fn login_rate_limit_is_bounded_per_email_and_ip() {
-        let limiter = LoginRateLimiter::default();
+    fn endpoint_rate_limit_is_bounded_per_subject_and_ip() {
+        let limiter = LocalEndpointRateLimiter::default();
         for _ in 0..8 {
             assert!(limiter.allow("player@example.test", "192.0.2.1"));
         }
