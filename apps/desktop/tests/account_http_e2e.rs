@@ -240,9 +240,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .await
         .expect("age the current session MFA timestamp");
     });
-    let stale_recovery_rotation = client
-        .regenerate_recovery_codes(&session.access_token)
-        .expect_err("recovery-code rotation must reject stale MFA");
+    let stale_recovery_rotation = match client.regenerate_recovery_codes(&session.access_token) {
+        Err(error) => error,
+        Ok(_) => panic!("recovery-code rotation must reject stale MFA"),
+    };
     assert_eq!(stale_recovery_rotation.status, Some(403));
 
     wait_for_next_totp_step();
