@@ -915,12 +915,12 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
     // the consumed marker and the access-token update.
     let suffix = Uuid::new_v4().simple().to_string();
     let function_name = format!("test_fail_refresh_insert_{suffix}");
-    let trigger_name = format!("test_fail_refresh_insert_{suffix}");
+    let trigger_name = format!("test_fail_refresh_receipt_{suffix}");
     sqlx::query(&format!(
         r#"CREATE FUNCTION {function_name}() RETURNS trigger LANGUAGE plpgsql AS $func$
            BEGIN
              IF NEW.session_id = '{session_id}'::UUID THEN
-               RAISE EXCEPTION 'injected refresh-token insert failure';
+               RAISE EXCEPTION 'injected refresh-receipt insert failure';
              END IF;
              RETURN NEW;
            END;
@@ -929,19 +929,25 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
     ))
     .execute(&pool)
     .await
-    .expect("create scoped refresh failure function");
+    .expect("create scoped refresh receipt failure function");
     sqlx::query(&format!(
-        "CREATE TRIGGER {trigger_name} BEFORE INSERT ON account_session_refresh_tokens          FOR EACH ROW EXECUTE FUNCTION {function_name}()"
+        "CREATE TRIGGER {trigger_name} BEFORE INSERT ON account_session_refresh_receipts FOR EACH ROW EXECUTE FUNCTION {function_name}()"
     ))
     .execute(&pool)
     .await
-    .expect("create scoped refresh failure trigger");
+    .expect("create scoped refresh receipt failure trigger");
 
+    let request_id = Uuid::new_v4();
     assert!(
-        rotate_refresh_token(&pool, original.refresh_token.as_str())
-            .await
-            .is_err(),
-        "injected database failure must abort refresh rotation"
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            original.refresh_token.as_str(),
+            request_id,
+        )
+        .await
+        .is_err(),
+        "injected receipt failure must abort the complete refresh rotation"
     );
     let original_refresh_hash = Sha256::digest(original.refresh_token.as_bytes());
     let rollback_state = sqlx::query(
@@ -971,7 +977,7 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
     );
 
     sqlx::query(&format!(
-        "DROP TRIGGER {trigger_name} ON account_session_refresh_tokens"
+        "DROP TRIGGER {trigger_name} ON account_session_refresh_receipts"
     ))
     .execute(&pool)
     .await
@@ -981,9 +987,24 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
         .await
         .expect("drop scoped refresh failure function");
 
-    let rotated = rotate_refresh_token(&pool, original.refresh_token.as_str())
-        .await
-        .expect("rotate refresh token after removing injected failure");
+    let rotated = rotate_refresh_token_idempotent(
+        &pool,
+        &key_ring,
+        original.refresh_token.as_str(),
+        request_id,
+    )
+    .await
+    .expect("rotate refresh token after removing injected failure");
+    let retry = rotate_refresh_token_idempotent(
+        &pool,
+        &key_ring,
+        original.refresh_token.as_str(),
+        request_id,
+    )
+    .await
+    .expect("retry retrieves the receipt created by the successful rotation");
+    assert_eq!(rotated.access_token.as_str(), retry.access_token.as_str());
+    assert_eq!(rotated.refresh_token.as_str(), retry.refresh_token.as_str());
     assert_eq!(rotated.session_id, original.session_id);
     assert!(
         authenticate_access_token(&pool, original.access_token.as_str())
@@ -999,7 +1020,13 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
             .is_some()
     );
     assert!(matches!(
-        rotate_refresh_token(&pool, original.refresh_token.as_str()).await,
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            original.refresh_token.as_str(),
+            Uuid::new_v4(),
+        )
+        .await,
         Err(SessionError::RefreshTokenReuseDetected)
     ));
     assert!(
