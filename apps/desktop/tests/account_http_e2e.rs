@@ -66,7 +66,6 @@ impl CapturingMailer {
         }
         panic!("password reset did not deliver an email");
     }
-
 }
 
 #[async_trait::async_trait]
@@ -305,7 +304,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     let updated_profile = client
         .account_profile(&session.access_token)
         .expect("read updated account profile");
-    assert_eq!(updated_profile.display_name.as_deref(), Some("Desktop E2E Player"));
+    assert_eq!(
+        updated_profile.display_name.as_deref(),
+        Some("Desktop E2E Player")
+    );
 
     let old_email = email.clone();
     let new_email = format!("desktop-e2e-new-{}@example.test", Uuid::new_v4());
@@ -325,14 +327,19 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     );
     email = new_email;
     assert!(
-        client.login(&old_email, password, Some("Old email must fail")).is_err(),
+        client
+            .login(&old_email, password, Some("Old email must fail"))
+            .is_err(),
         "the old email address must no longer authenticate"
     );
     let changed_profile = client
         .account_profile(&session.access_token)
         .expect("read profile after email change");
     assert_eq!(changed_profile.email, email);
-    assert_eq!(changed_profile.display_name.as_deref(), Some("Desktop E2E Player"));
+    assert_eq!(
+        changed_profile.display_name.as_deref(),
+        Some("Desktop E2E Player")
+    );
 
     let sessions = client
         .sessions(&session.access_token)
@@ -533,7 +540,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .fetch_one(&pool)
         .await
         .expect("inspect durable mail outbox lifecycle");
-        assert!(delivered >= 3, "verification, email-change and reset mail must be acknowledged");
+        assert!(
+            delivered >= 3,
+            "verification, email-change and reset mail must be acknowledged"
+        );
         assert_eq!(pending, 0, "all test mail must leave the pending queue");
 
         let expired_id = Uuid::new_v4();
@@ -572,7 +582,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .await
         .expect("read expired outbox state");
         assert_eq!(expired_status.0, "dead");
-        assert!(expired_status.1.is_none(), "expired proof ciphertext must be erased");
+        assert!(
+            expired_status.1.is_none(),
+            "expired proof ciphertext must be erased"
+        );
         assert_eq!(
             mailer.messages.lock().expect("lock captured mail").len(),
             captured_before,
