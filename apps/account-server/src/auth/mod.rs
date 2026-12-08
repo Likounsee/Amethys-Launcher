@@ -6,5 +6,6 @@
 pub mod login_challenge;
 pub mod login_rate_limit;
 pub mod password;
+pub mod password_reset;
 pub mod registration;
 pub mod session;
