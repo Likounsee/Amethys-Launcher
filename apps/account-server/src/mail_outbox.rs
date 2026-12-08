@@ -100,18 +100,31 @@ pub async fn enqueue_in_transaction(
 async fn claim_batch(pool: &PgPool) -> Result<Vec<ClaimedMessage>, MailOutboxError> {
     let mut transaction = pool.begin().await?;
     sqlx::query(
-        "UPDATE account_mail_outbox SET status = 'dead', lease_until = NULL, \
-         last_error_code = 'attempts_exhausted', encrypted_token = NULL \
-         WHERE attempts >= $1 AND (status = 'pending' OR (status = 'processing' AND lease_until < NOW()))",
+        "WITH exhausted AS ( \
+            SELECT id FROM account_mail_outbox \
+            WHERE attempts >= $1 \
+              AND (status = 'pending' OR (status = 'processing' AND lease_until < NOW())) \
+            ORDER BY created_at LIMIT 1000 FOR UPDATE SKIP LOCKED \
+         ) \
+         UPDATE account_mail_outbox AS outbox \
+         SET status = 'dead', lease_until = NULL, \
+             last_error_code = 'attempts_exhausted', encrypted_token = NULL \
+         FROM exhausted WHERE outbox.id = exhausted.id",
     )
     .bind(MAX_ATTEMPTS)
     .execute(&mut *transaction)
     .await?;
     sqlx::query(
-        "UPDATE account_mail_outbox SET status = 'dead', lease_until = NULL, \
-         encrypted_token = NULL, last_error_code = 'proof_expired' \
-         WHERE proof_expires_at <= NOW() \
-           AND (status = 'pending' OR (status = 'processing' AND lease_until < NOW()))",
+        "WITH expired AS ( \
+            SELECT id FROM account_mail_outbox \
+            WHERE proof_expires_at <= NOW() \
+              AND (status = 'pending' OR (status = 'processing' AND lease_until < NOW())) \
+            ORDER BY proof_expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED \
+         ) \
+         UPDATE account_mail_outbox AS outbox \
+         SET status = 'dead', lease_until = NULL, \
+             encrypted_token = NULL, last_error_code = 'proof_expired' \
+         FROM expired WHERE outbox.id = expired.id",
     )
     .execute(&mut *transaction)
     .await?;
