@@ -771,9 +771,13 @@ async fn change_password_http(
     headers: HeaderMap,
     Json(request): Json<ChangePasswordRequest>,
 ) -> Result<StatusCode, ApiError> {
-    if request.current_password.is_empty()
-        || request.current_password.len() > 1024
-        || request.new_password.len() > 1024
+    // Wrap secrets immediately after JSON deserialization so every early
+    // return (validation, authentication, or rate limiting) zeroizes them.
+    let current_password = Zeroizing::new(request.current_password);
+    let new_password = Zeroizing::new(request.new_password);
+    if current_password.is_empty()
+        || current_password.len() > 1024
+        || new_password.len() > 1024
     {
         return Err(ApiError::invalid_password());
     }
@@ -785,9 +789,6 @@ async fn change_password_http(
     {
         return Err(ApiError::rate_limited());
     }
-
-    let current_password = Zeroizing::new(request.current_password);
-    let new_password = Zeroizing::new(request.new_password);
     change_account_password(
         &state.database,
         identity.account_id,
