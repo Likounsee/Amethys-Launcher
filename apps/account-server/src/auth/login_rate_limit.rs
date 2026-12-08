@@ -33,7 +33,10 @@ impl std::fmt::Debug for LoginRateLimitKeyRing {
         formatter
             .debug_struct("LoginRateLimitKeyRing")
             .field("active_key_id", &self.active_key_id)
-            .field("key_ids", &self.keys.iter().map(|key| &key.id).collect::<Vec<_>>())
+            .field(
+                "key_ids",
+                &self.keys.iter().map(|key| &key.id).collect::<Vec<_>>(),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -51,7 +54,9 @@ impl LoginRateLimitKeyRing {
         for (id, secret) in keys {
             if id.is_empty()
                 || id.len() > 32
-                || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+                || !id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
                 || parsed.iter().any(|key: &VersionedKey| key.id == id)
             {
                 return Err(LoginRateLimitKeyRingError::InvalidKeyId);
@@ -152,11 +157,10 @@ impl LoginAttemptLimiter {
 
         // One request at a time performs bounded cleanup; normal requests never
         // contend on a global cleanup lock or scan the complete event history.
-        let cleanup_owner = sqlx::query_scalar::<_, bool>(
-            "SELECT pg_try_advisory_xact_lock(741852963)",
-        )
-        .fetch_one(&mut *transaction)
-        .await?;
+        let cleanup_owner =
+            sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_xact_lock(741852963)")
+                .fetch_one(&mut *transaction)
+                .await?;
         if cleanup_owner {
             sqlx::query(
                 "WITH expired AS ( \
@@ -217,8 +221,14 @@ impl LoginAttemptLimiter {
             return Err(LoginRateLimitError::CapacityExceeded);
         }
 
-        let email_hashes = email_digests.iter().map(|entry| entry.1.clone()).collect::<Vec<_>>();
-        let ip_hashes = ip_digests.iter().map(|entry| entry.1.clone()).collect::<Vec<_>>();
+        let email_hashes = email_digests
+            .iter()
+            .map(|entry| entry.1.clone())
+            .collect::<Vec<_>>();
+        let ip_hashes = ip_digests
+            .iter()
+            .map(|entry| entry.1.clone())
+            .collect::<Vec<_>>();
         let email_count = count_attempts(&mut transaction, "email", &email_hashes).await?;
         let ip_count = count_attempts(&mut transaction, "ip", &ip_hashes).await?;
         let allowed = email_count < self.email_limit && ip_count < self.ip_limit;
