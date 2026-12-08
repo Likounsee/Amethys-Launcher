@@ -30,6 +30,7 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
 fn unix_now() -> i64 {
@@ -158,6 +159,7 @@ enum AccountTask {
     ClearRememberedSession,
     Refresh {
         refresh_token: Zeroizing<String>,
+        request_id: Uuid,
         email: String,
         remember_me: bool,
     },
@@ -1278,6 +1280,7 @@ pub struct App {
     account_challenge: Option<crate::account_client::LoginChallenge>,
     account_tokens: Option<crate::account_client::SessionTokens>,
     account_remember_me: bool,
+    account_refresh_request_id: Uuid,
     account_persistence_warning: Option<String>,
     account_sessions: Vec<crate::account_client::SessionSummary>,
     account_refresh_due_unix: Option<i64>,
@@ -1558,6 +1561,7 @@ impl App {
             account_challenge: None,
             account_tokens: None,
             account_remember_me: false,
+            account_refresh_request_id: Uuid::new_v4(),
             account_persistence_warning: None,
             account_sessions: Vec::new(),
             account_refresh_due_unix: None,
@@ -1779,7 +1783,7 @@ impl App {
                         })
                         .map(|tokens| {
                             let persistence_error = if remember_me {
-                                crate::account_store::replace_session(&email, &tokens.refresh_token).err()
+                                crate::account_store::replace_session(&email, &tokens.refresh_token, tokens.refresh_request_id).err()
                             } else {
                                 crate::account_store::delete().err()
                             };
@@ -1812,18 +1816,20 @@ impl App {
                 AccountTask::Refresh {
                     refresh_token,
                     email,
+                    request_id,
                     remember_me,
                 } => match AccountClient::from_env() {
                     Err(error) => AccountTaskResult::Refreshed {
                         result: Err(error),
                         rotation_attempted: false,
                     },
-                    Ok(client) => match client.refresh(&refresh_token) {
+                    Ok(client) => match client.refresh(&refresh_token, request_id) {
                         Ok(tokens) => {
                             let persistence_error = if remember_me {
                                 crate::account_store::replace_session(
                                     &email,
                                     &tokens.refresh_token,
+                                    tokens.refresh_request_id,
                                 )
                                 .err()
                             } else {
@@ -1854,11 +1860,12 @@ impl App {
                     let result = crate::account_store::load().and_then(|stored| {
                         let Some(stored) = stored else { return Ok(None) };
                         let client = AccountClient::from_env().map_err(|error| error.message)?;
-                        match client.refresh(&stored.refresh_token) {
+                        match client.refresh(&stored.refresh_token, stored.refresh_request_id) {
                             Ok(tokens) => {
                                 let persistence_error = crate::account_store::replace_session(
                                     &stored.email,
                                     &tokens.refresh_token,
+                                    tokens.refresh_request_id,
                                 )
                                 .err();
                                 Ok(Some((tokens, stored.email, persistence_error)))
@@ -1868,8 +1875,26 @@ impl App {
                                 Ok(None)
                             }
                             Err(error) => {
-                                let cleanup_error = crate::account_store::delete().err();
-                                Err(cleanup_error.map_or_else(
+                                // Keep the old token and its stable request ID: if the
+                                // server committed rotation but the response was lost,
+                                // the next launch can retrieve the same encrypted receipt.
+                                Err(error.message.clone())
+                            }
+                        }
+                    });
+                    AccountTaskResult::Restored(result)
+                }
+                AccountTask::LoadSessions { access_token } => AccountTaskResult::SessionsLoaded(
+                    AccountClient::from_env().and_then(|client| client.sessions(&access_token)),
+                ),
+                AccountTask::LoadFactors { access_token } => AccountTaskResult::FactorsLoaded(
+                    AccountClient::from_env().and_then(|client| client.factors(&access_token)),
+                ),
+                AccountTask::Reauthenticate { access_token, factor_id, code } => AccountTaskResult::Reauthenticated(AccountClient::from_env().and_then(|client| client.reauthenticate_totp(&access_token, &factor_id, &code))),
+                AccountTask::RevokeSession { access_token, session_id } => AccountTaskResult::SessionRevoked(AccountClient::from_env().and_then(|client| client.revoke_session(&access_token, &session_id))),
+                AccountTask::RevokeOthers { access_token } => AccountTaskResult::OthersRevoked(AccountClient::from_env().and_then(|client| client.revoke_other_sessions(&access_token))),
+                AccountTask::ChangePassword { access_token, current_password, new_password } => AccountTaskResult::PasswordChanged(AccountClient::from_env().and_then(|client| client.change_password(&access_token, &current_password, &new_password))),
+            };
                                     || error.message.clone(),
                                     |cleanup| format!("{} Le jeton sauvegardé n'a pas pu être effacé : {cleanup}", error.message),
                                 ))
@@ -1939,6 +1964,7 @@ impl App {
                     self.start_account_task(AccountTask::Refresh {
                         refresh_token,
                         email,
+                        request_id: self.account_refresh_request_id,
                         remember_me,
                     });
                     return;
