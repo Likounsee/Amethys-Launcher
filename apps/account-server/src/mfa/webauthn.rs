@@ -104,6 +104,21 @@ struct StoredAuthentication {
     state: PasskeyAuthentication,
 }
 
+async fn clear_expired_ceremony_state(pool: &PgPool) -> Result<(), PasskeyError> {
+    sqlx::query(
+        "UPDATE mfa_challenges SET challenge_state = NULL \
+         WHERE id IN (
+             SELECT id FROM mfa_challenges
+             WHERE method = 'webauthn' AND challenge_state IS NOT NULL
+               AND (consumed_at IS NOT NULL OR expires_at <= NOW())
+             ORDER BY created_at LIMIT 1000
+         )",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// Start a registration ceremony after a recent MFA-authenticated session.
 pub async fn begin_enrollment(
     pool: &PgPool,
@@ -117,6 +132,7 @@ pub async fn begin_enrollment(
         return Err(PasskeyError::RecentMfaRequired);
     }
     let display_name = validate_display_name(display_name)?;
+    clear_expired_ceremony_state(pool).await?;
     let (email, account_display_name) = sqlx::query_as::<_, (String, Option<String>)>(
         "SELECT email_normalized, display_name FROM accounts \
          WHERE id = $1 AND status = 'active' AND email_verified_at IS NOT NULL",
@@ -190,6 +206,15 @@ pub async fn finish_enrollment(
     }
     let display_name = validate_display_name(&submission.display_name)?;
     let mut tx = pool.begin().await?;
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if active_account.is_none() {
+        return Err(PasskeyError::Unavailable);
+    }
     let row = sqlx::query(
         "SELECT challenge_state FROM mfa_challenges \
          WHERE id = $1 AND account_id = $2 AND purpose = 'webauthn_registration' \
@@ -205,18 +230,25 @@ pub async fn finish_enrollment(
     let state_value: serde_json::Value = row.try_get("challenge_state")?;
     let stored: StoredRegistration =
         serde_json::from_value(state_value).map_err(|_| PasskeyError::Serialization)?;
-    let active_account = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
-    )
-    .bind(account_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    if active_account.is_none() {
-        return Err(PasskeyError::Unavailable);
-    }
-    let passkey = webauthn
+    let passkey = match webauthn
         .finish_passkey_registration(&submission.credential, &stored.state)
-        .map_err(|_| PasskeyError::InvalidPasskey)?;
+    {
+        Ok(passkey) => passkey,
+        Err(_) => {
+            sqlx::query(
+                "UPDATE mfa_challenges SET attempts = attempts + 1, \
+                 consumed_at = CASE WHEN attempts + 1 >= $2 THEN NOW() ELSE consumed_at END, \
+                 challenge_state = CASE WHEN attempts + 1 >= $2 THEN NULL ELSE challenge_state END \
+                 WHERE id = $1 AND consumed_at IS NULL",
+            )
+            .bind(submission.challenge_id)
+            .bind(MAX_CEREMONY_ATTEMPTS)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            return Err(PasskeyError::InvalidPasskey);
+        }
+    };
 
     let session_is_live = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM account_sessions \
@@ -304,6 +336,7 @@ pub async fn begin_login(
     let Some(token_hash) = parse_pre_auth_token(pre_auth_token) else {
         return Ok(None);
     };
+    clear_expired_ceremony_state(pool).await?;
     let account_id = sqlx::query_scalar::<_, Uuid>(
         "SELECT account_id FROM mfa_challenges \
          WHERE id = $1 AND pre_auth_session_id = $2 AND purpose = 'login' \
@@ -369,10 +402,35 @@ pub async fn finish_login(
     let Some(token_hash) = parse_pre_auth_token(&submission.pre_auth_token) else {
         return Ok(None);
     };
-    let mut tx = pool.begin().await?;
-    let row = sqlx::query(
-        "SELECT account_id, challenge_state FROM mfa_challenges \
+    let account_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT account_id FROM mfa_challenges \
          WHERE id = $1 AND pre_auth_session_id = $2 AND purpose = 'login' \
+           AND method = 'webauthn' AND challenge_hash = $3 AND consumed_at IS NULL \
+           AND expires_at > NOW() AND attempts < $4",
+    )
+    .bind(submission.challenge_id)
+    .bind(submission.pre_auth_session_id)
+    .bind(token_hash.as_slice())
+    .bind(MAX_CEREMONY_ATTEMPTS)
+    .fetch_optional(pool)
+    .await?;
+    let Some(account_id) = account_id else {
+        return Ok(None);
+    };
+    let mut tx = pool.begin().await?;
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if active_account.is_none() {
+        tx.rollback().await?;
+        return Ok(None);
+    }
+    let row = sqlx::query(
+        "SELECT challenge_state FROM mfa_challenges \
+         WHERE id = $1 AND account_id = $5 AND pre_auth_session_id = $2 AND purpose = 'login' \
            AND method = 'webauthn' AND challenge_hash = $3 AND consumed_at IS NULL \
            AND expires_at > NOW() AND attempts < $4
            AND EXISTS (
@@ -390,13 +448,13 @@ pub async fn finish_login(
     .bind(submission.pre_auth_session_id)
     .bind(token_hash.as_slice())
     .bind(MAX_CEREMONY_ATTEMPTS)
+    .bind(account_id)
     .fetch_optional(&mut *tx)
     .await?;
     let Some(row) = row else {
         tx.rollback().await?;
         return Ok(None);
     };
-    let account_id: Uuid = row.try_get("account_id")?;
     let state_value: serde_json::Value = row.try_get("challenge_state")?;
     let stored: StoredAuthentication =
         serde_json::from_value(state_value).map_err(|_| PasskeyError::Serialization)?;
@@ -422,7 +480,17 @@ pub async fn finish_login(
         }
     }
     let Some((factor_id, mut passkey)) = matched else {
-        tx.rollback().await?;
+        sqlx::query(
+            "UPDATE mfa_challenges SET attempts = attempts + 1, \
+             consumed_at = CASE WHEN attempts + 1 >= $2 THEN NOW() ELSE consumed_at END, \
+             challenge_state = CASE WHEN attempts + 1 >= $2 THEN NULL ELSE challenge_state END \
+             WHERE id = $1 AND consumed_at IS NULL",
+        )
+        .bind(submission.challenge_id)
+        .bind(MAX_CEREMONY_ATTEMPTS)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
         return Ok(None);
     };
     let result = match webauthn.finish_passkey_authentication(&submission.credential, &stored.state)
