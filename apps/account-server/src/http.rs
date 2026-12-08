@@ -554,9 +554,12 @@ async fn login(
     ),
     ApiError,
 > {
+    // Zeroize the password immediately after deserialization, including every
+    // validation, rate-limit, and storage-error early return below.
+    let password = Zeroizing::new(request.password);
     if request.email.len() > 254
-        || request.password.is_empty()
-        || request.password.len() > 1024
+        || password.is_empty()
+        || password.len() > 1024
         || request
             .device_name
             .as_ref()
@@ -585,7 +588,6 @@ async fn login(
         return Err(ApiError::rate_limited());
     }
 
-    let password = Zeroizing::new(request.password);
     let password_authentication = verify_login_password(&state.database, &email, password.as_str())
         .await
         .map_err(map_password_error)?
