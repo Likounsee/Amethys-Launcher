@@ -1859,6 +1859,14 @@ impl App {
                 AccountTask::RestoreSession => {
                     let result = crate::account_store::load().and_then(|stored| {
                         let Some(stored) = stored else { return Ok(None) };
+                        // Upgrade legacy vault entries (which had no retry ID) before
+                        // sending a one-time refresh request. Never consume a token
+                        // whose idempotency identity has not been persisted locally.
+                        crate::account_store::replace_after_refresh(
+                            &stored.email,
+                            &stored.refresh_token,
+                            stored.refresh_request_id,
+                        )?;
                         let client = AccountClient::from_env().map_err(|error| error.message)?;
                         match client.refresh_with_id(&stored.refresh_token, stored.refresh_request_id) {
                             Ok(tokens) => {
