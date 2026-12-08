@@ -46,7 +46,7 @@ pub async fn revoke_totp_factor(
 
     let active_factor_ids = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM mfa_credentials \
-         WHERE account_id = $1 AND status = 'active' \
+         WHERE account_id = $1 AND kind = 'totp' AND status = 'active' \
          ORDER BY id FOR UPDATE",
     )
     .bind(account_id)
@@ -72,6 +72,8 @@ pub async fn revoke_totp_factor(
         return Ok(false);
     }
 
+    // Password login always offers TOTP as the recovery factor. A passkey is
+    // an additional alternative, not a replacement for the account's final TOTP.
     if active_factor_ids.len() <= 1 {
         transaction.rollback().await?;
         return Err(TotpRevocationError::LastActiveFactorRequired);
