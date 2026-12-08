@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     auth::session::{
-        SessionError, SessionTokens, create_recovery_authenticated_session_in_transaction,
+        SessionError, SessionTokens, create_factor_authenticated_session_in_transaction,
     },
     mfa::has_recent_mfa_reauthentication,
 };
