@@ -524,10 +524,9 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("logout after password recovery");
 
     runtime.block_on(async {
-        let account_id = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM accounts WHERE email_normalized = $1",
-        )
-        .bind(&email)
+        let account_id =
+            sqlx::query_scalar::<_, Uuid>("SELECT id FROM accounts WHERE email_normalized = $1")
+                .bind(&email)
         .fetch_one(&pool)
         .await
         .expect("read E2E account ID");
