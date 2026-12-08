@@ -108,9 +108,8 @@ pub async fn begin_enrollment(
     }
     let display_name = validate_display_name(display_name)?;
     let (email, account_display_name) = sqlx::query_as::<_, (String, Option<String>)>(
-        "SELECT a.email_normalized, p.display_name \
-         FROM accounts a LEFT JOIN account_profiles p ON p.account_id = a.id \
-         WHERE a.id = $1 AND a.status = 'active' AND a.email_verified_at IS NOT NULL",
+        "SELECT email_normalized, display_name FROM accounts \
+         WHERE id = $1 AND status = 'active' AND email_verified_at IS NOT NULL",
     )
     .bind(account_id)
     .fetch_optional(pool)
