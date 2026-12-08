@@ -274,6 +274,7 @@ mod tests {
     fn reset_tokens_require_the_exact_prefix_and_random_payload_size() {
         assert!(parse_and_hash_token(&format!("{TOKEN_PREFIX}{}", "A".repeat(43))).is_some());
         assert!(parse_and_hash_token("am_pw_short").is_none());
+        assert!(parse_and_hash_token(&format!("{TOKEN_PREFIX}{}=", "A".repeat(43))).is_none());
         assert!(
             parse_and_hash_token("am_ev_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghi").is_none()
         );
