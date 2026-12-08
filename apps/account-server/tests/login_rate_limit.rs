@@ -1,7 +1,11 @@
 use std::sync::Arc;
 
 use amethys_account_server::auth::login_rate_limit::{LoginAttemptLimiter, LoginRateLimitKeyRing};
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
 use sqlx::{PgPool, postgres::PgPoolOptions};
+
+type HmacSha256 = Hmac<Sha256>;
 
 async fn test_pool() -> PgPool {
     let database_url = std::env::var("TEST_DATABASE_URL")
@@ -23,6 +27,33 @@ fn key_ring(entries: &[(&str, u8)], active: &str) -> Arc<LoginRateLimitKeyRing> 
         )
         .expect("valid login rate-limit key ring"),
     )
+}
+
+fn expected_digest(key_byte: u8, subject_kind: &str, value: &str) -> Vec<u8> {
+    let mut mac = HmacSha256::new_from_slice(&[key_byte; 32]).expect("valid HMAC key");
+    mac.update(b"amethys-account-password-login-v1\\0");
+    mac.update(subject_kind.as_bytes());
+    mac.update(b"\\0");
+    mac.update(value.as_bytes());
+    mac.finalize().into_bytes().to_vec()
+}
+
+#[tokio::test]
+async fn password_login_limiter_fails_closed_when_database_pool_is_closed() {
+    let pool = PgPoolOptions::new()
+        .connect_lazy("postgres://unused:unused@127.0.0.1:5432/unused")
+        .expect("valid lazy PostgreSQL URL");
+    pool.close().await;
+
+    let limiter = LoginAttemptLimiter::new(key_ring(&[("key-v1", 0x11)], "key-v1"), 8, 60);
+    let result = limiter
+        .check_and_record(&pool, "offline@example.test", "192.0.2.10")
+        .await;
+
+    assert!(
+        result.is_err(),
+        "a closed shared store must return an error, never allow a local fallback"
+    );
 }
 
 #[tokio::test]
@@ -79,43 +110,86 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
         ip_limited
             .check_and_record(&pool_a, &first_email, isolated_ip)
             .await
-            .unwrap()
+            .expect("record first IP-scoped attempt")
     );
     assert!(
         !ip_limited
             .check_and_record(&pool_b, &second_email, isolated_ip)
             .await
-            .unwrap()
+            .expect("enforce IP-scoped limit")
     );
 
-    // Stored values are fixed-size HMAC digests, not the supplied identifiers.
-    let stored = sqlx::query_as::<_, (Vec<u8>,)>(
-        "SELECT digest FROM account_login_rate_limit_keys WHERE subject_kind = 'email'",
+    // Verify the exact persisted values are HMACs under both rotation keys.
+    let email_digests = vec![
+        expected_digest(0x11, "email", &email),
+        expected_digest(0x22, "email", &email),
+    ];
+    let stored = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT digest FROM account_login_rate_limit_keys \\
+         WHERE subject_kind = 'email' AND digest = ANY($1)",
     )
+    .bind(&email_digests)
     .fetch_all(&pool_a)
     .await
-    .expect("read rate-limit key digests");
-    assert!(stored.iter().all(|(digest,)| digest.len() == 32));
+    .expect("read test email digests");
+    assert_eq!(stored.len(), 2);
     assert!(
-        stored
-            .iter()
-            .all(|(digest,)| digest.as_slice() != email.as_bytes()),
-        "email must never be stored as a rate-limit key"
+        email_digests.iter().all(|expected| stored.contains(expected)),
+        "only keyed HMAC digests for the supplied email should be persisted"
     );
+    assert!(stored.iter().all(|digest| digest.len() == 32));
 
-    // Once the sliding window expires, the old attempts no longer block login.
+    // Expire only this test identity's email events; never mutate other tests'
+    // or users' counters in a shared PostgreSQL database.
     sqlx::query(
-        "UPDATE account_login_rate_limit_attempts \
-         SET created_at = NOW() - INTERVAL '16 minutes' \
-         WHERE digest IN (SELECT digest FROM account_login_rate_limit_keys WHERE subject_kind = 'email')",
+        "UPDATE account_login_rate_limit_attempts \\
+         SET created_at = NOW() - INTERVAL '16 minutes' \\
+         WHERE subject_kind = 'email' AND digest = ANY($1)",
     )
+    .bind(&email_digests)
     .execute(&pool_a)
     .await
-    .expect("expire test attempts");
+    .expect("expire only this test email's attempts");
     assert!(
         rotating_instance
             .check_and_record(&pool_b, &email, ip)
             .await
             .expect("record after window expiration")
     );
+
+    // Remove only this test's rows, including both HMAC versions and the
+    // separate IP-limit scenario.
+    let ip_digests = vec![
+        expected_digest(0x11, "ip", ip),
+        expected_digest(0x22, "ip", ip),
+        expected_digest(0x22, "ip", isolated_ip),
+    ];
+    let extra_email_digests = vec![
+        expected_digest(0x22, "email", &first_email),
+        expected_digest(0x22, "email", &second_email),
+    ];
+    for (kind, digests) in [
+        ("email", email_digests),
+        ("email", extra_email_digests),
+        ("ip", ip_digests),
+    ] {
+        sqlx::query(
+            "DELETE FROM account_login_rate_limit_attempts \\
+             WHERE subject_kind = $1 AND digest = ANY($2)",
+        )
+        .bind(kind)
+        .bind(&digests)
+        .execute(&pool_a)
+        .await
+        .expect("delete test rate-limit attempts");
+        sqlx::query(
+            "DELETE FROM account_login_rate_limit_keys \\
+             WHERE subject_kind = $1 AND digest = ANY($2)",
+        )
+        .bind(kind)
+        .bind(&digests)
+        .execute(&pool_a)
+        .await
+        .expect("delete test rate-limit keys");
+    }
 }
