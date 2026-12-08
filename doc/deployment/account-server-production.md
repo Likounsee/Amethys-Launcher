@@ -39,6 +39,7 @@ Required for account registration and initial MFA setup:
 - `MFA_TOTP_KEYS`: semicolon-separated `version=64_hex_characters` key entries (32 bytes per key).
 - `MFA_TOTP_ACTIVE_KEY_VERSION`: the version used to encrypt newly enrolled TOTP seeds and short-lived refresh receipts. Retain every previous key version while any TOTP ciphertext or unexpired refresh receipt still depends on it; refresh receipts remain decryptable for 24 hours.
 - `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM`, and `ACCOUNT_PUBLIC_BASE_URL`.
+- `ACCOUNT_MAIL_ENCRYPTION_KEYS` and `ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION`: an independent 32-byte, versioned encryption key ring for queued email proofs. Never reuse `MFA_TOTP_KEYS`; retain old versions while any pending/leased outbox rows depend on them.
 
 The public base URL must be HTTPS outside localhost development. SMTP uses implicit TLS on port 465 and mandatory STARTTLS on other ports. Use a provider account restricted to transactional mail and monitor delivery failures without logging message bodies, bearer proofs, credentials, or remote SMTP diagnostics.
 
@@ -54,6 +55,14 @@ The same versioned key ring encrypts refresh-rotation receipts. Keep old key ver
 - Keep encrypted database backups and the corresponding historical key versions under separate access controls. A database restore without its required key versions cannot decrypt TOTP credentials.
 
 Rotate SMTP and database credentials through the secret manager using an overlap window where supported. Verify service readiness and a synthetic non-production authentication flow after rotation. Never reuse TOTP encryption keys as database, SMTP, signing, or application secrets.
+
+## Durable mail outbox operations
+
+- Monitor the age/count of pending and processing rows, lease expirations, retry attempts and dead-letter volume. The worker logs only aggregate batch failures/counts; never log recipients, tokens, ciphertext or SMTP message bodies.
+- Delivery is at-least-once. A message accepted by SMTP immediately before a worker crash may be sent again after lease expiry; email proof consumption remains one-time.
+- The worker leases rows for 90 seconds, processes batches of at most 20, retries transient failures with bounded exponential backoff (maximum 12 attempts), and dead-letters permanent failures. Delivered and dead-letter rows have encrypted payloads erased and metadata purged after 30 days.
+- Keep every old `ACCOUNT_MAIL_ENCRYPTION_KEYS` version available to every instance until no pending/processing outbox row references it. Rotate by deploying overlapping old/new keys everywhere, switching the active version, observing outbox references, and only then removing the old key.
+- Alert on dead-letter growth and oldest pending-message age. A dead-letter row contains only bounded metadata and no encrypted token payload; manual redrive requires issuing a new proof rather than replaying an expired one.
 
 ## Logging, monitoring and incident response
 
@@ -74,7 +83,7 @@ Rotate SMTP and database credentials through the secret manager using an overlap
 
 ## Current implementation limits
 
-The password-login limiter is shared through PostgreSQL, but does not replace distributed edge controls or route-specific protections on registration, email verification, MFA verification, refresh, and session-management endpoints. External secret-manager/KMS integration, automated TOTP-key re-encryption and a durable transactional email outbox are not yet implemented; email delivery is dispatched asynchronously in-process. The HTTP end-to-end suite uses a capture-only mail adapter and does not validate delivery through a real SMTP provider. Recovery-code login (`POST /api/v1/auth/mfa/recovery/verify`) and authenticated recovery-code regeneration (`POST /api/v1/auth/mfa/recovery-codes`) are exposed; regeneration requires recent MFA and returns the replacement codes once. WebAuthn, device management, account deletion, and profile routes are not exposed by the current API. Do not advertise these as available.
+The password-login limiter is shared through PostgreSQL, but does not replace distributed edge controls or route-specific protections on registration, email verification, MFA verification, refresh, and session-management endpoints. External secret-manager/KMS integration and automated key re-encryption are not yet implemented. Email proofs are durably queued in PostgreSQL and encrypted with a dedicated application key ring; SMTP delivery is at-least-once, with leases, bounded retries and dead-letter handling. A crash after SMTP acceptance but before acknowledgement may cause duplicate mail. The HTTP end-to-end suite uses a capture-only mail adapter and does not validate delivery through a real SMTP provider. Recovery-code login (`POST /api/v1/auth/mfa/recovery/verify`) and authenticated recovery-code regeneration (`POST /api/v1/auth/mfa/recovery-codes`) are exposed; regeneration requires recent MFA and returns the replacement codes once. WebAuthn, device management, account deletion, and profile routes are not exposed by the current API. Do not advertise these as available.
 
 
 ## Go-live acceptance checklist
