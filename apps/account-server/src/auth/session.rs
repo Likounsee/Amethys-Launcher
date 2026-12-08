@@ -383,8 +383,12 @@ pub async fn rotate_refresh_token_idempotent(
 
         if let Some(receipt) = receipt {
             let session_active = sqlx::query_scalar::<_, bool>(
-                "SELECT revoked_at IS NULL AND refresh_expires_at > NOW() \\
-                 FROM account_sessions WHERE id = $1",
+                "SELECT sessions.revoked_at IS NULL \\
+                        AND sessions.refresh_expires_at > NOW() \\
+                        AND accounts.status = 'active' \\
+                 FROM account_sessions AS sessions \\
+                 JOIN accounts ON accounts.id = sessions.account_id \\
+                 WHERE sessions.id = $1",
             )
             .bind(session_id)
             .fetch_optional(&mut *transaction)
