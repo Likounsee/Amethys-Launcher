@@ -721,7 +721,7 @@ components:
         token: { type: string, maxLength: 64, writeOnly: true }
     EmailChangeAccepted:
       type: object
-      required: [status, expires_at_unix]
+      required: [status, message_key]
       properties:
         status: { type: string, const: accepted }
         message_key: { type: string, const: account.email_change_if_available }
