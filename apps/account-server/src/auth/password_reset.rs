@@ -69,8 +69,7 @@ pub async fn request_password_reset(
     sqlx::query(
         "WITH stale AS ( \
              SELECT id FROM account_password_reset_tokens \
-             WHERE expires_at < NOW() - INTERVAL '1 day' \
-                OR consumed_at < NOW() - INTERVAL '1 day' \
+             WHERE created_at < NOW() - INTERVAL '1 day' \
              ORDER BY created_at LIMIT 1000 FOR UPDATE SKIP LOCKED \
          ) DELETE FROM account_password_reset_tokens AS token \
            USING stale WHERE token.id = stale.id",
