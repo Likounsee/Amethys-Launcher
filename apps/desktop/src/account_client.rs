@@ -229,6 +229,17 @@ struct ReauthenticateRequest<'a> {
     code: &'a str,
 }
 
+#[derive(Serialize)]
+struct AuthenticatedTotpBegin<'a> {
+    display_name: &'a str,
+}
+
+#[derive(Serialize)]
+struct AuthenticatedTotpConfirm<'a> {
+    credential_id: &'a str,
+    code: &'a str,
+}
+
 #[derive(Deserialize)]
 struct ErrorBody {
     error: ErrorDetail,
@@ -496,6 +507,47 @@ impl AccountClient {
             Some(access_token),
         )?;
         Ok(response.mfa_authenticated_at_unix)
+    }
+
+    /// Begin adding another TOTP factor after recent MFA reauthentication.
+    /// The provisioning URI is returned once and must never be persisted.
+    pub fn begin_totp_factor(
+        &self,
+        access_token: &str,
+        display_name: &str,
+    ) -> Result<TotpEnrollment, AccountApiError> {
+        self.post(
+            "auth/mfa/totp/enroll/begin",
+            &AuthenticatedTotpBegin { display_name },
+            Some(access_token),
+        )
+    }
+
+    /// Confirm a pending TOTP factor while the session's MFA step-up is fresh.
+    pub fn confirm_totp_factor(
+        &self,
+        access_token: &str,
+        credential_id: &str,
+        code: &str,
+    ) -> Result<(), AccountApiError> {
+        self.post_empty(
+            "auth/mfa/totp/enroll/confirm",
+            &AuthenticatedTotpConfirm { credential_id, code },
+            Some(access_token),
+        )
+    }
+
+    /// Revoke a TOTP factor. The server refuses to remove the account's last
+    /// active factor and requires a recent MFA-authenticated session.
+    pub fn revoke_totp_factor(
+        &self,
+        access_token: &str,
+        credential_id: &str,
+    ) -> Result<(), AccountApiError> {
+        if !is_canonical_session_id(credential_id) {
+            return Err(error(None, "L'identifiant du facteur MFA est invalide."));
+        }
+        self.delete(&format!("auth/mfa/factors/{credential_id}"), access_token)
     }
 
     pub fn sessions(&self, access_token: &str) -> Result<Vec<SessionSummary>, AccountApiError> {
