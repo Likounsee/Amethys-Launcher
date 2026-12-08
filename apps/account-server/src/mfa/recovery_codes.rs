@@ -49,6 +49,48 @@ pub async fn generate_recovery_codes(
         return Err(RecoveryCodeError::RecentAuthenticationRequired);
     }
 
+    let (codes, stored_hashes) = generate_recovery_code_material()?;
+    let mut transaction = pool.begin().await?;
+    lock_active_account(&mut transaction, account_id).await?;
+    persist_recovery_code_set(&mut transaction, account_id, stored_hashes).await?;
+    transaction.commit().await?;
+    Ok(codes)
+}
+
+/// Regenerate recovery codes after validating recent MFA freshness from the
+/// currently active, locked database session (not a timestamp copied from a
+/// request or a stale middleware snapshot).
+pub async fn generate_recovery_codes_for_session(
+    pool: &PgPool,
+    account_id: Uuid,
+    session_id: Uuid,
+) -> Result<Vec<Zeroizing<String>>, RecoveryCodeError> {
+    let (codes, stored_hashes) = generate_recovery_code_material()?;
+    let mut transaction = pool.begin().await?;
+    lock_active_account(&mut transaction, account_id).await?;
+
+    let authenticated_at = sqlx::query_scalar::<_, i64>(
+        "SELECT FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT \\
+         FROM account_sessions WHERE id = $1 AND account_id = $2 \\
+           AND revoked_at IS NULL AND access_expires_at > NOW() \\
+           AND refresh_expires_at > NOW() FOR UPDATE",
+    )
+    .bind(session_id)
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or(RecoveryCodeError::AccountUnavailable)?;
+    if !has_recent_mfa_reauthentication(authenticated_at) {
+        return Err(RecoveryCodeError::RecentAuthenticationRequired);
+    }
+
+    persist_recovery_code_set(&mut transaction, account_id, stored_hashes).await?;
+    transaction.commit().await?;
+    Ok(codes)
+}
+
+fn generate_recovery_code_material(
+) -> Result<(Vec<Zeroizing<String>>, Vec<Vec<u8>>), RecoveryCodeError> {
     let argon2 = Argon2::default();
     let mut codes = Vec::with_capacity(RECOVERY_CODE_COUNT);
     let mut stored_hashes = Vec::with_capacity(RECOVERY_CODE_COUNT);
@@ -68,25 +110,36 @@ pub async fn generate_recovery_codes(
         stored_hashes.push(hash_recovery_code(&argon2, code.as_str())?);
         codes.push(code);
     }
+    Ok((codes, stored_hashes))
+}
 
-    let mut transaction = pool.begin().await?;
-
+async fn lock_active_account(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+) -> Result<(), RecoveryCodeError> {
     let active_account = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
     )
     .bind(account_id)
-    .fetch_optional(&mut *transaction)
+    .fetch_optional(&mut **transaction)
     .await?;
     if active_account.is_none() {
         return Err(RecoveryCodeError::AccountUnavailable);
     }
+    Ok(())
+}
 
+async fn persist_recovery_code_set(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+    stored_hashes: Vec<Vec<u8>>,
+) -> Result<(), RecoveryCodeError> {
     let has_active_factor = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM mfa_credentials \
+        "SELECT EXISTS(SELECT 1 FROM mfa_credentials \\
          WHERE account_id = $1 AND status = 'active')",
     )
     .bind(account_id)
-    .fetch_one(&mut *transaction)
+    .fetch_one(&mut **transaction)
     .await?;
     if !has_active_factor {
         return Err(RecoveryCodeError::ActiveFactorRequired);
@@ -94,38 +147,34 @@ pub async fn generate_recovery_codes(
 
     sqlx::query("DELETE FROM mfa_recovery_codes WHERE account_id = $1")
         .bind(account_id)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await?;
 
     for code_hash in stored_hashes {
         sqlx::query(
-            "INSERT INTO mfa_recovery_codes (id, account_id, code_hash) \
+            "INSERT INTO mfa_recovery_codes (id, account_id, code_hash) \\
              VALUES ($1, $2, $3)",
         )
         .bind(Uuid::new_v4())
         .bind(account_id)
         .bind(code_hash)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await?;
     }
 
     sqlx::query(
-        "INSERT INTO security_events (id, account_id, event_type, metadata) \
-         VALUES ($1, $2, 'mfa.recovery_codes.regenerated', \
+        "INSERT INTO security_events (id, account_id, event_type, metadata) \\
+         VALUES ($1, $2, 'mfa.recovery_codes.regenerated', \\
                  jsonb_build_object('count', $3))",
     )
     .bind(Uuid::new_v4())
     .bind(account_id)
     .bind(i64::try_from(RECOVERY_CODE_COUNT).expect("10 fits in BIGINT"))
-    .execute(&mut *transaction)
+    .execute(&mut **transaction)
     .await?;
-
-    transaction.commit().await?;
-    Ok(codes)
+    Ok(())
 }
 
-/// Consume a recovery code once. Concurrent submissions of the same code
-/// cannot both succeed, and no plaintext recovery code is ever stored.
 /// Find a matching unused recovery code without consuming it. The caller
 /// must re-check and consume the returned ID under the account row lock.
 pub(crate) async fn find_recovery_code_id(
