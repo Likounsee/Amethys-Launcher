@@ -340,7 +340,10 @@ impl AccountClient {
         device_name: Option<&str>,
     ) -> Result<SessionTokens, AccountApiError> {
         let recovery = challenge.recovery_challenge.as_ref().ok_or_else(|| {
-            error(None, "Aucun code de récupération n'est disponible pour cette connexion.")
+            error(
+                None,
+                "Aucun code de récupération n'est disponible pour cette connexion.",
+            )
         })?;
         self.post(
             "auth/mfa/recovery/verify",
