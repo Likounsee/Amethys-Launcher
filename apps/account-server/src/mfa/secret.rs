@@ -306,11 +306,8 @@ mod tests {
 
     #[test]
     fn refresh_receipts_remain_decryptable_across_key_rotation() {
-        let old_ring = TotpKeyRing::new(
-            "key-v1",
-            [TotpSecretKey::new("key-v1", [0x11; 32])],
-        )
-        .expect("valid old key ring");
+        let old_ring = TotpKeyRing::new("key-v1", [TotpSecretKey::new("key-v1", [0x11; 32])])
+            .expect("valid old key ring");
         let context = b"amethys/account/refresh-receipt/v1";
         let (version, ciphertext) = old_ring
             .encrypt_with_context(context, b"encrypted refresh response")
