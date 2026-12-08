@@ -84,7 +84,7 @@ pub async fn rotate_totp_batch(
 pub async fn rotate_mail_batch(
     pool: &PgPool,
     keyring: &TotpKeyRing,
-) -> Result<usize, KeyRotationError> {
+ ) -> Result<RotationReport, KeyRotationError> {
     let mut transaction = pool.begin().await?;
     let rows = sqlx::query(
         "SELECT id, encryption_key_version, encrypted_token \
@@ -98,7 +98,7 @@ pub async fn rotate_mail_batch(
     .fetch_all(&mut *transaction)
     .await?;
 
-    let mut rotated = 0;
+    let mut report = RotationReport::default();
     for row in rows {
         let id: uuid::Uuid = row.try_get("id")?;
         let old_version: String = row.try_get("encryption_key_version")?;
@@ -133,10 +133,10 @@ pub async fn rotate_mail_batch(
         .bind(old_version)
         .execute(&mut *transaction)
         .await?;
-        rotated += result.rows_affected() as usize;
+        report.rotated += result.rows_affected() as usize;
     }
     transaction.commit().await?;
-    Ok(rotated)
+    Ok(report)
 }
 
 /// Keep retiring keys until these bounded workers have migrated all durable
