@@ -273,6 +273,13 @@ paths:
       tags: [Authentication]
       operationId: refreshSession
       summary: Atomically rotate a one-time refresh token
+      description: Requires a UUID Idempotency-Key header. Retrying the same consumed refresh token with the same key returns the original encrypted rotation receipt for 24 hours; a different key is treated as token replay and revokes the session.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Stable UUID generated once per refresh attempt and reused for retries of that exact attempt.
+          schema: { type: string, format: uuid }
       requestBody:
         required: true
         content:
