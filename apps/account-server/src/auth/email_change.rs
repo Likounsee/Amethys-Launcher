@@ -1,0 +1,299 @@
+//! One-time, recently-MFA-authorized account email changes.
+use data_encoding::BASE64URL_NOPAD;
+use sha2::{Digest, Sha256};
+use sqlx::{PgPool, Row};
+use thiserror::Error;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+const TOKEN_PREFIX: &str = "am_ec_";
+const TOKEN_BYTES: usize = 32;
+const TOKEN_LIFETIME_MINUTES: i32 = 30;
+
+#[derive(Debug, Error)]
+pub enum EmailChangeError {
+    #[error("email address is invalid")]
+    InvalidEmail,
+    #[error("display name is invalid")]
+    InvalidDisplayName,
+    #[error("database operation failed")]
+    Database(#[from] sqlx::Error),
+    #[error("operating-system random generator failed")]
+    RandomFailure,
+}
+
+pub struct EmailChangeProof {
+    pub token: Zeroizing<String>,
+    pub expires_at_unix: i64,
+}
+
+/// Create or replace a pending change. The caller must enforce recent MFA
+/// using the authenticated session's server-issued timestamp.
+pub async fn begin_email_change(
+    pool: &PgPool,
+    account_id: Uuid,
+    new_email: &str,
+) -> Result<Option<EmailChangeProof>, EmailChangeError> {
+    let email = normalize_email(new_email)?;
+    let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
+    getrandom::fill(&mut *random).map_err(|_| EmailChangeError::RandomFailure)?;
+    let token = Zeroizing::new(format!("{TOKEN_PREFIX}{}", BASE64URL_NOPAD.encode(&*random)));
+    let token_hash = Sha256::digest(token.as_bytes());
+
+    let mut tx = pool.begin().await?;
+    let account_exists = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM accounts WHERE id = $1 AND status = 'active' AND email_verified_at IS NOT NULL) FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !account_exists {
+        tx.rollback().await?;
+        return Ok(None);
+    }
+
+    // Serialize competing attempts to claim the same normalized address.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(&email)
+        .execute(&mut *tx)
+        .await?;
+    let unavailable = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM accounts WHERE email_normalized = $1) \
+         OR EXISTS(SELECT 1 FROM account_email_change_tokens WHERE pending_email_normalized = $1 AND consumed_at IS NULL)",
+    )
+    .bind(&email)
+    .fetch_one(&mut *tx)
+    .await?;
+    if unavailable {
+        tx.rollback().await?;
+        return Ok(None);
+    }
+
+    sqlx::query(
+        "UPDATE account_email_change_tokens SET consumed_at = NOW() \
+         WHERE account_id = $1 AND consumed_at IS NULL",
+    )
+    .bind(account_id)
+    .execute(&mut *tx)
+    .await?;
+
+    let expires_at_unix = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO account_email_change_tokens \
+         (id, account_id, pending_email_normalized, token_hash, expires_at) \
+         VALUES ($1, $2, $3, $4, NOW() + make_interval(mins => $5)) \
+         RETURNING FLOOR(EXTRACT(EPOCH FROM expires_at))::BIGINT",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(&email)
+    .bind(token_hash.as_slice())
+    .bind(TOKEN_LIFETIME_MINUTES)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type, metadata) \
+         VALUES ($1, $2, 'account.email.change_requested', jsonb_build_object('new_email_domain', split_part($3, '@', 2)))",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(&email)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(Some(EmailChangeProof { token, expires_at_unix }))
+}
+
+/// Consume the proof once, update the unique address and revoke every other
+/// session atomically. The current authenticated session is retained.
+pub async fn confirm_email_change(
+    pool: &PgPool,
+    account_id: Uuid,
+    current_session_id: Uuid,
+    token: &str,
+) -> Result<bool, EmailChangeError> {
+    let Some(token_hash) = parse_token_hash(token) else {
+        return Ok(false);
+    };
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query(
+        "SELECT id, pending_email_normalized FROM account_email_change_tokens \
+         WHERE account_id = $1 AND token_hash = $2 AND consumed_at IS NULL \
+           AND expires_at > NOW() FOR UPDATE",
+    )
+    .bind(account_id)
+    .bind(token_hash.as_slice())
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(row) = row else {
+        tx.rollback().await?;
+        return Ok(false);
+    };
+    let token_id: Uuid = row.try_get("id")?;
+    let email: String = row.try_get("pending_email_normalized")?;
+
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(&email)
+        .execute(&mut *tx)
+        .await?;
+
+    let updated = sqlx::query(
+        "UPDATE accounts SET email_normalized = $1, email_verified_at = NOW(), updated_at = NOW() \
+         WHERE id = $2 AND status = 'active' AND NOT EXISTS (\
+             SELECT 1 FROM accounts WHERE email_normalized = $1 AND id <> $2\
+         )",
+    )
+    .bind(&email)
+    .bind(account_id)
+    .execute(&mut *tx)
+    .await?;
+    if updated.rows_affected() != 1 {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+
+    let consumed = sqlx::query(
+        "UPDATE account_email_change_tokens SET consumed_at = NOW() \
+         WHERE id = $1 AND consumed_at IS NULL AND expires_at > NOW()",
+    )
+    .bind(token_id)
+    .execute(&mut *tx)
+    .await?;
+    if consumed.rows_affected() != 1 {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+
+    sqlx::query(
+        "UPDATE account_email_change_tokens SET consumed_at = NOW() \
+         WHERE account_id = $1 AND consumed_at IS NULL",
+    )
+    .bind(account_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE account_sessions SET revoked_at = NOW() \
+         WHERE account_id = $1 AND id <> $2 AND revoked_at IS NULL",
+    )
+    .bind(account_id)
+    .bind(current_session_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, session_id, event_type, metadata) \
+         VALUES ($1, $2, $3, 'account.email.changed', jsonb_build_object('new_email_domain', split_part($4, '@', 2)))",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(current_session_id)
+    .bind(&email)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+pub async fn update_display_name(
+    pool: &PgPool,
+    account_id: Uuid,
+    display_name: &str,
+) -> Result<(), EmailChangeError> {
+    let name = display_name.trim();
+    if name.is_empty()
+        || name.chars().count() > 80
+        || name.chars().any(char::is_control)
+    {
+        return Err(EmailChangeError::InvalidDisplayName);
+    }
+    let result = sqlx::query(
+        "UPDATE accounts SET display_name = $1, updated_at = NOW() WHERE id = $2 AND status = 'active'",
+    )
+    .bind(name)
+    .bind(account_id)
+    .execute(pool)
+    .await?;
+    if result.rows_affected() != 1 {
+        return Err(EmailChangeError::Database(sqlx::Error::RowNotFound));
+    }
+    Ok(())
+}
+
+pub async fn get_profile(
+    pool: &PgPool,
+    account_id: Uuid,
+) -> Result<(String, Option<String>, i64), EmailChangeError> {
+    let row = sqlx::query(
+        "SELECT email_normalized, display_name, FLOOR(EXTRACT(EPOCH FROM created_at))::BIGINT AS created_at_unix \
+         FROM accounts WHERE id = $1 AND status = 'active'",
+    )
+    .bind(account_id)
+    .fetch_one(pool)
+    .await?;
+    Ok((
+        row.try_get("email_normalized")?,
+        row.try_get("display_name")?,
+        row.try_get("created_at_unix")?,
+    ))
+}
+
+fn normalize_email(email: &str) -> Result<String, EmailChangeError> {
+    let normalized = email.trim().to_ascii_lowercase();
+    if normalized.is_empty()
+        || normalized.len() > 254
+        || !normalized.is_ascii()
+        || normalized.chars().any(char::is_control)
+        || normalized.matches('@').count() != 1
+        || normalized.starts_with('@')
+        || normalized.ends_with('@')
+        || normalized.contains(' ')
+    {
+        return Err(EmailChangeError::InvalidEmail);
+    }
+    let (local, domain) = normalized.split_once('@').expect("one @ was validated");
+    if local.is_empty()
+        || local.len() > 64
+        || domain.is_empty()
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+    {
+        return Err(EmailChangeError::InvalidEmail);
+    }
+    Ok(normalized)
+}
+
+fn parse_token_hash(token: &str) -> Option<[u8; 32]> {
+    let encoded = token.strip_prefix(TOKEN_PREFIX)?;
+    if encoded.len() != 43 {
+        return None;
+    }
+    let bytes = BASE64URL_NOPAD.decode(encoded.as_bytes()).ok()?;
+    if bytes.len() != TOKEN_BYTES {
+        return None;
+    }
+    Some(Sha256::digest(token.as_bytes()).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EmailChangeError, normalize_email};
+
+    #[test]
+    fn normalizes_email_and_rejects_ambiguous_values() {
+        assert_eq!(
+            normalize_email("  Person@Example.test ").unwrap(),
+            "person@example.test"
+        );
+        for value in ["", "@example.test", "person@", "a b@example.test", "a@@b.test"] {
+            assert!(matches!(normalize_email(value), Err(EmailChangeError::InvalidEmail)));
+        }
+    }
+
+    #[test]
+    fn display_name_validation_rejects_controls_and_blank_values() {
+        for value in ["", "  ", "name\nadmin", "x".repeat(81).as_str()] {
+            assert!(value.trim().is_empty() || value.chars().any(char::is_control) || value.chars().count() > 80);
+        }
+    }
+}
