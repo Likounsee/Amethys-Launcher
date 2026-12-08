@@ -31,6 +31,12 @@ pub trait AccountMailDelivery: Send + Sync {
         recipient: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError>;
+
+    async fn send_password_reset(
+        &self,
+        recipient: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError>;
 }
 
 #[derive(Clone)]
@@ -98,6 +104,36 @@ impl AccountMailer {
         }))
     }
 
+    pub async fn send_password_reset(
+        &self,
+        recipient: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError> {
+        let recipient = recipient
+            .parse::<Mailbox>()
+            .map_err(|_| MailerError::InvalidMessage)?;
+        let url = format!(
+            "{}/reset-password#token={}",
+            self.public_base_url,
+            token.as_str()
+        );
+        let message = Message::builder()
+            .from(self.sender.clone())
+            .to(recipient)
+            .subject("Reset your Amethys password")
+            .header(lettre::message::header::ContentType::TEXT_PLAIN)
+            .body(format!(
+                "A password reset was requested for your Amethys account.\\n\\nOpen this link to choose a new password:\\n{url}\\n\\nThis link expires in 30 minutes and can only be used once. All active sessions will be revoked after a successful reset. If you did not request this, you can ignore this message.\\n"
+            ))
+            .map_err(|_| MailerError::InvalidMessage)?;
+
+        self.transport
+            .send(message)
+            .await
+            .map_err(|_| MailerError::Delivery)?;
+        Ok(())
+    }
+
     pub async fn send_verification(
         &self,
         recipient: &str,
@@ -137,6 +173,14 @@ impl AccountMailDelivery for AccountMailer {
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
         AccountMailer::send_verification(self, recipient, token).await
+    }
+
+    async fn send_password_reset(
+        &self,
+        recipient: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError> {
+        AccountMailer::send_password_reset(self, recipient, token).await
     }
 }
 
