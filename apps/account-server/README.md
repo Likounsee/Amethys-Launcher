@@ -59,10 +59,13 @@ All API routes are under `/api/v1`. The service currently exposes:
 - `POST /accounts`: creates a pending account and sends a one-time email verification message. The response is deliberately generic and does not reveal whether the address is already registered.
 - `POST /accounts/email/resend`: rotates the pending account email proof and sends a replacement message, with the same generic response for unknown, verified, or eligible addresses.
 - `POST /accounts/email/verify`: consumes the email proof and returns a short-lived, one-time onboarding token.
-- `POST /accounts/mfa/totp/bootstrap`: re-issues an expired or lost onboarding token after verifying the password of the email-verified pending account; previous bootstrap tokens are invalidated.\n- `POST /accounts/mfa/totp/begin`: creates the first pending TOTP factor using only that onboarding token and returns a sensitive `otpauth://` URI with `Cache-Control: no-store`.
+- `POST /accounts/mfa/totp/bootstrap`: re-issues an expired or lost onboarding token after verifying the password of the email-verified pending account; previous bootstrap tokens are invalidated.
+- `POST /accounts/mfa/totp/begin`: creates the first pending TOTP factor using only that onboarding token and returns a sensitive `otpauth://` URI with `Cache-Control: no-store`.
 - `POST /accounts/mfa/totp/confirm`: validates the first TOTP code and atomically activates the factor and account.
-- `POST /auth/login`: verifies the password and creates a five-minute pre-authentication TOTP challenge. The response includes only active TOTP factor IDs and display names.
+- `POST /auth/login`: verifies the password and creates five-minute TOTP and, when codes exist, recovery pre-authentication challenges.
 - `POST /auth/mfa/totp/verify`: consumes the challenge and a valid TOTP step, then creates the authenticated session.
+- `POST /auth/mfa/recovery/verify`: consumes a one-time recovery code and its matching login challenge in the same transaction that creates the session.
+- `POST /auth/mfa/recovery-codes`: replaces the ten recovery codes after a fresh MFA step-up; returns plaintext codes once with `Cache-Control: no-store`.
 - `GET /auth/mfa/factors`: lists the authenticated account's active TOTP factor metadata.
 - `POST /auth/mfa/totp/reauthenticate`: verifies a fresh TOTP step for the current session, enabling sensitive session operations.
 - `POST /auth/refresh`: atomically rotates a refresh token; reuse of a consumed token revokes the session.
