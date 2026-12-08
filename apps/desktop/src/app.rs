@@ -2027,6 +2027,9 @@ impl App {
                 self.account_tokens = Some(tokens);
                 self.account_challenge = None;
                 self.account_code.clear();
+                self.account_password.clear();
+                self.account_proof.clear();
+                self.account_input = None;
                 self.account_stage = pages::AccountStage::SignedIn;
                 self.account_status = Some("Connexion sécurisée établie.".to_owned());
                 self.start_account_task(AccountTask::LoadSessions { access_token });
@@ -3739,6 +3742,7 @@ impl App {
                 };
                 let current_password = std::mem::take(&mut self.account_password);
                 let new_password = std::mem::take(&mut self.account_proof);
+                self.account_input = None;
                 self.start_account_task(AccountTask::ChangePassword {
                     access_token,
                     current_password,
