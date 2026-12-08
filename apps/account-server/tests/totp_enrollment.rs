@@ -1094,7 +1094,7 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
         .await
         .expect("drop scoped refresh-reuse audit failure function");
     let replay_audit_count = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM account_session_security_events \\
+        "SELECT COUNT(*) FROM account_session_security_events \
          WHERE session_id = $1 AND event_type = 'session.refresh_reuse_detected'",
     )
     .bind(first.session_id)
