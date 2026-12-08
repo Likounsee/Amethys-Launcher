@@ -1107,7 +1107,10 @@ async fn confirm_authenticated_totp_enrollment(
     if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
         return Err(ApiError::recent_mfa_required());
     }
-    if !state.endpoint_limiter.allow(&identity.account_id.to_string()) {
+    if !state
+        .endpoint_limiter
+        .allow(&identity.account_id.to_string())
+    {
         return Err(ApiError::rate_limited());
     }
     let key_ring = state
@@ -1136,7 +1139,10 @@ async fn revoke_mfa_factor(
     Path(credential_id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
-    if !state.endpoint_limiter.allow(&identity.account_id.to_string()) {
+    if !state
+        .endpoint_limiter
+        .allow(&identity.account_id.to_string())
+    {
         return Err(ApiError::rate_limited());
     }
     let revoked = crate::mfa::revocation::revoke_totp_factor(
