@@ -1469,15 +1469,46 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
         "unknown addresses must not receive reset proofs"
     );
 
+    let first_proof = request_password_reset(&pool, &email)
+        .await
+        .expect("request first password reset")
+        .expect("verified active account receives reset proof");
+    let expired_proof = request_password_reset(&pool, &email)
+        .await
+        .expect("rotate password reset proof")
+        .expect("second request issues a replacement proof");
+    assert!(
+        !reset_password(&pool, first_proof.token.as_str(), new_password)
+            .await
+            .expect("reject replaced reset proof"),
+        "requesting a replacement must invalidate the previous proof"
+    );
+    sqlx::query(
+        "UPDATE account_password_reset_tokens SET expires_at = NOW() - INTERVAL '1 second' \
+         WHERE account_id = $1 AND token_hash = $2",
+    )
+    .bind(account_id)
+    .bind(Sha256::digest(expired_proof.token.as_bytes()).as_slice())
+    .execute(&pool)
+    .await
+    .expect("expire replacement reset proof");
+    assert!(
+        !reset_password(&pool, expired_proof.token.as_str(), new_password)
+            .await
+            .expect("reject expired reset proof"),
+        "expired proofs must not change credentials"
+    );
+
     let proof = request_password_reset(&pool, &email)
         .await
-        .expect("request password reset")
+        .expect("request final password reset")
         .expect("verified active account receives reset proof");
     assert!(proof.token.starts_with("am_pw_"));
     let stored_hash = sqlx::query_scalar::<_, Vec<u8>>(
-        "SELECT token_hash FROM account_password_reset_tokens WHERE account_id = $1",
+        "SELECT token_hash FROM account_password_reset_tokens WHERE account_id = $1 AND token_hash = $2",
     )
     .bind(account_id)
+    .bind(Sha256::digest(proof.token.as_bytes()).as_slice())
     .fetch_one(&pool)
     .await
     .expect("read stored password-reset digest");
