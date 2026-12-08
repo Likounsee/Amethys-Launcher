@@ -1060,7 +1060,7 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
              RETURN NEW;
            END;
            $func$"#,
-        session_id = first.session_id,
+        session_id = rotated.session_id,
     ))
     .execute(&pool)
     .await
@@ -1097,7 +1097,7 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
         "SELECT COUNT(*) FROM account_session_security_events \
          WHERE session_id = $1 AND event_type = 'session.refresh_reuse_detected'",
     )
-    .bind(first.session_id)
+    .bind(rotated.session_id)
     .fetch_one(&pool)
     .await
     .expect("read refresh-reuse audit count");
