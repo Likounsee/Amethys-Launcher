@@ -429,7 +429,13 @@ impl AccountClient {
         )
     }
 
-    pub fn refresh(
+    /// Refresh using a fresh one-shot request ID. Use `refresh_with_id` when
+    /// the caller must persist the ID and safely retry after a lost response.
+    pub fn refresh(&self, refresh_token: &str) -> Result<SessionTokens, AccountApiError> {
+        self.refresh_with_id(refresh_token, Uuid::new_v4())
+    }
+
+    pub fn refresh_with_id(
         &self,
         refresh_token: &str,
         request_id: Uuid,
