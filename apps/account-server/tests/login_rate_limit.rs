@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
-use amethys_account_server::auth::login_rate_limit::{
-    LoginAttemptLimiter, LoginRateLimitKeyRing,
-};
+use amethys_account_server::auth::login_rate_limit::{LoginAttemptLimiter, LoginRateLimitKeyRing};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 
 async fn test_pool() -> PgPool {
@@ -47,13 +45,19 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
         );
     }
 
-    let rotating_instance =
-        LoginAttemptLimiter::new(key_ring(&[("key-v1", 0x11), ("key-v2", 0x22)], "key-v2"), 8, 60);
+    let rotating_instance = LoginAttemptLimiter::new(
+        key_ring(&[("key-v1", 0x11), ("key-v2", 0x22)], "key-v2"),
+        8,
+        60,
+    );
     let (left, right) = tokio::join!(
         rotating_instance.check_and_record(&pool_a, &email, ip),
         rotating_instance.check_and_record(&pool_b, &email, ip),
     );
-    let outcomes = [left.expect("first concurrent database request"), right.expect("second concurrent database request")];
+    let outcomes = [
+        left.expect("first concurrent database request"),
+        right.expect("second concurrent database request"),
+    ];
     assert_eq!(
         outcomes.iter().filter(|allowed| **allowed).count(),
         1,
@@ -71,8 +75,18 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
     let isolated_ip = "198.51.100.78";
     let first_email = format!("first-{}@example.test", uuid::Uuid::new_v4());
     let second_email = format!("second-{}@example.test", uuid::Uuid::new_v4());
-    assert!(ip_limited.check_and_record(&pool_a, &first_email, isolated_ip).await.unwrap());
-    assert!(!ip_limited.check_and_record(&pool_b, &second_email, isolated_ip).await.unwrap());
+    assert!(
+        ip_limited
+            .check_and_record(&pool_a, &first_email, isolated_ip)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !ip_limited
+            .check_and_record(&pool_b, &second_email, isolated_ip)
+            .await
+            .unwrap()
+    );
 
     // Stored values are fixed-size HMAC digests, not the supplied identifiers.
     let stored = sqlx::query_as::<_, (Vec<u8>,)>(
@@ -83,7 +97,9 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
     .expect("read rate-limit key digests");
     assert!(stored.iter().all(|(digest,)| digest.len() == 32));
     assert!(
-        stored.iter().all(|(digest,)| digest.as_slice() != email.as_bytes()),
+        stored
+            .iter()
+            .all(|(digest,)| digest.as_slice() != email.as_bytes()),
         "email must never be stored as a rate-limit key"
     );
 
