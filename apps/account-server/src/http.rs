@@ -27,6 +27,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     auth::{
+        login_rate_limit::{LoginAttemptLimiter, LoginRateLimitError, LoginRateLimitKeyRing},
         login_challenge::{
             LoginTotpFactor, RecoveryLoginSubmission, TotpLoginSubmission,
             begin_totp_login_challenge, list_login_totp_factors, verify_recovery_login_challenge,
@@ -56,6 +57,7 @@ pub struct AppState {
     mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
     account_mailer: Option<Arc<dyn crate::mailer::AccountMailDelivery>>,
     login_limiter: LoginRateLimiter,
+    password_login_limiter: Option<LoginAttemptLimiter>,
 }
 
 impl AppState {
@@ -65,7 +67,21 @@ impl AppState {
             mfa_totp_keyring,
             account_mailer: None,
             login_limiter: LoginRateLimiter::default(),
+            password_login_limiter: None,
         }
+    }
+
+    /// Configure the mandatory shared PostgreSQL password-login limiter.
+    pub fn with_password_login_limiter(
+        mut self,
+        key_ring: Arc<LoginRateLimitKeyRing>,
+    ) -> Self {
+        self.password_login_limiter = Some(LoginAttemptLimiter::new(
+            key_ring,
+            LOGIN_EMAIL_LIMIT as u32,
+            LOGIN_IP_LIMIT as u32,
+        ));
+        self
     }
 
     pub fn with_account_mailer(
@@ -218,7 +234,18 @@ async fn register_account(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state.login_limiter.allow(&email, &peer.ip().to_string()) {
+    let limiter = state
+        .password_login_limiter
+        .as_ref()
+        .ok_or_else(ApiError::login_rate_limit_unavailable)?;
+    let allowed = limiter
+        .check_and_record(&state.database, &email, &peer.ip().to_string())
+        .await
+        .map_err(|error| {
+            warn!(error = %error, "shared password-login rate limiter unavailable");
+            ApiError::login_rate_limit_unavailable()
+        })?;
+    if !allowed {
         return Err(ApiError::rate_limited());
     }
 
@@ -1054,6 +1081,14 @@ impl ApiError {
             StatusCode::UNAUTHORIZED,
             "AUTH_UNAUTHORIZED",
             "auth.unauthorized",
+        )
+    }
+
+    fn login_rate_limit_unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "AUTH_RATE_LIMIT_UNAVAILABLE",
+            "auth.rate_limit_unavailable",
         )
     }
 
