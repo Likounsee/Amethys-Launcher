@@ -1225,7 +1225,9 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
             .iter()
             .filter(|result| matches!(
                 result,
-                Err(amethys_account_server::auth::login_challenge::LoginChallengeError::RateLimited)
+                Err(
+                    amethys_account_server::auth::login_challenge::LoginChallengeError::RateLimited
+                )
             ))
             .count(),
         1,
