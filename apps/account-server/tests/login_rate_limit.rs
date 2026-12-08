@@ -38,6 +38,20 @@ fn expected_digest(key_byte: u8, subject_kind: &str, value: &str) -> Vec<u8> {
     mac.finalize().into_bytes().to_vec()
 }
 
+#[test]
+fn hmac_key_ring_rejects_more_than_three_overlapping_versions() {
+    let keys = (1_u8..=4).map(|version| {
+        (format!("key-v{version}"), [version; 32])
+    });
+    let result = LoginRateLimitKeyRing::new("key-v4", keys);
+    assert!(matches!(
+        result,
+        Err(
+            amethys_account_server::auth::login_rate_limit::LoginRateLimitKeyRingError::TooManyKeys
+        )
+    ));
+}
+
 #[tokio::test]
 async fn password_login_limiter_fails_closed_when_database_pool_is_closed() {
     let pool = PgPoolOptions::new()
