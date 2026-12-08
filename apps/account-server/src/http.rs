@@ -322,10 +322,7 @@ async fn verify_email(
         return Err(ApiError::invalid_credentials());
     }
     let token = Zeroizing::new(request.token);
-    if !state
-        .endpoint_limiter
-        .allow(token.as_str())
-    {
+    if !state.endpoint_limiter.allow(token.as_str()) {
         return Err(ApiError::rate_limited());
     }
     let verification =
@@ -433,10 +430,7 @@ async fn begin_initial_totp(
         .as_deref()
         .ok_or_else(ApiError::mfa_unavailable)?;
     let onboarding_token = Zeroizing::new(request.onboarding_token);
-    if !state
-        .endpoint_limiter
-        .allow(onboarding_token.as_str())
-    {
+    if !state.endpoint_limiter.allow(onboarding_token.as_str()) {
         return Err(ApiError::rate_limited());
     }
     let enrollment = crate::mfa::onboarding::begin_initial_totp_enrollment(
@@ -1322,9 +1316,7 @@ impl LocalEndpointRateLimiter {
             }
         }
 
-        if buckets.len() >= MAX_ENDPOINT_RATE_LIMIT_BUCKETS
-            && !buckets.contains_key(&subject_key)
-        {
+        if buckets.len() >= MAX_ENDPOINT_RATE_LIMIT_BUCKETS && !buckets.contains_key(&subject_key) {
             buckets.retain(|_, attempts| {
                 while attempts.front().is_some_and(|attempt| *attempt <= cutoff) {
                     attempts.pop_front();
