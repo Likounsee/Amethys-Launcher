@@ -73,7 +73,7 @@ impl Config {
         let mut config = Self::from_values(database_url.as_str(), &bind_addr, &max_connections)?;
         config.mfa_totp_keyring = load_totp_keyring()?;
         config.account_mailer = load_account_mailer()?;
-        config.login_rate_limit_keyring = Some(load_login_rate_limit_keyring()?);
+        config.login_rate_limit_keyring = Some(Arc::new(load_login_rate_limit_keyring()?));
         config.login_email_limit = load_positive_limit("ACCOUNT_LOGIN_EMAIL_LIMIT", 8)?;
         config.login_ip_limit = load_positive_limit("ACCOUNT_LOGIN_IP_LIMIT", 60)?;
         Ok(config)
