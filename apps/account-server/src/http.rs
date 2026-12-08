@@ -348,7 +348,10 @@ async fn request_password_reset(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state.endpoint_limiter.allow(&format!("password-reset:{email}")) {
+    if !state
+        .endpoint_limiter
+        .allow(&format!("password-reset:{email}"))
+    {
         return Err(ApiError::rate_limited());
     }
 
@@ -1050,7 +1053,10 @@ async fn begin_authenticated_totp_enrollment(
     {
         return Err(ApiError::invalid_registration());
     }
-    if !state.endpoint_limiter.allow(&identity.account_id.to_string()) {
+    if !state
+        .endpoint_limiter
+        .allow(&identity.account_id.to_string())
+    {
         return Err(ApiError::rate_limited());
     }
     let key_ring = state
@@ -1526,9 +1532,7 @@ fn map_totp_revocation_error(error: crate::mfa::revocation::TotpRevocationError)
     }
 }
 
-fn map_password_reset_error(
-    error: crate::auth::password_reset::PasswordResetError,
-) -> ApiError {
+fn map_password_reset_error(error: crate::auth::password_reset::PasswordResetError) -> ApiError {
     use crate::auth::password_reset::PasswordResetError;
     match error {
         PasswordResetError::InvalidEmail => ApiError::invalid_registration(),
