@@ -6,7 +6,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{io::Read, time::Duration};
 use url::{Host, Url};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 const API_PREFIX: &str = "api/v1/";
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
@@ -84,6 +84,13 @@ pub struct SessionTokens {
     pub token_type: String,
     pub access_expires_at_unix: i64,
     pub refresh_expires_at_unix: i64,
+}
+
+impl Drop for SessionTokens {
+    fn drop(&mut self) {
+        self.access_token.zeroize();
+        self.refresh_token.zeroize();
+    }
 }
 
 #[derive(Debug, Deserialize)]
