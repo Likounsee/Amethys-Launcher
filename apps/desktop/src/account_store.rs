@@ -42,7 +42,7 @@ fn optional_entry() -> Result<Option<Entry>, String> {
     }
 }
 
-fn validate_session_input(email: &str, refresh_token: &str) -> Result<&str, String> {
+fn validate_session_input<'a>(email: &'a str, refresh_token: &'a str) -> Result<&'a str, String> {
     let email = email.trim();
     if email.is_empty() || email.len() > 254 || email.chars().any(char::is_control) {
         return Err("L'adresse e-mail du compte est invalide.".to_owned());
