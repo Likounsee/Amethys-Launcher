@@ -11,7 +11,7 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::auth::password::{PasswordError, hash_password};
+use crate::auth::password::{PasswordError, hash_password, verify_password};
 
 const TOKEN_PREFIX: &str = "am_pw_";
 const TOKEN_BYTES: usize = 32;
@@ -23,6 +23,8 @@ pub enum PasswordResetError {
     InvalidEmail,
     #[error("new password is invalid")]
     InvalidPassword,
+    #[error("new password must differ from the current password")]
+    PasswordReuse,
     #[error("database operation failed")]
     Database(#[from] sqlx::Error),
     #[error("password operation failed")]
@@ -150,6 +152,18 @@ pub async fn reset_password(
         transaction.rollback().await?;
         return Ok(false);
     };
+
+    let current_hash = sqlx::query_scalar::<_, String>(
+        "SELECT password_hash FROM password_credentials WHERE account_id = $1 FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or(PasswordResetError::Password(PasswordError::AccountUnavailable))?;
+    if verify_password(new_password, &current_hash) {
+        transaction.rollback().await?;
+        return Err(PasswordResetError::PasswordReuse);
+    }
 
     let consumed = sqlx::query(
         "UPDATE account_password_reset_tokens SET consumed_at = NOW() \
