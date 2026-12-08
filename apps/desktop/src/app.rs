@@ -3427,7 +3427,11 @@ impl App {
         if self.account_loading
             && matches!(
                 action,
-                Action::AccountChangePassword
+                Action::FocusAccountEmail
+                    | Action::FocusAccountPassword
+                    | Action::FocusAccountProof
+                    | Action::FocusAccountCode
+                    | Action::AccountChangePassword
                     | Action::AccountSwitchLogin
                     | Action::AccountSwitchRegistration
                     | Action::AccountToggleRemember
@@ -5407,6 +5411,11 @@ impl App {
 
     // -------------------------------------------------------------------- input
     fn handle_text_input(&mut self, input: &InputState) {
+        // Account forms are immutable while their background request is active.
+        // This avoids silently accumulating stale credentials/codes for the next action.
+        if self.account_loading {
+            return;
+        }
         if let Some(field) = self.account_input {
             let max_chars = match field {
                 pages::AccountField::Email => 254,
