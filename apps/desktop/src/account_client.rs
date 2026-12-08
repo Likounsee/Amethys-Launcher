@@ -125,6 +125,19 @@ pub struct MfaFactor {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct AccountProfile {
+    pub email: String,
+    pub display_name: Option<String>,
+    pub created_at_unix: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EmailChangeAccepted {
+    pub status: String,
+    pub expires_at_unix: i64,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct SessionSummary {
     pub session_id: String,
     pub device_name: Option<String>,
@@ -158,6 +171,21 @@ struct Email<'a> {
 #[derive(Serialize)]
 struct Proof<'a> {
     token: &'a str,
+}
+
+#[derive(Serialize)]
+struct EmailChangeRequest<'a> {
+    new_email: &'a str,
+}
+
+#[derive(Serialize)]
+struct EmailChangeConfirm<'a> {
+    token: &'a str,
+}
+
+#[derive(Serialize)]
+struct UpdateProfileRequest<'a> {
+    display_name: &'a str,
 }
 
 #[derive(Serialize)]
@@ -452,6 +480,51 @@ impl AccountClient {
 
     /// Change the account password after a fresh TOTP step-up.
     /// The server revokes every other active session atomically.
+    /// Request a new email address. A one-time proof is sent to the new address;
+    /// the server requires recent MFA and retains the current session on success.
+    pub fn request_email_change(
+        &self,
+        access_token: &str,
+        new_email: &str,
+    ) -> Result<EmailChangeAccepted, AccountApiError> {
+        self.post(
+            "auth/email/change/request",
+            &EmailChangeRequest { new_email },
+            Some(access_token),
+        )
+    }
+
+    /// Confirm an email change with the one-time proof delivered to the new address.
+    pub fn confirm_email_change(
+        &self,
+        access_token: &str,
+        token: &str,
+    ) -> Result<(), AccountApiError> {
+        self.post_empty(
+            "auth/email/change/confirm",
+            &EmailChangeConfirm { token },
+            Some(access_token),
+        )
+    }
+
+    pub fn account_profile(&self, access_token: &str) -> Result<AccountProfile, AccountApiError> {
+        self.get("account/profile", Some(access_token))
+    }
+
+    pub fn update_account_display_name(
+        &self,
+        access_token: &str,
+        display_name: &str,
+    ) -> Result<(), AccountApiError> {
+        self.send::<serde_json::Value, _>(
+            "PATCH",
+            "account/profile",
+            Some(&UpdateProfileRequest { display_name }),
+            Some(access_token),
+        )?;
+        Ok(())
+    }
+
     pub fn change_password(
         &self,
         access_token: &str,
