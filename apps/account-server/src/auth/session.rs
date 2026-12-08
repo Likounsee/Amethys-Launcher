@@ -394,7 +394,8 @@ pub async fn rotate_refresh_token_idempotent(
             if session_active {
                 let key_version: String = receipt.try_get("key_version")?;
                 let ciphertext: Vec<u8> = receipt.try_get("ciphertext")?;
-                let context = refresh_receipt_context(session_id, request_id, token_hash.as_slice());
+                let context =
+                    refresh_receipt_context(session_id, request_id, token_hash.as_slice());
                 if let Ok(plaintext) =
                     key_ring.decrypt_with_context(&key_version, &context, &ciphertext)
                     && let Ok(payload) =
