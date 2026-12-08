@@ -57,14 +57,14 @@ pub async fn rotate_totp_batch(
                 continue;
             }
         };
-        let (new_version, replacement) =
-            match keyring.encrypt(credential_id, plaintext.as_slice()) {
-                Ok(encrypted) => encrypted,
-                Err(_) => {
-                    report.failed += 1;
-                    continue;
-                }
-            };
+        let (new_version, replacement) = match keyring.encrypt(credential_id, plaintext.as_slice())
+        {
+            Ok(encrypted) => encrypted,
+            Err(_) => {
+                report.failed += 1;
+                continue;
+            }
+        };
         let result = sqlx::query(
             "UPDATE totp_credentials SET encryption_key_version = $2, encrypted_secret = $3 \
              WHERE mfa_credential_id = $1 AND encryption_key_version = $4",
