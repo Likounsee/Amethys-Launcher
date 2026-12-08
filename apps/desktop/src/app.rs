@@ -2155,12 +2155,8 @@ impl App {
             AccountTaskResult::PasswordChanged(Ok(())) => {
                 self.account_password.clear();
                 self.account_proof.clear();
+                self.account_sessions.retain(|session| session.is_current);
                 self.account_status = Some("Mot de passe modifié. Les autres sessions ont été révoquées.".to_owned());
-                let access_token = self.account_tokens.as_ref().map(|tokens| tokens.access_token.clone());
-                if let Some(access_token) = access_token {
-                    self.start_account_task(AccountTask::LoadSessions { access_token });
-                    return;
-                }
             }
             AccountTaskResult::OthersRevoked(Ok(result)) => {
                 self.account_status = Some(format!(
