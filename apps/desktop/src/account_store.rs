@@ -8,7 +8,9 @@ use zeroize::Zeroizing;
 
 const SERVICE: &str = "com.amethys.launcher.account";
 const USER: &str = "primary-session";
-const MAX_REFRESH_TOKEN_BYTES: usize = 128;
+// Server tokens are "am_rt_" followed by 32 random bytes encoded as
+// unpadded base64url (43 characters). Keep the vault parser in lockstep.
+const REFRESH_TOKEN_LEN: usize = "am_rt_".len() + 43;
 
 #[derive(Serialize, Deserialize)]
 pub struct StoredAccountSession {
@@ -17,10 +19,11 @@ pub struct StoredAccountSession {
 }
 
 fn valid_refresh_token(token: &str) -> bool {
-    token.starts_with("am_rt_")
-        && token.len() > "am_rt_".len()
-        && token.len() <= MAX_REFRESH_TOKEN_BYTES
-        && token.is_ascii()
+    token.len() == REFRESH_TOKEN_LEN
+        && token.starts_with("am_rt_")
+        && token[6..]
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
 fn entry() -> Result<Entry, String> {
@@ -116,6 +119,10 @@ mod tests {
         assert!(save("bad\nemail@example.test", "am_rt_0123456789").is_err());
         assert!(!valid_refresh_token("am_rt_"));
         assert!(!valid_refresh_token("am_at_0123456789"));
-        assert!(valid_refresh_token("am_rt_0123456789"));
+        assert!(!valid_refresh_token("am_rt_0123456789"));
+        assert!(!valid_refresh_token(&format!("am_rt_{}", "a".repeat(44))));
+        assert!(!valid_refresh_token(&format!("am_rt_{}!", "a".repeat(42))));
+        assert!(valid_refresh_token(&format!("am_rt_{}", "A".repeat(43))));
+        assert!(valid_refresh_token(&format!("am_rt_{}", "_-".repeat(21) + "_")));
     }
 }
