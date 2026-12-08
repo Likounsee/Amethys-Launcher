@@ -826,7 +826,13 @@ struct MfaFactorResponse {
 async fn mfa_factors(
     State(state): State<AppState>,
     headers: HeaderMap,
-) -> Result<Json<Vec<MfaFactorResponse>>, ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<Vec<MfaFactorResponse>>,
+    ),
+    ApiError,
+> {
     let identity = authenticated_identity(&state, &headers).await?;
     let factors = sqlx::query_as::<_, (Uuid, String)>(
         "SELECT id, display_name FROM mfa_credentials \
@@ -838,7 +844,7 @@ async fn mfa_factors(
     .await
     .map_err(|_| ApiError::internal())?;
 
-    Ok(Json(
+    Ok(no_store_json(
         factors
             .into_iter()
             .map(|(id, display_name)| MfaFactorResponse { id, display_name })
@@ -861,7 +867,13 @@ async fn reauthenticate_totp(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(request): Json<TotpReauthenticationRequest>,
-) -> Result<Json<TotpReauthenticationResponse>, ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<TotpReauthenticationResponse>,
+    ),
+    ApiError,
+> {
     let identity = authenticated_identity(&state, &headers).await?;
     if request.code.len() > 8 {
         return Err(ApiError::invalid_credentials());
@@ -890,7 +902,7 @@ async fn reauthenticate_totp(
     .map_err(map_session_error)?
     .ok_or_else(ApiError::invalid_credentials)?;
 
-    Ok(Json(TotpReauthenticationResponse {
+    Ok(no_store_json(TotpReauthenticationResponse {
         mfa_authenticated_at_unix: authenticated_at,
     }))
 }
@@ -929,12 +941,20 @@ impl From<SessionSummary> for SessionResponse {
 async fn sessions(
     State(state): State<AppState>,
     headers: HeaderMap,
-) -> Result<Json<Vec<SessionResponse>>, ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<Vec<SessionResponse>>,
+    ),
+    ApiError,
+> {
     let identity = authenticated_identity(&state, &headers).await?;
     let sessions = list_active_sessions(&state.database, identity.account_id, identity.session_id)
         .await
         .map_err(map_session_error)?;
-    Ok(Json(sessions.into_iter().map(Into::into).collect()))
+    Ok(no_store_json(
+        sessions.into_iter().map(Into::into).collect(),
+    ))
 }
 
 async fn revoke_one_session(
@@ -960,19 +980,34 @@ async fn revoke_one_session(
 async fn revoke_others(
     State(state): State<AppState>,
     headers: HeaderMap,
-) -> Result<Json<RevokedSessionsResponse>, ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<RevokedSessionsResponse>,
+    ),
+    ApiError,
+> {
     let identity = authenticated_identity(&state, &headers).await?;
     let revoked_count =
         revoke_other_sessions(&state.database, identity.account_id, identity.session_id)
             .await
             .map_err(map_session_error)?;
-    Ok(Json(RevokedSessionsResponse { revoked_count }))
+    Ok(no_store_json(RevokedSessionsResponse { revoked_count }))
 }
 
 #[derive(Serialize)]
 struct RevokedSessionsResponse {
     revoked_count: u64,
 }
+
+/// Private account metadata must never be stored by browsers or intermediaries.
+fn no_store_json<T>(body: T) -> (
+    [(axum::http::header::HeaderName, &'static str); 1],
+    Json<T>,
+) {
+    ([(axum::http::header::CACHE_CONTROL, "no-store")], Json(body))
+}
+
 
 async fn authenticated_identity(
     state: &AppState,
@@ -1263,6 +1298,13 @@ fn endpoint_rate_limit_key(kind: &str, value: &str) -> String {
 mod tests {
     use super::{LocalEndpointRateLimiter, map_login_challenge_error};
     use axum::http::StatusCode;
+
+    #[test]
+    fn private_json_responses_are_marked_no_store() {
+        let (headers, _body) = super::no_store_json(vec!["private"]);
+        assert_eq!(headers[0].0, axum::http::header::CACHE_CONTROL);
+        assert_eq!(headers[0].1, "no-store");
+    }
 
     #[test]
     fn persistent_login_challenge_limit_maps_to_http_429() {
