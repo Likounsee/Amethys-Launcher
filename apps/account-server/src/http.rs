@@ -39,7 +39,7 @@ use crate::{
             revoke_current_session, revoke_other_sessions, revoke_session, rotate_refresh_token,
         },
     },
-    mfa::{recovery_codes::{RecoveryCodeError, generate_recovery_codes}, secret::TotpKeyRing},
+    mfa::{recovery_codes::{RecoveryCodeError, generate_recovery_codes_for_session}, secret::TotpKeyRing},
 };
 
 const LOGIN_WINDOW: Duration = Duration::from_secs(15 * 60);
@@ -1127,6 +1127,3 @@ fn map_password_error(error: PasswordError) -> ApiError {
 }
 
 fn map_login_challenge_error(error: crate::auth::login_challenge::LoginChallengeError) -> ApiError {
-    use crate::auth::login_challenge::LoginChallengeError;
-    match error {
-        LoginChallengeError::NoActiveTotpFactor
