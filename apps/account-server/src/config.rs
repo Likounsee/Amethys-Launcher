@@ -562,7 +562,7 @@ fn hex_nibble(byte: u8) -> Option<u8> {
 mod tests {
     use super::{
         Config, ConfigError, VaultTransitUnwrapper, decode_hex_key, parse_login_rate_limit_keyring,
-        parse_totp_keyring, validate_vault_address,
+        BASE64, parse_totp_keyring, validate_vault_address,
     };
     use std::{
         io::{Read, Write},
