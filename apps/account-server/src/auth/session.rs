@@ -190,6 +190,7 @@ async fn create_session_in_transaction(
         refresh_token,
         access_expires_at_unix,
         refresh_expires_at_unix,
+        refresh_request_id: Uuid::new_v4(),
     })
 }
 
