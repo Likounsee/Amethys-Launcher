@@ -634,6 +634,30 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .execute(&pool)
         .await
         .expect("insert old-key outbox fixture");
+        let invalid_rotation_id = Uuid::new_v4();
+        let invalid_rotation_context =
+            format!("amethys/account/mail-outbox/v1/{invalid_rotation_id}");
+        let invalid_rotation_token = format!("am_pw_{}", "C".repeat(43));
+        let (_, invalid_rotation_ciphertext) = old_mail_key_ring
+            .encrypt_with_context(
+                invalid_rotation_context.as_bytes(),
+                invalid_rotation_token.as_bytes(),
+            )
+            .expect("encrypt fixture with a deliberately unavailable key version");
+        sqlx::query(
+            "INSERT INTO account_mail_outbox \\
+             (id, account_id, message_kind, recipient_normalized, encryption_key_version, \\
+              encrypted_token, proof_expires_at) \\
+             VALUES ($1, $2, 'password_reset', $3, 'missing-mail-v0', $4, NOW() + INTERVAL '1 hour')",
+        )
+        .bind(invalid_rotation_id)
+        .bind(account_id)
+        .bind(&email)
+        .bind(invalid_rotation_ciphertext)
+        .execute(&pool)
+        .await
+        .expect("insert outbox row with unavailable retiring key");
+
         let rotated_mail = amethys_account_server::key_rotation::rotate_mail_batch(
             &pool,
             &mail_key_ring,
@@ -641,7 +665,19 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .await
         .expect("rotate queued mail ciphertext online");
         assert_eq!(rotated_mail.rotated, 1);
-        assert_eq!(rotated_mail.failed, 0);
+        assert_eq!(rotated_mail.failed, 1);
+        let (invalid_version, invalid_ciphertext): (String, Option<Vec<u8>>) = sqlx::query_as(
+            "SELECT encryption_key_version, encrypted_token FROM account_mail_outbox WHERE id = $1",
+        )
+        .bind(invalid_rotation_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read row that could not be decrypted");
+        assert_eq!(invalid_version, "missing-mail-v0");
+        assert!(
+            invalid_ciphertext.is_some(),
+            "a row without its old key must remain intact for recovery"
+        );
         let (active_mail_version, active_mail_ciphertext): (String, Vec<u8>) = sqlx::query_as(
             "SELECT encryption_key_version, encrypted_token FROM account_mail_outbox WHERE id = $1",
         )
