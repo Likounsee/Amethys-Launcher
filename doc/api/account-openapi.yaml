@@ -296,6 +296,8 @@ paths:
       responses:
         '200':
           description: Active factor metadata; no secret material is returned.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
               schema:
@@ -316,6 +318,8 @@ paths:
       responses:
         '200':
           description: Time of the successful recent-MFA authentication.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
               schema:
@@ -343,6 +347,8 @@ paths:
       responses:
         '200':
           description: Active sessions; bearer tokens and token hashes are never returned.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
               schema:
@@ -374,6 +380,8 @@ paths:
       responses:
         '200':
           description: Number of other sessions revoked.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
               schema:
