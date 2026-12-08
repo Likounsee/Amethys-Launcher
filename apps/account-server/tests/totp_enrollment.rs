@@ -952,8 +952,16 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
     .fetch_one(&pool)
     .await
     .expect("read refresh token after rolled-back rotation");
-    assert!(rollback_state.try_get::<bool, _>("token_unused").expect("unused marker"));
-    assert!(rollback_state.try_get::<bool, _>("no_replacement").expect("replacement marker"));
+    assert!(
+        rollback_state
+            .try_get::<bool, _>("token_unused")
+            .expect("unused marker")
+    );
+    assert!(
+        rollback_state
+            .try_get::<bool, _>("no_replacement")
+            .expect("replacement marker")
+    );
     assert!(
         authenticate_access_token(&pool, original.access_token.as_str())
             .await
@@ -1021,8 +1029,16 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
     );
     let first_reused = matches!(&first, Err(SessionError::RefreshTokenReuseDetected));
     let second_reused = matches!(&second, Err(SessionError::RefreshTokenReuseDetected));
-    assert_ne!(first.is_ok(), second.is_ok(), "exactly one concurrent rotation succeeds");
-    assert_ne!(first_reused, second_reused, "the losing request detects token reuse");
+    assert_ne!(
+        first.is_ok(),
+        second.is_ok(),
+        "exactly one concurrent rotation succeeds"
+    );
+    assert_ne!(
+        first_reused,
+        second_reused,
+        "the losing request detects token reuse"
+    );
     let concurrent_access_token = first
         .ok()
         .or_else(|| second.ok())
