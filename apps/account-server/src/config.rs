@@ -75,7 +75,9 @@ pub enum ConfigError {
         "ACCOUNT_LOGIN_EMAIL_LIMIT must be positive and ACCOUNT_LOGIN_IP_LIMIT must be non-negative"
     )]
     InvalidLoginRateLimitLimits,
-    #[error("WEBAUTHN_RP_ID, WEBAUTHN_RP_ORIGIN and WEBAUTHN_RP_NAME must be valid and configured together")]
+    #[error(
+        "WEBAUTHN_RP_ID, WEBAUTHN_RP_ORIGIN and WEBAUTHN_RP_NAME must be valid and configured together"
+    )]
     InvalidWebauthn,
 }
 
