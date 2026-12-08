@@ -1022,9 +1022,9 @@ async fn request_email_change(
     )
     .await
     .map_err(map_email_change_error)?;
-    if let Some(proof) = proof {
-        let mailer = Arc::clone(mailer);
-        let _delivery = tokio::spawn(async move {
+    let mailer = Arc::clone(mailer);
+    let _delivery = tokio::spawn(async move {
+        if let Some(proof) = proof {
             if mailer
                 .send_email_change(&new_email, &proof.token)
                 .await
@@ -1032,8 +1032,8 @@ async fn request_email_change(
             {
                 warn!("email change verification delivery failed");
             }
-        });
-    }
+        }
+    });
     Ok((
         StatusCode::ACCEPTED,
         [(axum::http::header::CACHE_CONTROL, "no-store")],
