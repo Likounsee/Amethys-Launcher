@@ -367,7 +367,8 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     assert!(!session.refresh_request_id.is_nil());
     let disabled_passkey = client
         .begin_passkey_enrollment(&session.access_token, "E2E test passkey")
-        .expect_err("passkey enrollment must fail closed without RP configuration");
+        .err()
+        .expect("passkey enrollment must fail closed without RP configuration");
     assert_eq!(disabled_passkey.status, Some(503));
 
     let factors = client
@@ -450,7 +451,8 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             password,
             "a replacement password for Amethys",
         )
-        .expect_err("password change must reject stale MFA");
+        .err()
+        .expect("password change must reject stale MFA");
     assert_eq!(stale_password_change.status, Some(403));
 
     wait_for_next_totp_step();
@@ -505,7 +507,8 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     );
     let invalid_new_password = client
         .change_password(&rotated.access_token, password, "too short")
-        .expect_err("password policy must be enforced over HTTP");
+        .err()
+        .expect("password policy must be enforced over HTTP");
     assert_eq!(invalid_new_password.status, Some(400));
 
     let wrong_current_password = client
@@ -514,12 +517,14 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             "a different current password",
             "a replacement password for Amethys",
         )
-        .expect_err("current password must be verified");
+        .err()
+        .expect("current password must be verified");
     assert_eq!(wrong_current_password.status, Some(401));
 
     let reused_password = client
         .change_password(&rotated.access_token, password, password)
-        .expect_err("the current password cannot be reused");
+        .err()
+        .expect("the current password cannot be reused");
     assert_eq!(reused_password.status, Some(409));
 
     let replacement_password = "a replacement password for Amethys";
@@ -533,7 +538,8 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     );
     let revoked_recovery_session = client
         .sessions(&recovery_session.access_token)
-        .expect_err("password change must revoke all other active sessions");
+        .err()
+        .expect("password change must revoke all other active sessions");
     assert_eq!(revoked_recovery_session.status, Some(401));
     let old_password_login = client
         .login(&email, password, Some("Old password must fail"))
@@ -567,7 +573,8 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("revoke current session over HTTP");
     let unauthorized = client
         .sessions(&rotated.access_token)
-        .expect_err("logged-out access token must no longer work");
+        .err()
+        .expect("logged-out access token must no longer work");
     assert_eq!(unauthorized.status, Some(401));
     let revoked_refresh = match client.refresh(&rotated.refresh_token, rotated.refresh_request_id) {
         Err(error) => error,
