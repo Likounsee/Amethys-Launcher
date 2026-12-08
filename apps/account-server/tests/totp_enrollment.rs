@@ -1349,6 +1349,100 @@ async fn idempotent_refresh_retry_returns_the_same_encrypted_rotation_receipt() 
 
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
+async fn expired_refresh_receipt_cannot_recover_a_rotated_session() {
+    let pool = test_pool().await;
+    let account_id = create_active_account(&pool).await;
+    let password = "a sufficiently long expired receipt test password";
+    set_initial_password(&pool, account_id, password)
+        .await
+        .expect("set expired-receipt test password");
+
+    let key_ring = test_key_ring();
+    let enrollment = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        recent_reauthentication_time(),
+        "Expired receipt test factor",
+        "expired-receipt@example.test",
+    )
+    .await
+    .expect("begin expired-receipt TOTP enrollment");
+    let secret = BASE32_NOPAD
+        .decode(provisioning_secret(enrollment.otpauth_uri()).as_bytes())
+        .expect("decode expired-receipt TOTP secret");
+    let code = current_totp_code(provisioning_secret(enrollment.otpauth_uri()));
+    assert!(
+        confirm_totp_enrollment(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &code,
+        )
+        .await
+        .expect("confirm expired-receipt TOTP enrollment")
+    );
+
+    let original = create_session_with_totp(
+        &pool,
+        &key_ring,
+        account_id,
+        password,
+        enrollment.credential_id,
+        &secret,
+        Some("Expired receipt test desktop"),
+    )
+    .await;
+    let request_id = original.refresh_request_id;
+    let rotated = rotate_refresh_token_idempotent(
+        &pool,
+        &key_ring,
+        original.refresh_token.as_str(),
+        request_id,
+    )
+    .await
+    .expect("rotate refresh token before receipt expiry");
+
+    let original_hash = Sha256::digest(original.refresh_token.as_bytes());
+    let expired = sqlx::query(
+        "UPDATE account_session_refresh_receipts SET expires_at = NOW() - INTERVAL '1 second' \\
+         WHERE refresh_token_hash = $1 AND request_id = $2",
+    )
+    .bind(&original_hash[..])
+    .bind(request_id)
+    .execute(&pool)
+    .await
+    .expect("expire the original refresh receipt");
+    assert_eq!(expired.rows_affected(), 1);
+
+    assert!(matches!(
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            original.refresh_token.as_str(),
+            request_id,
+        )
+        .await,
+        Err(SessionError::RefreshTokenReuseDetected)
+    ));
+    assert!(
+        authenticate_access_token(&pool, rotated.access_token.as_str())
+            .await
+            .expect("check access token after expired receipt replay")
+            .is_none(),
+        "an expired receipt must not recover credentials and must revoke the session"
+    );
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("delete expired-receipt test account");
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
 async fn expired_enrollment_cannot_be_confirmed() {
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
