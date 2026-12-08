@@ -1809,7 +1809,11 @@ impl App {
                     Ok(client) => match client.refresh(&refresh_token) {
                         Ok(tokens) => {
                             let persistence_error = if remember_me {
-                                crate::account_store::save(&email, &tokens.refresh_token).err()
+                                crate::account_store::replace_after_rotation(
+                                    &email,
+                                    &tokens.refresh_token,
+                                )
+                                .err()
                             } else {
                                 None
                             };
@@ -1840,8 +1844,11 @@ impl App {
                         let client = AccountClient::from_env().map_err(|error| error.message)?;
                         match client.refresh(&stored.refresh_token) {
                             Ok(tokens) => {
-                                let persistence_error =
-                                    crate::account_store::save(&stored.email, &tokens.refresh_token).err();
+                                let persistence_error = crate::account_store::replace_after_rotation(
+                                    &stored.email,
+                                    &tokens.refresh_token,
+                                )
+                                .err();
                                 Ok(Some((tokens, stored.email, persistence_error)))
                             }
                             Err(error) if error.status == Some(401) => {
