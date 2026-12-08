@@ -60,7 +60,7 @@ Rotate SMTP and database credentials through the secret manager using an overlap
 
 - Monitor the age/count of pending and processing rows, lease expirations, retry attempts and dead-letter volume. The worker logs only aggregate batch failures/counts; never log recipients, tokens, ciphertext or SMTP message bodies.
 - Delivery is at-least-once. A message accepted by SMTP immediately before a worker crash may be sent again after lease expiry; email proof consumption remains one-time.
-- The worker leases rows for 90 seconds, processes batches of at most 20, retries transient failures with bounded exponential backoff (maximum 12 attempts), and dead-letters permanent failures. Delivered and dead-letter rows have encrypted payloads erased and metadata purged after 30 days.
+- The worker leases rows for 90 seconds, processes batches of at most 20, retries transient failures with bounded exponential backoff (maximum 12 attempts), and dead-letters permanent failures or proofs that expire before delivery. Delivered and dead-letter rows have encrypted payloads erased and metadata purged after 30 days.
 - Keep every old `ACCOUNT_MAIL_ENCRYPTION_KEYS` version available to every instance until no pending/processing outbox row references it. Rotate by deploying overlapping old/new keys everywhere, switching the active version, observing outbox references, and only then removing the old key.
 - Alert on dead-letter growth and oldest pending-message age. A dead-letter row contains only bounded metadata and no encrypted token payload; manual redrive requires issuing a new proof rather than replaying an expired one.
 
