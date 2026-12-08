@@ -2080,7 +2080,13 @@ impl App {
                 self.account_sessions.clear();
                 self.account_refresh_due_unix = None;
                 self.account_mfa_fresh_until_unix = 0;
+                self.account_challenge = None;
+                self.account_code.zeroize();
+                self.account_password.zeroize();
+                self.account_proof.zeroize();
+                self.account_input = None;
                 self.account_remember_me = false;
+                self.account_persistence_warning = None;
                 self.account_stage = pages::AccountStage::Login;
                 self.account_status = Some(cleanup_error.map_or_else(
                     || "La session était déjà invalide.".to_owned(),
