@@ -179,6 +179,11 @@ enum AccountTask {
     RevokeOthers {
         access_token: String,
     },
+    ChangePassword {
+        access_token: String,
+        current_password: String,
+        new_password: String,
+    },
 }
 
 enum AccountTaskResult {
@@ -229,6 +234,7 @@ enum AccountTaskResult {
     OthersRevoked(
         Result<crate::account_client::RevokedSessions, crate::account_client::AccountApiError>,
     ),
+    PasswordChanged(Result<(), crate::account_client::AccountApiError>),
 }
 
 enum CoreMutationResult {
@@ -1875,6 +1881,15 @@ impl App {
                     AccountClient::from_env()
                         .and_then(|client| client.revoke_other_sessions(&access_token)),
                 ),
+                AccountTask::ChangePassword {
+                    access_token,
+                    current_password,
+                    new_password,
+                } => AccountTaskResult::PasswordChanged(
+                    AccountClient::from_env().and_then(|client| {
+                        client.change_password(&access_token, &current_password, &new_password)
+                    }),
+                ),
             };
             let _ = sender.send(result);
         });
@@ -2137,6 +2152,16 @@ impl App {
                     return;
                 }
             }
+            AccountTaskResult::PasswordChanged(Ok(())) => {
+                self.account_password.clear();
+                self.account_proof.clear();
+                self.account_status = Some("Mot de passe modifié. Les autres sessions ont été révoquées.".to_owned());
+                let access_token = self.account_tokens.as_ref().map(|tokens| tokens.access_token.clone());
+                if let Some(access_token) = access_token {
+                    self.start_account_task(AccountTask::LoadSessions { access_token });
+                    return;
+                }
+            }
             AccountTaskResult::OthersRevoked(Ok(result)) => {
                 self.account_status = Some(format!(
                     "{} autre(s) session(s) révoquée(s).",
@@ -2162,7 +2187,8 @@ impl App {
             | AccountTaskResult::LoggedOut(Err(error), _)
             | AccountTaskResult::Reauthenticated(Err(error))
             | AccountTaskResult::SessionRevoked(Err(error))
-            | AccountTaskResult::OthersRevoked(Err(error)) => {
+            | AccountTaskResult::OthersRevoked(Err(error))
+            | AccountTaskResult::PasswordChanged(Err(error)) => {
                 self.account_error = Some(error.message);
             }
         }
@@ -3697,6 +3723,30 @@ impl App {
             Action::FocusAccountCode => {
                 self.account_input = Some(pages::AccountField::Code);
                 self.render(false);
+            }
+            Action::AccountChangePassword => {
+                if !self.account_mfa_fresh() {
+                    self.account_error = Some("Confirme d'abord ton authentificateur TOTP.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                if self.account_password.is_empty() || self.account_proof.is_empty() {
+                    self.account_error = Some("Renseigne le mot de passe actuel et le nouveau.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                let Some(access_token) = self.account_tokens.as_ref().map(|tokens| tokens.access_token.clone()) else {
+                    self.account_error = Some("Aucune session active.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                let current_password = std::mem::take(&mut self.account_password);
+                let new_password = std::mem::take(&mut self.account_proof);
+                self.start_account_task(AccountTask::ChangePassword {
+                    access_token,
+                    current_password,
+                    new_password,
+                });
             }
             Action::AccountSwitchLogin => {
                 self.account_stage = pages::AccountStage::Login;
@@ -5297,7 +5347,7 @@ impl App {
             let max_chars = match field {
                 pages::AccountField::Email => 254,
                 pages::AccountField::Password => 1024,
-                pages::AccountField::Proof => 512,
+                pages::AccountField::Proof => if self.account_tokens.is_some() { 1024 } else { 512 },
                 pages::AccountField::Code => 8,
             };
             let mut changed = false;
@@ -5347,12 +5397,20 @@ impl App {
             if input.enter_pressed {
                 let next_action = match field {
                     pages::AccountField::Email => Some(Action::FocusAccountPassword),
-                    pages::AccountField::Password => Some(match self.account_stage {
-                        pages::AccountStage::Register => Action::AccountSubmitRegistration,
-                        pages::AccountStage::SetupTotp => Action::AccountRecoverTotp,
-                        _ => Action::AccountSubmitLogin,
+                    pages::AccountField::Password => Some(if self.account_tokens.is_some() {
+                        Action::FocusAccountProof
+                    } else {
+                        match self.account_stage {
+                            pages::AccountStage::Register => Action::AccountSubmitRegistration,
+                            pages::AccountStage::SetupTotp => Action::AccountRecoverTotp,
+                            _ => Action::AccountSubmitLogin,
+                        }
                     }),
-                    pages::AccountField::Proof => Some(Action::AccountVerifyEmail),
+                    pages::AccountField::Proof => Some(if self.account_tokens.is_some() {
+                        Action::AccountChangePassword
+                    } else {
+                        Action::AccountVerifyEmail
+                    }),
                     pages::AccountField::Code => Some(match self.account_stage {
                         pages::AccountStage::LoginTotp => Action::AccountSubmitTotpLogin,
                         pages::AccountStage::SignedIn => Action::AccountReauthenticate,
