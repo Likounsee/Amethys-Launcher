@@ -4,7 +4,7 @@
 //! instances on the old and new key-ring configurations share the old digest
 //! until the old key can safely be retired.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
@@ -14,7 +14,6 @@ use zeroize::Zeroizing;
 
 type HmacSha256 = Hmac<Sha256>;
 
-const WINDOW: Duration = Duration::from_secs(15 * 60);
 const MAX_ACTIVE_KEYS: i64 = 10_000;
 
 #[derive(Clone)]
@@ -151,19 +150,45 @@ impl LoginAttemptLimiter {
                 .await?;
         }
 
-        // Bound storage and remove expired event/key rows opportunistically.
-        sqlx::query(
-            "DELETE FROM account_login_rate_limit_attempts \
-             WHERE created_at < NOW() - INTERVAL '15 minutes'",
+        // One request at a time performs bounded cleanup; normal requests never
+        // contend on a global cleanup lock or scan the complete event history.
+        let cleanup_owner = sqlx::query_scalar::<_, bool>(
+            "SELECT pg_try_advisory_xact_lock(741852963)",
         )
-        .execute(&mut *transaction)
+        .fetch_one(&mut *transaction)
         .await?;
-        sqlx::query(
-            "DELETE FROM account_login_rate_limit_keys \
-             WHERE last_seen_at < NOW() - INTERVAL '15 minutes'",
-        )
-        .execute(&mut *transaction)
-        .await?;
+        if cleanup_owner {
+            sqlx::query(
+                "WITH expired AS ( \
+                    SELECT attempt_id, subject_kind, key_id \
+                    FROM account_login_rate_limit_attempts \
+                    WHERE created_at < NOW() - INTERVAL '15 minutes' \
+                    ORDER BY created_at LIMIT 1000 \
+                 ) \
+                 DELETE FROM account_login_rate_limit_attempts AS attempts \
+                 USING expired \
+                 WHERE attempts.attempt_id = expired.attempt_id \
+                   AND attempts.subject_kind = expired.subject_kind \
+                   AND attempts.key_id = expired.key_id",
+            )
+            .execute(&mut *transaction)
+            .await?;
+            sqlx::query(
+                "WITH expired AS ( \
+                    SELECT subject_kind, key_id, digest \
+                    FROM account_login_rate_limit_keys \
+                    WHERE last_seen_at < NOW() - INTERVAL '15 minutes' \
+                    ORDER BY last_seen_at LIMIT 1000 \
+                 ) \
+                 DELETE FROM account_login_rate_limit_keys AS keys \
+                 USING expired \
+                 WHERE keys.subject_kind = expired.subject_kind \
+                   AND keys.key_id = expired.key_id \
+                   AND keys.digest = expired.digest",
+            )
+            .execute(&mut *transaction)
+            .await?;
+        }
 
         for (kind, digests) in [("email", &email_digests), ("ip", &ip_digests)] {
             for (key_id, digest) in digests {
