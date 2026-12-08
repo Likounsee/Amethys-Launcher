@@ -1716,7 +1716,6 @@ impl App {
                 AccountTask::Register { email, password } => AccountTaskResult::Registered(
                     AccountClient::from_env()
                         .and_then(|client| client.register(&email, password.as_str())),
-
                 ),
                 AccountTask::Login { email, password } => {
                     AccountTaskResult::Login(AccountClient::from_env().and_then(|client| {
@@ -1897,7 +1896,6 @@ impl App {
                         )
                     },
                 )),
-
             };
             let _ = sender.send(result);
         });
