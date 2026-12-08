@@ -83,7 +83,10 @@ pub async fn generate_recovery_codes_for_session(
         return Err(RecoveryCodeError::RecentAuthenticationRequired);
     }
 
-    let (codes, stored_hashes) = generate_recovery_code_material()?;
+    let RecoveryCodeMaterial {
+        codes,
+        stored_hashes,
+    } = generate_recovery_code_material()?;
     let mut transaction = pool.begin().await?;
     lock_active_account(&mut transaction, account_id).await?;
 
