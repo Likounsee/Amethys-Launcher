@@ -1480,6 +1480,12 @@ struct PasskeyLoginBeginRequest {
     pre_auth_token: String,
 }
 
+impl Drop for PasskeyLoginBeginRequest {
+    fn drop(&mut self) {
+        self.pre_auth_token.zeroize();
+    }
+}
+
 async fn begin_passkey_login(
     State(state): State<AppState>,
     Json(request): Json<PasskeyLoginBeginRequest>,
@@ -1920,7 +1926,7 @@ fn map_passkey_error(error: crate::mfa::webauthn::PasskeyError) -> ApiError {
         PasskeyError::RecentMfaRequired => ApiError::recent_mfa_required(),
         PasskeyError::Unavailable => ApiError::unauthorized(),
         PasskeyError::InvalidCeremony | PasskeyError::InvalidPasskey => ApiError::invalid_credentials(),
-        PasskeyError::DuplicateCredential => ApiError::conflict(),
+        PasskeyError::DuplicateCredential | PasskeyError::LastActiveFactorRequired => ApiError::conflict(),
         PasskeyError::RandomFailure
         | PasskeyError::Serialization
         | PasskeyError::Database(_)
