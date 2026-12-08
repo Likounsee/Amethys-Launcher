@@ -74,7 +74,7 @@ Rotate SMTP and database credentials through the secret manager using an overlap
 
 ## Current implementation limits
 
-The password-login limiter is shared through PostgreSQL, but does not replace distributed edge controls or route-specific protections on registration, email verification, MFA verification, refresh, and session-management endpoints. External secret-manager/KMS integration, automated TOTP-key re-encryption and a durable transactional email outbox are not yet implemented; email delivery is dispatched asynchronously in-process. The HTTP end-to-end suite uses a capture-only mail adapter and does not validate delivery through a real SMTP provider. Recovery-code login (`POST /api/v1/auth/mfa/recovery/verify`) and authenticated recovery-code regeneration (`POST /api/v1/auth/mfa/recovery-codes`) are exposed; regeneration requires recent MFA and returns the replacement codes once. WebAuthn, device management, email-address changes, account deletion, and profile routes are not exposed by the current API. Do not advertise these as available.
+The password-login limiter is shared through PostgreSQL, but does not replace distributed edge controls or route-specific protections on registration, email verification, MFA verification, refresh, and session-management endpoints. External secret-manager/KMS integration, automated TOTP-key re-encryption and a durable transactional email outbox are not yet implemented; email delivery is dispatched asynchronously in-process. The HTTP end-to-end suite uses a capture-only mail adapter and does not validate delivery through a real SMTP provider. Recovery-code login (`POST /api/v1/auth/mfa/recovery/verify`) and authenticated recovery-code regeneration (`POST /api/v1/auth/mfa/recovery-codes`) are exposed; regeneration requires recent MFA and returns the replacement codes once. WebAuthn, device management, account deletion, and profile routes are not exposed by the current API. Do not advertise these as available.
 
 
 ## Go-live acceptance checklist
@@ -144,3 +144,12 @@ Run only with synthetic accounts and a non-production mail sink/provider.
 - [ ] Keep the issue open until every applicable checkbox has evidence attached.
 
 **Release gate:** do not expose account routes to public users until sections 1–4 have passed in staging and the operational owner has accepted the rollback plan. This checklist is a deployment procedure, not evidence that any production infrastructure has already passed it.
+
+
+## Account email changes and profile
+
+- The email-change request and confirmation endpoints require a fresh MFA timestamp from the authenticated server-side session (maximum age: five minutes); client-supplied timestamps are never accepted.
+- The verification proof is delivered only to the proposed new address. The API does not return the proof. Only its SHA-256 digest is persisted, it expires after 30 minutes, and successful confirmation retains the current session while revoking all other sessions.
+- Apply ingress/WAF IP and per-account rate limits to both email-change endpoints. The in-process subject limiter is defense-in-depth and is not shared across replicas.
+- The profile currently stores only an optional display name alongside the verified email and account creation time. Do not add sensitive profile attributes without a documented purpose, retention period and export/deletion behavior.
+- Account deletion is deliberately not exposed until a retention policy is approved. A production policy must specify the deletion grace period, treatment of security/audit events, backup expiration, abuse-prevention records, legal holds and any future payment records before implementing a purge worker.
