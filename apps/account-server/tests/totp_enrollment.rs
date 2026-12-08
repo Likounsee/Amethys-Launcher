@@ -1033,6 +1033,7 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
     .expect("retry retrieves the receipt created by the successful rotation");
     assert_eq!(rotated.access_token.as_str(), retry.access_token.as_str());
     assert_eq!(rotated.refresh_token.as_str(), retry.refresh_token.as_str());
+    assert_eq!(rotated.refresh_request_id, retry.refresh_request_id);
     assert_eq!(rotated.session_id, original.session_id);
     assert!(
         authenticate_access_token(&pool, original.access_token.as_str())
@@ -1243,6 +1244,7 @@ async fn idempotent_refresh_retry_returns_the_same_encrypted_rotation_receipt() 
     assert_eq!(first.session_id, retry.session_id);
     assert_eq!(first.access_token.as_str(), retry.access_token.as_str());
     assert_eq!(first.refresh_token.as_str(), retry.refresh_token.as_str());
+    assert_eq!(first.refresh_request_id, retry.refresh_request_id);
     assert_eq!(first.access_expires_at_unix, retry.access_expires_at_unix);
     assert!(
         authenticate_access_token(&pool, first.access_token.as_str())
