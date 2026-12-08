@@ -69,7 +69,7 @@ All API routes are under `/api/v1`. The service currently exposes:
 - `POST /auth/password/change`: changes the password after verifying the current password and a fresh TOTP step-up; atomically revokes every other active session.
 - `GET /auth/mfa/factors`: lists the authenticated account's active TOTP factor metadata with `Cache-Control: no-store`.
 - `POST /auth/mfa/totp/reauthenticate`: verifies a fresh TOTP step for the current session, enabling sensitive session operations; the response uses `Cache-Control: no-store`.
-- `POST /auth/refresh`: requires a UUID `Idempotency-Key` header and atomically rotates a refresh token. The same old token plus the same key returns the exact same encrypted, 24-hour receipt after an ambiguous response loss; a different key remains a replay and revokes the session.
+- `POST /auth/refresh`: requires a UUID `Idempotency-Key` header and atomically rotates a refresh token. The same old token plus the same key returns the exact same encrypted, 24-hour receipt after an ambiguous response loss, including the server-issued ID for the next rotation. The client must persist that next ID alongside the successor refresh token; a different key remains a replay and revokes the session.
 - `POST /auth/logout`: revokes the current bearer session, including when recent MFA has expired.
 - `GET /sessions`: lists active sessions for the authenticated account with `Cache-Control: no-store`.
 - `DELETE /sessions/{session_id}`: revokes a session after recent MFA reauthentication.
