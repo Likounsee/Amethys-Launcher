@@ -99,10 +99,19 @@ async fn claim_batch(pool: &PgPool) -> Result<Vec<ClaimedMessage>, MailOutboxErr
     let mut transaction = pool.begin().await?;
     sqlx::query(
         "UPDATE account_mail_outbox SET status = 'dead', lease_until = NULL, \
-         last_error_code = 'attempts_exhausted' \
+         last_error_code = 'attempts_exhausted', encrypted_token = NULL \
          WHERE attempts >= $1 AND (status = 'pending' OR (status = 'processing' AND lease_until < NOW()))",
     )
     .bind(MAX_ATTEMPTS)
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query(
+        "DELETE FROM account_mail_outbox WHERE id IN (\
+            SELECT id FROM account_mail_outbox \
+            WHERE status IN ('delivered', 'dead') AND created_at < NOW() - INTERVAL '30 days' \
+            ORDER BY created_at LIMIT 1000 FOR UPDATE SKIP LOCKED\
+        )",
+    )
     .execute(&mut *transaction)
     .await?;
     let rows = sqlx::query(
@@ -165,6 +174,7 @@ async fn retry_or_dead_letter(
         .min(21_600);
     sqlx::query(
         "UPDATE account_mail_outbox SET status = $2, lease_until = NULL, \
+         encrypted_token = CASE WHEN $2 = 'dead' THEN NULL ELSE encrypted_token END, \
          available_at = CASE WHEN $2 = 'pending' \
              THEN NOW() + make_interval(secs => $3) ELSE available_at END, \
          last_error_code = 'delivery_failed' \
@@ -187,18 +197,38 @@ pub async fn deliver_pending_batch(
     let count = messages.len();
     for message in messages {
         let context = format!("{AAD_PREFIX}{}", message.id);
-        let plaintext = keyring
-            .decrypt_with_context(
-                &message.key_version,
-                context.as_bytes(),
-                &message.ciphertext,
-            )
-            .map_err(|_| MailOutboxError::Encryption)?;
-        let mut token_bytes = plaintext;
-        let token = Zeroizing::new(
-            String::from_utf8(std::mem::take(&mut *token_bytes))
-                .map_err(|_| MailOutboxError::InvalidToken)?,
-        );
+        let mut plaintext = match keyring.decrypt_with_context(
+            &message.key_version,
+            context.as_bytes(),
+            &message.ciphertext,
+        ) {
+            Ok(plaintext) => plaintext,
+            Err(_) => {
+                sqlx::query(
+                    "UPDATE account_mail_outbox SET status = 'dead', lease_until = NULL, \
+                     encrypted_token = NULL, last_error_code = 'decryption_failed' \
+                     WHERE id = $1 AND status = 'processing'",
+                )
+                .bind(message.id)
+                .execute(pool)
+                .await?;
+                continue;
+            }
+        };
+        let token = match String::from_utf8(std::mem::take(&mut *plaintext)) {
+            Ok(token) => Zeroizing::new(token),
+            Err(_) => {
+                sqlx::query(
+                    "UPDATE account_mail_outbox SET status = 'dead', lease_until = NULL, \
+                     encrypted_token = NULL, last_error_code = 'invalid_payload' \
+                     WHERE id = $1 AND status = 'processing'",
+                )
+                .bind(message.id)
+                .execute(pool)
+                .await?;
+                continue;
+            }
+        };
         let delivery = match message.kind {
             MailKind::Verification => mailer.send_verification(&message.recipient, &token).await,
             MailKind::PasswordReset => mailer.send_password_reset(&message.recipient, &token).await,
@@ -210,7 +240,7 @@ pub async fn deliver_pending_batch(
                 // Permanent data/configuration failures should not retry forever.
                 sqlx::query(
                     "UPDATE account_mail_outbox SET status = 'dead', lease_until = NULL, \
-                     last_error_code = 'permanent_delivery_failure' \
+                     encrypted_token = NULL, last_error_code = 'permanent_delivery_failure' \
                      WHERE id = $1 AND status = 'processing'",
                 )
                 .bind(message.id)
