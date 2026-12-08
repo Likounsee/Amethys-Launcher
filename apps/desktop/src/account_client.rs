@@ -6,6 +6,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{io::Read, time::Duration};
 use url::{Host, Url};
+use zeroize::Zeroizing;
 
 const API_PREFIX: &str = "api/v1/";
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
@@ -530,8 +531,10 @@ impl AccountClient {
         }
 
         let response = if let Some(body) = body {
-            let encoded = serde_json::to_string(body)
-                .map_err(|_| error(None, "Impossible de préparer la requête de compte."))?;
+            let encoded = Zeroizing::new(
+                serde_json::to_string(body)
+                    .map_err(|_| error(None, "Impossible de préparer la requête de compte."))?,
+            );
             if encoded.len() > MAX_REQUEST_BYTES {
                 return Err(error(
                     None,
