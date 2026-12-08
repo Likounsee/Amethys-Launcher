@@ -57,13 +57,14 @@ pub async fn rotate_totp_batch(
                 continue;
             }
         };
-        let (new_version, replacement) = match keyring.encrypt(credential_id, plaintext.as_slice()) {
-            Ok(encrypted) => encrypted,
-            Err(_) => {
-                report.failed += 1;
-                continue;
-            }
-        };
+        let (new_version, replacement) =
+            match keyring.encrypt(credential_id, plaintext.as_slice()) {
+                Ok(encrypted) => encrypted,
+                Err(_) => {
+                    report.failed += 1;
+                    continue;
+                }
+            };
         let result = sqlx::query(
             "UPDATE totp_credentials SET encryption_key_version = $2, encrypted_secret = $3 \
              WHERE mfa_credential_id = $1 AND encryption_key_version = $4",
@@ -104,17 +105,14 @@ pub async fn rotate_mail_batch(
         let old_version: String = row.try_get("encryption_key_version")?;
         let ciphertext: Vec<u8> = row.try_get("encrypted_token")?;
         let context = format!("{MAIL_AAD_PREFIX}{id}");
-        let plaintext = match keyring.decrypt_with_context(
-            &old_version,
-            context.as_bytes(),
-            &ciphertext,
-        ) {
-            Ok(plaintext) => plaintext,
-            Err(_) => {
-                report.failed += 1;
-                continue;
-            }
-        };
+        let plaintext =
+            match keyring.decrypt_with_context(&old_version, context.as_bytes(), &ciphertext) {
+                Ok(plaintext) => plaintext,
+                Err(_) => {
+                    report.failed += 1;
+                    continue;
+                }
+            };
         let (new_version, replacement) =
             match keyring.encrypt_with_context(context.as_bytes(), plaintext.as_slice()) {
                 Ok(encrypted) => encrypted,
@@ -156,7 +154,10 @@ pub async fn run_worker(
                         info!(rotated = report.rotated, "TOTP encryption keys rotated");
                     }
                     if report.failed > 0 {
-                        warn!(failed = report.failed, "TOTP encryption-key rows could not be rotated");
+                        warn!(
+                            failed = report.failed,
+                            "TOTP encryption-key rows could not be rotated"
+                        );
                     }
                 }
                 Err(_) => warn!("TOTP encryption-key rotation batch failed"),
@@ -166,10 +167,16 @@ pub async fn run_worker(
             match rotate_mail_batch(&pool, keyring).await {
                 Ok(report) => {
                     if report.rotated > 0 {
-                        info!(rotated = report.rotated, "account mail encryption keys rotated");
+                        info!(
+                            rotated = report.rotated,
+                            "account mail encryption keys rotated"
+                        );
                     }
                     if report.failed > 0 {
-                        warn!(failed = report.failed, "account mail encryption-key rows could not be rotated");
+                        warn!(
+                            failed = report.failed,
+                            "account mail encryption-key rows could not be rotated"
+                        );
                     }
                 }
                 Err(_) => warn!("account mail encryption-key rotation batch failed"),
@@ -184,11 +191,8 @@ mod tests {
 
     #[test]
     fn new_active_key_can_read_retiring_data_and_reencrypt_it() {
-        let old = TotpKeyRing::new(
-            "old",
-            [TotpSecretKey::new("old", [0x11; 32])],
-        )
-        .expect("old key ring");
+        let old =
+            TotpKeyRing::new("old", [TotpSecretKey::new("old", [0x11; 32])]).expect("old key ring");
         let credential_id = uuid::Uuid::new_v4();
         let (old_version, ciphertext) = old
             .encrypt(credential_id, b"totp-secret")
