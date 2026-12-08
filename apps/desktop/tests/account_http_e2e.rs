@@ -297,6 +297,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("read updated account profile");
     assert_eq!(updated_profile.display_name.as_deref(), Some("Desktop E2E Player"));
 
+    let old_email = email.clone();
     let new_email = format!("desktop-e2e-new-{}@example.test", Uuid::new_v4());
     let email_change = client
         .request_email_change(&session.access_token, &new_email)
@@ -307,6 +308,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .confirm_email_change(&session.access_token, &email_change_token)
         .expect("confirm one-time email change proof");
     email = new_email;
+    assert!(
+        client.login(&old_email, password, Some("Old email must fail")).is_err(),
+        "the old email address must no longer authenticate"
+    );
     let changed_profile = client
         .account_profile(&session.access_token)
         .expect("read profile after email change");
