@@ -274,19 +274,6 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         "the rotated access token remains authenticated"
     );
 
-    client
-        .logout(&rotated.access_token)
-        .expect("revoke current session over HTTP");
-    let unauthorized = client
-        .sessions(&rotated.access_token)
-        .expect_err("logged-out access token must no longer work");
-    assert_eq!(unauthorized.status, Some(401));
-    let revoked_refresh = match client.refresh(&rotated.refresh_token) {
-        Err(error) => error,
-        Ok(_) => panic!("logout must revoke the current refresh token"),
-    };
-    assert_eq!(revoked_refresh.status, Some(401));
-
     let recovery_login_challenge = client
         .login(&email, password, Some("Amethys recovery E2E"))
         .expect("start a second password login for recovery");
@@ -361,6 +348,19 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     client
         .logout(&replacement_session.access_token)
         .expect("logout replacement-password session");
+
+    client
+        .logout(&rotated.access_token)
+        .expect("revoke current session over HTTP");
+    let unauthorized = client
+        .sessions(&rotated.access_token)
+        .expect_err("logged-out access token must no longer work");
+    assert_eq!(unauthorized.status, Some(401));
+    let revoked_refresh = match client.refresh(&rotated.refresh_token) {
+        Err(error) => error,
+        Ok(_) => panic!("logout must revoke the current refresh token"),
+    };
+    assert_eq!(revoked_refresh.status, Some(401));
 
     runtime.block_on(async {
         sqlx::query("DELETE FROM accounts WHERE email_normalized = $1")
