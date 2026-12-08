@@ -1245,6 +1245,7 @@ async fn idempotent_refresh_retry_returns_the_same_encrypted_rotation_receipt() 
     assert_eq!(first.access_token.as_str(), retry.access_token.as_str());
     assert_eq!(first.refresh_token.as_str(), retry.refresh_token.as_str());
     assert_eq!(first.refresh_request_id, retry.refresh_request_id);
+    assert_ne!(first.refresh_request_id, request_id);
     assert_eq!(first.access_expires_at_unix, retry.access_expires_at_unix);
     assert!(
         authenticate_access_token(&pool, first.access_token.as_str())
@@ -1265,6 +1266,7 @@ async fn idempotent_refresh_retry_returns_the_same_encrypted_rotation_receipt() 
     )
     .await
     .expect("rotate the successor refresh token");
+    assert_ne!(second.refresh_request_id, first.refresh_request_id);
     let recovered_first = rotate_refresh_token_idempotent(
         &pool,
         &key_ring,
