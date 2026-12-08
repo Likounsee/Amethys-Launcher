@@ -342,6 +342,7 @@ pub async fn update_display_name(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    Ok(())
 }
 
 pub async fn get_profile(
