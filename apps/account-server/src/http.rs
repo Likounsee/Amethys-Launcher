@@ -430,10 +430,7 @@ async fn begin_initial_totp(
         .as_deref()
         .ok_or_else(ApiError::mfa_unavailable)?;
     let onboarding_token = Zeroizing::new(request.onboarding_token);
-    if !state
-        .endpoint_limiter
-        .allow(onboarding_token.as_str())
-    {
+    if !state.endpoint_limiter.allow(onboarding_token.as_str()) {
         return Err(ApiError::rate_limited());
     }
     let enrollment = crate::mfa::onboarding::begin_initial_totp_enrollment(
