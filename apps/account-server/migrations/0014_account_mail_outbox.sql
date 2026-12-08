@@ -10,7 +10,7 @@ CREATE TABLE account_mail_outbox (
         length(encryption_key_version) BETWEEN 1 AND 64
         AND encryption_key_version ~ '^[A-Za-z0-9_.-]+$'
     ),
-    encrypted_token BYTEA NOT NULL CHECK (octet_length(encrypted_token) BETWEEN 73 AND 256),
+    encrypted_token BYTEA CHECK (encrypted_token IS NULL OR octet_length(encrypted_token) BETWEEN 73 AND 256),
     status TEXT NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending', 'processing', 'delivered', 'dead')),
     attempts SMALLINT NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 12),
@@ -25,7 +25,7 @@ CREATE TABLE account_mail_outbox (
     ),
     CHECK (
         (status = 'delivered' AND delivered_at IS NOT NULL AND encrypted_token IS NULL)
-        OR (status <> 'delivered' AND delivered_at IS NULL)
+        OR (status <> 'delivered' AND delivered_at IS NULL AND encrypted_token IS NOT NULL)
     )
 );
 
