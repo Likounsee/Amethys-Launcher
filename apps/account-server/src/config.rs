@@ -6,6 +6,8 @@ use amethys_account_server::{
     mfa::secret::{TotpKeyRing, TotpSecretKey},
 };
 use thiserror::Error;
+use url::Url;
+use webauthn_rs::prelude::{Webauthn, WebauthnBuilder};
 use zeroize::Zeroizing;
 
 pub struct Config {
@@ -18,6 +20,7 @@ pub struct Config {
     pub login_rate_limit_keyring: Option<Arc<LoginRateLimitKeyRing>>,
     pub login_email_limit: u32,
     pub login_ip_limit: u32,
+    pub webauthn: Option<Arc<Webauthn>>,
 }
 
 impl fmt::Debug for Config {
@@ -72,6 +75,8 @@ pub enum ConfigError {
         "ACCOUNT_LOGIN_EMAIL_LIMIT must be positive and ACCOUNT_LOGIN_IP_LIMIT must be non-negative"
     )]
     InvalidLoginRateLimitLimits,
+    #[error("WEBAUTHN_RP_ID, WEBAUTHN_RP_ORIGIN and WEBAUTHN_RP_NAME must be valid and configured together")]
+    InvalidWebauthn,
 }
 
 impl Config {
@@ -88,6 +93,7 @@ impl Config {
         config.mfa_totp_keyring = load_totp_keyring()?;
         config.mail_outbox_keyring = load_mail_outbox_keyring()?;
         config.account_mailer = load_account_mailer()?;
+        config.webauthn = load_webauthn()?;
         if config.account_mailer.is_some() && config.mail_outbox_keyring.is_none() {
             return Err(ConfigError::InvalidMailOutboxKeyring);
         }
@@ -125,8 +131,50 @@ impl Config {
             login_rate_limit_keyring: None,
             login_email_limit: 8,
             login_ip_limit: 60,
+            webauthn: None,
         })
     }
+}
+
+fn load_webauthn() -> Result<Option<Arc<Webauthn>>, ConfigError> {
+    let names = ["WEBAUTHN_RP_ID", "WEBAUTHN_RP_ORIGIN", "WEBAUTHN_RP_NAME"];
+    let present = names
+        .iter()
+        .filter(|name| std::env::var_os(name).is_some())
+        .count();
+    if present == 0 {
+        return Ok(None);
+    }
+    if present != names.len() {
+        return Err(ConfigError::InvalidWebauthn);
+    }
+
+    let rp_id = std::env::var(names[0]).map_err(|_| ConfigError::InvalidWebauthn)?;
+    let origin_text = std::env::var(names[1]).map_err(|_| ConfigError::InvalidWebauthn)?;
+    let rp_name = std::env::var(names[2]).map_err(|_| ConfigError::InvalidWebauthn)?;
+    if rp_id.is_empty()
+        || rp_name.trim().is_empty()
+        || rp_name.chars().count() > 64
+        || rp_name.chars().any(char::is_control)
+    {
+        return Err(ConfigError::InvalidWebauthn);
+    }
+    let origin = Url::parse(&origin_text).map_err(|_| ConfigError::InvalidWebauthn)?;
+    if !origin.username().is_empty()
+        || origin.password().is_some()
+        || origin.query().is_some()
+        || origin.fragment().is_some()
+        || origin.path() != "/"
+    {
+        return Err(ConfigError::InvalidWebauthn);
+    }
+    let builder =
+        WebauthnBuilder::new(&rp_id, &origin).map_err(|_| ConfigError::InvalidWebauthn)?;
+    let webauthn = builder
+        .rp_name(&rp_name)
+        .build()
+        .map_err(|_| ConfigError::InvalidWebauthn)?;
+    Ok(Some(Arc::new(webauthn)))
 }
 
 fn load_account_mailer() -> Result<Option<Arc<AccountMailer>>, ConfigError> {
