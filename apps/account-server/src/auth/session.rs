@@ -22,7 +22,7 @@ const ACCESS_TOKEN_PREFIX: &str = "am_at_";
 const REFRESH_TOKEN_PREFIX: &str = "am_rt_";
 const TOKEN_RANDOM_BYTES: usize = 32;
 const TOKEN_HASH_BYTES: usize = 32;
-const REFRESH_RECEIPT_TTL_SECONDS: i64 = 300;
+const REFRESH_RECEIPT_TTL_SECONDS: i64 = 86_400;
 const REFRESH_RECEIPT_AAD_PREFIX: &[u8] = b"amethys/account/refresh-receipt/v1\\0";
 
 #[derive(Debug, Error)]
@@ -520,7 +520,7 @@ pub async fn rotate_refresh_token_idempotent(
     sqlx::query(
         "INSERT INTO account_session_refresh_receipts \\
          (refresh_token_hash, request_id, session_id, key_version, ciphertext, expires_at) \\
-         VALUES ($1, $2, $3, $4, $5, NOW() + ($6 * INTERVAL '1 second'))",
+         VALUES ($1, $2, $3, $4, $5, NOW() + ($6::DOUBLE PRECISION * INTERVAL '1 second'))",
     )
     .bind(token_hash.as_slice())
     .bind(request_id)
