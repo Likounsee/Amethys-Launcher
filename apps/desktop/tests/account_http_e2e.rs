@@ -210,20 +210,47 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .build()
         .expect("build database test runtime");
     let pool = test_pool(&runtime);
-    let mut encryption_key = Zeroizing::new([0_u8; 32]);
-    getrandom::fill(&mut *encryption_key).expect("generate test encryption key");
-    let key_ring = Arc::new(
-        TotpKeyRing::new("e2e-v1", [TotpSecretKey::new("e2e-v1", *encryption_key)])
-            .expect("construct test TOTP key ring"),
+    let mut old_encryption_key = Zeroizing::new([0_u8; 32]);
+    let mut active_encryption_key = Zeroizing::new([0_u8; 32]);
+    getrandom::fill(&mut *old_encryption_key).expect("generate retiring test encryption key");
+    getrandom::fill(&mut *active_encryption_key).expect("generate active test encryption key");
+    let old_key_ring = Arc::new(
+        TotpKeyRing::new(
+            "e2e-v1",
+            [TotpSecretKey::new("e2e-v1", *old_encryption_key)],
+        )
+        .expect("construct retiring TOTP key ring"),
     );
-    let mut mail_encryption_key = Zeroizing::new([0_u8; 32]);
-    getrandom::fill(&mut *mail_encryption_key).expect("generate separate mail outbox key");
-    let mail_key_ring = Arc::new(
+    let key_ring = Arc::new(
+        TotpKeyRing::new(
+            "e2e-v2",
+            [
+                TotpSecretKey::new("e2e-v1", *old_encryption_key),
+                TotpSecretKey::new("e2e-v2", *active_encryption_key),
+            ],
+        )
+        .expect("construct overlapping TOTP key ring"),
+    );
+    let mut old_mail_encryption_key = Zeroizing::new([0_u8; 32]);
+    let mut active_mail_encryption_key = Zeroizing::new([0_u8; 32]);
+    getrandom::fill(&mut *old_mail_encryption_key).expect("generate retiring mail outbox key");
+    getrandom::fill(&mut *active_mail_encryption_key).expect("generate active mail outbox key");
+    let old_mail_key_ring = Arc::new(
         TotpKeyRing::new(
             "mail-e2e-v1",
-            [TotpSecretKey::new("mail-e2e-v1", *mail_encryption_key)],
+            [TotpSecretKey::new("mail-e2e-v1", *old_mail_encryption_key)],
         )
-        .expect("construct independent mail outbox key ring"),
+        .expect("construct retiring mail outbox key ring"),
+    );
+    let mail_key_ring = Arc::new(
+        TotpKeyRing::new(
+            "mail-e2e-v2",
+            [
+                TotpSecretKey::new("mail-e2e-v1", *old_mail_encryption_key),
+                TotpSecretKey::new("mail-e2e-v2", *active_mail_encryption_key),
+            ],
+        )
+        .expect("construct overlapping mail outbox key ring"),
     );
     let mailer = Arc::new(CapturingMailer::default());
     let mail_delivery: Arc<dyn AccountMailDelivery> = mailer.clone();
@@ -272,6 +299,52 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             &totp_code(&enrollment.otpauth_uri, 0),
         )
         .expect("activate account with first TOTP code over HTTP");
+
+    // Simulate a deployment that has switched the active key while retaining
+    // the retiring version, then prove the online worker migrates live factors.
+    let account_id = runtime.block_on(
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM accounts WHERE email_normalized = $1")
+            .bind(&email)
+            .fetch_one(&pool),
+    ).expect("read account ID for key-rotation fixture");
+    let credential_id = Uuid::parse_str(&enrollment.credential_id)
+        .expect("parse TOTP credential ID");
+    let (stored_version, stored_ciphertext): (String, Vec<u8>) = runtime.block_on(
+        sqlx::query_as(
+            "SELECT encryption_key_version, encrypted_secret FROM totp_credentials \\
+             WHERE mfa_credential_id = $1",
+        )
+        .bind(credential_id)
+        .fetch_one(&pool),
+    ).expect("read active TOTP ciphertext");
+    let secret = key_ring
+        .decrypt(&stored_version, credential_id, &stored_ciphertext)
+        .expect("decrypt TOTP with active key ring");
+    let (retiring_version, retiring_ciphertext) = old_key_ring
+        .encrypt(credential_id, secret.as_slice())
+        .expect("encrypt TOTP with retiring key");
+    runtime.block_on(
+        sqlx::query(
+            "UPDATE totp_credentials SET encryption_key_version = $2, encrypted_secret = $3 \\
+             WHERE mfa_credential_id = $1",
+        )
+        .bind(credential_id)
+        .bind(retiring_version)
+        .bind(retiring_ciphertext)
+        .execute(&pool),
+    ).expect("place TOTP ciphertext on retiring key");
+    let rotated_totp = runtime.block_on(
+        amethys_account_server::key_rotation::rotate_totp_batch(&pool, &key_ring),
+    ).expect("rotate TOTP ciphertext online");
+    assert_eq!(rotated_totp, 1);
+    let active_totp_version: String = runtime.block_on(
+        sqlx::query_scalar(
+            "SELECT encryption_key_version FROM totp_credentials WHERE mfa_credential_id = $1",
+        )
+        .bind(credential_id)
+        .fetch_one(&pool),
+    ).expect("read rotated TOTP key version");
+    assert_eq!(active_totp_version, "e2e-v2");
 
     let challenge = client
         .login(&email, password, Some("Amethys desktop E2E"))
@@ -544,6 +617,50 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             "verification, email-change and reset mail must be acknowledged"
         );
         assert_eq!(pending, 0, "all test mail must leave the pending queue");
+
+        let rotation_id = Uuid::new_v4();
+        let rotation_context = format!("amethys/account/mail-outbox/v1/{rotation_id}");
+        let rotation_token = format!("am_pw_{}", "B".repeat(43));
+        let (retiring_mail_version, retiring_mail_ciphertext) = old_mail_key_ring
+            .encrypt_with_context(rotation_context.as_bytes(), rotation_token.as_bytes())
+            .expect("encrypt queued proof with retiring mail key");
+        sqlx::query(
+            "INSERT INTO account_mail_outbox \\
+             (id, account_id, message_kind, recipient_normalized, encryption_key_version, \\
+              encrypted_token, proof_expires_at) \\
+             VALUES ($1, $2, 'password_reset', $3, $4, $5, NOW() + INTERVAL '1 hour')",
+        )
+        .bind(rotation_id)
+        .bind(account_id)
+        .bind(&email)
+        .bind(retiring_mail_version)
+        .bind(retiring_mail_ciphertext)
+        .execute(&pool)
+        .await
+        .expect("insert old-key outbox fixture");
+        let rotated_mail = amethys_account_server::key_rotation::rotate_mail_batch(
+            &pool,
+            &mail_key_ring,
+        )
+        .await
+        .expect("rotate queued mail ciphertext online");
+        assert_eq!(rotated_mail, 1);
+        let (active_mail_version, active_mail_ciphertext): (String, Vec<u8>) = sqlx::query_as(
+            "SELECT encryption_key_version, encrypted_token FROM account_mail_outbox WHERE id = $1",
+        )
+        .bind(rotation_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read rotated mail ciphertext");
+        assert_eq!(active_mail_version, "mail-e2e-v2");
+        let rotated_token = mail_key_ring
+            .decrypt_with_context(
+                &active_mail_version,
+                rotation_context.as_bytes(),
+                &active_mail_ciphertext,
+            )
+            .expect("decrypt rotated mail proof with active key");
+        assert_eq!(rotated_token.as_slice(), rotation_token.as_bytes());
 
         let expired_id = Uuid::new_v4();
         let expired_context = format!("amethys/account/mail-outbox/v1/{expired_id}");
