@@ -15,7 +15,9 @@ use webauthn_rs::prelude::{
 use zeroize::Zeroizing;
 
 use crate::{
-    auth::session::{SessionError, SessionTokens, create_recovery_authenticated_session_in_transaction},
+    auth::session::{
+        SessionError, SessionTokens, create_recovery_authenticated_session_in_transaction,
+    },
     mfa::has_recent_mfa_reauthentication,
 };
 
@@ -137,7 +139,10 @@ pub async fn begin_enrollment(
     }
 
     let existing = load_passkeys(pool, account_id).await?;
-    let excluded = existing.iter().map(|(_, passkey)| passkey.cred_id().clone()).collect();
+    let excluded = existing
+        .iter()
+        .map(|(_, passkey)| passkey.cred_id().clone())
+        .collect();
     let friendly_name = account_display_name.unwrap_or(email.clone());
     let (options, state) = webauthn
         .start_passkey_registration(account_id, &email, &friendly_name, Some(excluded))
@@ -354,9 +359,11 @@ pub async fn finish_login(
     webauthn: &Webauthn,
     submission: PasskeyLoginFinish,
 ) -> Result<Option<SessionTokens>, PasskeyError> {
-    if submission.device_name.as_ref().is_some_and(|name| {
-        name.chars().count() > 80 || name.chars().any(char::is_control)
-    }) {
+    if submission
+        .device_name
+        .as_ref()
+        .is_some_and(|name| name.chars().count() > 80 || name.chars().any(char::is_control))
+    {
         return Ok(None);
     }
     let Some(token_hash) = parse_pre_auth_token(&submission.pre_auth_token) else {
@@ -418,7 +425,8 @@ pub async fn finish_login(
         tx.rollback().await?;
         return Ok(None);
     };
-    let result = match webauthn.finish_passkey_authentication(&submission.credential, &stored.state) {
+    let result = match webauthn.finish_passkey_authentication(&submission.credential, &stored.state)
+    {
         Ok(result) if result.user_verified() => result,
         _ => {
             sqlx::query(
@@ -579,7 +587,10 @@ pub async fn revoke_factor(
     Ok(true)
 }
 
-async fn load_passkeys(pool: &PgPool, account_id: Uuid) -> Result<Vec<(Uuid, Passkey)>, PasskeyError> {
+async fn load_passkeys(
+    pool: &PgPool,
+    account_id: Uuid,
+) -> Result<Vec<(Uuid, Passkey)>, PasskeyError> {
     let rows = sqlx::query(
         "SELECT w.mfa_credential_id, w.public_key FROM webauthn_credentials w \
          INNER JOIN mfa_credentials m ON m.id = w.mfa_credential_id \
@@ -593,8 +604,8 @@ async fn load_passkeys(pool: &PgPool, account_id: Uuid) -> Result<Vec<(Uuid, Pas
         .map(|row| {
             let id: Uuid = row.try_get("mfa_credential_id")?;
             let public_key: Vec<u8> = row.try_get("public_key")?;
-            let passkey = serde_json::from_slice(&public_key)
-                .map_err(|_| PasskeyError::Serialization)?;
+            let passkey =
+                serde_json::from_slice(&public_key).map_err(|_| PasskeyError::Serialization)?;
             Ok((id, passkey))
         })
         .collect()
@@ -608,9 +619,9 @@ fn credential_id_hash(passkey: &Passkey) -> Result<[u8; 32], PasskeyError> {
 fn parse_pre_auth_token(token: &str) -> Option<[u8; 32]> {
     let encoded = token.strip_prefix(LOGIN_TOKEN_PREFIX)?;
     if encoded.len() != 43
-        || !encoded.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
-        })
+        || !encoded
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
     {
         return None;
     }
