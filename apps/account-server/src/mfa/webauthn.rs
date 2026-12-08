@@ -265,7 +265,7 @@ pub async fn finish_enrollment(
         return Err(PasskeyError::Unavailable);
     }
 
-    let credential_id = credential_id_hash(&passkey)?;
+    let credential_id = passkey.cred_id().as_ref().to_vec();
     let public_key = serde_json::to_vec(&passkey).map_err(|_| PasskeyError::Serialization)?;
     let factor_id = Uuid::new_v4();
     sqlx::query(
@@ -554,9 +554,10 @@ pub async fn finish_login(
     .bind(account_id)
     .execute(&mut *tx)
     .await?;
-    let session = create_recovery_authenticated_session_in_transaction(
+    let session = create_factor_authenticated_session_in_transaction(
         &mut tx,
         account_id,
+        factor_id,
         submission.device_name.as_deref(),
     )
     .await?;
@@ -679,11 +680,6 @@ async fn load_passkeys(
             Ok((id, passkey))
         })
         .collect()
-}
-
-fn credential_id_hash(passkey: &Passkey) -> Result<[u8; 32], PasskeyError> {
-    let encoded = serde_json::to_vec(passkey.cred_id()).map_err(|_| PasskeyError::Serialization)?;
-    Ok(Sha256::digest(encoded).into())
 }
 
 fn parse_pre_auth_token(token: &str) -> Option<[u8; 32]> {
