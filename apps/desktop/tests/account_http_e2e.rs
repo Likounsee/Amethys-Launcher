@@ -694,6 +694,14 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             )
             .expect("decrypt rotated mail proof with active key");
         assert_eq!(rotated_token.as_slice(), rotation_token.as_bytes());
+        sqlx::query(
+            "UPDATE account_mail_outbox SET status = 'delivered', delivered_at = NOW(), \\
+             encrypted_token = NULL WHERE id = $1",
+        )
+        .bind(rotation_id)
+        .execute(&pool)
+        .await
+        .expect("close the isolated key-rotation fixture without sending it");
 
         let expired_id = Uuid::new_v4();
         let expired_context = format!("amethys/account/mail-outbox/v1/{expired_id}");
