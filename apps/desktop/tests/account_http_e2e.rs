@@ -307,6 +307,12 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     client
         .confirm_email_change(&session.access_token, &email_change_token)
         .expect("confirm one-time email change proof");
+    assert!(
+        client
+            .confirm_email_change(&session.access_token, &email_change_token)
+            .is_err(),
+        "a consumed email-change proof must not be reusable"
+    );
     email = new_email;
     assert!(
         client.login(&old_email, password, Some("Old email must fail")).is_err(),
