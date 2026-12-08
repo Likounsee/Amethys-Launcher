@@ -4,7 +4,7 @@ info:
   version: 0.4.0
   description: |
     Account registration, email verification, initial TOTP activation,
-    password + TOTP login, rotating sessions and sensitive session management.
+    password + TOTP login, email changes, account profiles, rotating sessions and sensitive session management.
     The service is separate from the local Amethys Core and game-library API.
 servers:
   - url: /
@@ -13,6 +13,7 @@ tags:
   - name: Health
   - name: Registration
   - name: Authentication
+  - name: Account
   - name: Sessions
 paths:
   /health/live:
