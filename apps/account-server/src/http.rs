@@ -1468,7 +1468,13 @@ async fn revoke_passkey_factor(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(credential_id): Path<Uuid>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        StatusCode,
+    ),
+    ApiError,
+> {
     let identity = authenticated_identity(&state, &headers).await?;
     if !state
         .endpoint_limiter
