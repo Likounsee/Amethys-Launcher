@@ -302,11 +302,6 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
 
     // Simulate a deployment that has switched the active key while retaining
     // the retiring version, then prove the online worker migrates live factors.
-    let account_id = runtime.block_on(
-        sqlx::query_scalar::<_, Uuid>("SELECT id FROM accounts WHERE email_normalized = $1")
-            .bind(&email)
-            .fetch_one(&pool),
-    ).expect("read account ID for key-rotation fixture");
     let credential_id = Uuid::parse_str(&enrollment.credential_id)
         .expect("parse TOTP credential ID");
     let (stored_version, stored_ciphertext): (String, Vec<u8>) = runtime.block_on(
