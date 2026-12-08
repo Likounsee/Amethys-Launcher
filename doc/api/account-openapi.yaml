@@ -4,7 +4,7 @@ info:
   version: 0.4.0
   description: |
     Account registration, email verification, initial TOTP activation,
-    password + TOTP login, email changes, account profiles, rotating sessions and sensitive session management.
+    password + TOTP or passkey login, email changes, account profiles, rotating sessions and sensitive session management.
     The service is separate from the local Amethys Core and game-library API.
 servers:
   - url: /
@@ -449,6 +449,134 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/mfa/webauthn/enroll/begin:
+    post:
+      tags: [Authentication]
+      operationId: beginPasskeyEnrollment
+      summary: Begin passkey enrollment after recent MFA
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [display_name]
+              properties:
+                display_name: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        '200':
+          description: One-use creation options; ceremony state remains server-side.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PasskeyCeremony' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/auth/mfa/webauthn/enroll/finish:
+    post:
+      tags: [Authentication]
+      operationId: finishPasskeyEnrollment
+      summary: Verify and persist a passkey
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasskeyEnrollmentFinishRequest' }
+      responses:
+        '200':
+          description: Passkey enrolled.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [credential_id]
+                properties:
+                  credential_id: { type: string, format: uuid }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/auth/mfa/webauthn/factors:
+    get:
+      tags: [Authentication]
+      operationId: listPasskeys
+      summary: List active passkey metadata
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: No public keys or authenticator secrets are returned.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PasskeyFactor' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/auth/mfa/webauthn/factors/{credential_id}:
+    delete:
+      tags: [Authentication]
+      operationId: revokePasskey
+      summary: Revoke a passkey after recent MFA
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: credential_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Passkey revoked; last active MFA factor is protected. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/auth/mfa/webauthn/login/begin:
+    post:
+      tags: [Authentication]
+      operationId: beginPasskeyLogin
+      summary: Start a passkey assertion bound to a password challenge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasskeyLoginBeginRequest' }
+      responses:
+        '200':
+          description: One-use assertion options; state remains server-side.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PasskeyCeremony' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/auth/mfa/webauthn/login/finish:
+    post:
+      tags: [Authentication]
+      operationId: finishPasskeyLogin
+      summary: Verify a passkey assertion and create a session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasskeyLoginFinishRequest' }
+      responses:
+        '200':
+          description: Authenticated session tokens.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionTokens' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api/v1/auth/mfa/factors/{credential_id}:
     delete:
       tags: [Authentication]
@@ -787,7 +915,7 @@ components:
         expires_at_unix: { type: integer, format: int64 }
     LoginChallenge:
       type: object
-      required: [challenge_id, pre_auth_session_id, pre_auth_token, expires_at_unix, factors]
+      required: [challenge_id, pre_auth_session_id, pre_auth_token, expires_at_unix, factors, passkey_available]
       properties:
         challenge_id: { type: string, format: uuid }
         pre_auth_session_id: { type: string, format: uuid }
@@ -796,10 +924,48 @@ components:
         factors:
           type: array
           items: { $ref: '#/components/schemas/MfaFactor' }
+        passkey_available: { type: boolean }
         recovery_challenge:
           oneOf:
             - { $ref: '#/components/schemas/RecoveryChallenge' }
             - { type: 'null' }
+    PasskeyCeremony:
+      type: object
+      required: [challenge_id, options, expires_at_unix]
+      properties:
+        challenge_id: { type: string, format: uuid }
+        options: { type: object, additionalProperties: true }
+        expires_at_unix: { type: integer, format: int64 }
+    PasskeyEnrollmentFinishRequest:
+      type: object
+      required: [challenge_id, credential, display_name]
+      properties:
+        challenge_id: { type: string, format: uuid }
+        credential: { type: object, additionalProperties: true }
+        display_name: { type: string, minLength: 1, maxLength: 80 }
+    PasskeyLoginBeginRequest:
+      type: object
+      required: [challenge_id, pre_auth_session_id, pre_auth_token]
+      properties:
+        challenge_id: { type: string, format: uuid }
+        pre_auth_session_id: { type: string, format: uuid }
+        pre_auth_token: { type: string, writeOnly: true }
+    PasskeyLoginFinishRequest:
+      type: object
+      required: [challenge_id, pre_auth_session_id, pre_auth_token, credential]
+      properties:
+        challenge_id: { type: string, format: uuid }
+        pre_auth_session_id: { type: string, format: uuid }
+        pre_auth_token: { type: string, writeOnly: true }
+        credential: { type: object, additionalProperties: true }
+        device_name: { type: [string, 'null'], maxLength: 80 }
+    PasskeyFactor:
+      type: object
+      required: [id, display_name, created_at_unix]
+      properties:
+        id: { type: string, format: uuid }
+        display_name: { type: string }
+        created_at_unix: { type: integer, format: int64 }
     SessionTokens:
       type: object
       required: [session_id, access_token, refresh_token, token_type, access_expires_at_unix, refresh_expires_at_unix, refresh_request_id]
