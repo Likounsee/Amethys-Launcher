@@ -1080,7 +1080,13 @@ async fn confirm_email_change(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(request): Json<EmailChangeConfirmRequest>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        StatusCode,
+    ),
+    ApiError,
+> {
     let identity = authenticated_identity(&state, &headers).await?;
     if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
         return Err(ApiError::recent_mfa_required());
@@ -1481,7 +1487,10 @@ async fn revoke_passkey_factor(
     if !revoked {
         return Err(ApiError::not_found());
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        StatusCode::NO_CONTENT,
+    ))
 }
 
 #[derive(Deserialize)]
