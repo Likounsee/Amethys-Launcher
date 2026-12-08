@@ -25,6 +25,13 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .ok_or("password-login HMAC key ring is required")?;
     let mail_outbox_keyring = config.mail_outbox_keyring;
     let account_mailer = config.account_mailer;
+    if config.mfa_totp_keyring.is_some() || mail_outbox_keyring.is_some() {
+        tokio::spawn(amethys_account_server::key_rotation::run_worker(
+            database.clone(),
+            config.mfa_totp_keyring.clone(),
+            mail_outbox_keyring.clone(),
+        ));
+    }
     if let (Some(keyring), Some(mailer)) = (&mail_outbox_keyring, &account_mailer) {
         let worker_keyring = Arc::clone(keyring);
         let worker_mailer: Arc<dyn amethys_account_server::mailer::AccountMailDelivery> =
