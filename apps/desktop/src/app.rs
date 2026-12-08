@@ -22,7 +22,6 @@ use amethys_ipc::{IpcCatalogGameDetail, IpcCatalogSearchEntry, IpcGameEntry};
 use ghostengine::{
     Color, Framebuffer, InputState, LayoutDirection, Point, Rect, ScrollViewport, UiInteraction,
 };
-use zeroize::Zeroizing;
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
@@ -31,6 +30,7 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use zeroize::Zeroizing;
 
 fn unix_now() -> i64 {
     SystemTime::now()
@@ -1714,7 +1714,9 @@ impl App {
             use crate::account_client::AccountClient;
             let result = match task {
                 AccountTask::Register { email, password } => AccountTaskResult::Registered(
-                    AccountClient::from_env().and_then(|client| client.register(&email, password.as_str())),
+                    AccountClient::from_env()
+                        .and_then(|client| client.register(&email, password.as_str())),
+
                 ),
                 AccountTask::Login { email, password } => {
                     AccountTaskResult::Login(AccountClient::from_env().and_then(|client| {
@@ -1886,11 +1888,16 @@ impl App {
                     access_token,
                     current_password,
                     new_password,
-                } => AccountTaskResult::PasswordChanged(
-                    AccountClient::from_env().and_then(|client| {
-                        client.change_password(&access_token, current_password.as_str(), new_password.as_str())
-                    }),
-                ),
+                } => AccountTaskResult::PasswordChanged(AccountClient::from_env().and_then(
+                    |client| {
+                        client.change_password(
+                            &access_token,
+                            current_password.as_str(),
+                            new_password.as_str(),
+                        )
+                    },
+                )),
+
             };
             let _ = sender.send(result);
         });
@@ -2160,7 +2167,8 @@ impl App {
                 self.account_password.clear();
                 self.account_proof.clear();
                 self.account_sessions.retain(|session| session.is_current);
-                self.account_status = Some("Mot de passe modifié. Les autres sessions ont été révoquées.".to_owned());
+                self.account_status =
+                    Some("Mot de passe modifié. Les autres sessions ont été révoquées.".to_owned());
             }
             AccountTaskResult::OthersRevoked(Ok(result)) => {
                 self.account_status = Some(format!(
@@ -3726,16 +3734,22 @@ impl App {
             }
             Action::AccountChangePassword => {
                 if !self.account_mfa_fresh() {
-                    self.account_error = Some("Confirme d'abord ton authentificateur TOTP.".to_owned());
+                    self.account_error =
+                        Some("Confirme d'abord ton authentificateur TOTP.".to_owned());
                     self.render(false);
                     return;
                 }
                 if self.account_password.is_empty() || self.account_proof.is_empty() {
-                    self.account_error = Some("Renseigne le mot de passe actuel et le nouveau.".to_owned());
+                    self.account_error =
+                        Some("Renseigne le mot de passe actuel et le nouveau.".to_owned());
                     self.render(false);
                     return;
                 }
-                let Some(access_token) = self.account_tokens.as_ref().map(|tokens| tokens.access_token.clone()) else {
+                let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| tokens.access_token.clone())
+                else {
                     self.account_error = Some("Aucune session active.".to_owned());
                     self.render(false);
                     return;
@@ -5348,7 +5362,13 @@ impl App {
             let max_chars = match field {
                 pages::AccountField::Email => 254,
                 pages::AccountField::Password => 1024,
-                pages::AccountField::Proof => if self.account_tokens.is_some() { 1024 } else { 512 },
+                pages::AccountField::Proof => {
+                    if self.account_tokens.is_some() {
+                        1024
+                    } else {
+                        512
+                    }
+                }
                 pages::AccountField::Code => 8,
             };
             let mut changed = false;
