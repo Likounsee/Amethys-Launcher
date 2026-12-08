@@ -236,18 +236,7 @@ async fn register_account(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    let limiter = state
-        .password_login_limiter
-        .as_ref()
-        .ok_or_else(ApiError::login_rate_limit_unavailable)?;
-    let allowed = limiter
-        .check_and_record(&state.database, &email, &peer.ip().to_string())
-        .await
-        .map_err(|error| {
-            warn!(error = %error, "shared password-login rate limiter unavailable");
-            ApiError::login_rate_limit_unavailable()
-        })?;
-    if !allowed {
+    if !state.login_limiter.allow(&email, &peer.ip().to_string()) {
         return Err(ApiError::rate_limited());
     }
 
@@ -584,7 +573,18 @@ async fn login(
         return Err(ApiError::invalid_credentials());
     }
 
-    if !state.login_limiter.allow(&email, &peer.ip().to_string()) {
+    let limiter = state
+        .password_login_limiter
+        .as_ref()
+        .ok_or_else(ApiError::login_rate_limit_unavailable)?;
+    let allowed = limiter
+        .check_and_record(&state.database, &email, &peer.ip().to_string())
+        .await
+        .map_err(|error| {
+            warn!(error = %error, "shared password-login rate limiter unavailable");
+            ApiError::login_rate_limit_unavailable()
+        })?;
+    if !allowed {
         return Err(ApiError::rate_limited());
     }
 
