@@ -127,6 +127,7 @@ async fn request_password_reset_inner(
             MailKind::PasswordReset,
             &email,
             token.as_str(),
+            expires_at_unix,
         )
         .await?;
     }
