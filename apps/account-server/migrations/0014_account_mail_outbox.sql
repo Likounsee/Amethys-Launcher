@@ -36,7 +36,7 @@ CREATE TABLE account_mail_outbox (
 CREATE INDEX account_mail_outbox_account_idx ON account_mail_outbox (account_id, created_at);
 
 CREATE INDEX account_mail_outbox_pending_idx
-    ON account_mail_outbox (available_at, proof_expires_at, created_at)
+    ON account_mail_outbox (available_at, created_at)
     WHERE status IN ('pending', 'processing');
 
 CREATE INDEX account_mail_outbox_expiry_idx
