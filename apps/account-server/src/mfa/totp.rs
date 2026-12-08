@@ -254,6 +254,28 @@ mod tests {
     }
 
     #[test]
+    fn verifies_previous_and_next_steps_without_changing_the_returned_step() {
+        let secret = b"amethys-window-test-secret";
+        for step in [99_u64, 101_u64] {
+            let code = generate_code(secret, step, TotpAlgorithm::Sha1, TotpDigits::Six)
+                .expect("valid secret");
+            assert_eq!(
+                verify_code(
+                    secret,
+                    &code,
+                    100 * 30,
+                    30,
+                    TotpAlgorithm::Sha1,
+                    TotpDigits::Six,
+                    1,
+                )
+                .expect("valid verification"),
+                Some(step)
+            );
+        }
+    }
+
+    #[test]
     fn rejects_malformed_codes_without_crypto_comparison() {
         assert_eq!(
             verify_code(
