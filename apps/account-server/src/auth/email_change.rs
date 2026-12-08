@@ -226,10 +226,7 @@ pub async fn confirm_email_change(
 
 pub fn validate_display_name(display_name: &str) -> Result<&str, EmailChangeError> {
     let name = display_name.trim();
-    if name.is_empty()
-        || name.chars().count() > 80
-        || name.chars().any(char::is_control)
-    {
+    if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
         return Err(EmailChangeError::InvalidDisplayName);
     }
     Ok(name)
