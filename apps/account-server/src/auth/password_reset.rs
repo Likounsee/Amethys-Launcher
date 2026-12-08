@@ -163,7 +163,7 @@ pub async fn reset_password(
         return Ok(false);
     }
 
-    sqlx::query(
+    let changed = sqlx::query(
         "UPDATE password_credentials SET password_hash = $2, password_changed_at = NOW() \
          WHERE account_id = $1",
     )
@@ -171,6 +171,10 @@ pub async fn reset_password(
     .bind(new_hash.as_str())
     .execute(&mut *transaction)
     .await?;
+    if changed.rows_affected() != 1 {
+        transaction.rollback().await?;
+        return Ok(false);
+    }
 
     sqlx::query(
         "UPDATE account_sessions SET revoked_at = NOW() \
