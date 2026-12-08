@@ -11,7 +11,7 @@ use amethys_account_server::{
         session::{
             SessionError, authenticate_access_token, list_active_sessions,
             reauthenticate_session_with_totp, revoke_current_session, revoke_other_sessions,
-            revoke_session, rotate_refresh_token, rotate_refresh_token_idempotent,
+            revoke_session, rotate_refresh_token_idempotent,
         },
     },
     mfa::{
@@ -1058,9 +1058,21 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
         Some("Concurrent refresh test desktop"),
     )
     .await;
+    let first_request_id = Uuid::new_v4();
+    let second_request_id = Uuid::new_v4();
     let (first, second) = tokio::join!(
-        rotate_refresh_token(&pool, concurrent.refresh_token.as_str()),
-        rotate_refresh_token(&pool, concurrent.refresh_token.as_str()),
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            concurrent.refresh_token.as_str(),
+            first_request_id,
+        ),
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            concurrent.refresh_token.as_str(),
+            second_request_id,
+        ),
     );
     let first_reused = matches!(&first, Err(SessionError::RefreshTokenReuseDetected));
     let second_reused = matches!(&second, Err(SessionError::RefreshTokenReuseDetected));
