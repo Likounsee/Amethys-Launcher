@@ -221,6 +221,7 @@ async fn resend_email_verification_inner(
         enqueue_in_transaction(
             &mut transaction,
             keyring,
+            account_id,
             MailKind::Verification,
             &email,
             token.as_str(),
