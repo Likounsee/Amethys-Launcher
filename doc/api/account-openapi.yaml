@@ -247,6 +247,27 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/password/change:
+    post:
+      tags: [Authentication]
+      operationId: changePassword
+      summary: Change the authenticated account password
+      description: |
+        Requires the current password and a TOTP reauthentication in the last five minutes.
+        The current session remains active; all other active sessions are revoked atomically.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangePasswordRequest' }
+      responses:
+        '204': { description: Password changed; other sessions were revoked. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api/v1/auth/refresh:
     post:
       tags: [Authentication]
@@ -494,6 +515,12 @@ components:
           minItems: 10
           maxItems: 10
           items: { type: string, minLength: 26, maxLength: 26 }
+    ChangePasswordRequest:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
+        new_password: { type: string, minLength: 12, maxLength: 128, writeOnly: true }
     RefreshRequest:
       type: object
       required: [refresh_token]
