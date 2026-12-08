@@ -367,6 +367,7 @@ impl VaultTransitUnwrapper {
         }
 
         let agent = ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(8))
             .timeout_connect(Duration::from_secs(3))
             .timeout_read(Duration::from_secs(5))
             .timeout_write(Duration::from_secs(5))
@@ -630,8 +631,18 @@ mod tests {
                     })
                     .expect("content length header");
                 if request.len() >= header_end + 4 + content_length {
-                    assert!(headers.contains("X-Vault-Token: unit-token"));
-                    assert!(headers.contains("X-Vault-Namespace: unit"));
+                    let headers = headers.to_ascii_lowercase();
+                    assert!(headers.contains("x-vault-token: unit-token"));
+                    assert!(headers.contains("x-vault-namespace: unit"));
+                    let request_line = String::from_utf8_lossy(&request[..header_end]);
+                    assert!(request_line.starts_with(
+                        "POST /v1/transit/decrypt/amethys-account HTTP/1.1"
+                    ));
+                    let payload: serde_json::Value = serde_json::from_slice(
+                        &request[header_end + 4..header_end + 4 + content_length],
+                    )
+                    .expect("Vault decrypt request JSON");
+                    assert_eq!(payload["ciphertext"], "vault:v1:opaque-ciphertext");
                     break;
                 }
             }
@@ -651,6 +662,7 @@ mod tests {
             token: Zeroizing::new("unit-token".to_owned()),
             namespace: Some("unit".to_owned()),
             agent: ureq::AgentBuilder::new()
+                .timeout(Duration::from_secs(5))
                 .timeout_connect(Duration::from_secs(2))
                 .timeout_read(Duration::from_secs(2))
                 .timeout_write(Duration::from_secs(2))
