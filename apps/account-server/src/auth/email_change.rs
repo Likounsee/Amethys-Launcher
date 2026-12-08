@@ -275,7 +275,7 @@ pub async fn confirm_email_change(
     .bind(account_id)
     .execute(&mut *tx)
     .await?;
-    sqlx::query(
+    let revoked_sessions = sqlx::query(
         "UPDATE account_sessions SET revoked_at = NOW() \
          WHERE account_id = $1 AND id <> $2 AND revoked_at IS NULL",
     )
@@ -283,6 +283,17 @@ pub async fn confirm_email_change(
     .bind(current_session_id)
     .execute(&mut *tx)
     .await?;
+    if revoked_sessions.rows_affected() > 0 {
+        sqlx::query(
+            "INSERT INTO account_session_security_events (id, account_id, session_id, event_type) \
+             VALUES ($1, $2, $3, 'session.revoked_others')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(account_id)
+        .bind(current_session_id)
+        .execute(&mut *tx)
+        .await?;
+    }
     sqlx::query(
         "INSERT INTO security_events (id, account_id, event_type, metadata) \
          VALUES ($1, $2, 'account.email.changed', jsonb_build_object('new_email_domain', split_part($3, '@', 2)))",
