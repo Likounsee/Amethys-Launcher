@@ -68,9 +68,11 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
     // A separate email from the same IP proves that the IP threshold is
     // independent from the per-email threshold.
     let ip_limited = LoginAttemptLimiter::new(key_ring(&[("key-v2", 0x22)], "key-v2"), 8, 2);
-    let other_email = format!("other-{}@example.test", uuid::Uuid::new_v4());
-    assert!(ip_limited.check_and_record(&pool_a, &other_email, ip).await.unwrap());
-    assert!(!ip_limited.check_and_record(&pool_b, &other_email, ip).await.unwrap());
+    let isolated_ip = "198.51.100.78";
+    let first_email = format!("first-{}@example.test", uuid::Uuid::new_v4());
+    let second_email = format!("second-{}@example.test", uuid::Uuid::new_v4());
+    assert!(ip_limited.check_and_record(&pool_a, &first_email, isolated_ip).await.unwrap());
+    assert!(!ip_limited.check_and_record(&pool_b, &second_email, isolated_ip).await.unwrap());
 
     // Stored values are fixed-size HMAC digests, not the supplied identifiers.
     let stored = sqlx::query_as::<_, (Vec<u8>,)>(
