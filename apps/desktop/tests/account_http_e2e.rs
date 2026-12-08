@@ -354,6 +354,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .login(&email, password, Some("Amethys desktop E2E"))
         .expect("start password login over HTTP");
     assert_eq!(challenge.factors.len(), 1);
+    assert!(!challenge.passkey_available);
     let factor_id = challenge.factors[0].id.clone();
     let session = client
         .verify_login_totp(
