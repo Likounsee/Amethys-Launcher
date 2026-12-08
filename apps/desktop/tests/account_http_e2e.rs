@@ -224,8 +224,9 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             .expect("construct test password-login HMAC key ring"),
     );
     let app = router(
-        AppState::new(pool.clone(), Some(key_ring))
+        AppState::new(pool.clone(), Some(Arc::clone(&key_ring)))
             .with_password_login_limiter(login_rate_limit_keyring, 8, 60)
+            .with_mail_outbox_keyring(Some(Arc::clone(&key_ring)))
             .with_account_mail_delivery(Some(mail_delivery)),
     );
     let server = TestServer::start(app);
