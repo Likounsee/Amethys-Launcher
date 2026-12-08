@@ -135,7 +135,10 @@ fn generate_recovery_code_material() -> Result<RecoveryCodeMaterial, RecoveryCod
         stored_hashes.push(hash_recovery_code(&argon2, code.as_str())?);
         codes.push(code);
     }
-    Ok(RecoveryCodeMaterial { codes, stored_hashes })
+    Ok(RecoveryCodeMaterial {
+        codes,
+        stored_hashes,
+    })
 }
 
 async fn lock_active_account(
