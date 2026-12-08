@@ -24,6 +24,9 @@ CREATE INDEX account_login_rate_limit_attempts_window_idx
 CREATE INDEX account_login_rate_limit_keys_expiry_idx
     ON account_login_rate_limit_keys (last_seen_at);
 
+CREATE INDEX account_login_rate_limit_attempts_expiry_idx
+    ON account_login_rate_limit_attempts (created_at);
+
 
 -- The HTTP runtime may update rate-limit state but never alter its schema.
 DO $$
