@@ -43,6 +43,18 @@ pub async fn begin_email_change(
     ));
     let token_hash = Sha256::digest(token.as_bytes());
 
+    // Run bounded cleanup before taking the account row lock to keep lock order
+    // consistent with confirmation transactions.
+    sqlx::query(
+        "DELETE FROM account_email_change_tokens WHERE id IN (\
+            SELECT id FROM account_email_change_tokens \
+            WHERE created_at < NOW() - INTERVAL '7 days' \
+            ORDER BY created_at LIMIT 1000\
+        )",
+    )
+    .execute(pool)
+    .await?;
+
     let mut tx = pool.begin().await?;
     let account_exists = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM accounts WHERE id = $1 AND status = 'active' AND email_verified_at IS NOT NULL FOR UPDATE",
@@ -54,17 +66,6 @@ pub async fn begin_email_change(
         tx.rollback().await?;
         return Ok(None);
     }
-
-    // Bound opportunistic cleanup so expired proofs cannot grow without limit.
-    sqlx::query(
-        "DELETE FROM account_email_change_tokens WHERE id IN (\
-            SELECT id FROM account_email_change_tokens \
-            WHERE created_at < NOW() - INTERVAL '7 days' \
-            ORDER BY created_at LIMIT 1000\
-        )",
-    )
-    .execute(&mut *tx)
-    .await?;
 
     // Serialize competing attempts to claim the same normalized address.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
