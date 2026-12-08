@@ -1254,6 +1254,39 @@ async fn idempotent_refresh_retry_returns_the_same_encrypted_rotation_receipt() 
         "same-ID retries must not revoke the resulting session"
     );
 
+    // Simulate multiple rotations while the OS vault still contains the first
+    // token/request-ID pair. Each encrypted receipt must carry the next ID so
+    // startup restoration can walk the entire chain without guessing.
+    let second = rotate_refresh_token_idempotent(
+        &pool,
+        &key_ring,
+        first.refresh_token.as_str(),
+        first.refresh_request_id,
+    )
+    .await
+    .expect("rotate the successor refresh token");
+    let recovered_first = rotate_refresh_token_idempotent(
+        &pool,
+        &key_ring,
+        original.refresh_token.as_str(),
+        request_id,
+    )
+    .await
+    .expect("recover the first rotation from the stale vault pair");
+    assert_eq!(recovered_first.refresh_token.as_str(), first.refresh_token.as_str());
+    assert_eq!(recovered_first.refresh_request_id, first.refresh_request_id);
+    let recovered_second = rotate_refresh_token_idempotent(
+        &pool,
+        &key_ring,
+        recovered_first.refresh_token.as_str(),
+        recovered_first.refresh_request_id,
+    )
+    .await
+    .expect("recover the second rotation using its receipt-provided ID");
+    assert_eq!(recovered_second.access_token.as_str(), second.access_token.as_str());
+    assert_eq!(recovered_second.refresh_token.as_str(), second.refresh_token.as_str());
+    assert_eq!(recovered_second.refresh_request_id, second.refresh_request_id);
+
     let original_hash = Sha256::digest(original.refresh_token.as_bytes());
     let ciphertext = sqlx::query_scalar::<_, Vec<u8>>(
         "SELECT ciphertext FROM account_session_refresh_receipts WHERE refresh_token_hash = $1",
@@ -1286,7 +1319,7 @@ async fn idempotent_refresh_retry_returns_the_same_encrypted_rotation_receipt() 
         Err(SessionError::RefreshTokenReuseDetected)
     ));
     assert!(
-        authenticate_access_token(&pool, first.access_token.as_str())
+        authenticate_access_token(&pool, second.access_token.as_str())
             .await
             .expect("check access token after different-ID replay")
             .is_none(),
