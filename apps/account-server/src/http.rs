@@ -1142,6 +1142,7 @@ fn map_login_challenge_error(error: crate::auth::login_challenge::LoginChallenge
         | LoginChallengeError::RecentPasswordAuthenticationRequired => {
             ApiError::invalid_credentials()
         }
+        LoginChallengeError::RateLimited => ApiError::rate_limited(),
         LoginChallengeError::RecoveryCode(error) => map_recovery_code_error(error),
         LoginChallengeError::Database(_) => ApiError::internal(),
         LoginChallengeError::Session(error) => map_session_error(error),
@@ -1253,7 +1254,17 @@ fn rate_limit_key(kind: &str, value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::LoginRateLimiter;
+    use super::{LoginRateLimiter, map_login_challenge_error};
+    use axum::http::StatusCode;
+
+    #[test]
+    fn persistent_login_challenge_limit_maps_to_http_429() {
+        let error = map_login_challenge_error(
+            crate::auth::login_challenge::LoginChallengeError::RateLimited,
+        );
+        assert_eq!(error.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(error.code, "AUTH_RATE_LIMITED");
+    }
 
     #[test]
     fn login_rate_limit_is_bounded_per_email_and_ip() {
