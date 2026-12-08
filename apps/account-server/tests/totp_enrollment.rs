@@ -666,7 +666,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         "session must retain the trusted MFA authentication time"
     );
 
-    let first_request_id = Uuid::new_v4();
+    let first_request_id = first_session.refresh_request_id;
     let second_request_id = Uuid::new_v4();
     let (first_rotation, second_rotation) = tokio::join!(
         rotate_refresh_token_idempotent(
@@ -736,7 +736,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         &pool,
         &key_ring,
         current_session.refresh_token.as_str(),
-        Uuid::new_v4(),
+        current_session.refresh_request_id,
     )
     .await
     .expect("rotate current session refresh token");
@@ -954,7 +954,7 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
     .await
     .expect("create scoped refresh receipt failure trigger");
 
-    let request_id = Uuid::new_v4();
+    let request_id = original.refresh_request_id;
     assert!(
         rotate_refresh_token_idempotent(
             &pool,
@@ -1127,7 +1127,7 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
         Some("Concurrent refresh test desktop"),
     )
     .await;
-    let first_request_id = Uuid::new_v4();
+    let first_request_id = concurrent.refresh_request_id;
     let second_request_id = Uuid::new_v4();
     let (first, second) = tokio::join!(
         rotate_refresh_token_idempotent(
@@ -1221,7 +1221,7 @@ async fn idempotent_refresh_retry_returns_the_same_encrypted_rotation_receipt() 
         Some("Idempotent refresh desktop"),
     )
     .await;
-    let request_id = Uuid::new_v4();
+    let request_id = original.refresh_request_id;
 
     // Two copies of the same in-flight HTTP request must receive the exact same
     // successor credentials, not trigger the theft/replay revocation path.
