@@ -39,16 +39,23 @@ Configuration:
 - `RUST_LOG` controls tracing; it defaults to `info`.
 - `MFA_TOTP_KEYS` (optional): semicolon-separated `version=64_hex_characters` entries. Each key is exactly 32 bytes.
 - `MFA_TOTP_ACTIVE_KEY_VERSION` (required when `MFA_TOTP_KEYS` is set): version used to encrypt new TOTP secrets and short-lived refresh receipts. Retain every previous key version while any TOTP ciphertext or unexpired refresh receipt still depends on it; refresh receipts remain decryptable for 24 hours.
-- Account email delivery is enabled only when all of `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM`, and `ACCOUNT_PUBLIC_BASE_URL` are configured. SMTP transport requires TLS (implicit TLS on port 465, mandatory STARTTLS on other ports); public base URL must use HTTPS except localhost development. Secrets must be injected by a secret manager and never committed. Registration also requires `MFA_TOTP_KEYS` and `MFA_TOTP_ACTIVE_KEY_VERSION`; without both the email verification flow is disabled before consuming any proof. If SMTP or the TOTP key ring is not configured, public registration endpoints return service unavailable. Port 465 uses implicit TLS; other configured ports use mandatory STARTTLS.
+- `ACCOUNT_MAIL_ENCRYPTION_KEYS` and `ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION` (required when SMTP is configured): a separate versioned 256-bit key ring used only to encrypt queued one-time email proofs. Keep every old key version until all pending/leased outbox messages using it have been delivered or dead-lettered; never reuse the MFA key ring.
+- Account email delivery is enabled only when all of `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM`, and `ACCOUNT_PUBLIC_BASE_URL` are configured. SMTP transport requires TLS (implicit TLS on port 465, mandatory STARTTLS on other ports); public base URL must use HTTPS except localhost development. Secrets must be injected by a secret manager and never committed. Email delivery additionally requires the independent `ACCOUNT_MAIL_ENCRYPTION_KEYS` and `ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION` ring; registration also requires `MFA_TOTP_KEYS` and `MFA_TOTP_ACTIVE_KEY_VERSION`. If SMTP or the mail encryption ring is missing, public email endpoints return service unavailable. Port 465 uses implicit TLS; other configured ports use mandatory STARTTLS.
 
 Example format (replace placeholders using a secret manager; never commit real keys):
 
 ```powershell
 $env:MFA_TOTP_ACTIVE_KEY_VERSION = "key-2026-01"
 $env:MFA_TOTP_KEYS = "key-2026-01=<64 hex characters>;key-2025-12=<64 hex characters>"
+$env:ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION = "mail-2026-01"
+$env:ACCOUNT_MAIL_ENCRYPTION_KEYS = "mail-2026-01=<64 hex characters>;mail-2025-12=<64 hex characters>"
 ```
 
 The TOTP key ring is optional for health checks and password-challenge creation, but required to verify a TOTP login. If configured, it is parsed at startup and retained in memory; malformed or incomplete configuration aborts startup. Supply values through deployment secret injection, never source control or logs. Re-encryption of existing rows and external KMS/secret-manager adapters are not yet implemented.
+
+## Durable email delivery
+
+Email proofs are encrypted with XChaCha20-Poly1305 using a dedicated mail key ring and an outbox-row-specific associated-data context. Proof creation and outbox insertion commit or roll back together. The worker claims bounded batches with `FOR UPDATE SKIP LOCKED`, uses a 90-second lease for crash recovery, retries transient SMTP failures with bounded exponential backoff, dead-letters after 12 attempts, and erases encrypted payloads after delivery or terminal failure. Delivered/dead metadata is purged in bounded batches after 30 days. Delivery is at-least-once: a crash after the SMTP server accepts a message but before the database acknowledgement can cause a duplicate. The worker runs continuously in the server and each request also kicks a bounded batch so test and low-traffic deployments are serviced promptly. Never remove an old mail key while pending/processing rows reference its version.
 
 ## HTTP API currently exposed
 
@@ -56,8 +63,8 @@ The complete versioned HTTP contract is maintained in [OpenAPI 3.1](../../doc/ap
 
 All API routes are under `/api/v1`. The service currently exposes:
 
-- `POST /accounts`: creates a pending account and sends a one-time email verification message. The response is deliberately generic and does not reveal whether the address is already registered.
-- `POST /accounts/email/resend`: rotates the pending account email proof and sends a replacement message, with the same generic response for unknown, verified, or eligible addresses.
+- `POST /accounts`: creates a pending account and queues a one-time email verification message in the same PostgreSQL transaction. The response is deliberately generic and does not reveal whether the address is already registered.
+- `POST /accounts/email/resend`: rotates the pending account email proof and queues a replacement message, with the same generic response for unknown, verified, or eligible addresses.
 - `POST /accounts/email/verify`: consumes the email proof and returns a short-lived, one-time onboarding token.
 - `POST /accounts/mfa/totp/bootstrap`: re-issues an expired or lost onboarding token after verifying the password of the email-verified pending account; previous bootstrap tokens are invalidated.
 - `POST /accounts/mfa/totp/begin`: creates the first pending TOTP factor using only that onboarding token and returns a sensitive `otpauth://` URI with `Cache-Control: no-store`.
@@ -67,7 +74,7 @@ All API routes are under `/api/v1`. The service currently exposes:
 - `POST /auth/mfa/recovery/verify`: consumes a one-time recovery code and its matching login challenge in the same transaction that creates the session.
 - `POST /auth/mfa/recovery-codes`: replaces the ten recovery codes after a fresh MFA step-up; returns plaintext codes once with `Cache-Control: no-store`.
 - `POST /auth/password/change`: changes the password after verifying the current password and a fresh TOTP step-up; atomically revokes every other active session.
-- `POST /auth/email/change/request`: starts an email change after recent MFA and sends a one-time proof to the new address. It always returns the same accepted response for available and unavailable addresses; the existing address remains active until confirmation.
+- `POST /auth/email/change/request`: starts an email change after recent MFA and queues a one-time proof to the new address. It always returns the same accepted response for available and unavailable addresses; the existing address remains active until confirmation.
 - `POST /auth/email/change/confirm`: consumes the email-change proof after another recent-MFA check; retains the current session and revokes every other active session.
 - `GET /account/profile`: returns the authenticated account email, optional display name and creation time with no-store caching.
 - `PATCH /account/profile`: updates the account display name (1–80 printable characters).
