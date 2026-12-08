@@ -348,17 +348,17 @@ pub async fn rotate_refresh_token_idempotent(
 
     // Bound cleanup work per request; the expiry index keeps this predictable.
     sqlx::query(
-        "WITH expired AS ( \\
-             SELECT refresh_token_hash FROM account_session_refresh_receipts \\
-             WHERE expires_at <= NOW() ORDER BY expires_at LIMIT 100 \\
-         ) DELETE FROM account_session_refresh_receipts AS receipt \\
+        "WITH expired AS ( \
+             SELECT refresh_token_hash FROM account_session_refresh_receipts \
+             WHERE expires_at <= NOW() ORDER BY expires_at LIMIT 100 \
+         ) DELETE FROM account_session_refresh_receipts AS receipt \
            USING expired WHERE receipt.refresh_token_hash = expired.refresh_token_hash",
     )
     .execute(&mut *transaction)
     .await?;
 
     let token_row = sqlx::query(
-        "SELECT session_id, used_at IS NOT NULL AS was_used \\
+        "SELECT session_id, used_at IS NOT NULL AS was_used \
          FROM account_session_refresh_tokens WHERE token_hash = $1 FOR UPDATE",
     )
     .bind(token_hash.as_slice())
@@ -371,8 +371,8 @@ pub async fn rotate_refresh_token_idempotent(
 
     if was_used {
         let receipt = sqlx::query(
-            "SELECT key_version, ciphertext FROM account_session_refresh_receipts \\
-             WHERE refresh_token_hash = $1 AND request_id = $2 AND session_id = $3 \\
+            "SELECT key_version, ciphertext FROM account_session_refresh_receipts \
+             WHERE refresh_token_hash = $1 AND request_id = $2 AND session_id = $3 \
                AND expires_at > NOW()",
         )
         .bind(token_hash.as_slice())
@@ -383,11 +383,11 @@ pub async fn rotate_refresh_token_idempotent(
 
         if let Some(receipt) = receipt {
             let session_active = sqlx::query_scalar::<_, bool>(
-                "SELECT sessions.revoked_at IS NULL \\
-                        AND sessions.refresh_expires_at > NOW() \\
-                        AND accounts.status = 'active' \\
-                 FROM account_sessions AS sessions \\
-                 JOIN accounts ON accounts.id = sessions.account_id \\
+                "SELECT sessions.revoked_at IS NULL \
+                        AND sessions.refresh_expires_at > NOW() \
+                        AND accounts.status = 'active' \
+                 FROM account_sessions AS sessions \
+                 JOIN accounts ON accounts.id = sessions.account_id \
                  WHERE sessions.id = $1",
             )
             .bind(session_id)
@@ -420,7 +420,7 @@ pub async fn rotate_refresh_token_idempotent(
 
         // No valid matching receipt: preserve strict replay detection.
         let account_id = sqlx::query_scalar::<_, Uuid>(
-            "UPDATE account_sessions SET revoked_at = NOW() \\
+            "UPDATE account_sessions SET revoked_at = NOW() \
              WHERE id = $1 AND revoked_at IS NULL RETURNING account_id",
         )
         .bind(session_id)
@@ -440,9 +440,9 @@ pub async fn rotate_refresh_token_idempotent(
     }
 
     let session_row = sqlx::query(
-        "SELECT account_id, refresh_expires_at > NOW() AS refresh_is_valid, \\
-                FLOOR(EXTRACT(EPOCH FROM refresh_expires_at))::BIGINT AS refresh_expires_at_unix, \\
-                revoked_at IS NULL AS is_active \\
+        "SELECT account_id, refresh_expires_at > NOW() AS refresh_is_valid, \
+                FLOOR(EXTRACT(EPOCH FROM refresh_expires_at))::BIGINT AS refresh_expires_at_unix, \
+                revoked_at IS NULL AS is_active \
          FROM account_sessions WHERE id = $1 FOR UPDATE",
     )
     .bind(session_id)
@@ -476,7 +476,7 @@ pub async fn rotate_refresh_token_idempotent(
     let next_refresh_hash = hash_token(next_refresh_token.as_str());
 
     let consumed = sqlx::query(
-        "UPDATE account_session_refresh_tokens SET used_at = NOW(), replaced_by_hash = $2 \\
+        "UPDATE account_session_refresh_tokens SET used_at = NOW(), replaced_by_hash = $2 \
          WHERE token_hash = $1 AND used_at IS NULL",
     )
     .bind(token_hash.as_slice())
@@ -497,9 +497,9 @@ pub async fn rotate_refresh_token_idempotent(
     .await?;
 
     let access_expires_at_unix = sqlx::query_scalar::<_, i64>(
-        "UPDATE account_sessions SET access_token_hash = $2, \\
-         access_expires_at = NOW() + INTERVAL '10 minutes', last_seen_at = NOW() \\
-         WHERE id = $1 \\
+        "UPDATE account_sessions SET access_token_hash = $2, \
+         access_expires_at = NOW() + INTERVAL '10 minutes', last_seen_at = NOW() \
+         WHERE id = $1 \
          RETURNING FLOOR(EXTRACT(EPOCH FROM access_expires_at))::BIGINT",
     )
     .bind(session_id)
@@ -522,8 +522,8 @@ pub async fn rotate_refresh_token_idempotent(
     let (key_version, ciphertext) =
         key_ring.encrypt_with_context(&context, serialized.as_slice())?;
     sqlx::query(
-        "INSERT INTO account_session_refresh_receipts \\
-         (refresh_token_hash, request_id, session_id, key_version, ciphertext, expires_at) \\
+        "INSERT INTO account_session_refresh_receipts \
+         (refresh_token_hash, request_id, session_id, key_version, ciphertext, expires_at) \
          VALUES ($1, $2, $3, $4, $5, NOW() + ($6::DOUBLE PRECISION * INTERVAL '1 second'))",
     )
     .bind(token_hash.as_slice())
