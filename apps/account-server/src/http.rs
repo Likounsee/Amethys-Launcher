@@ -1017,6 +1017,7 @@ async fn request_email_change(
     let proof = crate::auth::email_change::begin_email_change(
         &state.database,
         identity.account_id,
+        identity.session_id,
         &new_email,
     )
     .await
@@ -1731,6 +1732,8 @@ fn map_email_change_error(error: crate::auth::email_change::EmailChangeError) ->
         EmailChangeError::InvalidEmail | EmailChangeError::InvalidDisplayName => {
             ApiError::invalid_registration()
         }
+        EmailChangeError::RecentMfaAuthenticationRequired => ApiError::recent_mfa_required(),
+        EmailChangeError::SessionUnavailable => ApiError::unauthorized(),
         EmailChangeError::Database(_) | EmailChangeError::RandomFailure => ApiError::internal(),
     }
 }
