@@ -31,9 +31,9 @@ fn key_ring(entries: &[(&str, u8)], active: &str) -> Arc<LoginRateLimitKeyRing> 
 
 fn expected_digest(key_byte: u8, subject_kind: &str, value: &str) -> Vec<u8> {
     let mut mac = HmacSha256::new_from_slice(&[key_byte; 32]).expect("valid HMAC key");
-    mac.update(b"amethys-account-password-login-v1\\0");
+    mac.update(b"amethys-account-password-login-v1\0");
     mac.update(subject_kind.as_bytes());
-    mac.update(b"\\0");
+    mac.update(b"\0");
     mac.update(value.as_bytes());
     mac.finalize().into_bytes().to_vec()
 }
@@ -125,8 +125,8 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
         expected_digest(0x22, "email", &email),
     ];
     let stored = sqlx::query_scalar::<_, Vec<u8>>(
-        "SELECT digest FROM account_login_rate_limit_keys \\
-         WHERE subject_kind = 'email' AND digest = ANY($1)",
+        r#"SELECT digest FROM account_login_rate_limit_keys
+           WHERE subject_kind = 'email' AND digest = ANY($1)"#,
     )
     .bind(&email_digests)
     .fetch_all(&pool_a)
@@ -142,9 +142,9 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
     // Expire only this test identity's email events; never mutate other tests'
     // or users' counters in a shared PostgreSQL database.
     sqlx::query(
-        "UPDATE account_login_rate_limit_attempts \\
-         SET created_at = NOW() - INTERVAL '16 minutes' \\
-         WHERE subject_kind = 'email' AND digest = ANY($1)",
+        r#"UPDATE account_login_rate_limit_attempts
+           SET created_at = NOW() - INTERVAL '16 minutes'
+           WHERE subject_kind = 'email' AND digest = ANY($1)"#,
     )
     .bind(&email_digests)
     .execute(&pool_a)
@@ -174,8 +174,8 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
         ("ip", ip_digests),
     ] {
         sqlx::query(
-            "DELETE FROM account_login_rate_limit_attempts \\
-             WHERE subject_kind = $1 AND digest = ANY($2)",
+            r#"DELETE FROM account_login_rate_limit_attempts
+               WHERE subject_kind = $1 AND digest = ANY($2)"#,
         )
         .bind(kind)
         .bind(&digests)
@@ -183,8 +183,8 @@ async fn password_login_limits_are_shared_atomic_and_rotation_safe() {
         .await
         .expect("delete test rate-limit attempts");
         sqlx::query(
-            "DELETE FROM account_login_rate_limit_keys \\
-             WHERE subject_kind = $1 AND digest = ANY($2)",
+            r#"DELETE FROM account_login_rate_limit_keys
+               WHERE subject_kind = $1 AND digest = ANY($2)"#,
         )
         .bind(kind)
         .bind(&digests)
