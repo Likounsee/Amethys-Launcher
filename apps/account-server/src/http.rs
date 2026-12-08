@@ -39,7 +39,7 @@ use crate::{
         session::{
             SessionError, SessionIdentity, SessionSummary, SessionTokens,
             authenticate_access_token, list_active_sessions, reauthenticate_session_with_totp,
-            revoke_current_session, revoke_other_sessions, revoke_session, rotate_refresh_token,
+            revoke_current_session, revoke_other_sessions, revoke_session,\n            rotate_refresh_token_idempotent,
         },
     },
     mfa::{
@@ -838,6 +838,7 @@ impl From<SessionTokens> for TokenResponse {
 
 async fn refresh(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(request): Json<RefreshRequest>,
 ) -> Result<
     (
@@ -849,10 +850,25 @@ async fn refresh(
     if request.refresh_token.len() > 64 {
         return Err(ApiError::unauthorized());
     }
+    let request_id = headers
+        .get("Idempotency-Key")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| Uuid::parse_str(value).ok())
+        .filter(|value| !value.is_nil())
+        .ok_or_else(ApiError::unauthorized)?;
+    let key_ring = state
+        .mfa_totp_keyring
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
     let refresh_token = Zeroizing::new(request.refresh_token);
-    let tokens = rotate_refresh_token(&state.database, refresh_token.as_str())
-        .await
-        .map_err(map_session_error)?;
+    let tokens = rotate_refresh_token_idempotent(
+        &state.database,
+        key_ring,
+        refresh_token.as_str(),
+        request_id,
+    )
+    .await
+    .map_err(map_session_error)?;
     Ok((
         [(axum::http::header::CACHE_CONTROL, "no-store")],
         Json(TokenResponse::from(tokens)),
