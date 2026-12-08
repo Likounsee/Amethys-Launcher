@@ -302,44 +302,52 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
 
     // Simulate a deployment that has switched the active key while retaining
     // the retiring version, then prove the online worker migrates live factors.
-    let credential_id = Uuid::parse_str(&enrollment.credential_id)
-        .expect("parse TOTP credential ID");
-    let (stored_version, stored_ciphertext): (String, Vec<u8>) = runtime.block_on(
-        sqlx::query_as(
-            "SELECT encryption_key_version, encrypted_secret FROM totp_credentials \\
+    let credential_id =
+        Uuid::parse_str(&enrollment.credential_id).expect("parse TOTP credential ID");
+    let (stored_version, stored_ciphertext): (String, Vec<u8>) = runtime
+        .block_on(
+            sqlx::query_as(
+                "SELECT encryption_key_version, encrypted_secret FROM totp_credentials \\
              WHERE mfa_credential_id = $1",
+            )
+            .bind(credential_id)
+            .fetch_one(&pool),
         )
-        .bind(credential_id)
-        .fetch_one(&pool),
-    ).expect("read active TOTP ciphertext");
+        .expect("read active TOTP ciphertext");
     let secret = key_ring
         .decrypt(&stored_version, credential_id, &stored_ciphertext)
         .expect("decrypt TOTP with active key ring");
     let (retiring_version, retiring_ciphertext) = old_key_ring
         .encrypt(credential_id, secret.as_slice())
         .expect("encrypt TOTP with retiring key");
-    runtime.block_on(
-        sqlx::query(
-            "UPDATE totp_credentials SET encryption_key_version = $2, encrypted_secret = $3 \\
+    runtime
+        .block_on(
+            sqlx::query(
+                "UPDATE totp_credentials SET encryption_key_version = $2, encrypted_secret = $3 \\
              WHERE mfa_credential_id = $1",
+            )
+            .bind(credential_id)
+            .bind(retiring_version)
+            .bind(retiring_ciphertext)
+            .execute(&pool),
         )
-        .bind(credential_id)
-        .bind(retiring_version)
-        .bind(retiring_ciphertext)
-        .execute(&pool),
-    ).expect("place TOTP ciphertext on retiring key");
-    let rotated_totp = runtime.block_on(
-        amethys_account_server::key_rotation::rotate_totp_batch(&pool, &key_ring),
-    ).expect("rotate TOTP ciphertext online");
+        .expect("place TOTP ciphertext on retiring key");
+    let rotated_totp = runtime
+        .block_on(amethys_account_server::key_rotation::rotate_totp_batch(
+            &pool, &key_ring,
+        ))
+        .expect("rotate TOTP ciphertext online");
     assert_eq!(rotated_totp.rotated, 1);
     assert_eq!(rotated_totp.failed, 0);
-    let active_totp_version: String = runtime.block_on(
-        sqlx::query_scalar(
-            "SELECT encryption_key_version FROM totp_credentials WHERE mfa_credential_id = $1",
+    let active_totp_version: String = runtime
+        .block_on(
+            sqlx::query_scalar(
+                "SELECT encryption_key_version FROM totp_credentials WHERE mfa_credential_id = $1",
+            )
+            .bind(credential_id)
+            .fetch_one(&pool),
         )
-        .bind(credential_id)
-        .fetch_one(&pool),
-    ).expect("read rotated TOTP key version");
+        .expect("read rotated TOTP key version");
     assert_eq!(active_totp_version, "e2e-v2");
 
     let challenge = client
