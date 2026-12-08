@@ -1990,7 +1990,7 @@ impl App {
             AccountTaskResult::TotpBootstrapRenewed(Ok(onboarding)) => {
                 self.account_onboarding = Some(onboarding);
                 self.account_totp = None;
-                self.account_password.clear();
+                self.account_password.zeroize();
                 self.account_status = Some(
                     "Configuration récupérée. Tu peux générer un nouveau secret TOTP.".to_owned(),
                 );
@@ -2039,7 +2039,7 @@ impl App {
                 self.account_tokens = Some(tokens);
                 self.account_challenge = None;
                 self.account_code.zeroize();
-                self.account_password.clear();
+                self.account_password.zeroize();
                 self.account_proof.zeroize();
                 self.account_input = None;
                 self.account_stage = pages::AccountStage::SignedIn;
@@ -2154,7 +2154,7 @@ impl App {
             }
             AccountTaskResult::Reauthenticated(Ok(authenticated_at)) => {
                 self.account_mfa_fresh_until_unix = authenticated_at.saturating_add(300);
-                self.account_code.clear();
+                self.account_code.zeroize();
                 self.account_status = Some("Authentification MFA renouvelée. Tu peux gérer tes sessions pendant cinq minutes.".to_owned());
             }
             AccountTaskResult::SessionRevoked(Ok(())) => {
@@ -2169,8 +2169,8 @@ impl App {
                 }
             }
             AccountTaskResult::PasswordChanged(Ok(())) => {
-                self.account_password.clear();
-                self.account_proof.clear();
+                self.account_password.zeroize();
+                self.account_proof.zeroize();
                 self.account_sessions.retain(|session| session.is_current);
                 self.account_status =
                     Some("Mot de passe modifié. Les autres sessions ont été révoquées.".to_owned());
@@ -3770,18 +3770,18 @@ impl App {
             }
             Action::AccountSwitchLogin => {
                 self.account_stage = pages::AccountStage::Login;
-                self.account_password.clear();
-                self.account_proof.clear();
-                self.account_code.clear();
+                self.account_password.zeroize();
+                self.account_proof.zeroize();
+                self.account_code.zeroize();
                 self.account_error = None;
                 self.account_status = None;
                 self.render(true);
             }
             Action::AccountSwitchRegistration => {
                 self.account_stage = pages::AccountStage::Register;
-                self.account_password.clear();
-                self.account_proof.clear();
-                self.account_code.clear();
+                self.account_password.zeroize();
+                self.account_proof.zeroize();
+                self.account_code.zeroize();
                 self.account_error = None;
                 self.account_status = None;
                 self.render(true);
@@ -3887,7 +3887,7 @@ impl App {
             }
             Action::AccountProceedTotpConfirm => {
                 self.account_stage = pages::AccountStage::ConfirmTotp;
-                self.account_code.clear();
+                self.account_code.zeroize();
                 self.render(false);
             }
             Action::AccountConfirmTotp => {
@@ -4038,7 +4038,7 @@ impl App {
                     .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 {
                     self.account_challenge = None;
-                    self.account_code.clear();
+                    self.account_code.zeroize();
                     self.start_account_task(AccountTask::Logout {
                         access_token,
                         clear_saved: self.account_remember_me,
