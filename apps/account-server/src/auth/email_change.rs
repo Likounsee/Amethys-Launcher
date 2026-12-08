@@ -338,10 +338,9 @@ fn normalize_email(email: &str) -> Result<String, EmailChangeError> {
         && !local.starts_with('.')
         && !local.ends_with('.')
         && !local.contains("..")
-        && local.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric()
-                || b"!#$%&'*+-/=?^_`{|}~.".contains(&byte)
-        });
+        && local
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-/=?^_`{|}~.".contains(&byte));
     let valid_domain = domain.split('.').all(|label| {
         !label.is_empty()
             && label.len() <= 63
