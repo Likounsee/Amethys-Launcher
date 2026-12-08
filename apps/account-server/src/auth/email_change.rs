@@ -222,12 +222,11 @@ pub async fn confirm_email_change(
     .execute(&mut *tx)
     .await?;
     sqlx::query(
-        "INSERT INTO security_events (id, account_id, session_id, event_type, metadata) \
-         VALUES ($1, $2, $3, 'account.email.changed', jsonb_build_object('new_email_domain', split_part($4, '@', 2)))",
+        "INSERT INTO security_events (id, account_id, event_type, metadata) \
+         VALUES ($1, $2, 'account.email.changed', jsonb_build_object('new_email_domain', split_part($3, '@', 2)))",
     )
     .bind(Uuid::new_v4())
     .bind(account_id)
-    .bind(current_session_id)
     .bind(&email)
     .execute(&mut *tx)
     .await?;
