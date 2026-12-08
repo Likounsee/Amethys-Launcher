@@ -172,7 +172,7 @@ pub async fn begin_enrollment(
     .map_err(|_| PasskeyError::Serialization)?;
     let mut random = Zeroizing::new([0_u8; LOGIN_TOKEN_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| PasskeyError::RandomFailure)?;
-    let challenge_hash: [u8; 32] = Sha256::digest(&*random).into();
+    let challenge_hash: [u8; 32] = Sha256::digest(*random).into();
     let expires_at_unix = sqlx::query_scalar::<_, i64>(
         "INSERT INTO mfa_challenges \
          (id, account_id, purpose, method, challenge_hash, challenge_state, expires_at) \
