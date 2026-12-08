@@ -4,6 +4,7 @@
 //! MFA proofs, passwords and provisioning secrets are never persisted here.
 use keyring::{Entry, Error as KeyringError};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const SERVICE: &str = "com.amethys.launcher.account";
@@ -16,6 +17,8 @@ const REFRESH_TOKEN_LEN: usize = "am_rt_".len() + 43;
 pub struct StoredAccountSession {
     pub email: String,
     pub refresh_token: Zeroizing<String>,
+    #[serde(default = "Uuid::new_v4")]
+    pub refresh_request_id: Uuid,
 }
 
 fn valid_refresh_token(token: &str) -> bool {
@@ -50,12 +53,16 @@ fn validate_session_input(email: &str, refresh_token: &str) -> Result<&str, Stri
     Ok(email)
 }
 
-pub fn save(email: &str, refresh_token: &str) -> Result<(), String> {
+pub fn save(email: &str, refresh_token: &str, refresh_request_id: Uuid) -> Result<(), String> {
+    if refresh_request_id.is_nil() {
+        return Err("L'identifiant de renouvellement est invalide.".to_owned());
+    }
     let email = validate_session_input(email, refresh_token)?;
 
     let stored = StoredAccountSession {
         email: email.to_owned(),
         refresh_token: Zeroizing::new(refresh_token.to_owned()),
+        refresh_request_id,
     };
     let serialized = Zeroizing::new(
         serde_json::to_string(&stored)
@@ -83,6 +90,7 @@ pub fn load() -> Result<Option<StoredAccountSession>, String> {
         || stored.email.len() > 254
         || stored.email.chars().any(char::is_control)
         || !valid_refresh_token(&stored.refresh_token)
+        || stored.refresh_request_id.is_nil()
     {
         return Err("La session enregistrée dans le coffre-fort est invalide.".to_owned());
     }
@@ -91,10 +99,17 @@ pub fn load() -> Result<Option<StoredAccountSession>, String> {
 
 /// Replace the remembered account session without leaving an older credential
 /// behind if the operating-system vault rejects the new value.
-pub fn replace_session(email: &str, refresh_token: &str) -> Result<(), String> {
+pub fn replace_session(
+    email: &str,
+    refresh_token: &str,
+    refresh_request_id: Uuid,
+) -> Result<(), String> {
     // Reject malformed replacement data before touching the existing credential.
     validate_session_input(email, refresh_token)?;
-    match save(email, refresh_token) {
+    if refresh_request_id.is_nil() {
+        return Err("L'identifiant de renouvellement est invalide.".to_owned());
+    }
+    match save(email, refresh_token, refresh_request_id) {
         Ok(()) => Ok(()),
         Err(save_error) => match delete() {
             Ok(()) => Err(save_error),
@@ -121,8 +136,8 @@ mod tests {
 
     #[test]
     fn stored_session_validation_rejects_non_refresh_tokens() {
-        assert!(save("user@example.test", "am_at_not-a-refresh-token").is_err());
-        assert!(save("user@example.test", "").is_err());
+        assert!(save("user@example.test", "am_at_not-a-refresh-token", Uuid::new_v4()).is_err());
+        assert!(save("user@example.test", "", Uuid::new_v4()).is_err());
         assert!(save("bad\nemail@example.test", "am_rt_0123456789").is_err());
         assert!(!valid_refresh_token("am_rt_"));
         assert!(!valid_refresh_token("am_at_0123456789"));
