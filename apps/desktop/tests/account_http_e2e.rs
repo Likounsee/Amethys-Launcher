@@ -44,6 +44,22 @@ impl CapturingMailer {
         panic!("registration did not deliver a verification email");
     }
 
+    fn take_password_reset_token(&self, expected_recipient: &str) -> String {
+        for _ in 0..200 {
+            if let Some((recipient, token)) = self
+                .messages
+                .lock()
+                .expect("lock captured mail")
+                .pop()
+            {
+                assert_eq!(recipient, expected_recipient);
+                return token;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("password reset did not deliver an email");
+    }
+
 }
 
 #[async_trait::async_trait]
@@ -401,6 +417,36 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         Ok(_) => panic!("logout must revoke the current refresh token"),
     };
     assert_eq!(revoked_refresh.status, Some(401));
+
+    let accepted = client
+        .request_password_reset(&email)
+        .expect("request email password recovery");
+    assert_eq!(accepted.status, "accepted");
+    let reset_token = mailer.take_password_reset_token(&email);
+    client
+        .confirm_password_reset(&reset_token, password)
+        .expect("consume one-time password recovery proof");
+
+    let previous_password = client
+        .login(&email, replacement_password, Some("Previous password"))
+        .expect_err("password recovery must invalidate the previous password");
+    assert_eq!(previous_password.status, Some(401));
+
+    wait_for_next_totp_step();
+    let reset_challenge = client
+        .login(&email, password, Some("Password recovery E2E"))
+        .expect("the recovered password must authenticate");
+    let reset_session = client
+        .verify_login_totp(
+            &reset_challenge,
+            &factor_id,
+            &totp_code(&enrollment.otpauth_uri, 1),
+            Some("Password recovery E2E"),
+        )
+        .expect("MFA remains required after password recovery");
+    client
+        .logout(&reset_session.access_token)
+        .expect("logout after password recovery");
 
     runtime.block_on(async {
         sqlx::query("DELETE FROM accounts WHERE email_normalized = $1")
