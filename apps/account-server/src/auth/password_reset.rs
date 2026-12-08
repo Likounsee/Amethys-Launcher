@@ -47,7 +47,10 @@ pub async fn request_password_reset(
     let email = normalize_email(email)?;
     let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| PasswordResetError::RandomFailure)?;
-    let token = Zeroizing::new(format!("{TOKEN_PREFIX}{}", BASE64URL_NOPAD.encode(&*random)));
+    let token = Zeroizing::new(format!(
+        "{TOKEN_PREFIX}{}",
+        BASE64URL_NOPAD.encode(&*random)
+    ));
     let token_hash = Sha256::digest(token.as_bytes());
 
     let mut transaction = pool.begin().await?;
@@ -107,7 +110,10 @@ pub async fn request_password_reset(
     .await?;
     transaction.commit().await?;
 
-    Ok(Some(PasswordResetProof { token, expires_at_unix }))
+    Ok(Some(PasswordResetProof {
+        token,
+        expires_at_unix,
+    }))
 }
 
 /// Consume a reset proof exactly once and atomically replace the password.
@@ -173,7 +179,9 @@ pub async fn reset_password(
     .bind(account_id)
     .fetch_optional(&mut *transaction)
     .await?
-    .ok_or(PasswordResetError::Password(PasswordError::AccountUnavailable))?;
+    .ok_or(PasswordResetError::Password(
+        PasswordError::AccountUnavailable,
+    ))?;
     if verify_password(new_password, &current_hash) {
         transaction.rollback().await?;
         return Err(PasswordResetError::PasswordReuse);
@@ -234,7 +242,10 @@ fn normalize_email(email: &str) -> Result<String, PasswordResetError> {
         || normalized.matches('@').count() != 1
         || normalized.starts_with('@')
         || normalized.ends_with('@')
-        || !normalized.rsplit('@').next().is_some_and(|domain| domain.contains('.'))
+        || !normalized
+            .rsplit('@')
+            .next()
+            .is_some_and(|domain| domain.contains('.'))
     {
         return Err(PasswordResetError::InvalidEmail);
     }
@@ -254,7 +265,10 @@ mod tests {
 
     #[test]
     fn normalizes_email_and_rejects_malformed_addresses() {
-        assert_eq!(normalize_email(" Player@Example.COM ").unwrap(), "player@example.com");
+        assert_eq!(
+            normalize_email(" Player@Example.COM ").unwrap(),
+            "player@example.com"
+        );
         assert!(normalize_email("not-an-email").is_err());
         assert!(normalize_email("player@localhost").is_err());
     }
@@ -263,6 +277,8 @@ mod tests {
     fn reset_tokens_require_the_exact_prefix_and_random_payload_size() {
         assert!(parse_and_hash_token(&format!("{TOKEN_PREFIX}{}", "A".repeat(43))).is_some());
         assert!(parse_and_hash_token("am_pw_short").is_none());
-        assert!(parse_and_hash_token("am_ev_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghi").is_none());
+        assert!(
+            parse_and_hash_token("am_ev_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghi").is_none()
+        );
     }
 }
