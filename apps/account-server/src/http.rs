@@ -734,7 +734,7 @@ async fn regenerate_recovery_codes(
     let codes = generate_recovery_codes_for_session(
         &state.database,
         identity.account_id,
-        identity.mfa_authenticated_at_unix,
+        identity.session_id,
     )
     .await
     .map_err(map_recovery_code_error)?;
