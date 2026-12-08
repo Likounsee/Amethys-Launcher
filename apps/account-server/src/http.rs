@@ -1330,7 +1330,11 @@ fn map_session_error(error: SessionError) -> ApiError {
             "validation.invalid_device_name",
         ),
         SessionError::AccountNotReady => ApiError::unauthorized(),
-        SessionError::RandomFailure | SessionError::Totp(_) | SessionError::Database(_) => {
+        SessionError::RandomFailure
+        | SessionError::ReceiptSerialization
+        | SessionError::ReceiptCrypto(_)
+        | SessionError::Totp(_)
+        | SessionError::Database(_) => {
             ApiError::internal()
         }
     }
