@@ -278,14 +278,13 @@ async fn register_account(
     .await
     .map_err(map_registration_error)?;
 
-    if let Some(registration) = registration
-        && mailer
-            .send_verification(&email, &registration.verification_token)
-            .await
-            .is_err()
-    {
-        // SMTP diagnostics may contain peer-controlled details; never log them.
-        warn!("verification email delivery failed");
+    if let Some(registration) = registration {
+        dispatch_verification_email(
+            mailer,
+            email,
+            registration.verification_token,
+            "verification email delivery failed",
+        );
     }
 
     Ok(registration_accepted())
@@ -311,17 +310,32 @@ async fn resend_email_verification(
         crate::auth::registration::resend_email_verification(&state.database, &email)
             .await
             .map_err(map_registration_error)?;
-    if let Some(registration) = registration
-        && mailer
-            .send_verification(&email, &registration.verification_token)
-            .await
-            .is_err()
-    {
-        // Do not log transport errors or account identifiers on this path.
-        warn!("verification email resend failed");
+    if let Some(registration) = registration {
+        dispatch_verification_email(
+            mailer,
+            email,
+            registration.verification_token,
+            "verification email resend failed",
+        );
     }
 
     Ok(registration_accepted())
+}
+
+fn dispatch_verification_email(
+    mailer: &Arc<dyn crate::mailer::AccountMailDelivery>,
+    recipient: String,
+    token: Zeroizing<String>,
+    failure_message: &'static str,
+) {
+    // SMTP latency must not reveal whether the address was eligible for a
+    // verification message.
+    let mailer = Arc::clone(mailer);
+    let _delivery = tokio::spawn(async move {
+        if mailer.send_verification(&recipient, &token).await.is_err() {
+            warn!(message = failure_message);
+        }
+    });
 }
 
 #[derive(Deserialize)]
