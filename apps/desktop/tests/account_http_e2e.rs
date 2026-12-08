@@ -280,6 +280,33 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     client
         .reauthenticate_totp(&session.access_token, &factor_id, &step_up_code)
         .expect("perform recent TOTP step-up over HTTP");
+
+    let secondary_factor = client
+        .begin_totp_factor(&session.access_token, "Secondary authenticator")
+        .expect("begin authenticated second-factor enrollment");
+    client
+        .confirm_totp_factor(
+            &session.access_token,
+            &secondary_factor.credential_id,
+            &totp_code(&secondary_factor.otpauth_uri, 1),
+        )
+        .expect("confirm authenticated second-factor enrollment");
+    let factors_after_add = client
+        .factors(&session.access_token)
+        .expect("list factors after adding a second authenticator");
+    assert_eq!(factors_after_add.len(), 2);
+
+    client
+        .revoke_totp_factor(&session.access_token, &secondary_factor.credential_id)
+        .expect("revoke the secondary authenticator");
+    let factors_after_revoke = client
+        .factors(&session.access_token)
+        .expect("list factors after revoking the secondary authenticator");
+    assert_eq!(factors_after_revoke.len(), 1);
+    let last_factor_error = client
+        .revoke_totp_factor(&session.access_token, &factor_id)
+        .expect_err("the last active MFA factor must not be revocable");
+    assert_eq!(last_factor_error.status, Some(409));
     let recovery_codes = client
         .regenerate_recovery_codes(&session.access_token)
         .expect("regenerate one-time recovery codes over HTTP");
