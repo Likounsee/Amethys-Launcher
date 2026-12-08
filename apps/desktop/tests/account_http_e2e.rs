@@ -6,6 +6,7 @@ use std::{
 };
 
 use amethys_account_server::{
+    auth::login_rate_limit::LoginRateLimitKeyRing,
     http::{router, AppState},
     mailer::{AccountMailDelivery, MailerError},
     mfa::{
@@ -165,8 +166,17 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     );
     let mailer = Arc::new(CapturingMailer::default());
     let mail_delivery: Arc<dyn AccountMailDelivery> = mailer.clone();
+    let login_rate_limit_keyring = Arc::new(
+        LoginRateLimitKeyRing::new(
+            "e2e-rate-v1",
+            [("e2e-rate-v1".to_owned(), [0x73; 32])],
+        )
+        .expect("construct test password-login HMAC key ring"),
+    );
     let app = router(
-        AppState::new(pool.clone(), Some(key_ring)).with_account_mail_delivery(Some(mail_delivery)),
+        AppState::new(pool.clone(), Some(key_ring))
+            .with_password_login_limiter(login_rate_limit_keyring, 8, 60)
+            .with_account_mail_delivery(Some(mail_delivery)),
     );
     let server = TestServer::start(app);
     let client = AccountClient::new(&format!("http://{}", server.address))
