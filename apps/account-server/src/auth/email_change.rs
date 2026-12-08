@@ -55,6 +55,17 @@ pub async fn begin_email_change(
         return Ok(None);
     }
 
+    // Bound opportunistic cleanup so expired proofs cannot grow without limit.
+    sqlx::query(
+        "DELETE FROM account_email_change_tokens WHERE id IN (\
+            SELECT id FROM account_email_change_tokens \
+            WHERE created_at < NOW() - INTERVAL '7 days' \
+            ORDER BY created_at LIMIT 1000\
+        )",
+    )
+    .execute(&mut *tx)
+    .await?;
+
     // Serialize competing attempts to claim the same normalized address.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(&email)
@@ -329,6 +340,15 @@ mod tests {
                 Err(EmailChangeError::InvalidEmail)
             ));
         }
+    }
+
+    #[test]
+    fn email_change_tokens_require_the_expected_prefix_and_entropy_encoding() {
+        use super::parse_token_hash;
+        assert!(parse_token_hash("").is_none());
+        assert!(parse_token_hash("am_pw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").is_none());
+        assert!(parse_token_hash("am_ec_short").is_none());
+        assert!(parse_token_hash(&format!("am_ec_{}", "A".repeat(43))).is_some());
     }
 
     #[test]
