@@ -3,8 +3,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use amethys_account_server::{
     auth::{
         login_challenge::{
-            PreAuthChallenge, TotpLoginSubmission, begin_totp_login_challenge,
-            list_login_totp_factors, verify_totp_login_challenge,
+            PreAuthChallenge, RecoveryLoginSubmission, TotpLoginSubmission,
+            begin_totp_login_challenge, list_login_totp_factors,
+            verify_recovery_login_challenge, verify_totp_login_challenge,
         },
         password::{PasswordError, change_password, set_initial_password, verify_login_password},
         session::{
@@ -186,6 +187,91 @@ fn current_totp_code(secret_base32: &str) -> String {
         TotpDigits::Six,
     )
     .expect("generate test TOTP code")
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
+async fn recovery_login_consumes_code_and_challenge_with_session_atomically() {
+    let pool = test_pool().await;
+    let account_id = create_active_account(&pool).await;
+    let password = "a sufficiently long recovery login password";
+    set_initial_password(&pool, account_id, password)
+        .await
+        .expect("set recovery login password");
+
+    let factor_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO mfa_credentials \
+         (id, account_id, kind, display_name, status, verified_at) \
+         VALUES ($1, $2, 'totp', 'Recovery login factor', 'active', NOW())",
+    )
+    .bind(factor_id)
+    .bind(account_id)
+    .execute(&pool)
+    .await
+    .expect("create active TOTP factor");
+
+    let recovery_codes = generate_recovery_codes(
+        &pool,
+        account_id,
+        recent_reauthentication_time(),
+    )
+    .await
+    .expect("generate one-time recovery codes");
+    let recovery_code = recovery_codes[0].to_string();
+    let challenge = begin_password_login_challenge(&pool, account_id, password).await;
+    let recovery_challenge = challenge
+        .recovery_challenge
+        .expect("login response includes a recovery challenge");
+
+    let tokens = verify_recovery_login_challenge(
+        &pool,
+        RecoveryLoginSubmission {
+            challenge_id: recovery_challenge.challenge_id,
+            pre_auth_session_id: recovery_challenge.pre_auth_session_id,
+            pre_auth_token: challenge.pre_auth_token.as_str(),
+            submitted_code: &recovery_code,
+            device_name: Some("Recovery test desktop"),
+        },
+    )
+    .await
+    .expect("verify recovery login")
+    .expect("valid recovery code creates a session");
+
+    assert!(
+        authenticate_access_token(&pool, tokens.access_token.as_str())
+            .await
+            .expect("authenticate recovery-created session")
+            .is_some()
+    );
+    assert!(
+        !consume_recovery_code(&pool, account_id, &recovery_code)
+            .await
+            .expect("check recovery code replay"),
+        "a code used to create a session must already be consumed"
+    );
+    assert!(
+        verify_recovery_login_challenge(
+            &pool,
+            RecoveryLoginSubmission {
+                challenge_id: recovery_challenge.challenge_id,
+                pre_auth_session_id: recovery_challenge.pre_auth_session_id,
+                pre_auth_token: challenge.pre_auth_token.as_str(),
+                submitted_code: &recovery_code,
+                device_name: None,
+            },
+        )
+        .await
+        .expect("check challenge replay")
+        .is_none(),
+        "a consumed recovery challenge cannot create another session"
+    );
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("delete recovery login test account");
 }
 
 #[tokio::test]
