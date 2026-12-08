@@ -213,7 +213,7 @@ async fn recovery_login_consumes_code_and_challenge_with_session_atomically() {
 
     let recovery_codes = generate_recovery_codes(&pool, account_id, recent_reauthentication_time())
         .await
-    .expect("generate one-time recovery codes");
+        .expect("generate one-time recovery codes");
     let recovery_code = recovery_codes[0].to_string();
     let challenge = begin_password_login_challenge(&pool, account_id, password).await;
     let recovery_challenge = challenge
