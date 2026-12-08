@@ -244,6 +244,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let frame_started = Instant::now();
             let mut outcome = app.frame(fb, &input);
             if let Some(text) = app.take_account_clipboard_request() {
+                // The Zeroizing request buffer is cleared after this block. GhostEngine's
+                // clipboard action currently requires an owned String, and the OS clipboard
+                // is outside this process-memory zeroization boundary.
                 let result = clipboard
                     .resolve(&ClipboardAction::Copy(text.to_string()))
                     .map(|_| ())
