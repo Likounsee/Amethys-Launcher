@@ -99,7 +99,7 @@ cargo fmt --manifest-path apps/desktop/Cargo.toml --all -- --check
 cargo test --manifest-path apps/desktop/Cargo.toml --no-default-features --test account_http_e2e -- --ignored
 ```
 
-The integration suite verifies encrypted TOTP seed persistence, five-minute expiry and cleanup, recent reauthentication, concurrent activation, active-factor replay prevention, account isolation, last-factor revocation protection, secret erasure after revocation, Argon2id recovery-code storage, concurrent one-time consumption, atomic regeneration, and security audit events. Use an isolated disposable database; the tests create and delete their own accounts.
+The integration suite verifies encrypted TOTP seed persistence, five-minute expiry and cleanup, recent reauthentication, concurrent activation, active-factor replay prevention, account isolation, last-factor revocation protection, secret erasure after revocation, Argon2id recovery-code storage, concurrent one-time consumption, atomic regeneration, one-time password-reset proof rotation/expiry/consumption, and security audit events. Use an isolated disposable database; the tests create and delete their own accounts.
 
 ## Health endpoints
 
