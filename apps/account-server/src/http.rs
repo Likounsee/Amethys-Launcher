@@ -47,8 +47,7 @@ use crate::{
 };
 
 const ENDPOINT_RATE_LIMIT_WINDOW: Duration = Duration::from_secs(15 * 60);
-const ENDPOINT_RATE_LIMIT_EMAIL: usize = 8;
-const ENDPOINT_RATE_LIMIT_IP: usize = 60;
+const ENDPOINT_RATE_LIMIT_SUBJECT: usize = 8;
 const MAX_ENDPOINT_RATE_LIMIT_BUCKETS: usize = 10_000;
 
 #[derive(Clone)]
@@ -221,7 +220,6 @@ fn registration_accepted() -> (StatusCode, Json<RegistrationAcceptedResponse>) {
 
 async fn register_account(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<RegistrationRequest>,
 ) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
     let mailer = state
@@ -233,7 +231,7 @@ async fn register_account(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state.endpoint_limiter.allow(&email, &peer.ip().to_string()) {
+    if !state.endpoint_limiter.allow(&email) {
         return Err(ApiError::rate_limited());
     }
 
@@ -261,7 +259,6 @@ async fn register_account(
 
 async fn resend_email_verification(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<EmailResendRequest>,
 ) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
     let mailer = state
@@ -272,7 +269,7 @@ async fn resend_email_verification(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state.endpoint_limiter.allow(&email, &peer.ip().to_string()) {
+    if !state.endpoint_limiter.allow(&email) {
         return Err(ApiError::rate_limited());
     }
 
@@ -306,7 +303,6 @@ struct EmailVerificationResponse {
 
 async fn verify_email(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<EmailVerificationRequest>,
 ) -> Result<
     (
@@ -325,7 +321,7 @@ async fn verify_email(
     let token = Zeroizing::new(request.token);
     if !state
         .endpoint_limiter
-        .allow(token.as_str(), &peer.ip().to_string())
+        .allow(token.as_str())
     {
         return Err(ApiError::rate_limited());
     }
@@ -359,7 +355,6 @@ struct InitialTotpBootstrapResponse {
 
 async fn renew_initial_totp_bootstrap(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<InitialTotpBootstrapRequest>,
 ) -> Result<
     (
@@ -376,7 +371,7 @@ async fn renew_initial_totp_bootstrap(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state.endpoint_limiter.allow(&email, &peer.ip().to_string()) {
+    if !state.endpoint_limiter.allow(&email) {
         return Err(ApiError::rate_limited());
     }
     let password = Zeroizing::new(request.password);
@@ -415,7 +410,6 @@ struct InitialTotpBeginResponse {
 
 async fn begin_initial_totp(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<InitialTotpBeginRequest>,
 ) -> Result<
     (
@@ -438,7 +432,7 @@ async fn begin_initial_totp(
     let onboarding_token = Zeroizing::new(request.onboarding_token);
     if !state
         .endpoint_limiter
-        .allow(onboarding_token.as_str(), &peer.ip().to_string())
+        .allow(onboarding_token.as_str())
     {
         return Err(ApiError::rate_limited());
     }
@@ -472,7 +466,6 @@ struct InitialTotpConfirmRequest {
 
 async fn confirm_initial_totp(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<InitialTotpConfirmRequest>,
 ) -> Result<StatusCode, ApiError> {
     if request.onboarding_token.len() > 64 || request.code.len() > 8 {
@@ -485,7 +478,7 @@ async fn confirm_initial_totp(
     let onboarding_token = Zeroizing::new(request.onboarding_token);
     if !state
         .endpoint_limiter
-        .allow(onboarding_token.as_str(), &peer.ip().to_string())
+        .allow(onboarding_token.as_str())
     {
         return Err(ApiError::rate_limited());
     }
@@ -696,7 +689,6 @@ struct RecoveryLoginRequest {
 
 async fn verify_recovery_login(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<RecoveryLoginRequest>,
 ) -> Result<
     (
@@ -719,7 +711,7 @@ async fn verify_recovery_login(
     let code = Zeroizing::new(request.code);
     if !state
         .endpoint_limiter
-        .allow(&request.challenge_id.to_string(), &peer.ip().to_string())
+        .allow(&request.challenge_id.to_string())
     {
         return Err(ApiError::rate_limited());
     }
@@ -751,7 +743,6 @@ struct RecoveryCodesResponse {
 
 async fn regenerate_recovery_codes(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Result<
     (
@@ -763,7 +754,7 @@ async fn regenerate_recovery_codes(
     let identity = authenticated_identity(&state, &headers).await?;
     if !state
         .endpoint_limiter
-        .allow(&identity.account_id.to_string(), &peer.ip().to_string())
+        .allow(&identity.account_id.to_string())
     {
         return Err(ApiError::rate_limited());
     }
@@ -877,7 +868,6 @@ struct TotpReauthenticationResponse {
 
 async fn reauthenticate_totp(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<TotpReauthenticationRequest>,
 ) -> Result<Json<TotpReauthenticationResponse>, ApiError> {
@@ -887,7 +877,7 @@ async fn reauthenticate_totp(
     }
     if !state
         .endpoint_limiter
-        .allow(&identity.account_id.to_string(), &peer.ip().to_string())
+        .allow(&identity.account_id.to_string())
     {
         return Err(ApiError::rate_limited());
     }
@@ -1229,9 +1219,11 @@ struct LocalEndpointRateLimiter {
 }
 
 impl LocalEndpointRateLimiter {
-    fn allow(&self, email: &str, ip: &str) -> bool {
-        let email_key = endpoint_rate_limit_key("email", email);
-        let ip_key = endpoint_rate_limit_key("ip", ip);
+    /// Apply a per-subject process-local guard. IP-based limits belong at the
+    /// trusted ingress: behind a reverse proxy, the TCP peer is the proxy and
+    /// an application-level peer-IP bucket would throttle every user together.
+    fn allow(&self, subject: &str) -> bool {
+        let subject_key = endpoint_rate_limit_key("subject", subject);
         let now = Instant::now();
         let cutoff = now - ENDPOINT_RATE_LIMIT_WINDOW;
         let mut buckets = self
@@ -1239,26 +1231,17 @@ impl LocalEndpointRateLimiter {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        for key in [&email_key, &ip_key] {
-            if let Some(attempts) = buckets.get_mut(key) {
-                while attempts.front().is_some_and(|attempt| *attempt <= cutoff) {
-                    attempts.pop_front();
-                }
+        if let Some(attempts) = buckets.get_mut(&subject_key) {
+            while attempts.front().is_some_and(|attempt| *attempt <= cutoff) {
+                attempts.pop_front();
+            }
+            if attempts.len() >= ENDPOINT_RATE_LIMIT_SUBJECT {
+                return false;
             }
         }
 
-        let email_blocked = buckets
-            .get(&email_key)
-            .is_some_and(|attempts| attempts.len() >= ENDPOINT_RATE_LIMIT_EMAIL);
-        let ip_blocked = buckets
-            .get(&ip_key)
-            .is_some_and(|attempts| attempts.len() >= ENDPOINT_RATE_LIMIT_IP);
-        if email_blocked || ip_blocked {
-            return false;
-        }
-
         if buckets.len() >= MAX_ENDPOINT_RATE_LIMIT_BUCKETS
-            && (!buckets.contains_key(&email_key) || !buckets.contains_key(&ip_key))
+            && !buckets.contains_key(&subject_key)
         {
             buckets.retain(|_, attempts| {
                 while attempts.front().is_some_and(|attempt| *attempt <= cutoff) {
@@ -1267,14 +1250,13 @@ impl LocalEndpointRateLimiter {
                 !attempts.is_empty()
             });
             if buckets.len() >= MAX_ENDPOINT_RATE_LIMIT_BUCKETS
-                && (!buckets.contains_key(&email_key) || !buckets.contains_key(&ip_key))
+                && !buckets.contains_key(&subject_key)
             {
                 return false;
             }
         }
 
-        buckets.entry(email_key).or_default().push_back(now);
-        buckets.entry(ip_key).or_default().push_back(now);
+        buckets.entry(subject_key).or_default().push_back(now);
         true
     }
 }
@@ -1303,12 +1285,12 @@ mod tests {
     }
 
     #[test]
-    fn endpoint_rate_limit_is_bounded_per_subject_and_ip() {
+    fn endpoint_rate_limit_is_bounded_per_subject_without_cross_user_ip_throttling() {
         let limiter = LocalEndpointRateLimiter::default();
         for _ in 0..8 {
-            assert!(limiter.allow("player@example.test", "192.0.2.1"));
+            assert!(limiter.allow("player@example.test"));
         }
         assert!(!limiter.allow("player@example.test", "192.0.2.1"));
-        assert!(limiter.allow("another@example.test", "192.0.2.1"));
+        assert!(limiter.allow("another@example.test"));
     }
 }
