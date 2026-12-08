@@ -245,7 +245,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let mut outcome = app.frame(fb, &input);
             if let Some(text) = app.take_account_clipboard_request() {
                 let result = clipboard
-                    .resolve(&ClipboardAction::Copy(text))
+                    .resolve(&ClipboardAction::Copy(text.to_string()))
                     .map(|_| ())
                     .map_err(|error| error.to_string());
                 app.report_account_clipboard_result(result);
