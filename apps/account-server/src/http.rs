@@ -28,8 +28,9 @@ use zeroize::Zeroizing;
 use crate::{
     auth::{
         login_challenge::{
-            LoginTotpFactor, TotpLoginSubmission, begin_totp_login_challenge,
-            list_login_totp_factors, verify_totp_login_challenge,
+            LoginTotpFactor, RecoveryLoginSubmission, TotpLoginSubmission,
+            begin_totp_login_challenge, list_login_totp_factors,
+            verify_recovery_login_challenge, verify_totp_login_challenge,
         },
         password::{PasswordError, verify_login_password},
         session::{
@@ -38,7 +39,7 @@ use crate::{
             revoke_current_session, revoke_other_sessions, revoke_session, rotate_refresh_token,
         },
     },
-    mfa::secret::TotpKeyRing,
+    mfa::{recovery_codes::{RecoveryCodeError, generate_recovery_codes}, secret::TotpKeyRing},
 };
 
 const LOGIN_WINDOW: Duration = Duration::from_secs(15 * 60);
@@ -104,6 +105,8 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/mfa/totp/verify", post(verify_totp_login))
+        .route("/api/v1/auth/mfa/recovery/verify", post(verify_recovery_login))
+        .route("/api/v1/auth/mfa/recovery-codes", post(regenerate_recovery_codes))
         .route(
             "/api/v1/auth/mfa/totp/reauthenticate",
             post(reauthenticate_totp),
@@ -501,12 +504,19 @@ impl From<LoginTotpFactor> for LoginFactorResponse {
 }
 
 #[derive(Serialize)]
+struct RecoveryChallengeResponse {
+    challenge_id: Uuid,
+    pre_auth_session_id: Uuid,
+}
+
+#[derive(Serialize)]
 struct LoginChallengeResponse {
     challenge_id: Uuid,
     pre_auth_session_id: Uuid,
     pre_auth_token: String,
     expires_at_unix: i64,
     factors: Vec<LoginFactorResponse>,
+    recovery_challenge: Option<RecoveryChallengeResponse>,
 }
 
 async fn login(
@@ -570,6 +580,12 @@ async fn login(
             pre_auth_token: challenge.pre_auth_token.to_string(),
             expires_at_unix: challenge.expires_at_unix,
             factors: factors.into_iter().map(Into::into).collect(),
+            recovery_challenge: challenge.recovery_challenge.map(|recovery| {
+                RecoveryChallengeResponse {
+                    challenge_id: recovery.challenge_id,
+                    pre_auth_session_id: recovery.pre_auth_session_id,
+                }
+            }),
         }),
     ))
 }
@@ -629,6 +645,102 @@ async fn verify_totp_login(
     Ok((
         [(axum::http::header::CACHE_CONTROL, "no-store")],
         Json(TokenResponse::from(tokens)),
+    ))
+}
+
+#[derive(Deserialize)]
+struct RecoveryLoginRequest {
+    challenge_id: Uuid,
+    pre_auth_session_id: Uuid,
+    pre_auth_token: String,
+    code: String,
+    device_name: Option<String>,
+}
+
+async fn verify_recovery_login(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Json(request): Json<RecoveryLoginRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<TokenResponse>,
+    ),
+    ApiError,
+> {
+    if request.pre_auth_token.len() > 64
+        || request.code.len() > 32
+        || request
+            .device_name
+            .as_ref()
+            .is_some_and(|name| name.chars().count() > 80 || name.chars().any(char::is_control))
+    {
+        return Err(ApiError::invalid_credentials());
+    }
+
+    let pre_auth_token = Zeroizing::new(request.pre_auth_token);
+    let code = Zeroizing::new(request.code);
+    if !state.login_limiter.allow(code.as_str(), &peer.ip().to_string()) {
+        return Err(ApiError::rate_limited());
+    }
+
+    let tokens = verify_recovery_login_challenge(
+        &state.database,
+        RecoveryLoginSubmission {
+            challenge_id: request.challenge_id,
+            pre_auth_session_id: request.pre_auth_session_id,
+            pre_auth_token: pre_auth_token.as_str(),
+            submitted_code: code.as_str(),
+            device_name: request.device_name.as_deref(),
+        },
+    )
+    .await
+    .map_err(map_login_challenge_error)?
+    .ok_or_else(ApiError::invalid_credentials)?;
+
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(TokenResponse::from(tokens)),
+    ))
+}
+
+#[derive(Serialize)]
+struct RecoveryCodesResponse {
+    codes: Vec<String>,
+}
+
+async fn regenerate_recovery_codes(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<RecoveryCodesResponse>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !state
+        .login_limiter
+        .allow(&identity.account_id.to_string(), &peer.ip().to_string())
+    {
+        return Err(ApiError::rate_limited());
+    }
+
+    let codes = generate_recovery_codes(
+        &state.database,
+        identity.account_id,
+        identity.mfa_authenticated_at_unix,
+    )
+    .await
+    .map_err(map_recovery_code_error)?;
+
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(RecoveryCodesResponse {
+            codes: codes.iter().map(|code| code.to_string()).collect(),
+        }),
     ))
 }
 
@@ -1018,10 +1130,26 @@ fn map_login_challenge_error(error: crate::auth::login_challenge::LoginChallenge
         | LoginChallengeError::RecentPasswordAuthenticationRequired => {
             ApiError::invalid_credentials()
         }
+        LoginChallengeError::RecoveryCode(error) => map_recovery_code_error(error),
         LoginChallengeError::Database(_) => ApiError::internal(),
         LoginChallengeError::RandomFailure
         | LoginChallengeError::Totp(_)
         | LoginChallengeError::Session(_) => ApiError::internal(),
+    }
+}
+
+fn map_recovery_code_error(error: RecoveryCodeError) -> ApiError {
+    match error {
+        RecoveryCodeError::RecentAuthenticationRequired => ApiError::new(
+            StatusCode::FORBIDDEN,
+            "AUTH_RECENT_MFA_REQUIRED",
+            "auth.recent_mfa_required",
+        ),
+        RecoveryCodeError::AccountUnavailable => ApiError::unauthorized(),
+        RecoveryCodeError::ActiveFactorRequired => ApiError::invalid_credentials(),
+        RecoveryCodeError::RandomFailure | RecoveryCodeError::HashFailure | RecoveryCodeError::Database(_) => {
+            ApiError::internal()
+        }
     }
 }
 
