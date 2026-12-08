@@ -21,15 +21,19 @@ const MAIL_AAD_PREFIX: &str = "amethys/account/mail-outbox/v1/";
 pub enum KeyRotationError {
     #[error("key rotation database operation failed")]
     Database(#[from] sqlx::Error),
-    #[error("key rotation cryptographic operation failed")]
-    Cryptography,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RotationReport {
+    pub rotated: usize,
+    pub failed: usize,
 }
 
 /// Re-encrypt active TOTP credentials with the ring's active key.
 pub async fn rotate_totp_batch(
     pool: &PgPool,
     keyring: &TotpKeyRing,
-) -> Result<usize, KeyRotationError> {
+) -> Result<RotationReport, KeyRotationError> {
     let mut transaction = pool.begin().await?;
     let rows = sqlx::query(
         "SELECT mfa_credential_id, encryption_key_version, encrypted_secret \
@@ -41,17 +45,25 @@ pub async fn rotate_totp_batch(
     .fetch_all(&mut *transaction)
     .await?;
 
-    let mut rotated = 0;
+    let mut report = RotationReport::default();
     for row in rows {
         let credential_id: uuid::Uuid = row.try_get("mfa_credential_id")?;
         let old_version: String = row.try_get("encryption_key_version")?;
         let ciphertext: Vec<u8> = row.try_get("encrypted_secret")?;
-        let plaintext = keyring
-            .decrypt(&old_version, credential_id, &ciphertext)
-            .map_err(|_| KeyRotationError::Cryptography)?;
-        let (new_version, replacement) = keyring
-            .encrypt(credential_id, plaintext.as_slice())
-            .map_err(|_| KeyRotationError::Cryptography)?;
+        let plaintext = match keyring.decrypt(&old_version, credential_id, &ciphertext) {
+            Ok(plaintext) => plaintext,
+            Err(_) => {
+                report.failed += 1;
+                continue;
+            }
+        };
+        let (new_version, replacement) = match keyring.encrypt(credential_id, plaintext.as_slice()) {
+            Ok(encrypted) => encrypted,
+            Err(_) => {
+                report.failed += 1;
+                continue;
+            }
+        };
         let result = sqlx::query(
             "UPDATE totp_credentials SET encryption_key_version = $2, encrypted_secret = $3 \
              WHERE mfa_credential_id = $1 AND encryption_key_version = $4",
@@ -62,10 +74,10 @@ pub async fn rotate_totp_batch(
         .bind(old_version)
         .execute(&mut *transaction)
         .await?;
-        rotated += result.rows_affected() as usize;
+        report.rotated += result.rows_affected() as usize;
     }
     transaction.commit().await?;
-    Ok(rotated)
+    Ok(report)
 }
 
 /// Re-encrypt queued email proofs. Delivered/dead rows have no ciphertext.
@@ -77,7 +89,8 @@ pub async fn rotate_mail_batch(
     let rows = sqlx::query(
         "SELECT id, encryption_key_version, encrypted_token \
          FROM account_mail_outbox \
-         WHERE encrypted_token IS NOT NULL AND encryption_key_version <> $1 \
+         WHERE encrypted_token IS NOT NULL AND proof_expires_at > NOW() \
+           AND encryption_key_version <> $1 \
          ORDER BY created_at, id LIMIT $2 FOR UPDATE SKIP LOCKED",
     )
     .bind(keyring.active_version())
@@ -91,12 +104,25 @@ pub async fn rotate_mail_batch(
         let old_version: String = row.try_get("encryption_key_version")?;
         let ciphertext: Vec<u8> = row.try_get("encrypted_token")?;
         let context = format!("{MAIL_AAD_PREFIX}{id}");
-        let plaintext = keyring
-            .decrypt_with_context(&old_version, context.as_bytes(), &ciphertext)
-            .map_err(|_| KeyRotationError::Cryptography)?;
-        let (new_version, replacement) = keyring
-            .encrypt_with_context(context.as_bytes(), plaintext.as_slice())
-            .map_err(|_| KeyRotationError::Cryptography)?;
+        let plaintext = match keyring.decrypt_with_context(
+            &old_version,
+            context.as_bytes(),
+            &ciphertext,
+        ) {
+            Ok(plaintext) => plaintext,
+            Err(_) => {
+                report.failed += 1;
+                continue;
+            }
+        };
+        let (new_version, replacement) =
+            match keyring.encrypt_with_context(context.as_bytes(), plaintext.as_slice()) {
+                Ok(encrypted) => encrypted,
+                Err(_) => {
+                    report.failed += 1;
+                    continue;
+                }
+            };
         let result = sqlx::query(
             "UPDATE account_mail_outbox SET encryption_key_version = $2, encrypted_token = $3 \
              WHERE id = $1 AND encryption_key_version = $4 AND encrypted_token IS NOT NULL",
@@ -125,15 +151,27 @@ pub async fn run_worker(
         ticker.tick().await;
         if let Some(keyring) = totp_keyring.as_deref() {
             match rotate_totp_batch(&pool, keyring).await {
-                Ok(count) if count > 0 => info!(rotated = count, "TOTP encryption keys rotated"),
-                Ok(_) => {}
+                Ok(report) => {
+                    if report.rotated > 0 {
+                        info!(rotated = report.rotated, "TOTP encryption keys rotated");
+                    }
+                    if report.failed > 0 {
+                        warn!(failed = report.failed, "TOTP encryption-key rows could not be rotated");
+                    }
+                }
                 Err(_) => warn!("TOTP encryption-key rotation batch failed"),
             }
         }
         if let Some(keyring) = mail_keyring.as_deref() {
             match rotate_mail_batch(&pool, keyring).await {
-                Ok(count) if count > 0 => info!(rotated = count, "account mail encryption keys rotated"),
-                Ok(_) => {}
+                Ok(report) => {
+                    if report.rotated > 0 {
+                        info!(rotated = report.rotated, "account mail encryption keys rotated");
+                    }
+                    if report.failed > 0 {
+                        warn!(failed = report.failed, "account mail encryption-key rows could not be rotated");
+                    }
+                }
                 Err(_) => warn!("account mail encryption-key rotation batch failed"),
             }
         }
