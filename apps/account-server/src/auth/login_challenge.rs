@@ -289,8 +289,7 @@ pub async fn verify_recovery_login_challenge(
         return Ok(None);
     }
 
-    if !consume_recovery_code_in_transaction(&mut transaction, account_id, recovery_code_id)
-        .await?
+    if !consume_recovery_code_in_transaction(&mut transaction, account_id, recovery_code_id).await?
     {
         transaction.rollback().await?;
         return Ok(None);
