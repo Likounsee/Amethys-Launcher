@@ -333,7 +333,7 @@ fn dispatch_verification_email(
     let mailer = Arc::clone(mailer);
     let _delivery = tokio::spawn(async move {
         if mailer.send_verification(&recipient, &token).await.is_err() {
-            warn!(message = failure_message);
+            warn!(delivery_failure = failure_message, "email delivery failed");
         }
     });
 }
