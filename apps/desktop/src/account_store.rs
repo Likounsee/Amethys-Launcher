@@ -150,6 +150,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legacy_vault_entries_receive_a_refresh_request_id() {
+        let refresh_token = format!("am_rt_{}", "A".repeat(43));
+        let serialized = serde_json::json!({
+            "email": "legacy@example.test",
+            "refresh_token": refresh_token,
+        })
+        .to_string();
+        let stored: StoredAccountSession =
+            serde_json::from_str(&serialized).expect("legacy vault entry remains readable");
+        assert!(!stored.refresh_request_id.is_nil());
+    }
+
+    #[test]
     fn stored_session_validation_rejects_non_refresh_tokens() {
         assert!(save("user@example.test", "am_at_not-a-refresh-token", Uuid::new_v4()).is_err());
         assert!(save("user@example.test", "", Uuid::new_v4()).is_err());
