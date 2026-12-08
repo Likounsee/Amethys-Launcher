@@ -331,7 +331,8 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     let rotated_totp = runtime.block_on(
         amethys_account_server::key_rotation::rotate_totp_batch(&pool, &key_ring),
     ).expect("rotate TOTP ciphertext online");
-    assert_eq!(rotated_totp, 1);
+    assert_eq!(rotated_totp.rotated, 1);
+    assert_eq!(rotated_totp.failed, 0);
     let active_totp_version: String = runtime.block_on(
         sqlx::query_scalar(
             "SELECT encryption_key_version FROM totp_credentials WHERE mfa_credential_id = $1",
@@ -639,7 +640,8 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         )
         .await
         .expect("rotate queued mail ciphertext online");
-        assert_eq!(rotated_mail, 1);
+        assert_eq!(rotated_mail.rotated, 1);
+        assert_eq!(rotated_mail.failed, 0);
         let (active_mail_version, active_mail_ciphertext): (String, Vec<u8>) = sqlx::query_as(
             "SELECT encryption_key_version, encrypted_token FROM account_mail_outbox WHERE id = $1",
         )
