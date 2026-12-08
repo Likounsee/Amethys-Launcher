@@ -1002,6 +1002,40 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
         "replaying a consumed refresh token must revoke the whole session"
     );
 
+    // Two clients racing with the same refresh token must never receive two
+    // valid successor sessions. The row lock serializes the requests: exactly
+    // one rotates, then the other detects reuse and revokes that session.
+    let concurrent = create_session_with_totp(
+        &pool,
+        &key_ring,
+        account_id,
+        password,
+        enrollment.credential_id,
+        &secret,
+        Some("Concurrent refresh test desktop"),
+    )
+    .await;
+    let (first, second) = tokio::join!(
+        rotate_refresh_token(&pool, concurrent.refresh_token.as_str()),
+        rotate_refresh_token(&pool, concurrent.refresh_token.as_str()),
+    );
+    let first_reused = matches!(&first, Err(SessionError::RefreshTokenReuseDetected));
+    let second_reused = matches!(&second, Err(SessionError::RefreshTokenReuseDetected));
+    assert_ne!(first.is_ok(), second.is_ok(), "exactly one concurrent rotation succeeds");
+    assert_ne!(first_reused, second_reused, "the losing request detects token reuse");
+    let concurrent_access_token = first
+        .ok()
+        .or_else(|| second.ok())
+        .expect("one concurrent request returned the rotated session")
+        .access_token;
+    assert!(
+        authenticate_access_token(&pool, concurrent_access_token.as_str())
+            .await
+            .expect("check concurrent session after replay detection")
+            .is_none(),
+        "the losing concurrent replay must revoke the winning session"
+    );
+
     sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(account_id)
         .execute(&pool)
