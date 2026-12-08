@@ -27,12 +27,12 @@ use zeroize::Zeroizing;
 
 use crate::{
     auth::{
-        login_rate_limit::{LoginAttemptLimiter, LoginRateLimitKeyRing},
         login_challenge::{
             LoginTotpFactor, RecoveryLoginSubmission, TotpLoginSubmission,
             begin_totp_login_challenge, list_login_totp_factors, verify_recovery_login_challenge,
             verify_totp_login_challenge,
         },
+        login_rate_limit::{LoginAttemptLimiter, LoginRateLimitKeyRing},
         password::{PasswordError, verify_login_password},
         session::{
             SessionError, SessionIdentity, SessionSummary, SessionTokens,
@@ -78,11 +78,8 @@ impl AppState {
         email_limit: u32,
         ip_limit: u32,
     ) -> Self {
-        self.password_login_limiter = Some(LoginAttemptLimiter::new(
-            key_ring,
-            email_limit,
-            ip_limit,
-        ));
+        self.password_login_limiter =
+            Some(LoginAttemptLimiter::new(key_ring, email_limit, ip_limit));
         self
     }
 
