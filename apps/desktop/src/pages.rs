@@ -4757,7 +4757,7 @@ fn account_settings_content(
     let panel_height = if view.stage == AccountStage::SetupTotp && view.totp_uri.is_some() {
         600
     } else if view.stage == AccountStage::SignedIn {
-        690 + visible_sessions as i32 * 52
+        930 + visible_sessions as i32 * 52
             + if view.factors.len() > 1 {
                 view.factors.len() as i32 * 42 + 24
             } else {
@@ -5259,6 +5259,53 @@ fn account_settings_content(
                 inner_w,
             );
             cy += 28;
+
+            p.text(inner_x, cy, 20, "CHANGER LE MOT DE PASSE", 12.0, W::Semi, SOFT);
+            cy += 24;
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "MOT DE PASSE ACTUEL",
+                if view.password_present { "••••••••••••" } else { "" },
+                "Mot de passe actuel",
+                view.focused == Some(AccountField::Password),
+                Action::FocusAccountPassword,
+            );
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "NOUVEAU MOT DE PASSE",
+                if view.proof_present { "••••••••••••" } else { "" },
+                "Nouveau mot de passe",
+                view.focused == Some(AccountField::Proof),
+                Action::FocusAccountProof,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Enregistrer le nouveau mot de passe",
+                Action::AccountChangePassword,
+                true,
+                view.mfa_fresh && !view.loading && view.password_present && view.proof_present,
+            );
+            p.paragraph(
+                inner_x,
+                cy,
+                inner_w,
+                16,
+                "Une confirmation TOTP récente est obligatoire. Les autres sessions seront révoquées.",
+                10.0,
+                W::Reg,
+                MUT,
+                2,
+            );
+            cy += 42;
 
             p.text(inner_x, cy, 20, "APPAREILS CONNECTÉS", 12.0, W::Semi, SOFT);
             cy += 26;
