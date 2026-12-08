@@ -384,6 +384,22 @@ mod tests {
     }
 
     #[test]
+    fn context_bound_encryption_rejects_cross_protocol_reuse() {
+        let key = test_key();
+        let ciphertext = key
+            .encrypt_with_context(b"amethys/test/refresh-receipt/v1", b"private receipt")
+            .expect("context-bound encryption succeeds");
+        let plaintext = key
+            .decrypt_with_context(b"amethys/test/refresh-receipt/v1", &ciphertext)
+            .expect("same context decrypts");
+        assert_eq!(plaintext.as_slice(), b"private receipt");
+        assert!(matches!(
+            key.decrypt_with_context(b"amethys/test/totp/v1", &ciphertext),
+            Err(SecretError::Authentication)
+        ));
+    }
+
+    #[test]
     fn rejects_empty_plaintext_and_malformed_ciphertext() {
         let key = test_key();
         assert!(matches!(
