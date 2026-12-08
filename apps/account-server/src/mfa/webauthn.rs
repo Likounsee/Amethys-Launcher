@@ -229,8 +229,7 @@ pub async fn finish_enrollment(
     let state_value: serde_json::Value = row.try_get("challenge_state")?;
     let stored: StoredRegistration =
         serde_json::from_value(state_value).map_err(|_| PasskeyError::Serialization)?;
-    let passkey = match webauthn
-        .finish_passkey_registration(&submission.credential, &stored.state)
+    let passkey = match webauthn.finish_passkey_registration(&submission.credential, &stored.state)
     {
         Ok(passkey) => passkey,
         Err(_) => {
