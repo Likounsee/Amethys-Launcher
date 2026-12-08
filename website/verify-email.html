@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#100b17">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="reset-password.css">
+  <title>Verify your Amethys account</title>
+  <script src="verify-email.js" defer></script>
+</head>
+<body class="account-page">
+  <main class="account-card" aria-labelledby="page-title">
+    <a class="account-brand" href="index.html">amethys</a>
+    <p class="account-kicker">ACCOUNT SETUP</p>
+    <h1 id="page-title">Verify your email</h1>
+    <p id="status" class="account-status" role="status" aria-live="polite">Checking your one-time email link…</p>
+    <section id="totp-setup" hidden>
+      <p class="account-description">Add this secret to your authenticator app. You can scan an otpauth URI with an authenticator that supports manual URI entry, or enter the secret below.</p>
+      <label for="totp-secret">Authenticator secret</label>
+      <input id="totp-secret" type="text" readonly autocomplete="off" spellcheck="false">
+      <label for="totp-code">Six-digit code</label>
+      <input id="totp-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">
+      <button id="confirm-button" class="button button-primary" type="button">Activate account</button>
+    </section>
+    <a id="back-link" class="account-back" href="index.html">Back to Amethys</a>
+  </main>
+</body>
+</html>
