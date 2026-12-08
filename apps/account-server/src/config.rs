@@ -636,9 +636,10 @@ mod tests {
                     assert!(headers.contains("x-vault-token: unit-token"));
                     assert!(headers.contains("x-vault-namespace: unit"));
                     let request_line = String::from_utf8_lossy(&request[..header_end]);
-                    assert!(request_line.starts_with(
-                        "POST /v1/transit/decrypt/amethys-account HTTP/1.1"
-                    ));
+                    assert!(
+                        request_line
+                            .starts_with("POST /v1/transit/decrypt/amethys-account HTTP/1.1")
+                    );
                     let payload: serde_json::Value = serde_json::from_slice(
                         &request[header_end + 4..header_end + 4 + content_length],
                     )
