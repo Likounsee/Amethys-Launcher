@@ -53,6 +53,18 @@ impl AccountMailDelivery for CapturingMailer {
             .push((recipient.to_owned(), token.as_str().to_owned()));
         Ok(())
     }
+
+    async fn send_password_reset(
+        &self,
+        recipient: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError> {
+        self.messages
+            .lock()
+            .expect("lock captured mail")
+            .push((recipient.to_owned(), token.as_str().to_owned()));
+        Ok(())
+    }
 }
 
 struct TestServer {
