@@ -94,10 +94,7 @@ impl AppState {
         self
     }
 
-    pub fn with_webauthn(
-        mut self,
-        webauthn: Option<Arc<webauthn_rs::prelude::Webauthn>>,
-    ) -> Self {
+    pub fn with_webauthn(mut self, webauthn: Option<Arc<webauthn_rs::prelude::Webauthn>>) -> Self {
         self.webauthn = webauthn;
         self
     }
@@ -215,10 +212,7 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/auth/mfa/webauthn/enroll/finish",
             post(finish_passkey_enrollment).layer(DefaultBodyLimit::max(64 * 1024)),
         )
-        .route(
-            "/api/v1/auth/mfa/webauthn/factors",
-            get(passkey_factors),
-        )
+        .route("/api/v1/auth/mfa/webauthn/factors", get(passkey_factors))
         .route(
             "/api/v1/auth/mfa/webauthn/factors/{credential_id}",
             delete(revoke_passkey_factor),
@@ -1383,10 +1377,16 @@ async fn begin_passkey_enrollment(
     ApiError,
 > {
     let identity = authenticated_identity(&state, &headers).await?;
-    if !state.endpoint_limiter.allow(&identity.account_id.to_string()) {
+    if !state
+        .endpoint_limiter
+        .allow(&identity.account_id.to_string())
+    {
         return Err(ApiError::rate_limited());
     }
-    let webauthn = state.webauthn.as_deref().ok_or_else(ApiError::mfa_unavailable)?;
+    let webauthn = state
+        .webauthn
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
     let result = crate::mfa::webauthn::begin_enrollment(
         &state.database,
         webauthn,
@@ -1430,7 +1430,9 @@ async fn finish_passkey_enrollment(
     )
     .await
     .map_err(map_passkey_error)?;
-    Ok(no_store_json(serde_json::json!({ "credential_id": factor_id })))
+    Ok(no_store_json(
+        serde_json::json!({ "credential_id": factor_id }),
+    ))
 }
 
 async fn passkey_factors(
@@ -1499,7 +1501,10 @@ async fn begin_passkey_login(
     if request.pre_auth_token.len() > 64 {
         return Err(ApiError::invalid_credentials());
     }
-    if !state.endpoint_limiter.allow(&request.challenge_id.to_string()) {
+    if !state
+        .endpoint_limiter
+        .allow(&request.challenge_id.to_string())
+    {
         return Err(ApiError::rate_limited());
     }
     let webauthn = state.webauthn.as_deref().ok_or_else(ApiError::mfa_unavailable)?;
@@ -1925,8 +1930,12 @@ fn map_passkey_error(error: crate::mfa::webauthn::PasskeyError) -> ApiError {
     match error {
         PasskeyError::RecentMfaRequired => ApiError::recent_mfa_required(),
         PasskeyError::Unavailable => ApiError::unauthorized(),
-        PasskeyError::InvalidCeremony | PasskeyError::InvalidPasskey => ApiError::invalid_credentials(),
-        PasskeyError::DuplicateCredential | PasskeyError::LastActiveFactorRequired => ApiError::conflict(),
+        PasskeyError::InvalidCeremony | PasskeyError::InvalidPasskey => {
+            ApiError::invalid_credentials()
+        }
+        PasskeyError::DuplicateCredential | PasskeyError::LastActiveFactorRequired => {
+            ApiError::conflict()
+        }
         PasskeyError::RandomFailure
         | PasskeyError::Serialization
         | PasskeyError::Database(_)
