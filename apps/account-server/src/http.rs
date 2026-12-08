@@ -61,6 +61,7 @@ pub struct AppState {
     account_mailer: Option<Arc<dyn crate::mailer::AccountMailDelivery>>,
     endpoint_limiter: LocalEndpointRateLimiter,
     password_login_limiter: Option<LoginAttemptLimiter>,
+    webauthn: Option<Arc<webauthn_rs::prelude::Webauthn>>,
 }
 
 impl AppState {
@@ -72,6 +73,7 @@ impl AppState {
             account_mailer: None,
             endpoint_limiter: LocalEndpointRateLimiter::default(),
             password_login_limiter: None,
+            webauthn: None,
         }
     }
 
@@ -89,6 +91,14 @@ impl AppState {
 
     pub fn with_mail_outbox_keyring(mut self, keyring: Option<Arc<TotpKeyRing>>) -> Self {
         self.mail_outbox_keyring = keyring;
+        self
+    }
+
+    pub fn with_webauthn(
+        mut self,
+        webauthn: Option<Arc<webauthn_rs::prelude::Webauthn>>,
+    ) -> Self {
+        self.webauthn = webauthn;
         self
     }
 
@@ -196,6 +206,30 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/auth/mfa/factors/{credential_id}",
             delete(revoke_mfa_factor),
+        )
+        .route(
+            "/api/v1/auth/mfa/webauthn/enroll/begin",
+            post(begin_passkey_enrollment),
+        )
+        .route(
+            "/api/v1/auth/mfa/webauthn/enroll/finish",
+            post(finish_passkey_enrollment),
+        )
+        .route(
+            "/api/v1/auth/mfa/webauthn/factors",
+            get(passkey_factors),
+        )
+        .route(
+            "/api/v1/auth/mfa/webauthn/factors/{credential_id}",
+            delete(revoke_passkey_factor),
+        )
+        .route(
+            "/api/v1/auth/mfa/webauthn/login/begin",
+            post(begin_passkey_login),
+        )
+        .route(
+            "/api/v1/auth/mfa/webauthn/login/finish",
+            post(finish_passkey_login),
         )
         .route("/api/v1/auth/mfa/factors", get(mfa_factors))
         .route("/api/v1/auth/refresh", post(refresh))
@@ -671,6 +705,8 @@ struct LoginChallengeResponse {
     expires_at_unix: i64,
     factors: Vec<LoginFactorResponse>,
     recovery_challenge: Option<RecoveryChallengeResponse>,
+    #[serde(default)]
+    passkey_available: bool,
 }
 
 impl Drop for LoginChallengeResponse {
@@ -759,6 +795,20 @@ async fn login(
                     pre_auth_session_id: recovery.pre_auth_session_id,
                 }
             }),
+            passkey_available: if state.webauthn.is_some() {
+                sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT 1 FROM webauthn_credentials w \\
+                     INNER JOIN mfa_credentials m ON m.id = w.mfa_credential_id \\
+                     WHERE m.account_id = (SELECT account_id FROM mfa_challenges WHERE id = $1) \\
+                       AND m.kind = 'webauthn' AND m.status = 'active')",
+                )
+                .bind(challenge.challenge_id)
+                .fetch_one(&state.database)
+                .await
+                .map_err(|_| ApiError::internal())?
+            } else {
+                false
+            },
         }),
     ))
 }
