@@ -1024,14 +1024,13 @@ async fn request_email_change(
     .map_err(map_email_change_error)?;
     let mailer = Arc::clone(mailer);
     let _delivery = tokio::spawn(async move {
-        if let Some(proof) = proof {
-            if mailer
+        if let Some(proof) = proof
+            && mailer
                 .send_email_change(&new_email, &proof.token)
                 .await
                 .is_err()
-            {
-                warn!("email change verification delivery failed");
-            }
+        {
+            warn!("email change verification delivery failed");
         }
     });
     Ok((
