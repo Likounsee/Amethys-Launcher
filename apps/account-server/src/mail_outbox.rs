@@ -7,7 +7,7 @@ use std::{sync::Arc, time::Duration};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use thiserror::Error;
 use uuid::Uuid;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::{
     mailer::{AccountMailDelivery, MailerError},
@@ -53,8 +53,6 @@ pub enum MailOutboxError {
     Encryption,
     #[error("mail outbox message kind is invalid")]
     InvalidMessageKind,
-    #[error("mail outbox token is malformed")]
-    InvalidToken,
 }
 
 struct ClaimedMessage {
