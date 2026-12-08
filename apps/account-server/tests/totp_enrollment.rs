@@ -1047,6 +1047,31 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
             .expect("check replacement access token")
             .is_some()
     );
+    let audit_suffix = Uuid::new_v4().simple().to_string();
+    let audit_function = format!("test_fail_refresh_reuse_audit_{audit_suffix}");
+    let audit_trigger = format!("test_fail_refresh_reuse_audit_{audit_suffix}");
+    sqlx::query(&format!(
+        r#"CREATE FUNCTION {audit_function}() RETURNS trigger LANGUAGE plpgsql AS $func$
+           BEGIN
+             IF NEW.session_id = '{session_id}'::UUID
+                AND NEW.event_type = 'session.refresh_reuse_detected' THEN
+               RAISE EXCEPTION 'injected refresh-reuse audit failure';
+             END IF;
+             RETURN NEW;
+           END;
+           $func$"#,
+        session_id = first.session_id,
+    ))
+    .execute(&pool)
+    .await
+    .expect("create scoped refresh-reuse audit failure function");
+    sqlx::query(&format!(
+        "CREATE TRIGGER {audit_trigger} BEFORE INSERT ON account_session_security_events FOR EACH ROW EXECUTE FUNCTION {audit_function}()"
+    ))
+    .execute(&pool)
+    .await
+    .expect("create scoped refresh-reuse audit failure trigger");
+
     assert!(matches!(
         rotate_refresh_token_idempotent(
             &pool,
@@ -1057,6 +1082,29 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
         .await,
         Err(SessionError::RefreshTokenReuseDetected)
     ));
+
+    sqlx::query(&format!(
+        "DROP TRIGGER {audit_trigger} ON account_session_security_events"
+    ))
+    .execute(&pool)
+    .await
+    .expect("drop scoped refresh-reuse audit failure trigger");
+    sqlx::query(&format!("DROP FUNCTION {audit_function}()"))
+        .execute(&pool)
+        .await
+        .expect("drop scoped refresh-reuse audit failure function");
+    let replay_audit_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM account_session_security_events \\
+         WHERE session_id = $1 AND event_type = 'session.refresh_reuse_detected'",
+    )
+    .bind(first.session_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read refresh-reuse audit count");
+    assert_eq!(
+        replay_audit_count, 0,
+        "the injected audit failure must not undo session revocation"
+    );
     assert!(
         authenticate_access_token(&pool, rotated.access_token.as_str())
             .await
