@@ -41,6 +41,7 @@ minisign-verify = "0.3.0"
 sha2 = "0.10"
 ureq = { version = "2.12", features = ["tls"] }
 keyring = "4.2.0"
+uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = { version = "1", features = ["serde"] }
 qrcode = "0.14"
 
