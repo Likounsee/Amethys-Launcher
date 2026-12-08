@@ -981,7 +981,7 @@ struct EmailChangeConfirmRequest {
 #[derive(Serialize)]
 struct EmailChangeAcceptedResponse {
     status: &'static str,
-    expires_at_unix: i64,
+    message_key: &'static str,
 }
 
 async fn request_email_change(
@@ -1019,23 +1019,27 @@ async fn request_email_change(
         &new_email,
     )
     .await
-    .map_err(map_email_change_error)?
-    .ok_or_else(ApiError::conflict)?;
-    let expires_at_unix = proof.expires_at_unix;
-    let mailer = Arc::clone(mailer);
-    let _delivery = tokio::spawn(async move {
-        if mailer
-            .send_email_change(&new_email, &proof.token)
-            .await
-            .is_err()
-        {
-            warn!("email change verification delivery failed");
-        }
-    });
-    Ok(no_store_json(EmailChangeAcceptedResponse {
-        status: "verification_sent",
-        expires_at_unix,
-    }))
+    .map_err(map_email_change_error)?;
+    if let Some(proof) = proof {
+        let mailer = Arc::clone(mailer);
+        let _delivery = tokio::spawn(async move {
+            if mailer
+                .send_email_change(&new_email, &proof.token)
+                .await
+                .is_err()
+            {
+                warn!("email change verification delivery failed");
+            }
+        });
+    }
+    Ok((
+        StatusCode::ACCEPTED,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(EmailChangeAcceptedResponse {
+            status: "accepted",
+            message_key: "account.email_change_if_available",
+        }),
+    ))
 }
 
 async fn confirm_email_change(
