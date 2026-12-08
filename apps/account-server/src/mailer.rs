@@ -143,7 +143,7 @@ impl AccountMailer {
             .parse::<Mailbox>()
             .map_err(|_| MailerError::InvalidMessage)?;
         let url = format!(
-            "{}/verify-email#token={}",
+            "{}/verify-email.html#token={}",
             self.public_base_url,
             token.as_str()
         );
