@@ -1102,8 +1102,8 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
 
     let blocked = verify_login_password(&pool, &format!("{account_id}@example.test"), password)
         .await
-    .expect("verify password for blocked challenge")
-    .expect("valid password remains valid");
+        .expect("verify password for blocked challenge")
+        .expect("valid password remains valid");
     assert!(matches!(
         begin_totp_login_challenge(&pool, blocked).await,
         Err(amethys_account_server::auth::login_challenge::LoginChallengeError::RateLimited)
