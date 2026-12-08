@@ -25,7 +25,8 @@ CREATE TABLE account_mail_outbox (
     ),
     CHECK (
         (status = 'delivered' AND delivered_at IS NOT NULL AND encrypted_token IS NULL)
-        OR (status <> 'delivered' AND delivered_at IS NULL AND encrypted_token IS NOT NULL)
+        OR (status = 'dead' AND delivered_at IS NULL AND encrypted_token IS NULL)
+        OR (status IN ('pending', 'processing') AND delivered_at IS NULL AND encrypted_token IS NOT NULL)
     )
 );
 
