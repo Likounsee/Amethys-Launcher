@@ -67,9 +67,10 @@ pub async fn begin_email_change(
 
     let unavailable = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM accounts WHERE email_normalized = $1) \\
-         OR EXISTS(SELECT 1 FROM account_email_change_tokens WHERE pending_email_normalized = $1 AND consumed_at IS NULL AND expires_at > NOW())",
+         OR EXISTS(SELECT 1 FROM account_email_change_tokens WHERE pending_email_normalized = $1 AND account_id <> $2 AND consumed_at IS NULL AND expires_at > NOW())",
     )
     .bind(&email)
+    .bind(account_id)
     .fetch_one(&mut *tx)
     .await?;
     if unavailable {
@@ -182,6 +183,13 @@ pub async fn confirm_email_change(
 
     sqlx::query(
         "UPDATE account_email_change_tokens SET consumed_at = NOW() \
+         WHERE account_id = $1 AND consumed_at IS NULL",
+    )
+    .bind(account_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE account_password_reset_tokens SET consumed_at = NOW() \
          WHERE account_id = $1 AND consumed_at IS NULL",
     )
     .bind(account_id)
