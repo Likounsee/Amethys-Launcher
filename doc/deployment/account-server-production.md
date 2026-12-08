@@ -127,6 +127,7 @@ Apply edge limits and abuse monitoring to each route family. Choose thresholds f
 - [ ] HMAC rotation is rehearsed: deploy old+new key versions to every replica first, wait at least the 15-minute rate-limit window, then switch the active key and only later remove the old key. Never run old-only and new-only replicas concurrently.
 - [ ] `MFA_TOTP_KEYS` retains every historical key needed to decrypt existing TOTP rows. Do not remove a TOTP key until a separately tested re-encryption/retirement migration proves no rows or retained backups need it.
 - [ ] SMTP credentials and `ACCOUNT_PUBLIC_BASE_URL` are configured; public URL is HTTPS and SMTP uses TLS/STARTTLS as documented.
+- [ ] `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_ORIGIN` and `WEBAUTHN_RP_NAME` are configured together. The RP ID is fixed before first enrollment, the origin is HTTPS, and staging uses the exact production hostname/origin policy.
 - [ ] Database connection budget includes all replicas and operational headroom.
 - [ ] A backup has been restored into an isolated environment and application-level checks have passed.
 
@@ -154,6 +155,15 @@ Run only with synthetic accounts and a non-production mail sink/provider.
 
 **Release gate:** do not expose account routes to public users until sections 1–4 have passed in staging and the operational owner has accepted the rollback plan. This checklist is a deployment procedure, not evidence that any production infrastructure has already passed it.
 
+
+## WebAuthn passkeys
+
+- The service supports passkey enrollment and password-plus-passkey authentication only when all three RP settings are configured. Missing all three disables passkeys; partial/invalid configuration prevents startup.
+- Treat `WEBAUTHN_RP_ID` as immutable once credentials exist. A domain migration needs a planned credential re-enrollment strategy.
+- The `webauthn-rs` ceremony state is stored only server-side in PostgreSQL, bound to the account and a five-minute, one-use challenge. Do not export it to browser storage, cookies, logs or analytics.
+- The desktop/web client must pass the browser's WebAuthn credential response through unchanged. It must not synthesize authenticator fields or reuse challenge responses.
+- Staging must test Windows Hello, platform authenticators, roaming security keys and at least one synced passkey provider. Confirm user verification and backup/counter updates.
+- The last active MFA factor cannot be revoked. Confirm a second active factor exists before passkey removal.
 
 ## Account email changes and profile
 
