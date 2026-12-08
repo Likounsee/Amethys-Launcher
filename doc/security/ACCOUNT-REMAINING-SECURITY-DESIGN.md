@@ -9,7 +9,7 @@ This document records the implementation constraints for the account capabilitie
 ### Implemented behavior
 - Proof creation and outbox insertion occur in the same PostgreSQL transaction for registration verification, verification resend, password reset and email change.
 - The token is encrypted with XChaCha20-Poly1305 using a dedicated mail key ring and a row-specific associated-data context. The database stores only the token hash in proof tables and encrypted token material in the outbox.
-- Workers claim batches of at most 20 with `FOR UPDATE SKIP LOCKED`, a 90-second lease, and bounded retry scheduling. Expired leases are recoverable after process failure.
+- Workers claim batches of at most five with `FOR UPDATE SKIP LOCKED`, a 90-second lease, and bounded retry scheduling. Expired leases are recoverable after process failure.
 - Transient SMTP failures retry with bounded exponential backoff; permanent failures and exhausted attempts are dead-lettered. Delivered/dead payloads are erased; terminal metadata is purged in bounded batches after 30 days.
 - The service starts a continuous worker and also kicks a bounded batch after each public email request. Multiple replicas may run workers concurrently.
 - The account ID is attached to each row with `ON DELETE CASCADE`, so a future account purge removes queued mail for that account.
