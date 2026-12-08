@@ -126,6 +126,7 @@ async fn register_pending_account_inner(
         enqueue_in_transaction(
             &mut transaction,
             keyring,
+            account_id,
             MailKind::Verification,
             &email,
             token.as_str(),
