@@ -295,7 +295,10 @@ async fn register_account(
     State(state): State<AppState>,
     Json(request): Json<RegistrationRequest>,
 ) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
-    if state.account_mailer.is_none() || state.mail_outbox_keyring.is_none() {
+    if state.account_mailer.is_none()
+        || state.mail_outbox_keyring.is_none()
+        || state.mfa_totp_keyring.is_none()
+    {
         return Err(ApiError::registration_unavailable());
     }
     let keyring = state.mail_outbox_keyring.as_deref().expect("checked above");
