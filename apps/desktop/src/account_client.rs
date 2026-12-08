@@ -70,7 +70,7 @@ pub struct LoginChallenge {
     pub recovery_challenge: Option<RecoveryLoginChallenge>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct RecoveryCodes {
     pub codes: Vec<String>,
 }
