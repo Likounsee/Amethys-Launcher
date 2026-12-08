@@ -126,20 +126,22 @@ pub async fn generate_recovery_codes(
 
 /// Consume a recovery code once. Concurrent submissions of the same code
 /// cannot both succeed, and no plaintext recovery code is ever stored.
-pub async fn consume_recovery_code(
+/// Find a matching unused recovery code without consuming it. The caller
+/// must re-check and consume the returned ID under the account row lock.
+pub(crate) async fn find_recovery_code_id(
     pool: &PgPool,
     account_id: Uuid,
     submitted_code: &str,
-) -> Result<bool, RecoveryCodeError> {
+) -> Result<Option<Uuid>, RecoveryCodeError> {
     let Some(normalized_code) = normalize_recovery_code(submitted_code) else {
-        return Ok(false);
+        return Ok(None);
     };
 
     let rows = sqlx::query(
-        "SELECT r.id, r.code_hash \
-         FROM mfa_recovery_codes AS r \
-         INNER JOIN accounts AS a ON a.id = r.account_id \
-         WHERE r.account_id = $1 AND r.consumed_at IS NULL AND a.status = 'active' \
+        "SELECT r.id, r.code_hash \\
+         FROM mfa_recovery_codes AS r \\
+         INNER JOIN accounts AS a ON a.id = r.account_id \\
+         WHERE r.account_id = $1 AND r.consumed_at IS NULL AND a.status = 'active' \\
          ORDER BY r.created_at, r.id",
     )
     .bind(account_id)
@@ -155,8 +157,51 @@ pub async fn consume_recovery_code(
             matched_id = Some(recovery_code_id);
         }
     }
+    Ok(matched_id)
+}
 
-    let Some(recovery_code_id) = matched_id else {
+/// Consume a previously matched code and record the security event in the
+/// caller's transaction. Account-row locking must precede this operation.
+pub(crate) async fn consume_recovery_code_in_transaction(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+    recovery_code_id: Uuid,
+) -> Result<bool, RecoveryCodeError> {
+    let result = sqlx::query(
+        "UPDATE mfa_recovery_codes SET consumed_at = NOW() \\
+         WHERE id = $1 AND account_id = $2 AND consumed_at IS NULL",
+    )
+    .bind(recovery_code_id)
+    .bind(account_id)
+    .execute(&mut **transaction)
+    .await?;
+    if result.rows_affected() != 1 {
+        return Ok(false);
+    }
+
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type, metadata) \\
+         VALUES ($1, $2, 'mfa.recovery_code.consumed', \\
+                 jsonb_build_object('recovery_code_id', $3::TEXT))",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(recovery_code_id)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(true)
+}
+
+/// Consume a recovery code once. Concurrent submissions of the same code
+/// cannot both succeed, and no plaintext recovery code is ever stored.
+pub async fn consume_recovery_code(
+    pool: &PgPool,
+    account_id: Uuid,
+    submitted_code: &str,
+) -> Result<bool, RecoveryCodeError> {
+    let Some(recovery_code_id) =
+        find_recovery_code_id(pool, account_id, submitted_code).await?
+    else {
         return Ok(false);
     };
 
@@ -172,30 +217,13 @@ pub async fn consume_recovery_code(
         return Ok(false);
     }
 
-    let result = sqlx::query(
-        "UPDATE mfa_recovery_codes SET consumed_at = NOW() \
-         WHERE id = $1 AND account_id = $2 AND consumed_at IS NULL",
-    )
-    .bind(recovery_code_id)
-    .bind(account_id)
-    .execute(&mut *transaction)
-    .await?;
-
-    if result.rows_affected() != 1 {
+    let consumed =
+        consume_recovery_code_in_transaction(&mut transaction, account_id, recovery_code_id)
+            .await?;
+    if !consumed {
         transaction.rollback().await?;
         return Ok(false);
     }
-
-    sqlx::query(
-        "INSERT INTO security_events (id, account_id, event_type, metadata) \
-         VALUES ($1, $2, 'mfa.recovery_code.consumed', \
-                 jsonb_build_object('recovery_code_id', $3::TEXT))",
-    )
-    .bind(Uuid::new_v4())
-    .bind(account_id)
-    .bind(recovery_code_id)
-    .execute(&mut *transaction)
-    .await?;
 
     transaction.commit().await?;
     Ok(true)
