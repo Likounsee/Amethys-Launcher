@@ -49,9 +49,12 @@
         body: JSON.stringify({ token, new_password: password })
       });
       if (response.status !== 204) {
-        setStatus(response.status === 401
+        const message = response.status === 401
           ? "This link has expired or has already been used. Request a new one from Amethys."
-          : "The password could not be updated. Please try again later.", "error");
+          : response.status === 409
+            ? "Choose a password different from your current password."
+            : "The password could not be updated. Please try again later.";
+        setStatus(message, "error");
         return;
       }
       token = "";
