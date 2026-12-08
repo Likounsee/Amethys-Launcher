@@ -272,7 +272,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     assert_eq!(recovery_codes.codes.len(), 10);
     assert!(recovery_codes.codes.iter().all(|code| code.len() == 26));
 
-    let refresh_request_id = uuid::Uuid::new_v4();
+    let refresh_request_id = session.refresh_request_id;
     let rotated = client
         .refresh(&session.refresh_token, refresh_request_id)
         .expect("rotate refresh token over HTTP");
@@ -377,7 +377,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .sessions(&rotated.access_token)
         .expect_err("logged-out access token must no longer work");
     assert_eq!(unauthorized.status, Some(401));
-    let revoked_refresh = match client.refresh(&rotated.refresh_token, uuid::Uuid::new_v4()) {
+    let revoked_refresh = match client.refresh(&rotated.refresh_token, rotated.refresh_request_id) {
         Err(error) => error,
         Ok(_) => panic!("logout must revoke the current refresh token"),
     };
