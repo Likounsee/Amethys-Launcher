@@ -1,7 +1,7 @@
 //! Typed HTTP client for the Amethys Account API.
 //!
 //! Authentication material is never written to launcher preferences or logs.
-//! The desktop persists only the rotating refresh token in the OS credential vault;
+//! The desktop persists the rotating refresh token and its stable retry ID in the OS credential vault;
 //! passwords, access tokens, MFA proofs and onboarding secrets remain transient.
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{io::Read, time::Duration};
@@ -429,13 +429,8 @@ impl AccountClient {
         )
     }
 
-    /// Refresh using a fresh one-shot request ID. Use `refresh_with_id` when
-    /// the caller must persist the ID and safely retry after a lost response.
-    pub fn refresh(&self, refresh_token: &str) -> Result<SessionTokens, AccountApiError> {
-        self.refresh_with_id(refresh_token, Uuid::new_v4())
-    }
-
-    pub fn refresh_with_id(
+    /// Reuse the same request ID only when retrying this exact refresh attempt.
+    pub fn refresh(
         &self,
         refresh_token: &str,
         request_id: Uuid,
