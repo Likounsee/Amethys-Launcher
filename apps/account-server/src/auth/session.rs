@@ -23,7 +23,7 @@ const REFRESH_TOKEN_PREFIX: &str = "am_rt_";
 const TOKEN_RANDOM_BYTES: usize = 32;
 const TOKEN_HASH_BYTES: usize = 32;
 const REFRESH_RECEIPT_TTL_SECONDS: i64 = 86_400;
-const REFRESH_RECEIPT_AAD_PREFIX: &[u8] = b"amethys/account/refresh-receipt/v1\\0";
+const REFRESH_RECEIPT_AAD_PREFIX: &[u8] = b"amethys/account/refresh-receipt/v1\0";
 
 #[derive(Debug, Error)]
 pub enum SessionError {
