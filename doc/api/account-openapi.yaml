@@ -83,6 +83,48 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/accounts/password/reset/request:
+    post:
+      tags: [Registration]
+      operationId: requestPasswordReset
+      summary: Request a password reset email
+      description: |
+        Always returns the same accepted response for existing and unknown addresses.
+        Only active, email-verified accounts receive a one-time reset proof.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailRequest' }
+      responses:
+        '202':
+          description: Generic accepted response; does not reveal account eligibility.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Accepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/accounts/password/reset/confirm:
+    post:
+      tags: [Registration]
+      operationId: confirmPasswordReset
+      summary: Consume a one-time email proof and replace the password
+      description: |
+        The proof expires after 30 minutes and is single-use. The password change,
+        proof consumption, audit event and revocation of every active session are
+        committed atomically. MFA factors and recovery codes remain unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordResetConfirmRequest' }
+      responses:
+        '204': { description: Password reset completed; all active sessions were revoked. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /api/v1/accounts/email/verify:
     post:
       tags: [Registration]
@@ -469,6 +511,12 @@ components:
       required: [token]
       properties:
         token: { type: string, maxLength: 64, writeOnly: true }
+    PasswordResetConfirmRequest:
+      type: object
+      required: [token, new_password]
+      properties:
+        token: { type: string, maxLength: 64, writeOnly: true }
+        new_password: { type: string, minLength: 12, maxLength: 128, writeOnly: true }
     BootstrapRequest:
       type: object
       required: [email, password]
