@@ -176,6 +176,7 @@ async fn begin_email_change_inner(
             MailKind::EmailChange,
             &email,
             token.as_str(),
+            expires_at_unix,
         )
         .await?;
     }
