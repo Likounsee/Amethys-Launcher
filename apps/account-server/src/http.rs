@@ -1524,7 +1524,10 @@ async fn request_friend(
     Path(handle): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
-    if !state.endpoint_limiter.allow(&format!("social-friends:{}", identity.account_id)) {
+    if !state
+        .endpoint_limiter
+        .allow(&format!("social-friends:{}", identity.account_id))
+    {
         return Err(ApiError::rate_limited());
     }
     let target = sqlx::query_scalar::<_, Uuid>(
@@ -1562,7 +1565,10 @@ async fn accept_friend(
     Path(handle): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
-    if !state.endpoint_limiter.allow(&format!("social-friends:{}", identity.account_id)) {
+    if !state
+        .endpoint_limiter
+        .allow(&format!("social-friends:{}", identity.account_id))
+    {
         return Err(ApiError::rate_limited());
     }
     let target = sqlx::query_scalar::<_, Uuid>(
