@@ -488,7 +488,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .verify_login_totp(
             &second_challenge,
             &second_challenge.factors[0].id,
-            &totp_code(&second_enrollment.otpauth_uri, 0),
+            &totp_code(&second_enrollment.otpauth_uri, 1),
             Some("Amethys friend E2E"),
         )
         .expect("authenticate second account");
