@@ -584,10 +584,11 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .confirm_password_reset(&reset_token, password)
         .expect("consume one-time password recovery proof");
 
-    let previous_password = match client.login(&email, replacement_password, Some("Previous password")) {
-        Err(error) => error,
-        Ok(_) => panic!("password recovery must invalidate the previous password"),
-    };
+    let previous_password =
+        match client.login(&email, replacement_password, Some("Previous password")) {
+            Err(error) => error,
+            Ok(_) => panic!("password recovery must invalidate the previous password"),
+        };
     assert_eq!(previous_password.status, Some(401));
 
     wait_for_next_totp_step();
