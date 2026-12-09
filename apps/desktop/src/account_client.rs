@@ -712,6 +712,14 @@ impl AccountClient {
         self.friend_action(access_token, handle, "POST", "/accept")
     }
 
+    pub fn decline_friend_request(
+        &self,
+        access_token: &str,
+        handle: &str,
+    ) -> Result<(), AccountApiError> {
+        self.friend_action(access_token, handle, "POST", "/decline")
+    }
+
     pub fn remove_friend(&self, access_token: &str, handle: &str) -> Result<(), AccountApiError> {
         self.friend_action(access_token, handle, "DELETE", "")
     }
