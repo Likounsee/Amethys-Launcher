@@ -4,6 +4,7 @@
 //! successfully validated access token, never from client-supplied account IDs.
 
 pub mod login_challenge;
+pub mod login_rate_limit;
 pub mod password;
 pub mod registration;
 pub mod session;

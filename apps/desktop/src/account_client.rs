@@ -54,6 +54,12 @@ pub struct LoginFactor {
     pub display_name: String,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+pub struct RecoveryLoginChallenge {
+    pub challenge_id: String,
+    pub pre_auth_session_id: String,
+}
+
 #[derive(Clone, Deserialize)]
 pub struct LoginChallenge {
     pub challenge_id: String,
@@ -61,6 +67,12 @@ pub struct LoginChallenge {
     pub pre_auth_token: String,
     pub expires_at_unix: i64,
     pub factors: Vec<LoginFactor>,
+    pub recovery_challenge: Option<RecoveryLoginChallenge>,
+}
+
+#[derive(Deserialize)]
+pub struct RecoveryCodes {
+    pub codes: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -148,6 +160,15 @@ struct LoginTotpRequest<'a> {
     pre_auth_session_id: &'a str,
     pre_auth_token: &'a str,
     factor_id: &'a str,
+    code: &'a str,
+    device_name: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct RecoveryLoginRequest<'a> {
+    challenge_id: &'a str,
+    pre_auth_session_id: &'a str,
+    pre_auth_token: &'a str,
     code: &'a str,
     device_name: Option<&'a str>,
 }
@@ -308,6 +329,45 @@ impl AccountClient {
                 device_name,
             },
             None,
+        )
+    }
+
+    /// Complete password login with a one-time recovery code.
+    pub fn verify_login_recovery(
+        &self,
+        challenge: &LoginChallenge,
+        code: &str,
+        device_name: Option<&str>,
+    ) -> Result<SessionTokens, AccountApiError> {
+        let recovery = challenge.recovery_challenge.as_ref().ok_or_else(|| {
+            error(
+                None,
+                "Aucun code de récupération n'est disponible pour cette connexion.",
+            )
+        })?;
+        self.post(
+            "auth/mfa/recovery/verify",
+            &RecoveryLoginRequest {
+                challenge_id: &recovery.challenge_id,
+                pre_auth_session_id: &recovery.pre_auth_session_id,
+                pre_auth_token: &challenge.pre_auth_token,
+                code,
+                device_name,
+            },
+            None,
+        )
+    }
+
+    /// Generate a replacement set after recent MFA reauthentication.
+    /// The returned plaintext codes are shown once and must not be persisted.
+    pub fn regenerate_recovery_codes(
+        &self,
+        access_token: &str,
+    ) -> Result<RecoveryCodes, AccountApiError> {
+        self.post(
+            "auth/mfa/recovery-codes",
+            &serde_json::json!({}),
+            Some(access_token),
         )
     }
 

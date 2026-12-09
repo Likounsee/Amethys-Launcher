@@ -28,9 +28,11 @@ use zeroize::Zeroizing;
 use crate::{
     auth::{
         login_challenge::{
-            LoginTotpFactor, TotpLoginSubmission, begin_totp_login_challenge,
-            list_login_totp_factors, verify_totp_login_challenge,
+            LoginTotpFactor, RecoveryLoginSubmission, TotpLoginSubmission,
+            begin_totp_login_challenge, list_login_totp_factors, verify_recovery_login_challenge,
+            verify_totp_login_challenge,
         },
+        login_rate_limit::{LoginAttemptLimiter, LoginRateLimitKeyRing},
         password::{PasswordError, verify_login_password},
         session::{
             SessionError, SessionIdentity, SessionSummary, SessionTokens,
@@ -38,20 +40,23 @@ use crate::{
             revoke_current_session, revoke_other_sessions, revoke_session, rotate_refresh_token,
         },
     },
-    mfa::secret::TotpKeyRing,
+    mfa::{
+        recovery_codes::{RecoveryCodeError, generate_recovery_codes_for_session},
+        secret::TotpKeyRing,
+    },
 };
 
-const LOGIN_WINDOW: Duration = Duration::from_secs(15 * 60);
-const LOGIN_EMAIL_LIMIT: usize = 8;
-const LOGIN_IP_LIMIT: usize = 60;
-const MAX_RATE_LIMIT_BUCKETS: usize = 10_000;
+const ENDPOINT_RATE_LIMIT_WINDOW: Duration = Duration::from_secs(15 * 60);
+const ENDPOINT_RATE_LIMIT_SUBJECT: usize = 8;
+const MAX_ENDPOINT_RATE_LIMIT_BUCKETS: usize = 10_000;
 
 #[derive(Clone)]
 pub struct AppState {
     database: PgPool,
     mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
     account_mailer: Option<Arc<dyn crate::mailer::AccountMailDelivery>>,
-    login_limiter: LoginRateLimiter,
+    endpoint_limiter: LocalEndpointRateLimiter,
+    password_login_limiter: Option<LoginAttemptLimiter>,
 }
 
 impl AppState {
@@ -60,8 +65,21 @@ impl AppState {
             database,
             mfa_totp_keyring,
             account_mailer: None,
-            login_limiter: LoginRateLimiter::default(),
+            endpoint_limiter: LocalEndpointRateLimiter::default(),
+            password_login_limiter: None,
         }
+    }
+
+    /// Configure the mandatory shared PostgreSQL password-login limiter.
+    pub fn with_password_login_limiter(
+        mut self,
+        key_ring: Arc<LoginRateLimitKeyRing>,
+        email_limit: u32,
+        ip_limit: u32,
+    ) -> Self {
+        self.password_login_limiter =
+            Some(LoginAttemptLimiter::new(key_ring, email_limit, ip_limit));
+        self
     }
 
     pub fn with_account_mailer(
@@ -104,6 +122,14 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/mfa/totp/verify", post(verify_totp_login))
+        .route(
+            "/api/v1/auth/mfa/recovery/verify",
+            post(verify_recovery_login),
+        )
+        .route(
+            "/api/v1/auth/mfa/recovery-codes",
+            post(regenerate_recovery_codes),
+        )
         .route(
             "/api/v1/auth/mfa/totp/reauthenticate",
             post(reauthenticate_totp),
@@ -194,7 +220,6 @@ fn registration_accepted() -> (StatusCode, Json<RegistrationAcceptedResponse>) {
 
 async fn register_account(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<RegistrationRequest>,
 ) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
     let mailer = state
@@ -206,7 +231,7 @@ async fn register_account(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state.login_limiter.allow(&email, &peer.ip().to_string()) {
+    if !state.endpoint_limiter.allow(&email) {
         return Err(ApiError::rate_limited());
     }
 
@@ -234,7 +259,6 @@ async fn register_account(
 
 async fn resend_email_verification(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<EmailResendRequest>,
 ) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
     let mailer = state
@@ -245,7 +269,7 @@ async fn resend_email_verification(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state.login_limiter.allow(&email, &peer.ip().to_string()) {
+    if !state.endpoint_limiter.allow(&email) {
         return Err(ApiError::rate_limited());
     }
 
@@ -279,7 +303,6 @@ struct EmailVerificationResponse {
 
 async fn verify_email(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<EmailVerificationRequest>,
 ) -> Result<
     (
@@ -296,10 +319,7 @@ async fn verify_email(
         return Err(ApiError::invalid_credentials());
     }
     let token = Zeroizing::new(request.token);
-    if !state
-        .login_limiter
-        .allow(token.as_str(), &peer.ip().to_string())
-    {
+    if !state.endpoint_limiter.allow(token.as_str()) {
         return Err(ApiError::rate_limited());
     }
     let verification =
@@ -332,7 +352,6 @@ struct InitialTotpBootstrapResponse {
 
 async fn renew_initial_totp_bootstrap(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<InitialTotpBootstrapRequest>,
 ) -> Result<
     (
@@ -349,7 +368,7 @@ async fn renew_initial_totp_bootstrap(
         return Err(ApiError::invalid_registration());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state.login_limiter.allow(&email, &peer.ip().to_string()) {
+    if !state.endpoint_limiter.allow(&email) {
         return Err(ApiError::rate_limited());
     }
     let password = Zeroizing::new(request.password);
@@ -388,7 +407,6 @@ struct InitialTotpBeginResponse {
 
 async fn begin_initial_totp(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<InitialTotpBeginRequest>,
 ) -> Result<
     (
@@ -409,10 +427,7 @@ async fn begin_initial_totp(
         .as_deref()
         .ok_or_else(ApiError::mfa_unavailable)?;
     let onboarding_token = Zeroizing::new(request.onboarding_token);
-    if !state
-        .login_limiter
-        .allow(onboarding_token.as_str(), &peer.ip().to_string())
-    {
+    if !state.endpoint_limiter.allow(onboarding_token.as_str()) {
         return Err(ApiError::rate_limited());
     }
     let enrollment = crate::mfa::onboarding::begin_initial_totp_enrollment(
@@ -445,7 +460,6 @@ struct InitialTotpConfirmRequest {
 
 async fn confirm_initial_totp(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(request): Json<InitialTotpConfirmRequest>,
 ) -> Result<StatusCode, ApiError> {
     if request.onboarding_token.len() > 64 || request.code.len() > 8 {
@@ -456,10 +470,7 @@ async fn confirm_initial_totp(
         .as_deref()
         .ok_or_else(ApiError::mfa_unavailable)?;
     let onboarding_token = Zeroizing::new(request.onboarding_token);
-    if !state
-        .login_limiter
-        .allow(onboarding_token.as_str(), &peer.ip().to_string())
-    {
+    if !state.endpoint_limiter.allow(onboarding_token.as_str()) {
         return Err(ApiError::rate_limited());
     }
     let code = Zeroizing::new(request.code);
@@ -501,12 +512,19 @@ impl From<LoginTotpFactor> for LoginFactorResponse {
 }
 
 #[derive(Serialize)]
+struct RecoveryChallengeResponse {
+    challenge_id: Uuid,
+    pre_auth_session_id: Uuid,
+}
+
+#[derive(Serialize)]
 struct LoginChallengeResponse {
     challenge_id: Uuid,
     pre_auth_session_id: Uuid,
     pre_auth_token: String,
     expires_at_unix: i64,
     factors: Vec<LoginFactorResponse>,
+    recovery_challenge: Option<RecoveryChallengeResponse>,
 }
 
 async fn login(
@@ -520,9 +538,12 @@ async fn login(
     ),
     ApiError,
 > {
+    // Zeroize the password immediately after deserialization, including every
+    // validation, rate-limit, and storage-error early return below.
+    let password = Zeroizing::new(request.password);
     if request.email.len() > 254
-        || request.password.is_empty()
-        || request.password.len() > 1024
+        || password.is_empty()
+        || password.len() > 1024
         || request
             .device_name
             .as_ref()
@@ -536,11 +557,21 @@ async fn login(
         return Err(ApiError::invalid_credentials());
     }
 
-    if !state.login_limiter.allow(&email, &peer.ip().to_string()) {
+    let limiter = state
+        .password_login_limiter
+        .as_ref()
+        .ok_or_else(ApiError::login_rate_limit_unavailable)?;
+    let allowed = limiter
+        .check_and_record(&state.database, &email, &peer.ip().to_string())
+        .await
+        .map_err(|error| {
+            warn!(error = %error, "shared password-login rate limiter unavailable");
+            ApiError::login_rate_limit_unavailable()
+        })?;
+    if !allowed {
         return Err(ApiError::rate_limited());
     }
 
-    let password = Zeroizing::new(request.password);
     let password_authentication = verify_login_password(&state.database, &email, password.as_str())
         .await
         .map_err(map_password_error)?
@@ -570,6 +601,12 @@ async fn login(
             pre_auth_token: challenge.pre_auth_token.to_string(),
             expires_at_unix: challenge.expires_at_unix,
             factors: factors.into_iter().map(Into::into).collect(),
+            recovery_challenge: challenge.recovery_challenge.map(|recovery| {
+                RecoveryChallengeResponse {
+                    challenge_id: recovery.challenge_id,
+                    pre_auth_session_id: recovery.pre_auth_session_id,
+                }
+            }),
         }),
     ))
 }
@@ -633,6 +670,103 @@ async fn verify_totp_login(
 }
 
 #[derive(Deserialize)]
+struct RecoveryLoginRequest {
+    challenge_id: Uuid,
+    pre_auth_session_id: Uuid,
+    pre_auth_token: String,
+    code: String,
+    device_name: Option<String>,
+}
+
+async fn verify_recovery_login(
+    State(state): State<AppState>,
+    Json(request): Json<RecoveryLoginRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<TokenResponse>,
+    ),
+    ApiError,
+> {
+    if request.pre_auth_token.len() > 64
+        || request.code.len() > 32
+        || request
+            .device_name
+            .as_ref()
+            .is_some_and(|name| name.chars().count() > 80 || name.chars().any(char::is_control))
+    {
+        return Err(ApiError::invalid_credentials());
+    }
+
+    let pre_auth_token = Zeroizing::new(request.pre_auth_token);
+    let code = Zeroizing::new(request.code);
+    if !state
+        .endpoint_limiter
+        .allow(&request.challenge_id.to_string())
+    {
+        return Err(ApiError::rate_limited());
+    }
+
+    let tokens = verify_recovery_login_challenge(
+        &state.database,
+        RecoveryLoginSubmission {
+            challenge_id: request.challenge_id,
+            pre_auth_session_id: request.pre_auth_session_id,
+            pre_auth_token: pre_auth_token.as_str(),
+            submitted_code: code.as_str(),
+            device_name: request.device_name.as_deref(),
+        },
+    )
+    .await
+    .map_err(map_login_challenge_error)?
+    .ok_or_else(ApiError::invalid_credentials)?;
+
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(TokenResponse::from(tokens)),
+    ))
+}
+
+#[derive(Serialize)]
+struct RecoveryCodesResponse {
+    codes: Vec<String>,
+}
+
+async fn regenerate_recovery_codes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<RecoveryCodesResponse>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !state
+        .endpoint_limiter
+        .allow(&identity.account_id.to_string())
+    {
+        return Err(ApiError::rate_limited());
+    }
+
+    let codes = generate_recovery_codes_for_session(
+        &state.database,
+        identity.account_id,
+        identity.session_id,
+    )
+    .await
+    .map_err(map_recovery_code_error)?;
+
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(RecoveryCodesResponse {
+            codes: codes.iter().map(|code| code.to_string()).collect(),
+        }),
+    ))
+}
+
+#[derive(Deserialize)]
 struct RefreshRequest {
     refresh_token: String,
 }
@@ -692,7 +826,13 @@ struct MfaFactorResponse {
 async fn mfa_factors(
     State(state): State<AppState>,
     headers: HeaderMap,
-) -> Result<Json<Vec<MfaFactorResponse>>, ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<Vec<MfaFactorResponse>>,
+    ),
+    ApiError,
+> {
     let identity = authenticated_identity(&state, &headers).await?;
     let factors = sqlx::query_as::<_, (Uuid, String)>(
         "SELECT id, display_name FROM mfa_credentials \
@@ -704,7 +844,7 @@ async fn mfa_factors(
     .await
     .map_err(|_| ApiError::internal())?;
 
-    Ok(Json(
+    Ok(no_store_json(
         factors
             .into_iter()
             .map(|(id, display_name)| MfaFactorResponse { id, display_name })
@@ -725,17 +865,22 @@ struct TotpReauthenticationResponse {
 
 async fn reauthenticate_totp(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<TotpReauthenticationRequest>,
-) -> Result<Json<TotpReauthenticationResponse>, ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<TotpReauthenticationResponse>,
+    ),
+    ApiError,
+> {
     let identity = authenticated_identity(&state, &headers).await?;
     if request.code.len() > 8 {
         return Err(ApiError::invalid_credentials());
     }
     if !state
-        .login_limiter
-        .allow(&identity.account_id.to_string(), &peer.ip().to_string())
+        .endpoint_limiter
+        .allow(&identity.account_id.to_string())
     {
         return Err(ApiError::rate_limited());
     }
@@ -757,7 +902,7 @@ async fn reauthenticate_totp(
     .map_err(map_session_error)?
     .ok_or_else(ApiError::invalid_credentials)?;
 
-    Ok(Json(TotpReauthenticationResponse {
+    Ok(no_store_json(TotpReauthenticationResponse {
         mfa_authenticated_at_unix: authenticated_at,
     }))
 }
@@ -796,12 +941,20 @@ impl From<SessionSummary> for SessionResponse {
 async fn sessions(
     State(state): State<AppState>,
     headers: HeaderMap,
-) -> Result<Json<Vec<SessionResponse>>, ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<Vec<SessionResponse>>,
+    ),
+    ApiError,
+> {
     let identity = authenticated_identity(&state, &headers).await?;
     let sessions = list_active_sessions(&state.database, identity.account_id, identity.session_id)
         .await
         .map_err(map_session_error)?;
-    Ok(Json(sessions.into_iter().map(Into::into).collect()))
+    Ok(no_store_json(
+        sessions.into_iter().map(Into::into).collect(),
+    ))
 }
 
 async fn revoke_one_session(
@@ -827,18 +980,32 @@ async fn revoke_one_session(
 async fn revoke_others(
     State(state): State<AppState>,
     headers: HeaderMap,
-) -> Result<Json<RevokedSessionsResponse>, ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<RevokedSessionsResponse>,
+    ),
+    ApiError,
+> {
     let identity = authenticated_identity(&state, &headers).await?;
     let revoked_count =
         revoke_other_sessions(&state.database, identity.account_id, identity.session_id)
             .await
             .map_err(map_session_error)?;
-    Ok(Json(RevokedSessionsResponse { revoked_count }))
+    Ok(no_store_json(RevokedSessionsResponse { revoked_count }))
 }
 
 #[derive(Serialize)]
 struct RevokedSessionsResponse {
     revoked_count: u64,
+}
+
+/// Private account metadata must never be stored by browsers or intermediaries.
+fn no_store_json<T>(body: T) -> ([(axum::http::header::HeaderName, &'static str); 1], Json<T>) {
+    (
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(body),
+    )
 }
 
 async fn authenticated_identity(
@@ -933,6 +1100,14 @@ impl ApiError {
         )
     }
 
+    fn login_rate_limit_unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "AUTH_RATE_LIMIT_UNAVAILABLE",
+            "auth.rate_limit_unavailable",
+        )
+    }
+
     fn rate_limited() -> Self {
         Self::new(
             StatusCode::TOO_MANY_REQUESTS,
@@ -1019,10 +1194,25 @@ fn map_login_challenge_error(error: crate::auth::login_challenge::LoginChallenge
             ApiError::invalid_credentials()
         }
         LoginChallengeError::RateLimited => ApiError::rate_limited(),
+        LoginChallengeError::RecoveryCode(error) => map_recovery_code_error(error),
         LoginChallengeError::Database(_) => ApiError::internal(),
-        LoginChallengeError::RandomFailure
-        | LoginChallengeError::Totp(_)
-        | LoginChallengeError::Session(_) => ApiError::internal(),
+        LoginChallengeError::Session(error) => map_session_error(error),
+        LoginChallengeError::RandomFailure | LoginChallengeError::Totp(_) => ApiError::internal(),
+    }
+}
+
+fn map_recovery_code_error(error: RecoveryCodeError) -> ApiError {
+    match error {
+        RecoveryCodeError::RecentAuthenticationRequired => ApiError::new(
+            StatusCode::FORBIDDEN,
+            "AUTH_RECENT_MFA_REQUIRED",
+            "auth.recent_mfa_required",
+        ),
+        RecoveryCodeError::AccountUnavailable => ApiError::unauthorized(),
+        RecoveryCodeError::ActiveFactorRequired => ApiError::invalid_credentials(),
+        RecoveryCodeError::RandomFailure
+        | RecoveryCodeError::HashFailure
+        | RecoveryCodeError::Database(_) => ApiError::internal(),
     }
 }
 
@@ -1049,62 +1239,52 @@ fn map_session_error(error: SessionError) -> ApiError {
 }
 
 #[derive(Clone, Default)]
-struct LoginRateLimiter {
+struct LocalEndpointRateLimiter {
     buckets: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
 }
 
-impl LoginRateLimiter {
-    fn allow(&self, email: &str, ip: &str) -> bool {
-        let email_key = rate_limit_key("email", email);
-        let ip_key = rate_limit_key("ip", ip);
+impl LocalEndpointRateLimiter {
+    /// Apply a per-subject process-local guard. IP-based limits belong at the
+    /// trusted ingress: behind a reverse proxy, the TCP peer is the proxy and
+    /// an application-level peer-IP bucket would throttle every user together.
+    fn allow(&self, subject: &str) -> bool {
+        let subject_key = endpoint_rate_limit_key("subject", subject);
         let now = Instant::now();
-        let cutoff = now - LOGIN_WINDOW;
+        let cutoff = now - ENDPOINT_RATE_LIMIT_WINDOW;
         let mut buckets = self
             .buckets
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        for key in [&email_key, &ip_key] {
-            if let Some(attempts) = buckets.get_mut(key) {
-                while attempts.front().is_some_and(|attempt| *attempt <= cutoff) {
-                    attempts.pop_front();
-                }
+        if let Some(attempts) = buckets.get_mut(&subject_key) {
+            while attempts.front().is_some_and(|attempt| *attempt <= cutoff) {
+                attempts.pop_front();
+            }
+            if attempts.len() >= ENDPOINT_RATE_LIMIT_SUBJECT {
+                return false;
             }
         }
 
-        let email_blocked = buckets
-            .get(&email_key)
-            .is_some_and(|attempts| attempts.len() >= LOGIN_EMAIL_LIMIT);
-        let ip_blocked = buckets
-            .get(&ip_key)
-            .is_some_and(|attempts| attempts.len() >= LOGIN_IP_LIMIT);
-        if email_blocked || ip_blocked {
-            return false;
-        }
-
-        if buckets.len() >= MAX_RATE_LIMIT_BUCKETS
-            && (!buckets.contains_key(&email_key) || !buckets.contains_key(&ip_key))
-        {
+        if buckets.len() >= MAX_ENDPOINT_RATE_LIMIT_BUCKETS && !buckets.contains_key(&subject_key) {
             buckets.retain(|_, attempts| {
                 while attempts.front().is_some_and(|attempt| *attempt <= cutoff) {
                     attempts.pop_front();
                 }
                 !attempts.is_empty()
             });
-            if buckets.len() >= MAX_RATE_LIMIT_BUCKETS
-                && (!buckets.contains_key(&email_key) || !buckets.contains_key(&ip_key))
+            if buckets.len() >= MAX_ENDPOINT_RATE_LIMIT_BUCKETS
+                && !buckets.contains_key(&subject_key)
             {
                 return false;
             }
         }
 
-        buckets.entry(email_key).or_default().push_back(now);
-        buckets.entry(ip_key).or_default().push_back(now);
+        buckets.entry(subject_key).or_default().push_back(now);
         true
     }
 }
 
-fn rate_limit_key(kind: &str, value: &str) -> String {
+fn endpoint_rate_limit_key(kind: &str, value: &str) -> String {
     let mut digest = Sha256::new();
     digest.update(b"amethys-account-login-rate-limit-v1\0");
     digest.update(kind.as_bytes());
@@ -1115,8 +1295,15 @@ fn rate_limit_key(kind: &str, value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{LoginRateLimiter, map_login_challenge_error};
+    use super::{LocalEndpointRateLimiter, map_login_challenge_error};
     use axum::http::StatusCode;
+
+    #[test]
+    fn private_json_responses_are_marked_no_store() {
+        let (headers, _body) = super::no_store_json(vec!["private"]);
+        assert_eq!(headers[0].0, axum::http::header::CACHE_CONTROL);
+        assert_eq!(headers[0].1, "no-store");
+    }
 
     #[test]
     fn persistent_login_challenge_limit_maps_to_http_429() {
@@ -1128,12 +1315,12 @@ mod tests {
     }
 
     #[test]
-    fn login_rate_limit_is_bounded_per_email_and_ip() {
-        let limiter = LoginRateLimiter::default();
+    fn endpoint_rate_limit_is_bounded_per_subject_without_cross_user_ip_throttling() {
+        let limiter = LocalEndpointRateLimiter::default();
         for _ in 0..8 {
-            assert!(limiter.allow("player@example.test", "192.0.2.1"));
+            assert!(limiter.allow("player@example.test"));
         }
-        assert!(!limiter.allow("player@example.test", "192.0.2.1"));
-        assert!(limiter.allow("another@example.test", "192.0.2.1"));
+        assert!(!limiter.allow("player@example.test"));
+        assert!(limiter.allow("another@example.test"));
     }
 }

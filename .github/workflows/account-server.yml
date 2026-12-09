@@ -8,6 +8,7 @@ name: Account server integration
       - 'rust-toolchain.toml'
       - 'apps/account-server/**'
       - 'apps/desktop/Cargo.toml'
+      - 'apps/desktop/src/**'
       - 'apps/desktop/tests/**'
       - '.github/workflows/account-server.yml'
   pull_request:
@@ -17,6 +18,7 @@ name: Account server integration
       - 'rust-toolchain.toml'
       - 'apps/account-server/**'
       - 'apps/desktop/Cargo.toml'
+      - 'apps/desktop/src/**'
       - 'apps/desktop/tests/**'
       - '.github/workflows/account-server.yml'
   workflow_dispatch:
@@ -96,8 +98,8 @@ jobs:
           MIGRATOR_DATABASE_URL: postgres://account_migrator:migrator_test_password@localhost:5432/amethys
         run: |
           cargo run --locked -p amethys-account-server --bin amethys-account-migrate
-          table_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('accounts', 'mfa_credentials', 'totp_credentials', 'webauthn_credentials', 'mfa_recovery_codes', 'mfa_challenges', 'security_events', 'account_sessions', 'account_session_refresh_tokens', 'account_session_security_events', 'password_credentials', 'account_email_verification_tokens', 'account_onboarding_tokens')")"
-          test "$table_count" = "13"
+          table_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('accounts', 'mfa_credentials', 'totp_credentials', 'webauthn_credentials', 'mfa_recovery_codes', 'mfa_challenges', 'security_events', 'account_sessions', 'account_session_refresh_tokens', 'account_session_security_events', 'password_credentials', 'account_email_verification_tokens', 'account_onboarding_tokens', 'account_login_rate_limit_keys', 'account_login_rate_limit_attempts')")"
+          test "$table_count" = "15"
           expiry_column_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'mfa_credentials' AND column_name = 'enrollment_expires_at'")"
           test "$expiry_column_count" = "1"
           expiry_constraint_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM pg_constraint WHERE conname IN ('mfa_pending_totp_requires_expiry', 'mfa_active_has_no_enrollment_expiry')")"
@@ -115,6 +117,15 @@ jobs:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/amethys
         run: cargo test --locked -p amethys-account-server --test registration -- --ignored
 
+      - name: Run shared password-login limiter fail-closed tests
+        run: cargo test --locked -p amethys-account-server --test login_rate_limit
+
+      - name: Run shared password-login limiter PostgreSQL integration tests as runtime role
+        env:
+          TEST_DATABASE_URL: postgres://account_runtime:runtime_test_password@localhost:5432/amethys
+        run: cargo test --locked -p amethys-account-server --test login_rate_limit -- --ignored
+
+
       - name: Check desktop HTTP test formatting
         run: cargo fmt --manifest-path apps/desktop/Cargo.toml --all -- --check
 
@@ -128,7 +139,7 @@ jobs:
 
       - name: Verify the runtime role can access account session data
         run: |
-          PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "SELECT (SELECT COUNT(*) FROM account_sessions) + (SELECT COUNT(*) FROM password_credentials) + (SELECT COUNT(*) FROM account_email_verification_tokens) + (SELECT COUNT(*) FROM account_onboarding_tokens)" >/dev/null
+          PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "SELECT (SELECT COUNT(*) FROM account_sessions) + (SELECT COUNT(*) FROM password_credentials) + (SELECT COUNT(*) FROM account_email_verification_tokens) + (SELECT COUNT(*) FROM account_onboarding_tokens) + (SELECT COUNT(*) FROM account_login_rate_limit_keys) + (SELECT COUNT(*) FROM account_login_rate_limit_attempts)" >/dev/null
 
       - name: Verify the runtime role cannot alter the schema
         run: |
@@ -142,6 +153,8 @@ jobs:
           DATABASE_URL: postgres://account_runtime:runtime_test_password@localhost:5432/amethys
           ACCOUNT_SERVER_BIND: 127.0.0.1:8081
           ACCOUNT_DATABASE_MAX_CONNECTIONS: 4
+          ACCOUNT_LOGIN_RATE_LIMIT_ACTIVE_KEY_ID: ci-v1
+          ACCOUNT_LOGIN_RATE_LIMIT_KEYS: ci-v1=1111111111111111111111111111111111111111111111111111111111111111
         run: |
           cargo run --locked -p amethys-account-server > account-server.log 2>&1 &
           server_pid=$!

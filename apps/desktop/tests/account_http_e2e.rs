@@ -2,10 +2,11 @@ use std::{
     net::SocketAddr,
     sync::{mpsc, Arc, Mutex},
     thread::{self, JoinHandle},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use amethys_account_server::{
+    auth::login_rate_limit::LoginRateLimitKeyRing,
     http::{router, AppState},
     mailer::{AccountMailDelivery, MailerError},
     mfa::{
@@ -121,6 +122,15 @@ fn test_pool(runtime: &tokio::runtime::Runtime) -> PgPool {
     })
 }
 
+fn wait_for_next_totp_step() {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock after Unix epoch")
+        .as_secs();
+    let seconds_until_next_step = 30 - (now % 30) + 1;
+    std::thread::sleep(Duration::from_secs(seconds_until_next_step));
+}
+
 fn totp_code(uri: &str, step_offset: u64) -> String {
     let encoded_secret = uri
         .split_once("?secret=")
@@ -156,8 +166,14 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     );
     let mailer = Arc::new(CapturingMailer::default());
     let mail_delivery: Arc<dyn AccountMailDelivery> = mailer.clone();
+    let login_rate_limit_keyring = Arc::new(
+        LoginRateLimitKeyRing::new("e2e-rate-v1", [("e2e-rate-v1".to_owned(), [0x73; 32])])
+            .expect("construct test password-login HMAC key ring"),
+    );
     let app = router(
-        AppState::new(pool.clone(), Some(key_ring)).with_account_mail_delivery(Some(mail_delivery)),
+        AppState::new(pool.clone(), Some(key_ring))
+            .with_password_login_limiter(login_rate_limit_keyring, 8, 60)
+            .with_account_mail_delivery(Some(mail_delivery)),
     );
     let server = TestServer::start(app);
     let client = AccountClient::new(&format!("http://{}", server.address))
@@ -222,6 +238,32 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     assert!(sessions[0].is_current);
     assert_eq!(sessions[0].session_id, session.session_id);
 
+    runtime.block_on(async {
+        sqlx::query(
+            "UPDATE account_sessions SET mfa_authenticated_at = NOW() - INTERVAL '6 minutes' WHERE id = $1",
+        )
+        .bind(Uuid::parse_str(&session.session_id).expect("parse current session ID"))
+        .execute(&pool)
+        .await
+        .expect("age the current session MFA timestamp");
+    });
+    let stale_recovery_rotation = match client.regenerate_recovery_codes(&session.access_token) {
+        Err(error) => error,
+        Ok(_) => panic!("recovery-code rotation must reject stale MFA"),
+    };
+    assert_eq!(stale_recovery_rotation.status, Some(403));
+
+    wait_for_next_totp_step();
+    let step_up_code = totp_code(&enrollment.otpauth_uri, 1);
+    client
+        .reauthenticate_totp(&session.access_token, &factor_id, &step_up_code)
+        .expect("perform recent TOTP step-up over HTTP");
+    let recovery_codes = client
+        .regenerate_recovery_codes(&session.access_token)
+        .expect("regenerate one-time recovery codes over HTTP");
+    assert_eq!(recovery_codes.codes.len(), 10);
+    assert!(recovery_codes.codes.iter().all(|code| code.len() == 26));
+
     let rotated = client
         .refresh(&session.refresh_token)
         .expect("rotate refresh token over HTTP");
@@ -243,6 +285,33 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         Ok(_) => panic!("logout must revoke the current refresh token"),
     };
     assert_eq!(revoked_refresh.status, Some(401));
+
+    let recovery_login_challenge = client
+        .login(&email, password, Some("Amethys recovery E2E"))
+        .expect("start a second password login for recovery");
+    let recovery_session = client
+        .verify_login_recovery(
+            &recovery_login_challenge,
+            &recovery_codes.codes[0],
+            Some("Amethys recovery E2E"),
+        )
+        .expect("complete password login with one-time recovery code");
+    assert!(
+        client.sessions(&recovery_session.access_token).is_ok(),
+        "recovery login must issue a valid authenticated session"
+    );
+    let replayed_recovery = client.verify_login_recovery(
+        &recovery_login_challenge,
+        &recovery_codes.codes[0],
+        Some("Amethys recovery replay"),
+    );
+    assert!(
+        replayed_recovery.is_err(),
+        "the consumed recovery challenge and code must not be replayable"
+    );
+    client
+        .logout(&recovery_session.access_token)
+        .expect("logout recovery-created session");
 
     runtime.block_on(async {
         sqlx::query("DELETE FROM accounts WHERE email_normalized = $1")
