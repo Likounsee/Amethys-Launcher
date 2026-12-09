@@ -2009,8 +2009,8 @@ impl App {
                     access_token,
                     handle,
                     operation,
-                } => AccountTaskResult::FriendActionDone(
-                    AccountClient::from_env().and_then(|client| match operation {
+                } => AccountTaskResult::FriendActionDone(AccountClient::from_env().and_then(
+                    |client| match operation {
                         SocialFriendOperation::Request => {
                             client.request_friend(&access_token, &handle)
                         }
@@ -2026,8 +2026,8 @@ impl App {
                         SocialFriendOperation::Block => {
                             client.block_friend(&access_token, &handle)
                         }
-                    }),
-                ),
+                    },
+                )),
                 AccountTask::Reauthenticate {
                     access_token,
                     factor_id,
