@@ -1999,23 +1999,37 @@ impl App {
                     },
                 )),
                 AccountTask::LoadFriends { access_token } => {
-                    AccountTaskResult::FriendsLoaded(AccountClient::from_env().and_then(|client| {
-                        let friends = client.friends(&access_token)?;
-                        let requests = client.friend_requests(&access_token)?;
-                        Ok((friends, requests))
-                    }),
-                ),
-                AccountTask::FriendAction { access_token, handle, operation } => {
-                    AccountTaskResult::FriendActionDone(AccountClient::from_env().and_then(|client| {
-                        match operation {
-                            SocialFriendOperation::Request => client.request_friend(&access_token, &handle),
-                            SocialFriendOperation::Accept => client.accept_friend(&access_token, &handle),
-                            SocialFriendOperation::Decline => client.decline_friend_request(&access_token, &handle),
-                            SocialFriendOperation::Remove => client.remove_friend(&access_token, &handle),
-                            SocialFriendOperation::Block => client.block_friend(&access_token, &handle),
-                        }
-                    }))
+                    AccountTaskResult::FriendsLoaded(
+                        AccountClient::from_env().and_then(|client| {
+                            let friends = client.friends(&access_token)?;
+                            let requests = client.friend_requests(&access_token)?;
+                            Ok((friends, requests))
+                        }),
+                    )
                 }
+                AccountTask::FriendAction {
+                    access_token,
+                    handle,
+                    operation,
+                } => AccountTaskResult::FriendActionDone(
+                    AccountClient::from_env().and_then(|client| match operation {
+                        SocialFriendOperation::Request => {
+                            client.request_friend(&access_token, &handle)
+                        }
+                        SocialFriendOperation::Accept => {
+                            client.accept_friend(&access_token, &handle)
+                        }
+                        SocialFriendOperation::Decline => {
+                            client.decline_friend_request(&access_token, &handle)
+                        }
+                        SocialFriendOperation::Remove => {
+                            client.remove_friend(&access_token, &handle)
+                        }
+                        SocialFriendOperation::Block => {
+                            client.block_friend(&access_token, &handle)
+                        }
+                    }),
+                )
                 AccountTask::Reauthenticate {
                     access_token,
                     factor_id,
