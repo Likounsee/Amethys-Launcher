@@ -956,7 +956,7 @@ async fn regenerate_recovery_codes(
     let identity = authenticated_identity(&state, &headers).await?;
     if !state
         .endpoint_limiter
-        .allow(&identity.account_id.to_string())
+        .allow(&format!("recovery-codes:{}", identity.account_id))
     {
         return Err(ApiError::rate_limited());
     }
@@ -999,7 +999,7 @@ async fn change_password_http(
     let identity = authenticated_identity(&state, &headers).await?;
     if !state
         .endpoint_limiter
-        .allow(&identity.account_id.to_string())
+        .allow(&format!("password-change:{}", identity.account_id))
     {
         return Err(ApiError::rate_limited());
     }
@@ -1604,7 +1604,7 @@ async fn begin_authenticated_totp_enrollment(
     }
     if !state
         .endpoint_limiter
-        .allow(&identity.account_id.to_string())
+        .allow(&format!("totp-enroll-begin:{}", identity.account_id))
     {
         return Err(ApiError::rate_limited());
     }
@@ -1658,7 +1658,7 @@ async fn confirm_authenticated_totp_enrollment(
     }
     if !state
         .endpoint_limiter
-        .allow(&identity.account_id.to_string())
+        .allow(&format!("totp-enroll-confirm:{}", identity.account_id))
     {
         return Err(ApiError::rate_limited());
     }
@@ -1708,7 +1708,7 @@ async fn begin_passkey_enrollment(
     let identity = authenticated_identity(&state, &headers).await?;
     if !state
         .endpoint_limiter
-        .allow(&identity.account_id.to_string())
+        .allow(&format!("passkey-enroll-begin:{}", identity.account_id))
     {
         return Err(ApiError::rate_limited());
     }
@@ -1747,7 +1747,7 @@ async fn finish_passkey_enrollment(
     let identity = authenticated_identity(&state, &headers).await?;
     if !state
         .endpoint_limiter
-        .allow(&identity.account_id.to_string())
+        .allow(&format!("passkey-enroll-finish:{}", identity.account_id))
     {
         return Err(ApiError::rate_limited());
     }
@@ -1801,7 +1801,7 @@ async fn revoke_passkey_factor(
     let identity = authenticated_identity(&state, &headers).await?;
     if !state
         .endpoint_limiter
-        .allow(&identity.account_id.to_string())
+        .allow(&format!("passkey-revoke:{}", identity.account_id))
     {
         return Err(ApiError::rate_limited());
     }
@@ -1910,7 +1910,7 @@ async fn revoke_mfa_factor(
     let identity = authenticated_identity(&state, &headers).await?;
     if !state
         .endpoint_limiter
-        .allow(&identity.account_id.to_string())
+        .allow(&format!("mfa-revoke:{}", identity.account_id))
     {
         return Err(ApiError::rate_limited());
     }
@@ -1991,7 +1991,7 @@ async fn reauthenticate_totp(
     }
     if !state
         .endpoint_limiter
-        .allow(&identity.account_id.to_string())
+        .allow(&format!("mfa-reauthenticate:{}", identity.account_id))
     {
         return Err(ApiError::rate_limited());
     }
