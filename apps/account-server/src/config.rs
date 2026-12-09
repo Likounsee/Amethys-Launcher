@@ -1,4 +1,6 @@
-use std::{fmt, io::Read, net::SocketAddr, num::NonZeroU32, sync::Arc, time::Duration};
+use std::{
+    fmt, io::Read, net::SocketAddr, num::NonZeroU32, path::PathBuf, sync::Arc, time::Duration,
+};
 
 use amethys_account_server::{
     auth::login_rate_limit::LoginRateLimitKeyRing,
@@ -23,6 +25,7 @@ pub struct Config {
     pub login_email_limit: u32,
     pub login_ip_limit: u32,
     pub webauthn: Option<Arc<Webauthn>>,
+    pub profile_asset_dir: PathBuf,
 }
 
 impl fmt::Debug for Config {
@@ -101,6 +104,9 @@ impl Config {
         config.mail_outbox_keyring = load_mail_outbox_keyring(&key_provider)?;
         config.account_mailer = load_account_mailer()?;
         config.webauthn = load_webauthn()?;
+        config.profile_asset_dir = std::env::var_os("ACCOUNT_PROFILE_ASSET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("./data/profile-assets"));
         if config.account_mailer.is_some() && config.mail_outbox_keyring.is_none() {
             return Err(ConfigError::InvalidMailOutboxKeyring);
         }
@@ -139,6 +145,7 @@ impl Config {
             login_email_limit: 8,
             login_ip_limit: 60,
             webauthn: None,
+            profile_asset_dir: PathBuf::from("./data/profile-assets"),
         })
     }
 }
