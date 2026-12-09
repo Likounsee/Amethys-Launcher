@@ -191,6 +191,15 @@ enum AccountTask {
         show_presence: bool,
         show_game_activity: bool,
     },
+    UploadProfileAsset {
+        access_token: Zeroizing<String>,
+        kind: crate::account_client::ProfileAssetKind,
+        path: std::path::PathBuf,
+    },
+    DeleteProfileAsset {
+        access_token: Zeroizing<String>,
+        kind: crate::account_client::ProfileAssetKind,
+    },
     LoadFriends {
         access_token: Zeroizing<String>,
     },
@@ -267,6 +276,7 @@ enum AccountTaskResult {
     SocialProfileSaved(
         Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>,
     ),
+    ProfileAssetChanged(Result<crate::account_client::SocialProfile, String>),
     FriendsLoaded(
         Result<
             (
@@ -2000,6 +2010,49 @@ impl App {
                         client.social_profile(&access_token)
                     },
                 )),
+                AccountTask::UploadProfileAsset { access_token, kind, path } => {
+                    let result = match AccountClient::from_env() {
+                        Err(error) => Err(error.message),
+                        Ok(client) => (|| {
+                            let extension = path
+                                .extension()
+                                .and_then(std::ffi::OsStr::to_str)
+                                .map(str::to_ascii_lowercase);
+                            let content_type = match extension.as_deref() {
+                                Some("png") => "image/png",
+                                Some("jpg" | "jpeg") => "image/jpeg",
+                                _ => return Err("Choisis un fichier PNG ou JPEG.".to_owned()),
+                            };
+                            let max_bytes = match kind {
+                                crate::account_client::ProfileAssetKind::Avatar => 8 * 1024 * 1024,
+                                crate::account_client::ProfileAssetKind::Banner => 16 * 1024 * 1024,
+                            };
+                            let file = std::fs::File::open(&path)
+                                .map_err(|error| format!("Impossible de lire l’image : {error}"))?;
+                            let mut limited = std::io::Read::take(file, max_bytes as u64 + 1);
+                            let mut bytes = Vec::new();
+                            std::io::Read::read_to_end(&mut limited, &mut bytes)
+                                .map_err(|error| format!("Impossible de lire l’image : {error}"))?;
+                            if bytes.is_empty() || bytes.len() > max_bytes {
+                                return Err("L’image est vide ou dépasse la taille autorisée.".to_owned());
+                            }
+                            client
+                                .upload_profile_asset(&access_token, kind, content_type, &bytes)
+                                .map_err(|error| error.message)?;
+                            client
+                                .social_profile(&access_token)
+                                .map_err(|error| error.message)
+                        })(),
+                    };
+                    AccountTaskResult::ProfileAssetChanged(result)
+                }
+                AccountTask::DeleteProfileAsset { access_token, kind } => {
+                    let result = AccountClient::from_env().and_then(|client| {
+                        client.delete_profile_asset(&access_token, kind)?;
+                        client.social_profile(&access_token)
+                    }).map_err(|error| error.message);
+                    AccountTaskResult::ProfileAssetChanged(result)
+                }
                 AccountTask::LoadFriends { access_token } => {
                     AccountTaskResult::FriendsLoaded(AccountClient::from_env().and_then(|client| {
                         let friends = client.friends(&access_token)?;
@@ -2368,6 +2421,13 @@ impl App {
             }
             AccountTaskResult::SocialProfileSaved(Err(error)) => {
                 self.account_error = Some(error.message);
+            }
+            AccountTaskResult::ProfileAssetChanged(Ok(profile)) => {
+                self.account_social_profile = Some(profile);
+                self.account_status = Some("Image de profil mise à jour.".to_owned());
+            }
+            AccountTaskResult::ProfileAssetChanged(Err(error)) => {
+                self.account_error = Some(error);
             }
             AccountTaskResult::FriendsLoaded(Ok((friends, requests))) => {
                 self.account_friends = friends;
@@ -3670,6 +3730,28 @@ impl App {
             })
     }
 
+    fn choose_profile_asset(&mut self, kind: crate::account_client::ProfileAssetKind) {
+        let Some(access_token) = self
+            .account_tokens
+            .as_ref()
+            .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+        else {
+            self.account_error = Some("Connecte-toi pour modifier ton profil.".to_owned());
+            return;
+        };
+        match crate::file_dialog::pick_image() {
+            Ok(Some(path)) => {
+                self.start_account_task(AccountTask::UploadProfileAsset {
+                    access_token,
+                    kind,
+                    path,
+                });
+            }
+            Ok(None) => {}
+            Err(error) => self.account_error = Some(error),
+        }
+    }
+
     fn apply(&mut self, action: Action) {
         // Reject account mutations before they take passwords, proofs or MFA
         // codes out of the UI buffers. The worker receiver remains the source
@@ -3685,6 +3767,10 @@ impl App {
                     | Action::FocusSocialBio
                     | Action::FocusFriendHandle
                     | Action::AccountSaveSocialProfile
+                    | Action::AccountUploadAvatar
+                    | Action::AccountUploadBanner
+                    | Action::AccountDeleteAvatar
+                    | Action::AccountDeleteBanner
                     | Action::AccountRequestFriend
                     | Action::AccountAcceptFriendRequest(_)
                     | Action::AccountDeclineFriendRequest(_)
@@ -4062,6 +4148,32 @@ impl App {
             }
             Action::FocusFriendHandle => {
                 self.account_input = Some(pages::AccountField::FriendHandle);
+                self.render(false);
+            }
+            Action::AccountUploadAvatar => {
+                self.choose_profile_asset(crate::account_client::ProfileAssetKind::Avatar);
+                self.render(false);
+            }
+            Action::AccountUploadBanner => {
+                self.choose_profile_asset(crate::account_client::ProfileAssetKind::Banner);
+                self.render(false);
+            }
+            Action::AccountDeleteAvatar | Action::AccountDeleteBanner => {
+                let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                else {
+                    self.account_error = Some("Connecte-toi pour modifier ton profil.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                let kind = if matches!(action, Action::AccountDeleteAvatar) {
+                    crate::account_client::ProfileAssetKind::Avatar
+                } else {
+                    crate::account_client::ProfileAssetKind::Banner
+                };
+                self.start_account_task(AccountTask::DeleteProfileAsset { access_token, kind });
                 self.render(false);
             }
             Action::AccountSaveSocialProfile => {
