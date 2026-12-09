@@ -2029,7 +2029,7 @@ impl App {
                             client.block_friend(&access_token, &handle)
                         }
                     }),
-                )
+                ),
                 AccountTask::Reauthenticate {
                     access_token,
                     factor_id,
