@@ -5173,6 +5173,17 @@ fn account_settings_content(
             );
             cy += 78;
 
+            if let Some(profile) = view.social_profile {
+                p.rrect(inner_x, cy, inner_w, 94, 12, PANEL_HI);
+                p.text(inner_x + 14, cy + 10, 18, "PROFIL AMETHYS", 10.5, W::Semi, ACT);
+                p.text_fit(inner_x + 14, cy + 31, 18, &format!("@{}", profile.handle), 13.0, W::Semi, SOFT, inner_w - 28);
+                p.paragraph(inner_x + 14, cy + 52, inner_w - 28, 14, &profile.bio, 10.0, W::Reg, MUT, 2);
+                cy += 106;
+            } else {
+                p.text(inner_x, cy, 18, "Chargement du profil Amethys…", 10.0, W::Reg, MUT);
+                cy += 24;
+            }
+
             p.text(
                 inner_x,
                 cy,
