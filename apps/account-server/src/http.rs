@@ -194,7 +194,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/profiles/{handle}", get(get_public_social_profile))
         .route("/api/v1/account/friends", get(list_account_friends))
-        .route("/api/v1/account/friend-requests", get(list_account_friend_requests))
+        .route(
+            "/api/v1/account/friend-requests",
+            get(list_account_friend_requests),
+        )
         .route(
             "/api/v1/account/friends/{handle}",
             post(request_friend).delete(remove_friend),
@@ -1461,7 +1464,6 @@ async fn list_account_friends(
     Ok(no_store_json(friends))
 }
 
-
 #[derive(Serialize)]
 struct FriendRequestSummary {
     handle: String,
@@ -1473,7 +1475,13 @@ struct FriendRequestSummary {
 async fn list_account_friend_requests(
     State(state): State<AppState>,
     headers: HeaderMap,
-) -> Result<([(axum::http::header::HeaderName, &'static str); 1], Json<Vec<FriendRequestSummary>>), ApiError> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<Vec<FriendRequestSummary>>,
+    ),
+    ApiError,
+> {
     let identity = authenticated_identity(&state, &headers).await?;
     let rows = sqlx::query(
         "SELECT p.handle, a.display_name, \
@@ -1492,12 +1500,20 @@ async fn list_account_friend_requests(
     use sqlx::Row;
     let requests = rows
         .into_iter()
-        .map(|row| Ok(FriendRequestSummary {
-            handle: row.try_get("handle").map_err(|_| ApiError::internal())?,
-            display_name: row.try_get("display_name").map_err(|_| ApiError::internal())?,
-            requested_at_unix: row.try_get("requested_at_unix").map_err(|_| ApiError::internal())?,
-            requested_by_me: row.try_get("requested_by_me").map_err(|_| ApiError::internal())?,
-        }))
+        .map(|row| {
+            Ok(FriendRequestSummary {
+                handle: row.try_get("handle").map_err(|_| ApiError::internal())?,
+                display_name: row
+                    .try_get("display_name")
+                    .map_err(|_| ApiError::internal())?,
+                requested_at_unix: row
+                    .try_get("requested_at_unix")
+                    .map_err(|_| ApiError::internal())?,
+                requested_by_me: row
+                    .try_get("requested_by_me")
+                    .map_err(|_| ApiError::internal())?,
+            })
+        })
         .collect::<Result<Vec<_>, ApiError>>()?;
     Ok(no_store_json(requests))
 }
@@ -1565,7 +1581,6 @@ async fn accept_friend(
     }
     Ok(StatusCode::NO_CONTENT)
 }
-
 
 async fn decline_friend_request(
     State(state): State<AppState>,
