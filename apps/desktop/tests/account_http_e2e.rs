@@ -417,6 +417,31 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .social_profile(&session.access_token)
         .expect("read profile with avatar");
     assert_eq!(profile_with_avatar.avatar_asset_key.as_deref(), Some(avatar_key.as_str()));
+    let first_avatar_key = avatar_key;
+    let avatar_key = client
+        .upload_profile_asset(
+            &session.access_token,
+            ProfileAssetKind::Avatar,
+            "image/png",
+            &avatar_png,
+        )
+        .expect("replace profile avatar");
+    assert_ne!(first_avatar_key, avatar_key);
+    assert!(!asset_root.join(&first_avatar_key).exists());
+    let banner_key = client
+        .upload_profile_asset(
+            &session.access_token,
+            ProfileAssetKind::Banner,
+            "image/png",
+            &avatar_png,
+        )
+        .expect("upload profile banner");
+    assert!(banner_key.starts_with("banner/"));
+    let profile_with_assets = client
+        .social_profile(&session.access_token)
+        .expect("read profile with avatar and banner");
+    assert_eq!(profile_with_assets.avatar_asset_key.as_deref(), Some(avatar_key.as_str()));
+    assert_eq!(profile_with_assets.banner_asset_key.as_deref(), Some(banner_key.as_str()));
     let public_avatar = client
         .public_profile_asset(&social_handle, ProfileAssetKind::Avatar, None)
         .expect("read public avatar anonymously");
@@ -635,6 +660,20 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     client
         .decline_friend_request(&session.access_token, &second_handle)
         .expect("decline incoming friend request");
+    client
+        .delete_profile_asset(&session.access_token, ProfileAssetKind::Avatar)
+        .expect("delete profile avatar");
+    client
+        .delete_profile_asset(&session.access_token, ProfileAssetKind::Banner)
+        .expect("delete profile banner");
+    let profile_without_assets = client
+        .social_profile(&session.access_token)
+        .expect("read profile after asset deletion");
+    assert!(profile_without_assets.avatar_asset_key.is_none());
+    assert!(profile_without_assets.banner_asset_key.is_none());
+    assert!(client
+        .public_profile_asset(&social_handle, ProfileAssetKind::Avatar, None)
+        .is_err());
     assert!(client
         .friend_requests(&second_session.access_token)
         .expect("read outgoing requests after decline")
