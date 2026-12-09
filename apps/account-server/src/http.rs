@@ -188,6 +188,13 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/account/profile",
             get(get_account_profile).patch(update_account_profile),
         )
+        .route("/api/v1/account/social-profile", get(get_social_profile).put(update_social_profile))
+        .route("/api/v1/profiles/{handle}", get(get_public_social_profile))
+        .route("/api/v1/account/friends", get(list_account_friends))
+        .route("/api/v1/account/friends/{handle}", post(request_friend).delete(remove_friend))
+        .route("/api/v1/account/friends/{handle}/accept", post(accept_friend))
+        .route("/api/v1/account/friends/{handle}/block", post(block_friend))
+        .route("/api/v1/account/friends/{handle}/unblock", post(unblock_friend))
         .route(
             "/api/v1/auth/mfa/totp/reauthenticate",
             post(reauthenticate_totp),
@@ -1125,6 +1132,319 @@ struct AccountProfileResponse {
 #[derive(Deserialize)]
 struct UpdateAccountProfileRequest {
     display_name: String,
+}
+
+
+#[derive(Serialize)]
+struct SocialProfileResponse {
+    handle: String,
+    display_name: Option<String>,
+    bio: String,
+    avatar_asset_key: Option<String>,
+    banner_asset_key: Option<String>,
+    profile_visibility: String,
+    activity_visibility: String,
+    show_presence: bool,
+    show_game_activity: bool,
+    created_at_unix: i64,
+    updated_at_unix: i64,
+}
+
+#[derive(Deserialize)]
+struct UpdateSocialProfileRequest {
+    handle: String,
+    bio: String,
+    profile_visibility: String,
+    activity_visibility: String,
+    show_presence: bool,
+    show_game_activity: bool,
+}
+
+fn valid_social_handle(handle: &str) -> bool {
+    (3..=24).contains(&handle.chars().count())
+        && handle.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+fn valid_visibility(value: &str) -> bool {
+    matches!(value, "public" | "friends" | "private")
+}
+
+async fn get_social_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<([(axum::http::header::HeaderName, &'static str); 1], Json<SocialProfileResponse>), ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let row = sqlx::query(
+        "SELECT p.handle, a.display_name, p.bio, p.avatar_asset_key, p.banner_asset_key, \
+         p.profile_visibility, p.activity_visibility, p.show_presence, p.show_game_activity, \
+         FLOOR(EXTRACT(EPOCH FROM p.created_at))::BIGINT AS created_at_unix, \
+         FLOOR(EXTRACT(EPOCH FROM p.updated_at))::BIGINT AS updated_at_unix \
+         FROM account_profiles p JOIN accounts a ON a.id = p.account_id \
+         WHERE p.account_id = $1 AND a.status = 'active'",
+    )
+    .bind(identity.account_id)
+    .fetch_one(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?;
+    use sqlx::Row;
+    let profile = SocialProfileResponse {
+        handle: row.try_get("handle").map_err(|_| ApiError::internal())?,
+        display_name: row.try_get("display_name").map_err(|_| ApiError::internal())?,
+        bio: row.try_get("bio").map_err(|_| ApiError::internal())?,
+        avatar_asset_key: row.try_get("avatar_asset_key").map_err(|_| ApiError::internal())?,
+        banner_asset_key: row.try_get("banner_asset_key").map_err(|_| ApiError::internal())?,
+        profile_visibility: row.try_get("profile_visibility").map_err(|_| ApiError::internal())?,
+        activity_visibility: row.try_get("activity_visibility").map_err(|_| ApiError::internal())?,
+        show_presence: row.try_get("show_presence").map_err(|_| ApiError::internal())?,
+        show_game_activity: row.try_get("show_game_activity").map_err(|_| ApiError::internal())?,
+        created_at_unix: row.try_get("created_at_unix").map_err(|_| ApiError::internal())?,
+        updated_at_unix: row.try_get("updated_at_unix").map_err(|_| ApiError::internal())?,
+    };
+    Ok(no_store_json(profile))
+}
+
+async fn update_social_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<UpdateSocialProfileRequest>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !valid_social_handle(&request.handle)
+        || request.bio.chars().count() > 280
+        || request.bio.chars().any(char::is_control)
+        || !valid_visibility(&request.profile_visibility)
+        || !valid_visibility(&request.activity_visibility)
+    {
+        return Err(ApiError::invalid_registration());
+    }
+    if !state.endpoint_limiter.allow(&format!("social-profile:{}", identity.account_id)) {
+        return Err(ApiError::rate_limited());
+    }
+    let mut tx = state.database.begin().await.map_err(|_| ApiError::internal())?;
+    let current = sqlx::query_scalar::<_, String>(
+        "SELECT handle FROM account_profiles WHERE account_id = $1 FOR UPDATE",
+    )
+    .bind(identity.account_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal())?;
+    let handle_changed = !current.eq_ignore_ascii_case(&request.handle);
+    if handle_changed {
+        let allowed = sqlx::query_scalar::<_, bool>(
+            "SELECT last_handle_changed_at IS NULL OR last_handle_changed_at < NOW() - INTERVAL '30 days' \
+             FROM account_profiles WHERE account_id = $1",
+        )
+        .bind(identity.account_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal())?;
+        if !allowed {
+            tx.rollback().await.map_err(|_| ApiError::internal())?;
+            return Err(ApiError::conflict());
+        }
+    }
+    let result = sqlx::query(
+        "UPDATE account_profiles SET handle = $2, bio = $3, profile_visibility = $4, \
+         activity_visibility = $5, show_presence = $6, show_game_activity = $7, \
+         last_handle_changed_at = CASE WHEN $8 THEN NOW() ELSE last_handle_changed_at END, \
+         updated_at = NOW() WHERE account_id = $1",
+    )
+    .bind(identity.account_id)
+    .bind(request.handle.trim())
+    .bind(request.bio.trim())
+    .bind(&request.profile_visibility)
+    .bind(&request.activity_visibility)
+    .bind(request.show_presence)
+    .bind(request.show_game_activity)
+    .bind(handle_changed)
+    .execute(&mut *tx)
+    .await;
+    if let Err(error) = result {
+        tx.rollback().await.map_err(|_| ApiError::internal())?;
+        if let sqlx::Error::Database(db) = error {
+            if db.code().as_deref() == Some("23505") {
+                return Err(ApiError::conflict());
+            }
+        }
+        return Err(ApiError::internal());
+    }
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type) \
+         VALUES ($1, $2, 'account.social_profile.updated')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(identity.account_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal())?;
+    tx.commit().await.map_err(|_| ApiError::internal())?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn get_public_social_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(handle): Path<String>,
+) -> Result<([(axum::http::header::HeaderName, &'static str); 1], Json<SocialProfileResponse>), ApiError> {
+    let viewer = authenticated_identity(&state, &headers).await.ok();
+    let row = sqlx::query(
+        "SELECT p.account_id, p.handle, a.display_name, p.bio, p.avatar_asset_key, p.banner_asset_key, \
+         p.profile_visibility, p.activity_visibility, p.show_presence, p.show_game_activity, \
+         FLOOR(EXTRACT(EPOCH FROM p.created_at))::BIGINT AS created_at_unix, \
+         FLOOR(EXTRACT(EPOCH FROM p.updated_at))::BIGINT AS updated_at_unix \
+         FROM account_profiles p JOIN accounts a ON a.id = p.account_id \
+         WHERE lower(p.handle) = lower($1) AND a.status = 'active'",
+    )
+    .bind(handle)
+    .fetch_optional(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?
+    .ok_or_else(ApiError::invalid_credentials)?;
+    use sqlx::Row;
+    let owner: Uuid = row.try_get("account_id").map_err(|_| ApiError::internal())?;
+    let visibility: String = row.try_get("profile_visibility").map_err(|_| ApiError::internal())?;
+    let is_owner = viewer.as_ref().is_some_and(|identity| identity.account_id == owner);
+    let is_friend = if let Some(identity) = viewer.as_ref() {
+        let (low, high) = if identity.account_id < owner { (identity.account_id, owner) } else { (owner, identity.account_id) };
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM account_friendships WHERE account_low = $1 AND account_high = $2 AND status = 'accepted')",
+        )
+        .bind(low).bind(high).fetch_one(&state.database).await.map_err(|_| ApiError::internal())?
+    } else { false };
+    if !is_owner && !(visibility == "public" || (visibility == "friends" && is_friend)) {
+        return Err(ApiError::invalid_credentials());
+    }
+    let profile = SocialProfileResponse {
+        handle: row.try_get("handle").map_err(|_| ApiError::internal())?,
+        display_name: row.try_get("display_name").map_err(|_| ApiError::internal())?,
+        bio: row.try_get("bio").map_err(|_| ApiError::internal())?,
+        avatar_asset_key: row.try_get("avatar_asset_key").map_err(|_| ApiError::internal())?,
+        banner_asset_key: row.try_get("banner_asset_key").map_err(|_| ApiError::internal())?,
+        profile_visibility: visibility,
+        activity_visibility: row.try_get("activity_visibility").map_err(|_| ApiError::internal())?,
+        show_presence: row.try_get("show_presence").map_err(|_| ApiError::internal())?,
+        show_game_activity: row.try_get("show_game_activity").map_err(|_| ApiError::internal())?,
+        created_at_unix: row.try_get("created_at_unix").map_err(|_| ApiError::internal())?,
+        updated_at_unix: row.try_get("updated_at_unix").map_err(|_| ApiError::internal())?,
+    };
+    Ok(no_store_json(profile))
+}
+
+#[derive(Serialize)]
+struct FriendSummary {
+    handle: String,
+    display_name: Option<String>,
+    since_unix: i64,
+}
+
+async fn list_account_friends(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<([(axum::http::header::HeaderName, &'static str); 1], Json<Vec<FriendSummary>>), ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let rows = sqlx::query(
+        "SELECT p.handle, a.display_name, FLOOR(EXTRACT(EPOCH FROM f.responded_at))::BIGINT AS since_unix \
+         FROM account_friendships f \
+         JOIN account_profiles p ON p.account_id = CASE WHEN f.account_low = $1 THEN f.account_high ELSE f.account_low END \
+         JOIN accounts a ON a.id = p.account_id \
+         WHERE (f.account_low = $1 OR f.account_high = $1) AND f.status = 'accepted' \
+         ORDER BY f.updated_at DESC LIMIT 500",
+    )
+    .bind(identity.account_id)
+    .fetch_all(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?;
+    use sqlx::Row;
+    let friends = rows.into_iter().map(|row| Ok(FriendSummary {
+        handle: row.try_get("handle").map_err(|_| ApiError::internal())?,
+        display_name: row.try_get("display_name").map_err(|_| ApiError::internal())?,
+        since_unix: row.try_get("since_unix").map_err(|_| ApiError::internal())?,
+    })).collect::<Result<Vec<_>, ApiError>>()?;
+    Ok(no_store_json(friends))
+}
+
+async fn request_friend(
+    State(state): State<AppState>, headers: HeaderMap, Path(handle): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let target = sqlx::query_scalar::<_, Uuid>(
+        "SELECT p.account_id FROM account_profiles p JOIN accounts a ON a.id = p.account_id \
+         WHERE lower(p.handle) = lower($1) AND a.status = 'active'",
+    ).bind(handle).fetch_optional(&state.database).await.map_err(|_| ApiError::internal())?
+      .ok_or_else(ApiError::invalid_credentials)?;
+    if target == identity.account_id { return Err(ApiError::conflict()); }
+    let (low, high) = if identity.account_id < target { (identity.account_id, target) } else { (target, identity.account_id) };
+    let result = sqlx::query(
+        "INSERT INTO account_friendships (account_low, account_high, requested_by, status) \
+         VALUES ($1, $2, $3, 'pending') \
+         ON CONFLICT (account_low, account_high) DO UPDATE SET status = 'accepted', responded_at = NOW(), updated_at = NOW() \
+         WHERE account_friendships.status = 'pending' AND account_friendships.requested_by <> EXCLUDED.requested_by",
+    ).bind(low).bind(high).bind(identity.account_id).execute(&state.database).await.map_err(|_| ApiError::internal())?;
+    if result.rows_affected() == 0 { return Err(ApiError::conflict()); }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn accept_friend(
+    State(state): State<AppState>, headers: HeaderMap, Path(handle): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let target = sqlx::query_scalar::<_, Uuid>(
+        "SELECT account_id FROM account_profiles WHERE lower(handle) = lower($1)",
+    ).bind(handle).fetch_optional(&state.database).await.map_err(|_| ApiError::internal())?
+      .ok_or_else(ApiError::invalid_credentials)?;
+    let (low, high) = if identity.account_id < target { (identity.account_id, target) } else { (target, identity.account_id) };
+    let result = sqlx::query(
+        "UPDATE account_friendships SET status = 'accepted', responded_at = NOW(), updated_at = NOW() \
+         WHERE account_low = $1 AND account_high = $2 AND status = 'pending' AND requested_by = $3",
+    ).bind(low).bind(high).bind(target).execute(&state.database).await.map_err(|_| ApiError::internal())?;
+    if result.rows_affected() != 1 { return Err(ApiError::conflict()); }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_friend(
+    State(state): State<AppState>, headers: HeaderMap, Path(handle): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let target = sqlx::query_scalar::<_, Uuid>(
+        "SELECT account_id FROM account_profiles WHERE lower(handle) = lower($1)",
+    ).bind(handle).fetch_optional(&state.database).await.map_err(|_| ApiError::internal())?
+      .ok_or_else(ApiError::invalid_credentials)?;
+    let (low, high) = if identity.account_id < target { (identity.account_id, target) } else { (target, identity.account_id) };
+    sqlx::query("DELETE FROM account_friendships WHERE account_low = $1 AND account_high = $2 AND status <> 'blocked'")
+        .bind(low).bind(high).execute(&state.database).await.map_err(|_| ApiError::internal())?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn block_friend(
+    State(state): State<AppState>, headers: HeaderMap, Path(handle): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let target = sqlx::query_scalar::<_, Uuid>(
+        "SELECT account_id FROM account_profiles WHERE lower(handle) = lower($1)",
+    ).bind(handle).fetch_optional(&state.database).await.map_err(|_| ApiError::internal())?
+      .ok_or_else(ApiError::invalid_credentials)?;
+    if target == identity.account_id { return Err(ApiError::conflict()); }
+    let (low, high) = if identity.account_id < target { (identity.account_id, target) } else { (target, identity.account_id) };
+    sqlx::query(
+        "INSERT INTO account_friendships (account_low, account_high, requested_by, status, blocked_by, responded_at) \
+         VALUES ($1, $2, $3, 'blocked', $3, NOW()) \
+         ON CONFLICT (account_low, account_high) DO UPDATE SET status = 'blocked', blocked_by = EXCLUDED.blocked_by, responded_at = NOW(), updated_at = NOW()",
+    ).bind(low).bind(high).bind(identity.account_id).execute(&state.database).await.map_err(|_| ApiError::internal())?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn unblock_friend(
+    State(state): State<AppState>, headers: HeaderMap, Path(handle): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let target = sqlx::query_scalar::<_, Uuid>(
+        "SELECT account_id FROM account_profiles WHERE lower(handle) = lower($1)",
+    ).bind(handle).fetch_optional(&state.database).await.map_err(|_| ApiError::internal())?
+      .ok_or_else(ApiError::invalid_credentials)?;
+    let (low, high) = if identity.account_id < target { (identity.account_id, target) } else { (target, identity.account_id) };
+    sqlx::query("DELETE FROM account_friendships WHERE account_low = $1 AND account_high = $2 AND status = 'blocked' AND blocked_by = $3")
+        .bind(low).bind(high).bind(identity.account_id).execute(&state.database).await.map_err(|_| ApiError::internal())?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn get_account_profile(
