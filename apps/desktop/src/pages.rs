@@ -3711,6 +3711,9 @@ pub enum AccountField {
     Password,
     Proof,
     Code,
+    SocialHandle,
+    SocialBio,
+    FriendHandle,
 }
 pub struct AccountView<'a> {
     pub stage: AccountStage,
@@ -3729,6 +3732,15 @@ pub struct AccountView<'a> {
     pub selected_factor: usize,
     pub sessions: &'a [crate::account_client::SessionSummary],
     pub social_profile: Option<&'a crate::account_client::SocialProfile>,
+    pub social_handle: &'a str,
+    pub social_bio: &'a str,
+    pub friend_handle: &'a str,
+    pub friends: &'a [crate::account_client::FriendSummary],
+    pub friend_requests: &'a [crate::account_client::FriendRequestSummary],
+    pub profile_visibility: &'a str,
+    pub activity_visibility: &'a str,
+    pub show_presence: bool,
+    pub show_game_activity: bool,
     pub mfa_fresh: bool,
 }
 pub struct SettingsView<'a> {
