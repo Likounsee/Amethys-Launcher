@@ -3645,6 +3645,7 @@ impl App {
                     | Action::AccountRequestFriend
                     | Action::AccountAcceptFriendRequest(_)
                     | Action::AccountDeclineFriendRequest(_)
+                    | Action::AccountCancelFriendRequest(_)
                     | Action::AccountRemoveFriend(_)
                     | Action::AccountBlockFriend(_)
                     | Action::SetSocialProfileVisibility(_)
@@ -4070,6 +4071,11 @@ impl App {
             Action::AccountBlockFriend(index) => {
                 if let Some(friend) = self.account_friends.get(index) {
                     self.start_social_friend_action(friend.handle.clone(), SocialFriendOperation::Block);
+                }
+            }
+            Action::AccountCancelFriendRequest(index) => {
+                if let Some(request) = self.account_friend_requests.iter().filter(|r| r.requested_by_me).nth(index) {
+                    self.start_social_friend_action(request.handle.clone(), SocialFriendOperation::Remove);
                 }
             }
             Action::SetSocialProfileVisibility(index) => {
