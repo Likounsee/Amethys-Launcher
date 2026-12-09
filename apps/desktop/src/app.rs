@@ -3638,6 +3638,19 @@ impl App {
                     | Action::FocusAccountPassword
                     | Action::FocusAccountProof
                     | Action::FocusAccountCode
+                    | Action::FocusSocialHandle
+                    | Action::FocusSocialBio
+                    | Action::FocusFriendHandle
+                    | Action::AccountSaveSocialProfile
+                    | Action::AccountRequestFriend
+                    | Action::AccountAcceptFriendRequest(_)
+                    | Action::AccountDeclineFriendRequest(_)
+                    | Action::AccountRemoveFriend(_)
+                    | Action::AccountBlockFriend(_)
+                    | Action::SetSocialProfileVisibility(_)
+                    | Action::SetSocialActivityVisibility(_)
+                    | Action::ToggleSocialPresence
+                    | Action::ToggleSocialGameActivity
                     | Action::AccountChangePassword
                     | Action::AccountSwitchLogin
                     | Action::AccountSwitchRegistration
@@ -3670,6 +3683,9 @@ impl App {
                 | Action::FocusAccountPassword
                 | Action::FocusAccountProof
                 | Action::FocusAccountCode
+                | Action::FocusSocialHandle
+                | Action::FocusSocialBio
+                | Action::FocusFriendHandle
         ) {
             self.account_input = None;
         }
@@ -3990,6 +4006,86 @@ impl App {
             }
             Action::FocusAccountCode => {
                 self.account_input = Some(pages::AccountField::Code);
+                self.render(false);
+            }
+            Action::FocusSocialHandle => {
+                self.account_input = Some(pages::AccountField::SocialHandle);
+                self.render(false);
+            }
+            Action::FocusSocialBio => {
+                self.account_input = Some(pages::AccountField::SocialBio);
+                self.render(false);
+            }
+            Action::FocusFriendHandle => {
+                self.account_input = Some(pages::AccountField::FriendHandle);
+                self.render(false);
+            }
+            Action::AccountSaveSocialProfile => {
+                let Some(access_token) = self.account_tokens.as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone())) else {
+                    self.account_error = Some("Connecte-toi pour modifier ton profil.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                if self.account_social_handle.trim().len() < 3 {
+                    self.account_error = Some("Le pseudonyme doit contenir au moins trois caractères.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                self.account_input = None;
+                self.start_account_task(AccountTask::SaveSocialProfile {
+                    access_token,
+                    handle: self.account_social_handle.trim().to_owned(),
+                    bio: self.account_social_bio.trim().to_owned(),
+                    profile_visibility: self.account_profile_visibility.clone(),
+                    activity_visibility: self.account_activity_visibility.clone(),
+                    show_presence: self.account_show_presence,
+                    show_game_activity: self.account_show_game_activity,
+                });
+            }
+            Action::AccountRequestFriend => {
+                let handle = self.account_friend_handle.trim().to_owned();
+                if handle.is_empty() {
+                    self.account_error = Some("Saisis le pseudonyme de la personne à ajouter.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                self.start_social_friend_action(handle, SocialFriendOperation::Request);
+            }
+            Action::AccountAcceptFriendRequest(index) => {
+                if let Some(request) = self.account_friend_requests.iter().filter(|r| !r.requested_by_me).nth(index) {
+                    self.start_social_friend_action(request.handle.clone(), SocialFriendOperation::Accept);
+                }
+            }
+            Action::AccountDeclineFriendRequest(index) => {
+                if let Some(request) = self.account_friend_requests.iter().filter(|r| !r.requested_by_me).nth(index) {
+                    self.start_social_friend_action(request.handle.clone(), SocialFriendOperation::Decline);
+                }
+            }
+            Action::AccountRemoveFriend(index) => {
+                if let Some(friend) = self.account_friends.get(index) {
+                    self.start_social_friend_action(friend.handle.clone(), SocialFriendOperation::Remove);
+                }
+            }
+            Action::AccountBlockFriend(index) => {
+                if let Some(friend) = self.account_friends.get(index) {
+                    self.start_social_friend_action(friend.handle.clone(), SocialFriendOperation::Block);
+                }
+            }
+            Action::SetSocialProfileVisibility(index) => {
+                self.account_profile_visibility = ["public", "friends", "private"][index.min(2)].to_owned();
+                self.render(false);
+            }
+            Action::SetSocialActivityVisibility(index) => {
+                self.account_activity_visibility = ["public", "friends", "private"][index.min(2)].to_owned();
+                self.render(false);
+            }
+            Action::ToggleSocialPresence => {
+                self.account_show_presence = !self.account_show_presence;
+                self.render(false);
+            }
+            Action::ToggleSocialGameActivity => {
+                self.account_show_game_activity = !self.account_show_game_activity;
                 self.render(false);
             }
             Action::AccountChangePassword => {
@@ -5617,6 +5713,17 @@ impl App {
     }
 
     // -------------------------------------------------------------------- input
+    fn start_social_friend_action(&mut self, handle: String, operation: SocialFriendOperation) {
+        let Some(access_token) = self.account_tokens.as_ref()
+            .map(|tokens| Zeroizing::new(tokens.access_token.clone())) else {
+            self.account_error = Some("Connecte-toi pour gérer tes amis.".to_owned());
+            self.render(false);
+            return;
+        };
+        self.account_input = None;
+        self.start_account_task(AccountTask::FriendAction { access_token, handle, operation });
+    }
+
     fn handle_text_input(&mut self, input: &InputState) {
         // Account forms are immutable while their background request is active.
         // This avoids silently accumulating stale credentials/codes for the next action.
@@ -5635,6 +5742,9 @@ impl App {
                     }
                 }
                 pages::AccountField::Code => 8,
+                pages::AccountField::SocialHandle => 24,
+                pages::AccountField::SocialBio => 280,
+                pages::AccountField::FriendHandle => 24,
             };
             let mut changed = false;
             {
@@ -5643,6 +5753,9 @@ impl App {
                     pages::AccountField::Password => &mut *self.account_password,
                     pages::AccountField::Proof => &mut *self.account_proof,
                     pages::AccountField::Code => &mut *self.account_code,
+                    pages::AccountField::SocialHandle => &mut self.account_social_handle,
+                    pages::AccountField::SocialBio => &mut self.account_social_bio,
+                    pages::AccountField::FriendHandle => &mut self.account_friend_handle,
                 };
                 if input.backspace_pressed {
                     changed |= target.pop().is_some();
@@ -5702,6 +5815,10 @@ impl App {
                         pages::AccountStage::SignedIn => Action::AccountReauthenticate,
                         _ => Action::AccountConfirmTotp,
                     }),
+                    pages::AccountField::SocialHandle | pages::AccountField::SocialBio => {
+                        Some(Action::AccountSaveSocialProfile)
+                    }
+                    pages::AccountField::FriendHandle => Some(Action::AccountRequestFriend),
                 };
                 if let Some(action) = next_action {
                     self.apply(action);
