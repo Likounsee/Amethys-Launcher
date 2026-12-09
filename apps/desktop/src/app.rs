@@ -2094,6 +2094,7 @@ impl App {
             }
             AccountTaskResult::LoggedOut(Ok(()), cleanup_error) => {
                 self.account_tokens = None;
+                self.account_social_profile = None;
                 self.account_sessions.clear();
                 self.account_refresh_due_unix = None;
                 self.account_mfa_fresh_until_unix = 0;
