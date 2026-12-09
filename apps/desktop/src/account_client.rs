@@ -152,6 +152,39 @@ pub struct AccountProfile {
     pub created_at_unix: i64,
 }
 
+
+#[derive(Debug, Deserialize)]
+pub struct SocialProfile {
+    pub handle: String,
+    pub display_name: Option<String>,
+    pub bio: String,
+    pub avatar_asset_key: Option<String>,
+    pub banner_asset_key: Option<String>,
+    pub profile_visibility: String,
+    pub activity_visibility: String,
+    pub show_presence: bool,
+    pub show_game_activity: bool,
+    pub created_at_unix: i64,
+    pub updated_at_unix: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FriendSummary {
+    pub handle: String,
+    pub display_name: Option<String>,
+    pub since_unix: i64,
+}
+
+#[derive(Serialize)]
+struct UpdateSocialProfileRequest<'a> {
+    handle: &'a str,
+    bio: &'a str,
+    profile_visibility: &'a str,
+    activity_visibility: &'a str,
+    show_presence: bool,
+    show_game_activity: bool,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct EmailChangeAccepted {
     pub status: String,
@@ -612,6 +645,85 @@ impl AccountClient {
         Ok(())
     }
 
+
+    /// Fetches the Amethys-native social profile. It does not depend on a
+    /// linked Steam/Epic/GOG account.
+    pub fn social_profile(&self, access_token: &str) -> Result<SocialProfile, AccountApiError> {
+        self.get("account/social-profile", Some(access_token))
+    }
+
+    pub fn update_social_profile(
+        &self,
+        access_token: &str,
+        handle: &str,
+        bio: &str,
+        profile_visibility: &str,
+        activity_visibility: &str,
+        show_presence: bool,
+        show_game_activity: bool,
+    ) -> Result<(), AccountApiError> {
+        self.send(
+            "PUT",
+            "account/social-profile",
+            Some(&UpdateSocialProfileRequest {
+                handle, bio, profile_visibility, activity_visibility,
+                show_presence, show_game_activity,
+            }),
+            Some(access_token),
+        )?;
+        Ok(())
+    }
+
+    pub fn public_social_profile(
+        &self,
+        access_token: &str,
+        handle: &str,
+    ) -> Result<SocialProfile, AccountApiError> {
+        validate_social_handle(handle)?;
+        self.get(&format!("profiles/{handle}"), Some(access_token))
+    }
+
+    pub fn friends(&self, access_token: &str) -> Result<Vec<FriendSummary>, AccountApiError> {
+        self.get("account/friends", Some(access_token))
+    }
+
+    pub fn request_friend(&self, access_token: &str, handle: &str) -> Result<(), AccountApiError> {
+        self.friend_action(access_token, handle, "POST", "")
+    }
+
+    pub fn accept_friend(&self, access_token: &str, handle: &str) -> Result<(), AccountApiError> {
+        self.friend_action(access_token, handle, "POST", "/accept")
+    }
+
+    pub fn remove_friend(&self, access_token: &str, handle: &str) -> Result<(), AccountApiError> {
+        self.friend_action(access_token, handle, "DELETE", "")
+    }
+
+    pub fn block_friend(&self, access_token: &str, handle: &str) -> Result<(), AccountApiError> {
+        self.friend_action(access_token, handle, "POST", "/block")
+    }
+
+    pub fn unblock_friend(&self, access_token: &str, handle: &str) -> Result<(), AccountApiError> {
+        self.friend_action(access_token, handle, "POST", "/unblock")
+    }
+
+    fn friend_action(
+        &self,
+        access_token: &str,
+        handle: &str,
+        method: &str,
+        suffix: &str,
+    ) -> Result<(), AccountApiError> {
+        validate_social_handle(handle)?;
+        self.send(
+            method,
+            &format!("account/friends/{handle}{suffix}"),
+            None::<&serde_json::Value>,
+            Some(access_token),
+        )?;
+        Ok(())
+    }
+
     pub fn change_password(
         &self,
         access_token: &str,
@@ -970,6 +1082,16 @@ fn is_canonical_uuid(value: &str) -> bool {
             8 | 13 | 18 | 23 => byte == b'-',
             _ => byte.is_ascii_hexdigit(),
         })
+}
+
+
+fn validate_social_handle(handle: &str) -> Result<(), AccountApiError> {
+    if !(3..=24).contains(&handle.chars().count())
+        || !handle.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return Err(error(None, "Le pseudonyme Amethys est invalide."));
+    }
+    Ok(())
 }
 
 fn validate_base_url(url: &Url) -> Result<(), AccountApiError> {
