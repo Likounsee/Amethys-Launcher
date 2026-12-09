@@ -84,6 +84,15 @@ All API routes are under `/api/v1`. The service currently exposes:
 - `POST /auth/email/change/confirm`: consumes the email-change proof after another recent-MFA check; retains the current session and revokes every other active session.
 - `GET /account/profile`: returns the authenticated account email, optional display name and creation time with no-store caching.
 - `PATCH /account/profile`: updates the account display name (1–80 printable characters).
+- `GET /account/social-profile`: returns the authenticated Amethys-native social profile, privacy settings and avatar/banner asset keys.
+- `PUT /account/social-profile`: updates the social handle, biography, profile/activity visibility and presence/activity switches. Handle changes are limited to one every 30 days and unique case-insensitively.
+- `GET /profiles/{handle}`: reads a public profile or a friends-only profile for an accepted Amethys friend; private profiles remain owner-only.
+- `GET /account/friends`: lists accepted Amethys friendships.
+- `GET /account/friend-requests`: lists incoming and outgoing pending requests.
+- `POST /account/friends/{handle}`: sends a request or accepts a reciprocal pending request.
+- `POST /account/friends/{handle}/accept` and `/decline`: accept or decline an incoming request.
+- `DELETE /account/friends/{handle}`: removes an accepted friend or cancels an outgoing request.
+- `POST /account/friends/{handle}/block` and `/unblock`: manage caller-owned blocks. Friend mutations are throttled.
 - `GET /auth/mfa/factors`: lists the authenticated account's active TOTP factor metadata with `Cache-Control: no-store`.
 - `POST /auth/mfa/totp/reauthenticate`: verifies a fresh TOTP step for the current session, enabling sensitive session operations; the response uses `Cache-Control: no-store`.
 - `POST /auth/refresh`: requires a UUID `Idempotency-Key` header and atomically rotates a refresh token. The same old token plus the same key returns the exact same encrypted, 24-hour receipt after an ambiguous response loss, including the server-issued ID for the next rotation. The client must persist that next ID alongside the successor refresh token; a different key remains a replay and revokes the session.

@@ -14,7 +14,7 @@ use amethys_account_server::{
         totp::{generate_code, TotpAlgorithm, TotpDigits},
     },
 };
-use amethys_desktop::account_client::AccountClient;
+use amethys_desktop::account_client::{AccountClient, SocialProfileUpdate};
 use axum::serve;
 use data_encoding::BASE32_NOPAD;
 use sqlx::{postgres::PgPoolOptions, PgPool};
@@ -365,7 +365,224 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             Some("Amethys desktop E2E"),
         )
         .expect("complete TOTP login over HTTP");
+
     assert!(!session.refresh_request_id.is_nil());
+
+    // Every verified account receives an Amethys-native social profile before
+    // any external platform is linked.
+    let initial_social_profile = client
+        .social_profile(&session.access_token)
+        .expect("new account has an Amethys social profile");
+    assert!(initial_social_profile.handle.starts_with("player_"));
+    let social_handle = format!("e2e_{}", &Uuid::new_v4().simple().to_string()[..12]);
+    client
+        .update_social_profile(
+            &session.access_token,
+            &SocialProfileUpdate {
+                handle: &social_handle,
+                bio: "Profil social Amethys de test.",
+                profile_visibility: "public",
+                activity_visibility: "friends",
+                show_presence: true,
+                show_game_activity: true,
+            },
+        )
+        .expect("update the Amethys-native social profile");
+    let social_profile = client
+        .social_profile(&session.access_token)
+        .expect("read the updated Amethys social profile");
+    assert_eq!(social_profile.handle, social_handle);
+    assert_eq!(social_profile.bio, "Profil social Amethys de test.");
+    assert_eq!(social_profile.profile_visibility, "public");
+    let public_profile = client
+        .public_social_profile(&session.access_token, &social_handle)
+        .expect("owner can read their public profile");
+    assert_eq!(public_profile.handle, social_handle);
+    assert_eq!(
+        client
+            .public_social_profile_anonymous(&social_handle)
+            .expect("public profile is readable without a session")
+            .handle,
+        social_handle
+    );
+    assert!(client
+        .friends(&session.access_token)
+        .expect("list empty friend list")
+        .is_empty());
+    assert!(client
+        .friend_requests(&session.access_token)
+        .expect("list empty friend requests")
+        .is_empty());
+    let self_friend_request = client
+        .request_friend(&session.access_token, &social_handle)
+        .expect_err("an account cannot send a friend request to itself");
+    assert_eq!(self_friend_request.status, Some(409));
+
+    let handle_cooldown = client
+        .update_social_profile(
+            &session.access_token,
+            &SocialProfileUpdate {
+                handle: "another_e2e_handle",
+                bio: "This handle change must be rejected during cooldown.",
+                profile_visibility: "public",
+                activity_visibility: "friends",
+                show_presence: true,
+                show_game_activity: true,
+            },
+        )
+        .expect_err("a second handle change inside 30 days must be rejected");
+    assert_eq!(handle_cooldown.status, Some(409));
+
+    client
+        .update_social_profile(
+            &session.access_token,
+            &SocialProfileUpdate {
+                handle: &social_handle,
+                bio: "Profil privé.",
+                profile_visibility: "private",
+                activity_visibility: "private",
+                show_presence: false,
+                show_game_activity: false,
+            },
+        )
+        .expect("update privacy without changing the handle");
+    let private_profile = client
+        .social_profile(&session.access_token)
+        .expect("owner can read a private profile");
+    assert_eq!(private_profile.profile_visibility, "private");
+    assert_eq!(private_profile.activity_visibility, "private");
+    assert!(client
+        .public_social_profile_anonymous(&social_handle)
+        .is_err());
+    assert!(!private_profile.show_presence);
+    assert!(!private_profile.show_game_activity);
+
+    // Create a second independent Amethys account to exercise real friendship
+    // direction, acceptance, friends-only visibility and block ownership.
+    let second_email = format!("desktop-e2e-friend-{}@example.test", Uuid::new_v4());
+    client
+        .register(&second_email, password)
+        .expect("register second account");
+    let second_verification = mailer.take_verification_token(&second_email);
+    let second_onboarding = client
+        .verify_email(&second_verification)
+        .expect("verify second account email");
+    let second_enrollment = client
+        .begin_initial_totp(
+            &second_onboarding.onboarding_token,
+            "Friend test authenticator",
+            &second_email,
+        )
+        .expect("begin second account TOTP");
+    client
+        .confirm_initial_totp(
+            &second_onboarding.onboarding_token,
+            &second_enrollment.credential_id,
+            &totp_code(&second_enrollment.otpauth_uri, 0),
+        )
+        .expect("activate second account");
+    let second_challenge = client
+        .login(&second_email, password, Some("Amethys friend E2E"))
+        .expect("start second account login");
+    let second_session = client
+        .verify_login_totp(
+            &second_challenge,
+            &second_challenge.factors[0].id,
+            &totp_code(&second_enrollment.otpauth_uri, 1),
+            Some("Amethys friend E2E"),
+        )
+        .expect("authenticate second account");
+    let second_handle = client
+        .social_profile(&second_session.access_token)
+        .expect("read second account's native profile")
+        .handle;
+
+    client
+        .update_social_profile(
+            &session.access_token,
+            &SocialProfileUpdate {
+                handle: &social_handle,
+                bio: "Visible uniquement par mes amis.",
+                profile_visibility: "friends",
+                activity_visibility: "friends",
+                show_presence: true,
+                show_game_activity: true,
+            },
+        )
+        .expect("set first profile visibility to friends");
+    assert!(
+        client
+            .public_social_profile(&second_session.access_token, &social_handle)
+            .is_err(),
+        "friends-only profile must be hidden before friendship acceptance"
+    );
+    assert!(
+        client
+            .public_social_profile_anonymous(&social_handle)
+            .is_err(),
+        "friends-only profile must remain hidden from anonymous visitors"
+    );
+
+    client
+        .request_friend(&session.access_token, &second_handle)
+        .expect("send friend request from first account");
+    let incoming = client
+        .friend_requests(&second_session.access_token)
+        .expect("list second account incoming request");
+    assert!(incoming
+        .iter()
+        .any(|request| request.handle == social_handle && !request.requested_by_me));
+    client
+        .accept_friend(&second_session.access_token, &social_handle)
+        .expect("accept incoming friend request");
+    assert!(client
+        .friends(&session.access_token)
+        .expect("list accepted friends")
+        .iter()
+        .any(|friend| friend.handle == second_handle));
+    assert_eq!(
+        client
+            .public_social_profile(&second_session.access_token, &social_handle)
+            .expect("accepted friend can read friends-only profile")
+            .handle,
+        social_handle
+    );
+
+    client
+        .block_friend(&session.access_token, &second_handle)
+        .expect("block accepted friend");
+    assert!(
+        client
+            .public_social_profile(&second_session.access_token, &social_handle)
+            .is_err(),
+        "blocking must immediately revoke friends-only visibility"
+    );
+    assert!(
+        client
+            .request_friend(&second_session.access_token, &social_handle)
+            .is_err(),
+        "a blocked account cannot send a new friend request"
+    );
+    client
+        .unblock_friend(&session.access_token, &second_handle)
+        .expect("unblock account using block owner");
+    client
+        .request_friend(&second_session.access_token, &social_handle)
+        .expect("send a fresh request after unblock");
+    let incoming_after_unblock = client
+        .friend_requests(&session.access_token)
+        .expect("read incoming request after unblock");
+    assert!(incoming_after_unblock
+        .iter()
+        .any(|request| request.handle == second_handle && !request.requested_by_me));
+    client
+        .decline_friend_request(&session.access_token, &second_handle)
+        .expect("decline incoming friend request");
+    assert!(client
+        .friend_requests(&second_session.access_token)
+        .expect("read outgoing requests after decline")
+        .is_empty());
+
     let disabled_passkey = client
         .begin_passkey_enrollment(&session.access_token, "E2E test passkey")
         .expect_err("passkey enrollment must fail closed without RP configuration");

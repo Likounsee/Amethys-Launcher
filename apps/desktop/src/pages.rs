@@ -3711,6 +3711,9 @@ pub enum AccountField {
     Password,
     Proof,
     Code,
+    SocialHandle,
+    SocialBio,
+    FriendHandle,
 }
 pub struct AccountView<'a> {
     pub stage: AccountStage,
@@ -3728,6 +3731,16 @@ pub struct AccountView<'a> {
     pub factors: &'a [(String, String)],
     pub selected_factor: usize,
     pub sessions: &'a [crate::account_client::SessionSummary],
+    pub social_profile: Option<&'a crate::account_client::SocialProfile>,
+    pub social_handle: &'a str,
+    pub social_bio: &'a str,
+    pub friend_handle: &'a str,
+    pub friends: &'a [crate::account_client::FriendSummary],
+    pub friend_requests: &'a [crate::account_client::FriendRequestSummary],
+    pub profile_visibility: &'a str,
+    pub activity_visibility: &'a str,
+    pub show_presence: bool,
+    pub show_game_activity: bool,
     pub mfa_fresh: bool,
 }
 pub struct SettingsView<'a> {
@@ -5172,6 +5185,329 @@ fn account_settings_content(
                 inner_w - 32,
             );
             cy += 78;
+
+            if let Some(profile) = view.social_profile {
+                p.rrect(inner_x, cy, inner_w, 94, 12, PANEL_HI);
+                p.text(
+                    inner_x + 14,
+                    cy + 10,
+                    18,
+                    "PROFIL AMETHYS",
+                    10.5,
+                    W::Semi,
+                    ACT,
+                );
+                p.text_fit(
+                    inner_x + 14,
+                    cy + 31,
+                    18,
+                    &format!("@{}", profile.handle),
+                    13.0,
+                    W::Semi,
+                    SOFT,
+                    inner_w - 28,
+                );
+                p.paragraph(
+                    inner_x + 14,
+                    cy + 52,
+                    inner_w - 28,
+                    14,
+                    &profile.bio,
+                    10.0,
+                    W::Reg,
+                    MUT,
+                    2,
+                );
+                cy += 106;
+            } else {
+                p.text(
+                    inner_x,
+                    cy,
+                    18,
+                    "Chargement du profil Amethys…",
+                    10.0,
+                    W::Reg,
+                    MUT,
+                );
+                cy += 24;
+            }
+
+            p.text(
+                inner_x,
+                cy,
+                20,
+                "PROFIL SOCIAL AMETHYS",
+                12.5,
+                W::Semi,
+                SOFT,
+            );
+            cy += 26;
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "PSEUDONYME PUBLIC",
+                view.social_handle,
+                "MonPseudo",
+                view.focused == Some(AccountField::SocialHandle),
+                Action::FocusSocialHandle,
+            );
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "BIOGRAPHIE",
+                view.social_bio,
+                "Quelques mots sur moi…",
+                view.focused == Some(AccountField::SocialBio),
+                Action::FocusSocialBio,
+            );
+            let profile_visibility_next = match view.profile_visibility {
+                "public" => 1,
+                "friends" => 2,
+                _ => 0,
+            };
+            let activity_visibility_next = match view.activity_visibility {
+                "public" => 1,
+                "friends" => 2,
+                _ => 0,
+            };
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                &format!("Visibilité du profil : {}", view.profile_visibility),
+                Action::SetSocialProfileVisibility(profile_visibility_next),
+                false,
+                !view.loading,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                &format!("Visibilité de l'activité : {}", view.activity_visibility),
+                Action::SetSocialActivityVisibility(activity_visibility_next),
+                false,
+                !view.loading,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                if view.show_presence {
+                    "Présence visible : oui"
+                } else {
+                    "Présence visible : non"
+                },
+                Action::ToggleSocialPresence,
+                false,
+                !view.loading,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                if view.show_game_activity {
+                    "Activité de jeu visible : oui"
+                } else {
+                    "Activité de jeu visible : non"
+                },
+                Action::ToggleSocialGameActivity,
+                false,
+                !view.loading,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Enregistrer le profil",
+                Action::AccountSaveSocialProfile,
+                true,
+                !view.loading,
+            );
+
+            p.text(inner_x, cy, 20, "AMIS", 12.5, W::Semi, SOFT);
+            cy += 24;
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "AJOUTER UN AMI",
+                view.friend_handle,
+                "Pseudonyme Amethys",
+                view.focused == Some(AccountField::FriendHandle),
+                Action::FocusFriendHandle,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Envoyer une demande d'ami",
+                Action::AccountRequestFriend,
+                true,
+                !view.loading,
+            );
+            p.text(
+                inner_x,
+                cy,
+                18,
+                &format!(
+                    "Demandes reçues ({})",
+                    view.friend_requests
+                        .iter()
+                        .filter(|r| !r.requested_by_me)
+                        .count()
+                ),
+                10.5,
+                W::Semi,
+                SOFT,
+            );
+            cy += 22;
+            for (index, request) in view
+                .friend_requests
+                .iter()
+                .filter(|r| !r.requested_by_me)
+                .enumerate()
+            {
+                p.rrect(inner_x, cy, inner_w, 42, 8, PANEL_HI);
+                p.text_fit(
+                    inner_x + 9,
+                    cy + 6,
+                    18,
+                    &format!("@{}", request.handle),
+                    10.5,
+                    W::Semi,
+                    SOFT,
+                    inner_w - 18,
+                );
+                p.hit(
+                    inner_x,
+                    cy,
+                    inner_w,
+                    42,
+                    8,
+                    Action::AccountAcceptFriendRequest(index),
+                    false,
+                );
+                cy += 44;
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Accepter la demande",
+                    Action::AccountAcceptFriendRequest(index),
+                    false,
+                    !view.loading,
+                );
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Refuser la demande",
+                    Action::AccountDeclineFriendRequest(index),
+                    false,
+                    !view.loading,
+                );
+            }
+            p.text(
+                inner_x,
+                cy,
+                18,
+                &format!(
+                    "Demandes envoyées ({})",
+                    view.friend_requests
+                        .iter()
+                        .filter(|r| r.requested_by_me)
+                        .count()
+                ),
+                10.5,
+                W::Semi,
+                SOFT,
+            );
+            cy += 22;
+            for (index, request) in view
+                .friend_requests
+                .iter()
+                .filter(|r| r.requested_by_me)
+                .enumerate()
+            {
+                p.text(
+                    inner_x + 8,
+                    cy,
+                    18,
+                    &format!("@{} · en attente", request.handle),
+                    10.0,
+                    W::Reg,
+                    MUT,
+                );
+                cy += 20;
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Annuler la demande",
+                    Action::AccountCancelFriendRequest(index),
+                    false,
+                    !view.loading,
+                );
+            }
+            p.text(
+                inner_x,
+                cy,
+                18,
+                &format!("Liste d'amis ({})", view.friends.len()),
+                10.5,
+                W::Semi,
+                SOFT,
+            );
+            cy += 22;
+            for (index, friend) in view.friends.iter().enumerate().take(100) {
+                p.rrect(inner_x, cy, inner_w, 38, 8, PANEL_HI);
+                p.text_fit(
+                    inner_x + 9,
+                    cy + 10,
+                    18,
+                    &format!("@{}", friend.handle),
+                    10.5,
+                    W::Semi,
+                    SOFT,
+                    inner_w - 18,
+                );
+                cy += 40;
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Retirer cet ami",
+                    Action::AccountRemoveFriend(index),
+                    false,
+                    !view.loading,
+                );
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Bloquer",
+                    Action::AccountBlockFriend(index),
+                    false,
+                    !view.loading,
+                );
+            }
+            cy += 18;
 
             p.text(
                 inner_x,
