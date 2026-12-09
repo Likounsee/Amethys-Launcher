@@ -9,11 +9,11 @@ use amethys_account_server::{
     auth::login_rate_limit::LoginRateLimitKeyRing,
     http::{router, AppState},
     mailer::{AccountMailDelivery, MailerError},
-    profile_assets::ProfileAssetStore,
     mfa::{
         secret::{TotpKeyRing, TotpSecretKey},
         totp::{generate_code, TotpAlgorithm, TotpDigits},
     },
+    profile_assets::ProfileAssetStore,
 };
 use amethys_desktop::account_client::{AccountClient, ProfileAssetKind, SocialProfileUpdate};
 use axum::serve;
@@ -259,7 +259,8 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         LoginRateLimitKeyRing::new("e2e-rate-v1", [("e2e-rate-v1".to_owned(), [0x73; 32])])
             .expect("construct test password-login HMAC key ring"),
     );
-    let asset_root = std::env::temp_dir().join(format!("amethys-account-e2e-assets-{}", Uuid::new_v4()));
+    let asset_root =
+        std::env::temp_dir().join(format!("amethys-account-e2e-assets-{}", Uuid::new_v4()));
     let app = router(
         AppState::new(pool.clone(), Some(Arc::clone(&key_ring)))
             .with_profile_asset_store(ProfileAssetStore::new(asset_root.clone()))
@@ -416,7 +417,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     let profile_with_avatar = client
         .social_profile(&session.access_token)
         .expect("read profile with avatar");
-    assert_eq!(profile_with_avatar.avatar_asset_key.as_deref(), Some(avatar_key.as_str()));
+    assert_eq!(
+        profile_with_avatar.avatar_asset_key.as_deref(),
+        Some(avatar_key.as_str())
+    );
     let first_avatar_key = avatar_key;
     let avatar_key = client
         .upload_profile_asset(
@@ -440,8 +444,14 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     let profile_with_assets = client
         .social_profile(&session.access_token)
         .expect("read profile with avatar and banner");
-    assert_eq!(profile_with_assets.avatar_asset_key.as_deref(), Some(avatar_key.as_str()));
-    assert_eq!(profile_with_assets.banner_asset_key.as_deref(), Some(banner_key.as_str()));
+    assert_eq!(
+        profile_with_assets.avatar_asset_key.as_deref(),
+        Some(avatar_key.as_str())
+    );
+    assert_eq!(
+        profile_with_assets.banner_asset_key.as_deref(),
+        Some(banner_key.as_str())
+    );
     let public_avatar = client
         .public_profile_asset(&social_handle, ProfileAssetKind::Avatar, None)
         .expect("read public avatar anonymously");

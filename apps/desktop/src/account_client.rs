@@ -802,14 +802,10 @@ impl AccountClient {
     ) -> Result<Vec<u8>, AccountApiError> {
         validate_social_handle(handle)?;
         let url = self.endpoint(&format!("profiles/{handle}/assets/{}", kind.as_str()))?;
-        let mut request = self
-            .agent
-            .get(&url)
-            .set("Accept", "image/png")
-            .set(
-                "User-Agent",
-                concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")),
-            );
+        let mut request = self.agent.get(&url).set("Accept", "image/png").set(
+            "User-Agent",
+            concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")),
+        );
         let authorization = if let Some(token) = bearer {
             if token.is_empty()
                 || token.len() > 256
@@ -867,7 +863,10 @@ impl AccountClient {
             .and_then(|value| value.split(';').next())
             != Some("image/png")
         {
-            return Err(error(None, "Le service de compte a renvoyé un format d'image invalide."));
+            return Err(error(
+                None,
+                "Le service de compte a renvoyé un format d'image invalide.",
+            ));
         }
         let mut bytes = Zeroizing::new(Vec::new());
         response
@@ -876,7 +875,10 @@ impl AccountClient {
             .read_to_end(&mut bytes)
             .map_err(|_| error(None, "Impossible de lire l'image du profil."))?;
         if bytes.len() as u64 > MAX_PROFILE_ASSET_RESPONSE_BYTES {
-            return Err(error(None, "L'image du profil dépasse la taille autorisée."));
+            return Err(error(
+                None,
+                "L'image du profil dépasse la taille autorisée.",
+            ));
         }
         Ok(std::mem::take(&mut *bytes))
     }
