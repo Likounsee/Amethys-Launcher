@@ -13,10 +13,11 @@ use amethys_account_server::{
         secret::{TotpKeyRing, TotpSecretKey},
         totp::{generate_code, TotpAlgorithm, TotpDigits},
     },
+    profile_assets::ProfileAssetStore,
 };
-use amethys_desktop::account_client::{AccountClient, SocialProfileUpdate};
+use amethys_desktop::account_client::{AccountClient, ProfileAssetKind, SocialProfileUpdate};
 use axum::serve;
-use data_encoding::BASE32_NOPAD;
+use data_encoding::{BASE32_NOPAD, BASE64};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use tokio::{net::TcpListener, runtime::Builder, sync::oneshot};
 use uuid::Uuid;
@@ -258,8 +259,11 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         LoginRateLimitKeyRing::new("e2e-rate-v1", [("e2e-rate-v1".to_owned(), [0x73; 32])])
             .expect("construct test password-login HMAC key ring"),
     );
+    let asset_root =
+        std::env::temp_dir().join(format!("amethys-account-e2e-assets-{}", Uuid::new_v4()));
     let app = router(
         AppState::new(pool.clone(), Some(Arc::clone(&key_ring)))
+            .with_profile_asset_store(ProfileAssetStore::new(asset_root.clone()))
             .with_password_login_limiter(login_rate_limit_keyring, 8, 60)
             .with_endpoint_rate_limit(32, Duration::from_secs(15 * 60))
             .with_mail_outbox_keyring(Some(Arc::clone(&mail_key_ring)))
@@ -398,6 +402,60 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .public_social_profile(&session.access_token, &social_handle)
         .expect("owner can read their public profile");
     assert_eq!(public_profile.handle, social_handle);
+    let avatar_png = BASE64
+        .decode(b"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==")
+        .expect("decode one-pixel PNG fixture");
+    let avatar_key = client
+        .upload_profile_asset(
+            &session.access_token,
+            ProfileAssetKind::Avatar,
+            "image/png",
+            &avatar_png,
+        )
+        .expect("upload normalized profile avatar");
+    assert!(avatar_key.starts_with("avatar/"));
+    let profile_with_avatar = client
+        .social_profile(&session.access_token)
+        .expect("read profile with avatar");
+    assert_eq!(
+        profile_with_avatar.avatar_asset_key.as_deref(),
+        Some(avatar_key.as_str())
+    );
+    let first_avatar_key = avatar_key;
+    let avatar_key = client
+        .upload_profile_asset(
+            &session.access_token,
+            ProfileAssetKind::Avatar,
+            "image/png",
+            &avatar_png,
+        )
+        .expect("replace profile avatar");
+    assert_ne!(first_avatar_key, avatar_key);
+    assert!(!asset_root.join(&first_avatar_key).exists());
+    let banner_key = client
+        .upload_profile_asset(
+            &session.access_token,
+            ProfileAssetKind::Banner,
+            "image/png",
+            &avatar_png,
+        )
+        .expect("upload profile banner");
+    assert!(banner_key.starts_with("banner/"));
+    let profile_with_assets = client
+        .social_profile(&session.access_token)
+        .expect("read profile with avatar and banner");
+    assert_eq!(
+        profile_with_assets.avatar_asset_key.as_deref(),
+        Some(avatar_key.as_str())
+    );
+    assert_eq!(
+        profile_with_assets.banner_asset_key.as_deref(),
+        Some(banner_key.as_str())
+    );
+    let public_avatar = client
+        .public_profile_asset(&social_handle, ProfileAssetKind::Avatar, None)
+        .expect("read public avatar anonymously");
+    assert!(public_avatar.starts_with(b"\x89PNG\r\n\x1a\n"));
     assert_eq!(
         client
             .public_social_profile_anonymous(&social_handle)
@@ -454,6 +512,16 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     assert!(client
         .public_social_profile_anonymous(&social_handle)
         .is_err());
+    assert!(client
+        .public_profile_asset(&social_handle, ProfileAssetKind::Avatar, None)
+        .is_err());
+    assert!(client
+        .public_profile_asset(
+            &social_handle,
+            ProfileAssetKind::Avatar,
+            Some(&session.access_token),
+        )
+        .is_ok());
     assert!(!private_profile.show_presence);
     assert!(!private_profile.show_game_activity);
 
@@ -522,6 +590,16 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             .is_err(),
         "friends-only profile must remain hidden from anonymous visitors"
     );
+    assert!(
+        client
+            .public_profile_asset(
+                &social_handle,
+                ProfileAssetKind::Avatar,
+                Some(&second_session.access_token),
+            )
+            .is_err(),
+        "friends-only avatar must be hidden before friendship acceptance"
+    );
 
     client
         .request_friend(&session.access_token, &second_handle)
@@ -547,6 +625,13 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             .handle,
         social_handle
     );
+    assert!(client
+        .public_profile_asset(
+            &social_handle,
+            ProfileAssetKind::Avatar,
+            Some(&second_session.access_token),
+        )
+        .is_ok());
 
     client
         .block_friend(&session.access_token, &second_handle)
@@ -557,6 +642,13 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             .is_err(),
         "blocking must immediately revoke friends-only visibility"
     );
+    assert!(client
+        .public_profile_asset(
+            &social_handle,
+            ProfileAssetKind::Avatar,
+            Some(&second_session.access_token),
+        )
+        .is_err());
     assert!(
         client
             .request_friend(&second_session.access_token, &social_handle)
@@ -578,6 +670,20 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     client
         .decline_friend_request(&session.access_token, &second_handle)
         .expect("decline incoming friend request");
+    client
+        .delete_profile_asset(&session.access_token, ProfileAssetKind::Avatar)
+        .expect("delete profile avatar");
+    client
+        .delete_profile_asset(&session.access_token, ProfileAssetKind::Banner)
+        .expect("delete profile banner");
+    let profile_without_assets = client
+        .social_profile(&session.access_token)
+        .expect("read profile after asset deletion");
+    assert!(profile_without_assets.avatar_asset_key.is_none());
+    assert!(profile_without_assets.banner_asset_key.is_none());
+    assert!(client
+        .public_profile_asset(&social_handle, ProfileAssetKind::Avatar, None)
+        .is_err());
     assert!(client
         .friend_requests(&second_session.access_token)
         .expect("read outgoing requests after decline")
@@ -995,6 +1101,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .await
         .expect("verify account deletion cascades to queued mail");
         assert_eq!(remaining_outbox_rows, 0);
+        let _ = std::fs::remove_dir_all(&asset_root);
         pool.close().await;
     });
 }

@@ -416,6 +416,74 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { description: Handle unavailable or handle-change cooldown active. }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/account/social-profile/assets/{kind}:
+    put:
+      tags: [Social]
+      operationId: uploadSocialProfileAsset
+      summary: Upload an avatar or profile banner
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema: { type: string, enum: [avatar, banner] }
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema: { type: string, format: binary }
+          image/jpeg:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: Image normalized and stored; previous asset replaced.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [asset_key]
+                properties:
+                  asset_key: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '413': { description: Upload exceeds the request body limit. }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      tags: [Social]
+      operationId: deleteSocialProfileAsset
+      summary: Remove the current avatar or profile banner
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema: { type: string, enum: [avatar, banner] }
+      responses:
+        '204': { description: Asset reference removed and stored file deleted. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: Profile or image does not exist. }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/profiles/{handle}/assets/{kind}:
+    get:
+      tags: [Social]
+      operationId: getPublicSocialProfileAsset
+      summary: Retrieve a profile image when profile visibility permits it
+      parameters:
+        - name: handle
+          in: path
+          required: true
+          schema: { type: string }
+        - name: kind
+          in: path
+          required: true
+          schema: { type: string, enum: [avatar, banner] }
+      responses:
+        '200':
+          description: Normalized PNG image.
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        '404': { description: Profile or image is not visible or does not exist. }
   /api/v1/profiles/{handle}:
     get:
       tags: [Social]
