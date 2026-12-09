@@ -1373,4 +1373,14 @@ mod tests {
         assert!(AccountClient::new("http://192.0.2.1:8080").is_err());
         assert!(AccountClient::new("http://account-server.internal").is_err());
     }
+    #[test]
+    fn social_handles_are_strict_ascii_path_segments() {
+        assert!(super::validate_social_handle("player_123").is_ok());
+        assert!(super::validate_social_handle("ABC").is_ok());
+        for invalid in ["", "ab", "contains space", "../admin", "name/name", "étoile"] {
+            assert!(super::validate_social_handle(invalid).is_err(), "accepted {invalid}");
+        }
+        assert!(super::validate_social_handle(&"a".repeat(25)).is_err());
+    }
+
 }
