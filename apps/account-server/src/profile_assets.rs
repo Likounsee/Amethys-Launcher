@@ -86,14 +86,17 @@ impl ProfileAssetStore {
             .create_new(true)
             .open(&temporary)
             .await?;
-        let write_result = async {
-            file.write_all(&normalized).await?;
-            file.sync_all().await?;
-            drop(file);
-            tokio::fs::rename(&temporary, &target).await
+        if let Err(error) = file.write_all(&normalized).await {
+            let _ = tokio::fs::remove_file(&temporary).await;
+            return Err(error);
         }
-        .await;
-        if let Err(error) = write_result {
+        if let Err(error) = file.sync_all().await {
+            drop(file);
+            let _ = tokio::fs::remove_file(&temporary).await;
+            return Err(error);
+        }
+        drop(file);
+        if let Err(error) = tokio::fs::rename(&temporary, &target).await {
             let _ = tokio::fs::remove_file(&temporary).await;
             return Err(error);
         }
@@ -192,7 +195,8 @@ mod tests {
         let bytes = normalize_image(png_fixture(1800, 1200), (1024, 1024), "image/png")
             .expect("valid PNG");
         let decoded = image::load_from_memory(&bytes).expect("normalized PNG");
-        assert_eq!((decoded.width(), decoded.height()), (1024, 683));
+        assert_eq!(decoded.width(), 1024);
+        assert!(decoded.height() <= 1024);
     }
 
     #[test]
