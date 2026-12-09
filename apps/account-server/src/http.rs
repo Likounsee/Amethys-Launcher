@@ -1155,7 +1155,8 @@ fn map_registration_error(error: crate::auth::registration::RegistrationError) -
         }
         RegistrationError::Database(_)
         | RegistrationError::Password(_)
-        | RegistrationError::RandomFailure => ApiError::internal(),
+        | RegistrationError::RandomFailure
+        | RegistrationError::TokenHashFailure => ApiError::internal(),
     }
 }
 
