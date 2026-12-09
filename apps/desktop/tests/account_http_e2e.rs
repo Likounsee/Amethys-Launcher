@@ -400,8 +400,14 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             .expect("public profile is readable without a session").handle,
         social_handle
     );
-    assert!(client.friends(&session.access_token).expect("list empty friend list").is_empty());
-    assert!(client.friend_requests(&session.access_token).expect("list empty friend requests").is_empty());
+    assert!(client
+        .friends(&session.access_token)
+        .expect("list empty friend list")
+        .is_empty());
+    assert!(client
+        .friend_requests(&session.access_token)
+        .expect("list empty friend requests")
+        .is_empty());
     let self_friend_request = client
         .request_friend(&session.access_token, &social_handle)
         .expect_err("an account cannot send a friend request to itself");
@@ -508,17 +514,17 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     let incoming = client
         .friend_requests(&second_session.access_token)
         .expect("list second account incoming request");
-    assert!(incoming.iter().any(|request| request.handle == social_handle && !request.requested_by_me));
+    assert!(incoming
+        .iter()
+        .any(|request| request.handle == social_handle && !request.requested_by_me));
     client
         .accept_friend(&second_session.access_token, &social_handle)
         .expect("accept incoming friend request");
-    assert!(
-        client
-            .friends(&session.access_token)
-            .expect("list accepted friends")
-            .iter()
-            .any(|friend| friend.handle == second_handle)
-    );
+    assert!(client
+        .friends(&session.access_token)
+        .expect("list accepted friends")
+        .iter()
+        .any(|friend| friend.handle == second_handle));
     assert_eq!(
         client
             .public_social_profile(&second_session.access_token, &social_handle)
@@ -551,16 +557,16 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     let incoming_after_unblock = client
         .friend_requests(&session.access_token)
         .expect("read incoming request after unblock");
-    assert!(incoming_after_unblock.iter().any(|request| request.handle == second_handle && !request.requested_by_me));
+    assert!(incoming_after_unblock
+        .iter()
+        .any(|request| request.handle == second_handle && !request.requested_by_me));
     client
         .decline_friend_request(&session.access_token, &second_handle)
         .expect("decline incoming friend request");
-    assert!(
-        client
-            .friend_requests(&second_session.access_token)
-            .expect("read outgoing requests after decline")
-            .is_empty()
-    );
+    assert!(client
+        .friend_requests(&second_session.access_token)
+        .expect("read outgoing requests after decline")
+        .is_empty());
 
     let disabled_passkey = client
         .begin_passkey_enrollment(&session.access_token, "E2E test passkey")
