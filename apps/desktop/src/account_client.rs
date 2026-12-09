@@ -175,6 +175,15 @@ pub struct FriendSummary {
     pub since_unix: i64,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct FriendRequestSummary {
+    pub handle: String,
+    pub display_name: Option<String>,
+    pub requested_at_unix: i64,
+    pub requested_by_me: bool,
+}
+
+
 #[derive(Serialize)]
 struct UpdateSocialProfileRequest<'a> {
     handle: &'a str,
@@ -686,6 +695,14 @@ impl AccountClient {
     pub fn friends(&self, access_token: &str) -> Result<Vec<FriendSummary>, AccountApiError> {
         self.get("account/friends", Some(access_token))
     }
+
+    pub fn friend_requests(
+        &self,
+        access_token: &str,
+    ) -> Result<Vec<FriendRequestSummary>, AccountApiError> {
+        self.get("account/friend-requests", Some(access_token))
+    }
+
 
     pub fn request_friend(&self, access_token: &str, handle: &str) -> Result<(), AccountApiError> {
         self.friend_action(access_token, handle, "POST", "")
