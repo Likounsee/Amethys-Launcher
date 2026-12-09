@@ -934,26 +934,46 @@ impl AccountClient {
     }
 
     pub fn record_game_session(
-        &self, access_token: &str, session_id: Uuid, external_game_id: &str, game_title: &str,
-        started_at_unix: i64, ended_at_unix: i64,
+        &self,
+        access_token: &str,
+        session_id: Uuid,
+        external_game_id: &str,
+        game_title: &str,
+        started_at_unix: i64,
+        ended_at_unix: i64,
     ) -> Result<(), AccountApiError> {
         let game_id = external_game_id.trim();
         let title = game_title.trim();
-        if session_id.is_nil() || game_id.is_empty() || game_id.len() > 256
-            || game_id.chars().any(char::is_control) || title.is_empty()
-            || title.chars().count() > 200 || title.chars().any(char::is_control)
-            || started_at_unix <= 0 || ended_at_unix <= started_at_unix
+        if session_id.is_nil()
+            || game_id.is_empty()
+            || game_id.len() > 256
+            || game_id.chars().any(char::is_control)
+            || title.is_empty()
+            || title.chars().count() > 200
+            || title.chars().any(char::is_control)
+            || started_at_unix <= 0
+            || ended_at_unix <= started_at_unix
             || ended_at_unix.saturating_sub(started_at_unix) > 86_400
         {
             return Err(error(None, "La session de jeu est invalide."));
         }
-        self.post_empty("account/game-activity/sessions", &RecordGameSessionRequest {
-            session_id, external_game_id: game_id, game_title: title,
-            started_at_unix, ended_at_unix,
-        }, Some(access_token))
+        self.post_empty(
+            "account/game-activity/sessions",
+            &RecordGameSessionRequest {
+                session_id,
+                external_game_id: game_id,
+                game_title: title,
+                started_at_unix,
+                ended_at_unix,
+            },
+            Some(access_token),
+        )
     }
 
-    pub fn game_activity(&self, access_token: &str) -> Result<Vec<GameActivityEntry>, AccountApiError> {
+    pub fn game_activity(
+        &self,
+        access_token: &str,
+    ) -> Result<Vec<GameActivityEntry>, AccountApiError> {
         self.get("account/game-activity", Some(access_token))
     }
 
