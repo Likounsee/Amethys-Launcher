@@ -5,4 +5,5 @@ pub mod http;
 pub mod key_rotation;
 pub mod mail_outbox;
 pub mod mailer;
+pub mod profile_assets;
 pub mod mfa;
