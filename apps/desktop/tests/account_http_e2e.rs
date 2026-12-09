@@ -14,7 +14,7 @@ use amethys_account_server::{
         totp::{generate_code, TotpAlgorithm, TotpDigits},
     },
 };
-use amethys_desktop::account_client::AccountClient;
+use amethys_desktop::account_client::{AccountClient, SocialProfileUpdate};
 use axum::serve;
 use data_encoding::BASE32_NOPAD;
 use sqlx::{postgres::PgPoolOptions, PgPool};
@@ -378,12 +378,14 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     client
         .update_social_profile(
             &session.access_token,
-            &social_handle,
-            "Profil social Amethys de test.",
-            "public",
-            "friends",
-            true,
-            true,
+            &SocialProfileUpdate {
+                handle: &social_handle,
+                bio: "Profil social Amethys de test.",
+                profile_visibility: "public",
+                activity_visibility: "friends",
+                show_presence: true,
+                show_game_activity: true,
+            },
         )
         .expect("update the Amethys-native social profile");
     let social_profile = client
@@ -419,12 +421,14 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     let handle_cooldown = client
         .update_social_profile(
             &session.access_token,
-            "another_e2e_handle",
-            "This handle change must be rejected during cooldown.",
-            "public",
-            "friends",
-            true,
-            true,
+            &SocialProfileUpdate {
+                handle: "another_e2e_handle",
+                bio: "This handle change must be rejected during cooldown.",
+                profile_visibility: "public",
+                activity_visibility: "friends",
+                show_presence: true,
+                show_game_activity: true,
+            },
         )
         .expect_err("a second handle change inside 30 days must be rejected");
     assert_eq!(handle_cooldown.status, Some(409));
@@ -432,12 +436,14 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     client
         .update_social_profile(
             &session.access_token,
-            &social_handle,
-            "Profil privé.",
-            "private",
-            "private",
-            false,
-            false,
+            &SocialProfileUpdate {
+                handle: &social_handle,
+                bio: "Profil privé.",
+                profile_visibility: "private",
+                activity_visibility: "private",
+                show_presence: false,
+                show_game_activity: false,
+            },
         )
         .expect("update privacy without changing the handle");
     let private_profile = client
@@ -494,12 +500,14 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     client
         .update_social_profile(
             &session.access_token,
-            &social_handle,
-            "Visible uniquement par mes amis.",
-            "friends",
-            "friends",
-            true,
-            true,
+            &SocialProfileUpdate {
+                handle: &social_handle,
+                bio: "Visible uniquement par mes amis.",
+                profile_visibility: "friends",
+                activity_visibility: "friends",
+                show_presence: true,
+                show_game_activity: true,
+            },
         )
         .expect("set first profile visibility to friends");
     assert!(
