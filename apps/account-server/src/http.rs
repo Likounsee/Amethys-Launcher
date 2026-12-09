@@ -1483,11 +1483,13 @@ async fn upload_profile_asset(
         .await
         .map_err(|_| ApiError::invalid_registration())?;
 
-    let mut tx = state
-        .database
-        .begin()
-        .await
-        .map_err(|_| ApiError::internal())?;
+    let mut tx = match state.database.begin().await {
+        Ok(tx) => tx,
+        Err(_) => {
+            let _ = store.remove(kind, &new_key).await;
+            return Err(ApiError::internal());
+        }
+    };
     let old_key =
         match kind {
             AssetKind::Avatar => sqlx::query_scalar::<_, Option<String>>(
@@ -1712,7 +1714,7 @@ async fn get_public_profile_asset(
         .status(StatusCode::OK)
         .header(axum::http::header::CONTENT_TYPE, "image/png")
         .header(axum::http::header::CACHE_CONTROL, "private, no-store")
-        .header(axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header("X-Content-Type-Options", "nosniff")
         .body(axum::body::Body::from(bytes))
         .map_err(|_| ApiError::internal())
 }

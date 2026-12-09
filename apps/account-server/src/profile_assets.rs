@@ -90,6 +90,7 @@ impl ProfileAssetStore {
             .open(&temporary)
             .await?;
         if let Err(error) = file.write_all(&normalized).await {
+            drop(file);
             let _ = tokio::fs::remove_file(&temporary).await;
             return Err(error);
         }
@@ -307,5 +308,6 @@ mod tests {
         assert!(normalize_image(b"<svg/>".to_vec(), (1024, 1024), "image/png").is_err());
         assert!(normalize_image(png_fixture(8, 8), (1024, 1024), "image/jpeg").is_err());
         assert!(normalize_image(png_fixture(1, 1), (1024, 1024), "image/svg+xml").is_err());
+        assert!(normalize_image(png_fixture(12_001, 1), (1024, 1024), "image/png").is_err());
     }
 }

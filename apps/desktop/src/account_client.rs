@@ -12,6 +12,7 @@ use zeroize::{Zeroize, Zeroizing};
 const API_PREFIX: &str = "api/v1/";
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
+const MAX_PROFILE_ASSET_RESPONSE_BYTES: u64 = 32 * 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -785,6 +786,93 @@ impl AccountClient {
         let parsed: ProfileAssetUploadResponse = serde_json::from_slice(&body)
             .map_err(|_| error(None, "La réponse du service de compte est invalide."))?;
         Ok(parsed.asset_key)
+    }
+
+    pub fn public_profile_asset(
+        &self,
+        handle: &str,
+        kind: ProfileAssetKind,
+        bearer: Option<&str>,
+    ) -> Result<Vec<u8>, AccountApiError> {
+        validate_social_handle(handle)?;
+        let url = self.endpoint(&format!("profiles/{handle}/assets/{}", kind.as_str()))?;
+        let mut request = self
+            .agent
+            .get(&url)
+            .set("Accept", "image/png")
+            .set(
+                "User-Agent",
+                concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")),
+            );
+        let authorization = if let Some(token) = bearer {
+            if token.is_empty()
+                || token.len() > 256
+                || !token
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+            {
+                return Err(error(None, "La session de compte est invalide."));
+            }
+            Some(Zeroizing::new(format!("Bearer {token}")))
+        } else {
+            None
+        };
+        if let Some(value) = authorization.as_deref() {
+            request = request.set("Authorization", value);
+        }
+        let response = match request.call() {
+            Ok(response) => response,
+            Err(ureq::Error::Status(status, response)) => {
+                let mut body = Zeroizing::new(Vec::new());
+                let _ = response
+                    .into_reader()
+                    .take(MAX_RESPONSE_BYTES + 1)
+                    .read_to_end(&mut body);
+                let parsed = if body.len() as u64 <= MAX_RESPONSE_BYTES {
+                    serde_json::from_slice::<ErrorBody>(&body).ok()
+                } else {
+                    None
+                };
+                return Err(AccountApiError {
+                    status: Some(status),
+                    code: parsed.as_ref().map(|value| value.error.code.clone()),
+                    message_key: parsed.map(|value| value.error.message_key),
+                    message: message_for_status(status),
+                });
+            }
+            Err(_) => {
+                return Err(error(
+                    None,
+                    "Impossible de joindre le service de compte. Vérifie ta connexion.",
+                ));
+            }
+        };
+        let status = response.status();
+        if (300..400).contains(&status) {
+            return Err(AccountApiError {
+                status: Some(status),
+                code: None,
+                message_key: None,
+                message: "Le service de compte a tenté une redirection non autorisée.".to_owned(),
+            });
+        }
+        if response
+            .header("Content-Type")
+            .and_then(|value| value.split(';').next())
+            != Some("image/png")
+        {
+            return Err(error(None, "Le service de compte a renvoyé un format d'image invalide."));
+        }
+        let mut bytes = Zeroizing::new(Vec::new());
+        response
+            .into_reader()
+            .take(MAX_PROFILE_ASSET_RESPONSE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| error(None, "Impossible de lire l'image du profil."))?;
+        if bytes.len() as u64 > MAX_PROFILE_ASSET_RESPONSE_BYTES {
+            return Err(error(None, "L'image du profil dépasse la taille autorisée."));
+        }
+        Ok(std::mem::take(&mut *bytes))
     }
 
     pub fn delete_profile_asset(

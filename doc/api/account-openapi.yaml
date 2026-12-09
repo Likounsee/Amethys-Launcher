@@ -461,7 +461,7 @@ paths:
       responses:
         '204': { description: Asset reference removed and stored file deleted. }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '404': { description: Profile or image does not exist. }
         '429': { $ref: '#/components/responses/RateLimited' }
   /api/v1/profiles/{handle}/assets/{kind}:
     get:
