@@ -364,7 +364,38 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             Some("Amethys desktop E2E"),
         )
         .expect("complete TOTP login over HTTP");
+
     assert!(!session.refresh_request_id.is_nil());
+
+    // Every verified account receives an Amethys-native social profile before
+    // any external platform is linked.
+    let initial_social_profile = client
+        .social_profile(&session.access_token)
+        .expect("new account has an Amethys social profile");
+    assert!(initial_social_profile.handle.starts_with("player_"));
+    let social_handle = format!("e2e_{}", &Uuid::new_v4().simple().to_string()[..12]);
+    client
+        .update_social_profile(
+            &session.access_token,
+            &social_handle,
+            "Profil social Amethys de test.",
+            "public",
+            "friends",
+            true,
+            true,
+        )
+        .expect("update the Amethys-native social profile");
+    let social_profile = client
+        .social_profile(&session.access_token)
+        .expect("read the updated Amethys social profile");
+    assert_eq!(social_profile.handle, social_handle);
+    assert_eq!(social_profile.bio, "Profil social Amethys de test.");
+    assert_eq!(social_profile.profile_visibility, "public");
+    let public_profile = client
+        .public_social_profile(&session.access_token, &social_handle)
+        .expect("owner can read their public profile");
+    assert_eq!(public_profile.handle, social_handle);
+
     let disabled_passkey = client
         .begin_passkey_enrollment(&session.access_token, "E2E test passkey")
         .expect_err("passkey enrollment must fail closed without RP configuration");
