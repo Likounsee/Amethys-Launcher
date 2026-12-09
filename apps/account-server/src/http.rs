@@ -1543,8 +1543,7 @@ async fn upload_profile_asset(
             })
             .execute(&mut *tx)
             .await;
-    if event_result.is_err()
-    {
+    if event_result.is_err() {
         let _ = tx.rollback().await;
         let _ = store.remove(kind, &new_key).await;
         return Err(ApiError::internal());

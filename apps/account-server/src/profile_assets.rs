@@ -239,7 +239,7 @@ mod tests {
             .await
             .expect("replace avatar with a distinct asset");
         assert_ne!(first, second);
-        assert_eq!(store.read(AssetKind::Avatar, &first).await.expect("read first").len() > 0, true);
+        assert!(!store.read(AssetKind::Avatar, &first).await.expect("read first").is_empty());
         assert!(store.read(AssetKind::Banner, &first).await.is_err());
         store.remove(AssetKind::Avatar, &first).await.expect("remove first");
         assert!(store.read(AssetKind::Avatar, &first).await.is_err());
@@ -262,14 +262,19 @@ mod tests {
         ));
         let outside = root.with_extension("outside");
         tokio::fs::create_dir_all(&root).await.expect("test root");
-        tokio::fs::create_dir_all(&outside).await.expect("outside directory");
+        tokio::fs::create_dir_all(&outside)
+            .await
+            .expect("outside directory");
         symlink(&outside, root.join("avatar")).expect("create avatar symlink");
         let store = ProfileAssetStore::new(root.clone());
         assert!(store
             .put(AssetKind::Avatar, png_fixture(32, 32), "image/png")
             .await
             .is_err());
-        assert!(tokio::fs::read_dir(&outside).await.expect("outside contents").next_entry().await.expect("read entry").is_none());
+        let mut entries = tokio::fs::read_dir(&outside)
+            .await
+            .expect("outside contents");
+        assert!(entries.next_entry().await.expect("read entry").is_none());
         tokio::fs::remove_dir_all(root).await.expect("remove test root");
         tokio::fs::remove_dir_all(outside).await.expect("remove outside directory");
     }
