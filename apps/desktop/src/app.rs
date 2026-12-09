@@ -261,9 +261,21 @@ enum AccountTaskResult {
     FactorsLoaded(
         Result<Vec<crate::account_client::MfaFactor>, crate::account_client::AccountApiError>,
     ),
-    SocialProfileLoaded(Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>),
-    SocialProfileSaved(Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>),
-    FriendsLoaded(Result<(Vec<crate::account_client::FriendSummary>, Vec<crate::account_client::FriendRequestSummary>), crate::account_client::AccountApiError>),
+    SocialProfileLoaded(
+        Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>,
+    ),
+    SocialProfileSaved(
+        Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>,
+    ),
+    FriendsLoaded(
+        Result<
+            (
+                Vec<crate::account_client::FriendSummary>,
+                Vec<crate::account_client::FriendRequestSummary>,
+            ),
+            crate::account_client::AccountApiError,
+        >,
+    ),
     FriendActionDone(Result<(), crate::account_client::AccountApiError>),
     Reauthenticated(Result<i64, crate::account_client::AccountApiError>),
     SessionRevoked(Result<(), crate::account_client::AccountApiError>),
@@ -1958,9 +1970,12 @@ impl App {
                 AccountTask::LoadFactors { access_token } => AccountTaskResult::FactorsLoaded(
                     AccountClient::from_env().and_then(|client| client.factors(&access_token)),
                 ),
-                AccountTask::LoadSocialProfile { access_token } => AccountTaskResult::SocialProfileLoaded(
-                    AccountClient::from_env().and_then(|client| client.social_profile(&access_token)),
-                ),
+                AccountTask::LoadSocialProfile { access_token } => {
+                    AccountTaskResult::SocialProfileLoaded(
+                        AccountClient::from_env()
+                            .and_then(|client| client.social_profile(&access_token)),
+                    )
+                }
                 AccountTask::SaveSocialProfile {
                     access_token,
                     handle,
@@ -1969,15 +1984,22 @@ impl App {
                     activity_visibility,
                     show_presence,
                     show_game_activity,
-                } => AccountTaskResult::SocialProfileSaved(AccountClient::from_env().and_then(|client| {
-                    client.update_social_profile(
-                        &access_token, &handle, &bio, &profile_visibility,
-                        &activity_visibility, show_presence, show_game_activity,
-                    )?;
-                    client.social_profile(&access_token)
-                })),
-                AccountTask::LoadFriends { access_token } => AccountTaskResult::FriendsLoaded(
-                    AccountClient::from_env().and_then(|client| {
+                } => AccountTaskResult::SocialProfileSaved(AccountClient::from_env().and_then(
+                    |client| {
+                        client.update_social_profile(
+                            &access_token,
+                            &handle,
+                            &bio,
+                            &profile_visibility,
+                            &activity_visibility,
+                            show_presence,
+                            show_game_activity,
+                        )?;
+                        client.social_profile(&access_token)
+                    },
+                )),
+                AccountTask::LoadFriends { access_token } => {
+                    AccountTaskResult::FriendsLoaded(AccountClient::from_env().and_then(|client| {
                         let friends = client.friends(&access_token)?;
                         let requests = client.friend_requests(&access_token)?;
                         Ok((friends, requests))
@@ -2287,8 +2309,11 @@ impl App {
                 self.account_selected_factor = self
                     .account_selected_factor
                     .min(self.account_factors.len().saturating_sub(1));
-                if let Some(access_token) = self.account_tokens.as_ref()
-                    .map(|tokens| Zeroizing::new(tokens.access_token.clone())) {
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
                     self.start_account_task(AccountTask::LoadSocialProfile { access_token });
                     return;
                 }
@@ -2304,8 +2329,11 @@ impl App {
                 self.account_show_presence = profile.show_presence;
                 self.account_show_game_activity = profile.show_game_activity;
                 self.account_social_profile = Some(profile);
-                if let Some(access_token) = self.account_tokens.as_ref()
-                    .map(|tokens| Zeroizing::new(tokens.access_token.clone())) {
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
                     self.start_account_task(AccountTask::LoadFriends { access_token });
                     return;
                 }
@@ -2339,8 +2367,11 @@ impl App {
             AccountTaskResult::FriendActionDone(Ok(())) => {
                 self.account_friend_handle.clear();
                 self.account_status = Some("La liste sociale a été mise à jour.".to_owned());
-                if let Some(access_token) = self.account_tokens.as_ref()
-                    .map(|tokens| Zeroizing::new(tokens.access_token.clone())) {
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
                     self.start_account_task(AccountTask::LoadFriends { access_token });
                     return;
                 }
@@ -4022,14 +4053,18 @@ impl App {
                 self.render(false);
             }
             Action::AccountSaveSocialProfile => {
-                let Some(access_token) = self.account_tokens.as_ref()
-                    .map(|tokens| Zeroizing::new(tokens.access_token.clone())) else {
+                let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                else {
                     self.account_error = Some("Connecte-toi pour modifier ton profil.".to_owned());
                     self.render(false);
                     return;
                 };
                 if self.account_social_handle.trim().len() < 3 {
-                    self.account_error = Some("Le pseudonyme doit contenir au moins trois caractères.".to_owned());
+                    self.account_error =
+                        Some("Le pseudonyme doit contenir au moins trois caractères.".to_owned());
                     self.render(false);
                     return;
                 }
@@ -4047,43 +4082,76 @@ impl App {
             Action::AccountRequestFriend => {
                 let handle = self.account_friend_handle.trim().to_owned();
                 if handle.is_empty() {
-                    self.account_error = Some("Saisis le pseudonyme de la personne à ajouter.".to_owned());
+                    self.account_error =
+                        Some("Saisis le pseudonyme de la personne à ajouter.".to_owned());
                     self.render(false);
                     return;
                 }
                 self.start_social_friend_action(handle, SocialFriendOperation::Request);
             }
             Action::AccountAcceptFriendRequest(index) => {
-                if let Some(request) = self.account_friend_requests.iter().filter(|r| !r.requested_by_me).nth(index) {
-                    self.start_social_friend_action(request.handle.clone(), SocialFriendOperation::Accept);
+                if let Some(request) = self
+                    .account_friend_requests
+                    .iter()
+                    .filter(|r| !r.requested_by_me)
+                    .nth(index)
+                {
+                    self.start_social_friend_action(
+                        request.handle.clone(),
+                        SocialFriendOperation::Accept,
+                    );
                 }
             }
             Action::AccountDeclineFriendRequest(index) => {
-                if let Some(request) = self.account_friend_requests.iter().filter(|r| !r.requested_by_me).nth(index) {
-                    self.start_social_friend_action(request.handle.clone(), SocialFriendOperation::Decline);
+                if let Some(request) = self
+                    .account_friend_requests
+                    .iter()
+                    .filter(|r| !r.requested_by_me)
+                    .nth(index)
+                {
+                    self.start_social_friend_action(
+                        request.handle.clone(),
+                        SocialFriendOperation::Decline,
+                    );
                 }
             }
             Action::AccountRemoveFriend(index) => {
                 if let Some(friend) = self.account_friends.get(index) {
-                    self.start_social_friend_action(friend.handle.clone(), SocialFriendOperation::Remove);
+                    self.start_social_friend_action(
+                        friend.handle.clone(),
+                        SocialFriendOperation::Remove,
+                    );
                 }
             }
             Action::AccountBlockFriend(index) => {
                 if let Some(friend) = self.account_friends.get(index) {
-                    self.start_social_friend_action(friend.handle.clone(), SocialFriendOperation::Block);
+                    self.start_social_friend_action(
+                        friend.handle.clone(),
+                        SocialFriendOperation::Block,
+                    );
                 }
             }
             Action::AccountCancelFriendRequest(index) => {
-                if let Some(request) = self.account_friend_requests.iter().filter(|r| r.requested_by_me).nth(index) {
-                    self.start_social_friend_action(request.handle.clone(), SocialFriendOperation::Remove);
+                if let Some(request) = self
+                    .account_friend_requests
+                    .iter()
+                    .filter(|r| r.requested_by_me)
+                    .nth(index)
+                {
+                    self.start_social_friend_action(
+                        request.handle.clone(),
+                        SocialFriendOperation::Remove,
+                    );
                 }
             }
             Action::SetSocialProfileVisibility(index) => {
-                self.account_profile_visibility = ["public", "friends", "private"][index.min(2)].to_owned();
+                self.account_profile_visibility =
+                    ["public", "friends", "private"][index.min(2)].to_owned();
                 self.render(false);
             }
             Action::SetSocialActivityVisibility(index) => {
-                self.account_activity_visibility = ["public", "friends", "private"][index.min(2)].to_owned();
+                self.account_activity_visibility =
+                    ["public", "friends", "private"][index.min(2)].to_owned();
                 self.render(false);
             }
             Action::ToggleSocialPresence => {
@@ -5720,14 +5788,21 @@ impl App {
 
     // -------------------------------------------------------------------- input
     fn start_social_friend_action(&mut self, handle: String, operation: SocialFriendOperation) {
-        let Some(access_token) = self.account_tokens.as_ref()
-            .map(|tokens| Zeroizing::new(tokens.access_token.clone())) else {
+        let Some(access_token) = self
+            .account_tokens
+            .as_ref()
+            .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+        else {
             self.account_error = Some("Connecte-toi pour gérer tes amis.".to_owned());
             self.render(false);
             return;
         };
         self.account_input = None;
-        self.start_account_task(AccountTask::FriendAction { access_token, handle, operation });
+        self.start_account_task(AccountTask::FriendAction {
+            access_token,
+            handle,
+            operation,
+        });
     }
 
     fn handle_text_input(&mut self, input: &InputState) {
