@@ -3728,6 +3728,7 @@ pub struct AccountView<'a> {
     pub factors: &'a [(String, String)],
     pub selected_factor: usize,
     pub sessions: &'a [crate::account_client::SessionSummary],
+    pub social_profile: Option<&'a crate::account_client::SocialProfile>,
     pub mfa_fresh: bool,
 }
 pub struct SettingsView<'a> {
