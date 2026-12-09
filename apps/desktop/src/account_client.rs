@@ -183,13 +183,13 @@ pub struct FriendRequestSummary {
 }
 
 #[derive(Serialize)]
-struct UpdateSocialProfileRequest<'a> {
-    handle: &'a str,
-    bio: &'a str,
-    profile_visibility: &'a str,
-    activity_visibility: &'a str,
-    show_presence: bool,
-    show_game_activity: bool,
+pub struct SocialProfileUpdate<'a> {
+    pub handle: &'a str,
+    pub bio: &'a str,
+    pub profile_visibility: &'a str,
+    pub activity_visibility: &'a str,
+    pub show_presence: bool,
+    pub show_game_activity: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -661,24 +661,12 @@ impl AccountClient {
     pub fn update_social_profile(
         &self,
         access_token: &str,
-        handle: &str,
-        bio: &str,
-        profile_visibility: &str,
-        activity_visibility: &str,
-        show_presence: bool,
-        show_game_activity: bool,
+        update: &SocialProfileUpdate<'_>,
     ) -> Result<(), AccountApiError> {
         self.send(
             "PUT",
             "account/social-profile",
-            Some(&UpdateSocialProfileRequest {
-                handle,
-                bio,
-                profile_visibility,
-                activity_visibility,
-                show_presence,
-                show_game_activity,
-            }),
+            Some(update),
             Some(access_token),
         )?;
         Ok(())
