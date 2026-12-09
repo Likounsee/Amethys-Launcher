@@ -180,10 +180,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("construct desktop account API client");
 
     let email = format!("desktop-e2e-{}@example.test", Uuid::new_v4());
-    let password = "a sufficiently long e2e password";
+    let password = Uuid::new_v4().to_string();
 
     let accepted = client
-        .register(&email, password)
+        .register(&email, &password)
         .expect("register account through desktop HTTP client");
     assert_eq!(accepted.status, "accepted");
     let verification_token = mailer.take_verification_token(&email);
@@ -212,7 +212,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("activate account with first TOTP code over HTTP");
 
     let challenge = client
-        .login(&email, password, Some("Amethys desktop E2E"))
+        .login(&email, &password, Some("Amethys desktop E2E"))
         .expect("start password login over HTTP");
     assert_eq!(challenge.factors.len(), 1);
     let factor_id = challenge.factors[0].id.clone();
@@ -287,7 +287,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     assert_eq!(revoked_refresh.status, Some(401));
 
     let recovery_login_challenge = client
-        .login(&email, password, Some("Amethys recovery E2E"))
+        .login(&email, &password, Some("Amethys recovery E2E"))
         .expect("start a second password login for recovery");
     let recovery_session = client
         .verify_login_recovery(

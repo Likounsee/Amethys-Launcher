@@ -194,8 +194,8 @@ fn current_totp_code(secret_base32: &str) -> String {
 async fn recovery_login_consumes_code_and_challenge_with_session_atomically() {
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
-    let password = "a sufficiently long recovery login password";
-    set_initial_password(&pool, account_id, password)
+    let password = Uuid::new_v4().to_string();
+    set_initial_password(&pool, account_id, &password)
         .await
         .expect("set recovery login password");
 
@@ -215,7 +215,7 @@ async fn recovery_login_consumes_code_and_challenge_with_session_atomically() {
         .await
         .expect("generate one-time recovery codes");
     let recovery_code = recovery_codes[0].to_string();
-    let challenge = begin_password_login_challenge(&pool, account_id, password).await;
+    let challenge = begin_password_login_challenge(&pool, account_id, &password).await;
     let recovery_challenge = challenge
         .recovery_challenge
         .expect("login response includes a recovery challenge");
@@ -290,8 +290,8 @@ async fn recovery_login_consumes_code_and_challenge_with_session_atomically() {
 async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() {
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
-    let login_password = "a sufficiently long integration password";
-    set_initial_password(&pool, account_id, login_password)
+    let login_password = Uuid::new_v4().to_string();
+    set_initial_password(&pool, account_id, &login_password)
         .await
         .expect("set integration login password");
     let key_ring = test_key_ring();
@@ -1178,8 +1178,8 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
     let pool_a = test_pool().await;
     let pool_b = test_pool().await;
     let account_id = create_active_account(&pool_a).await;
-    let password = "a sufficiently long rate-limit test password";
-    set_initial_password(&pool_a, account_id, password)
+    let password = Uuid::new_v4().to_string();
+    set_initial_password(&pool_a, account_id, &password)
         .await
         .expect("set rate-limit test password");
 
@@ -1197,15 +1197,15 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
 
     // Fill all but one slot. The final two requests will race from independent pools.
     for _ in 0..7 {
-        begin_password_login_challenge(&pool_a, account_id, password).await;
+        begin_password_login_challenge(&pool_a, account_id, &password).await;
     }
 
     let email = format!("{account_id}@example.test");
-    let proof_a = verify_login_password(&pool_a, &email, password)
+    let proof_a = verify_login_password(&pool_a, &email, &password)
         .await
         .expect("verify password for first server instance")
         .expect("valid password yields first login proof");
-    let proof_b = verify_login_password(&pool_b, &email, password)
+    let proof_b = verify_login_password(&pool_b, &email, &password)
         .await
         .expect("verify password for second server instance")
         .expect("valid password yields second login proof");

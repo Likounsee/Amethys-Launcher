@@ -645,6 +645,10 @@ mod tests {
         thread::{self, JoinHandle},
     };
 
+    fn random_test_password() -> String {
+        Uuid::new_v4().to_string()
+    }
+
     fn fake_api(status: &str, body: String) -> (AccountClient, JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake API");
         let address = listener.local_addr().expect("fake API address");
@@ -716,8 +720,9 @@ mod tests {
             "202 Accepted",
             r#"{"status":"accepted","message_key":"account.verification_if_eligible"}"#.into(),
         );
+        let password = random_test_password();
         let accepted = client
-            .register("person@example.test", "a long test password")
+            .register("person@example.test", &password)
             .expect("registration response");
         let request = server.join().expect("fake API thread");
         assert!(request.starts_with("POST /api/v1/accounts HTTP/1.1\r\n"));
@@ -729,7 +734,7 @@ mod tests {
             json_body(&request),
             serde_json::json!({
                 "email": "person@example.test",
-                "password": "a long test password"
+                "password": password
             })
         );
         assert_eq!(accepted.status, "accepted");
@@ -743,7 +748,7 @@ mod tests {
             r#"{"error":{"code":"invalid_credentials","message_key":"auth.invalid_credentials","message":"sensitive internal detail"}}"#.into(),
         );
         let error = client
-            .register("person@example.test", "password")
+            .register("person@example.test", &random_test_password())
             .expect_err("401 must be returned as an API error");
         let _request = server.join().expect("fake API thread");
         assert_eq!(error.status, Some(401));
@@ -759,7 +764,7 @@ mod tests {
     fn oversized_api_responses_are_rejected() {
         let (client, server) = fake_api("200 OK", "x".repeat(MAX_RESPONSE_BYTES as usize + 1));
         let error = client
-            .register("person@example.test", "password")
+            .register("person@example.test", &random_test_password())
             .expect_err("oversized response must be rejected");
         let _request = server.join().expect("fake API thread");
         assert!(error.message.contains("trop volumineuse"));
@@ -772,7 +777,7 @@ mod tests {
             r#"{"status":"accepted","message_key":"account.verification_if_eligible"}"#.into(),
         );
         let error = client
-            .register("person@example.test", "password")
+            .register("person@example.test", &random_test_password())
             .expect_err("redirects must not be followed");
         let request = server.join().expect("fake API thread");
         assert!(request.starts_with("POST /api/v1/accounts HTTP/1.1\r\n"));
