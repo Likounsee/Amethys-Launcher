@@ -713,7 +713,10 @@ impl AccountClient {
             || bytes.len() > kind.max_bytes()
             || !matches!(content_type, "image/png" | "image/jpeg")
         {
-            return Err(error(None, "Le fichier image est invalide ou trop volumineux."));
+            return Err(error(
+                None,
+                "Le fichier image est invalide ou trop volumineux.",
+            ));
         }
         if access_token.is_empty()
             || access_token.len() > 256
@@ -781,7 +784,10 @@ impl AccountClient {
             .read_to_end(&mut body)
             .map_err(|_| error(None, "Impossible de lire la réponse du service de compte."))?;
         if body.len() as u64 > MAX_RESPONSE_BYTES {
-            return Err(error(None, "La réponse du service de compte est trop volumineuse."));
+            return Err(error(
+                None,
+                "La réponse du service de compte est trop volumineuse.",
+            ));
         }
         let parsed: ProfileAssetUploadResponse = serde_json::from_slice(&body)
             .map_err(|_| error(None, "La réponse du service de compte est invalide."))?;
