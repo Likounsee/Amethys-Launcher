@@ -207,6 +207,11 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/account/social-profile",
             get(get_social_profile).put(update_social_profile),
         )
+        .route(
+            "/api/v1/account/game-activity/sessions",
+            post(record_game_session),
+        )
+        .route("/api/v1/account/game-activity", get(get_game_activity))
         .route("/api/v1/profiles/{handle}", get(get_public_social_profile))
         .route(
             "/api/v1/account/social-profile/assets/{kind}",
@@ -1356,6 +1361,194 @@ async fn update_social_profile(
     .map_err(|_| ApiError::internal())?;
     tx.commit().await.map_err(|_| ApiError::internal())?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct RecordGameSessionRequest {
+    session_id: Uuid,
+    external_game_id: String,
+    game_title: String,
+    started_at_unix: i64,
+    ended_at_unix: i64,
+}
+
+#[derive(Serialize)]
+struct GameActivityResponse {
+    external_game_id: String,
+    game_title: String,
+    total_play_seconds: i64,
+    first_played_at_unix: Option<i64>,
+    last_played_at_unix: Option<i64>,
+    updated_at_unix: i64,
+}
+
+async fn record_game_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<RecordGameSessionRequest>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let game_id = request.external_game_id.trim();
+    let title = request.game_title.trim();
+    let duration = request
+        .ended_at_unix
+        .saturating_sub(request.started_at_unix);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| ApiError::internal())?
+        .as_secs() as i64;
+
+    if request.session_id.is_nil()
+        || game_id.is_empty()
+        || game_id.len() > 256
+        || game_id.chars().any(char::is_control)
+        || title.is_empty()
+        || title.chars().count() > 200
+        || title.chars().any(char::is_control)
+        || request.started_at_unix <= 0
+        || request.ended_at_unix <= request.started_at_unix
+        || duration > 86_400
+        || request.ended_at_unix > now.saturating_add(300)
+    {
+        return Err(ApiError::invalid_registration());
+    }
+    if !state
+        .endpoint_limiter
+        .allow(&format!("game-session:{}", identity.account_id))
+    {
+        return Err(ApiError::rate_limited());
+    }
+
+    let mut tx = state
+        .database
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal())?;
+    let inserted = sqlx::query(
+        "INSERT INTO account_game_sessions
+         (id, account_id, source, external_game_id, game_title_snapshot,
+          started_at, ended_at, duration_seconds)
+         VALUES ($1, $2, 'amethys', $3, $4, to_timestamp($5), to_timestamp($6), $7)
+         ON CONFLICT (account_id, id) DO NOTHING
+         RETURNING id",
+    )
+    .bind(request.session_id)
+    .bind(identity.account_id)
+    .bind(game_id)
+    .bind(title)
+    .bind(request.started_at_unix)
+    .bind(request.ended_at_unix)
+    .bind(duration)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal())?;
+
+    if inserted.is_none() {
+        let existing = sqlx::query_as::<_, (String, String, i64, i64)>(
+            "SELECT external_game_id, game_title_snapshot,
+                    FLOOR(EXTRACT(EPOCH FROM started_at))::BIGINT,
+                    FLOOR(EXTRACT(EPOCH FROM ended_at))::BIGINT
+             FROM account_game_sessions WHERE account_id = $1 AND id = $2",
+        )
+        .bind(identity.account_id)
+        .bind(request.session_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal())?;
+        let same = existing.is_some_and(|(stored_id, stored_title, start, end)| {
+            stored_id == game_id
+                && stored_title == title
+                && start == request.started_at_unix
+                && end == request.ended_at_unix
+        });
+        if !same {
+            tx.rollback().await.map_err(|_| ApiError::internal())?;
+            return Err(ApiError::conflict());
+        }
+        tx.commit().await.map_err(|_| ApiError::internal())?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
+
+    sqlx::query(
+        "INSERT INTO account_game_activity
+         (id, account_id, source, external_game_id, game_title_snapshot,
+          total_play_seconds, first_played_at, last_played_at, updated_at)
+         VALUES ($1, $2, 'amethys', $3, $4, $5, to_timestamp($6), to_timestamp($7), NOW())
+         ON CONFLICT (account_id, source, external_game_id) DO UPDATE SET
+            game_title_snapshot = EXCLUDED.game_title_snapshot,
+            total_play_seconds = account_game_activity.total_play_seconds + EXCLUDED.total_play_seconds,
+            first_played_at = LEAST(account_game_activity.first_played_at, EXCLUDED.first_played_at),
+            last_played_at = GREATEST(account_game_activity.last_played_at, EXCLUDED.last_played_at),
+            updated_at = NOW()",
+    )
+    .bind(Uuid::new_v4())
+    .bind(identity.account_id)
+    .bind(game_id)
+    .bind(title)
+    .bind(duration)
+    .bind(request.started_at_unix)
+    .bind(request.ended_at_unix)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal())?;
+
+    tx.commit().await.map_err(|_| ApiError::internal())?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn get_game_activity(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<Vec<GameActivityResponse>>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    use sqlx::Row;
+    let rows = sqlx::query(
+        "SELECT external_game_id, game_title_snapshot, total_play_seconds,
+                FLOOR(EXTRACT(EPOCH FROM first_played_at))::BIGINT AS first_played_at_unix,
+                FLOOR(EXTRACT(EPOCH FROM last_played_at))::BIGINT AS last_played_at_unix,
+                FLOOR(EXTRACT(EPOCH FROM updated_at))::BIGINT AS updated_at_unix
+         FROM account_game_activity
+         WHERE account_id = $1 AND source = 'amethys'
+         ORDER BY last_played_at DESC NULLS LAST, external_game_id
+         LIMIT 100",
+    )
+    .bind(identity.account_id)
+    .fetch_all(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?;
+
+    let entries = rows
+        .into_iter()
+        .map(|row| {
+            Ok(GameActivityResponse {
+                external_game_id: row
+                    .try_get("external_game_id")
+                    .map_err(|_| ApiError::internal())?,
+                game_title: row
+                    .try_get("game_title_snapshot")
+                    .map_err(|_| ApiError::internal())?,
+                total_play_seconds: row
+                    .try_get("total_play_seconds")
+                    .map_err(|_| ApiError::internal())?,
+                first_played_at_unix: row
+                    .try_get("first_played_at_unix")
+                    .map_err(|_| ApiError::internal())?,
+                last_played_at_unix: row
+                    .try_get("last_played_at_unix")
+                    .map_err(|_| ApiError::internal())?,
+                updated_at_unix: row
+                    .try_get("updated_at_unix")
+                    .map_err(|_| ApiError::internal())?,
+            })
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    Ok(no_store_json(entries))
 }
 
 async fn get_public_social_profile(
