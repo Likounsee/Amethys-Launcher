@@ -1562,6 +1562,9 @@ async fn accept_friend(
     Path(handle): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
+    if !state.endpoint_limiter.allow(&format!("social-friends:{}", identity.account_id)) {
+        return Err(ApiError::rate_limited());
+    }
     let target = sqlx::query_scalar::<_, Uuid>(
         "SELECT account_id FROM account_profiles WHERE lower(handle) = lower($1)",
     )
@@ -1591,6 +1594,9 @@ async fn decline_friend_request(
     Path(handle): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
+    if !state.endpoint_limiter.allow(&format!("social-friends:{}", identity.account_id)) {
+        return Err(ApiError::rate_limited());
+    }
     let target = sqlx::query_scalar::<_, Uuid>(
         "SELECT account_id FROM account_profiles WHERE lower(handle) = lower($1)",
     )
@@ -1627,6 +1633,9 @@ async fn remove_friend(
     Path(handle): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
+    if !state.endpoint_limiter.allow(&format!("social-friends:{}", identity.account_id)) {
+        return Err(ApiError::rate_limited());
+    }
     let target = sqlx::query_scalar::<_, Uuid>(
         "SELECT account_id FROM account_profiles WHERE lower(handle) = lower($1)",
     )
@@ -1640,8 +1649,16 @@ async fn remove_friend(
     } else {
         (target, identity.account_id)
     };
-    sqlx::query("DELETE FROM account_friendships WHERE account_low = $1 AND account_high = $2 AND status <> 'blocked'")
-        .bind(low).bind(high).execute(&state.database).await.map_err(|_| ApiError::internal())?;
+    sqlx::query(
+        "DELETE FROM account_friendships WHERE account_low = $1 AND account_high = $2 \
+         AND (status = 'accepted' OR (status = 'pending' AND requested_by = $3))",
+    )
+    .bind(low)
+    .bind(high)
+    .bind(identity.account_id)
+    .execute(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1694,6 +1711,9 @@ async fn unblock_friend(
     Path(handle): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
+    if !state.endpoint_limiter.allow(&format!("social-friends:{}", identity.account_id)) {
+        return Err(ApiError::rate_limited());
+    }
     let target = sqlx::query_scalar::<_, Uuid>(
         "SELECT account_id FROM account_profiles WHERE lower(handle) = lower($1)",
     )
