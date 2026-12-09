@@ -1999,13 +1999,11 @@ impl App {
                     },
                 )),
                 AccountTask::LoadFriends { access_token } => {
-                    AccountTaskResult::FriendsLoaded(
-                        AccountClient::from_env().and_then(|client| {
-                            let friends = client.friends(&access_token)?;
-                            let requests = client.friend_requests(&access_token)?;
-                            Ok((friends, requests))
-                        }),
-                    )
+                    AccountTaskResult::FriendsLoaded(AccountClient::from_env().and_then(|client| {
+                        let friends = client.friends(&access_token)?;
+                        let requests = client.friend_requests(&access_token)?;
+                        Ok((friends, requests))
+                    }))
                 }
                 AccountTask::FriendAction {
                     access_token,
