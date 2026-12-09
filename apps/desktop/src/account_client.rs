@@ -787,6 +787,20 @@ impl AccountClient {
         Ok(parsed.asset_key)
     }
 
+    pub fn delete_profile_asset(
+        &self,
+        access_token: &str,
+        kind: ProfileAssetKind,
+    ) -> Result<(), AccountApiError> {
+        self.send::<serde_json::Value>(
+            "DELETE",
+            &format!("account/social-profile/assets/{}", kind.as_str()),
+            None,
+            Some(access_token),
+        )?;
+        Ok(())
+    }
+
     pub fn public_social_profile(
         &self,
         access_token: &str,

@@ -210,7 +210,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/profiles/{handle}", get(get_public_social_profile))
         .route(
             "/api/v1/account/social-profile/assets/{kind}",
-            put(upload_profile_asset).layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+            put(upload_profile_asset)
+                .delete(delete_profile_asset)
+                .layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
         )
         .route(
             "/api/v1/profiles/{handle}/assets/{kind}",
@@ -1549,7 +1551,8 @@ async fn upload_profile_asset(
         return Err(ApiError::internal());
     }
     if tx.commit().await.is_err() {
-        let _ = store.remove(kind, &new_key).await;
+        // Commit outcome may be ambiguous after a connection loss. Keep the new
+        // asset rather than risk deleting a file the database now references.
         return Err(ApiError::internal());
     }
     if let Some(old_key) = old_key {
@@ -1559,6 +1562,87 @@ async fn upload_profile_asset(
     Ok(no_store_json(ProfileAssetUploadResponse {
         asset_key: new_key,
     }))
+}
+
+async fn delete_profile_asset(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(kind): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let kind = AssetKind::parse(&kind).ok_or_else(ApiError::not_found)?;
+    let store = state
+        .profile_assets
+        .as_ref()
+        .ok_or_else(ApiError::internal)?;
+    if !state
+        .endpoint_limiter
+        .allow(&format!("profile-asset:{}", identity.account_id))
+    {
+        return Err(ApiError::rate_limited());
+    }
+
+    let mut tx = state
+        .database
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal())?;
+    let old_key = match kind {
+        AssetKind::Avatar => sqlx::query_scalar::<_, Option<String>>(
+            "SELECT avatar_asset_key FROM account_profiles WHERE account_id = $1 FOR UPDATE",
+        )
+        .bind(identity.account_id)
+        .fetch_one(&mut *tx)
+        .await,
+        AssetKind::Banner => sqlx::query_scalar::<_, Option<String>>(
+            "SELECT banner_asset_key FROM account_profiles WHERE account_id = $1 FOR UPDATE",
+        )
+        .bind(identity.account_id)
+        .fetch_one(&mut *tx)
+        .await,
+    }
+    .map_err(|_| ApiError::internal())?;
+
+    let update = match kind {
+        AssetKind::Avatar => sqlx::query(
+            "UPDATE account_profiles SET avatar_asset_key = NULL, updated_at = NOW() WHERE account_id = $1",
+        )
+        .bind(identity.account_id)
+        .execute(&mut *tx)
+        .await,
+        AssetKind::Banner => sqlx::query(
+            "UPDATE account_profiles SET banner_asset_key = NULL, updated_at = NOW() WHERE account_id = $1",
+        )
+        .bind(identity.account_id)
+        .execute(&mut *tx)
+        .await,
+    };
+    if update.is_err() {
+        let _ = tx.rollback().await;
+        return Err(ApiError::internal());
+    }
+    let event_result =
+        sqlx::query("INSERT INTO security_events (id, account_id, event_type) VALUES ($1, $2, $3)")
+            .bind(Uuid::new_v4())
+            .bind(identity.account_id)
+            .bind(match kind {
+                AssetKind::Avatar => "account.social_profile.avatar_deleted",
+                AssetKind::Banner => "account.social_profile.banner_deleted",
+            })
+            .execute(&mut *tx)
+            .await;
+    if event_result.is_err() {
+        let _ = tx.rollback().await;
+        return Err(ApiError::internal());
+    }
+    if tx.commit().await.is_err() {
+        // Preserve the file when commit status is ambiguous.
+        return Err(ApiError::internal());
+    }
+    if let Some(old_key) = old_key {
+        let _ = store.remove(kind, &old_key).await;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn get_public_profile_asset(

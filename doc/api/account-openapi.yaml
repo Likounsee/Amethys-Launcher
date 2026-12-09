@@ -448,6 +448,21 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '413': { description: Upload exceeds the request body limit. }
         '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      tags: [Social]
+      operationId: deleteSocialProfileAsset
+      summary: Remove the current avatar or profile banner
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema: { type: string, enum: [avatar, banner] }
+      responses:
+        '204': { description: Asset reference removed and stored file deleted. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api/v1/profiles/{handle}/assets/{kind}:
     get:
       tags: [Social]
