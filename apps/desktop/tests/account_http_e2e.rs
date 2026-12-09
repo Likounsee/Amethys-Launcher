@@ -396,8 +396,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("owner can read their public profile");
     assert_eq!(public_profile.handle, social_handle);
     assert_eq!(
-        client.public_social_profile_anonymous(&social_handle)
-            .expect("public profile is readable without a session").handle,
+        client
+            .public_social_profile_anonymous(&social_handle)
+            .expect("public profile is readable without a session")
+            .handle,
         social_handle
     );
     assert!(client
@@ -442,7 +444,9 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("owner can read a private profile");
     assert_eq!(private_profile.profile_visibility, "private");
     assert_eq!(private_profile.activity_visibility, "private");
-    assert!(client.public_social_profile_anonymous(&social_handle).is_err());
+    assert!(client
+        .public_social_profile_anonymous(&social_handle)
+        .is_err());
     assert!(!private_profile.show_presence);
     assert!(!private_profile.show_game_activity);
 
@@ -504,7 +508,9 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         "friends-only profile must be hidden before friendship acceptance"
     );
     assert!(
-        client.public_social_profile_anonymous(&social_handle).is_err(),
+        client
+            .public_social_profile_anonymous(&social_handle)
+            .is_err(),
         "friends-only profile must remain hidden from anonymous visitors"
     );
 
