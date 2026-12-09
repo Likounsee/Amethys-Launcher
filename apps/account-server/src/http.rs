@@ -88,13 +88,8 @@ impl AppState {
     }
 
     /// Override the process-local per-account endpoint guard (primarily for integration tests).
-    pub fn with_endpoint_rate_limit(
-        mut self,
-        subject_limit: usize,
-        window: Duration,
-    ) -> Self {
-        self.endpoint_limiter =
-            LocalEndpointRateLimiter::with_limits(subject_limit, window);
+    pub fn with_endpoint_rate_limit(mut self, subject_limit: usize, window: Duration) -> Self {
+        self.endpoint_limiter = LocalEndpointRateLimiter::with_limits(subject_limit, window);
         self
     }
 
