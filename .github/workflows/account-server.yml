@@ -98,7 +98,7 @@ jobs:
           MIGRATOR_DATABASE_URL: postgres://account_migrator:migrator_test_password@localhost:5432/amethys
         run: |
           cargo run --locked -p amethys-account-server --bin amethys-account-migrate
-          table_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('accounts', 'mfa_credentials', 'totp_credentials', 'webauthn_credentials', 'mfa_recovery_codes', 'mfa_challenges', 'security_events', 'account_sessions', 'account_session_refresh_tokens', 'account_session_security_events', 'password_credentials', 'account_email_verification_tokens', 'account_onboarding_tokens', 'account_login_rate_limit_keys', 'account_login_rate_limit_attempts', 'account_session_refresh_receipts', 'account_password_reset_tokens', 'account_email_change_tokens', 'account_mail_outbox')")"
+          table_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('accounts', 'mfa_credentials', 'totp_credentials', 'webauthn_credentials', 'mfa_recovery_codes', 'mfa_challenges', 'security_events', 'account_sessions', 'account_session_refresh_tokens', 'account_session_security_events', 'password_credentials', 'account_email_verification_tokens', 'account_onboarding_tokens', 'account_login_rate_limit_keys', 'account_login_rate_limit_attempts', 'account_session_refresh_receipts', 'account_password_reset_tokens', 'account_email_change_tokens', 'account_mail_outbox', 'account_profiles', 'account_friendships', 'account_platform_connections', 'account_game_activity', 'account_game_achievements')")"
           test "$table_count" = "24"
           expiry_column_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'mfa_credentials' AND column_name = 'enrollment_expires_at'")"
           test "$expiry_column_count" = "1"
@@ -206,6 +206,8 @@ jobs:
           test "$friendship_constraint_count" -ge "5"
           profile_seed_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM accounts a LEFT JOIN account_profiles p ON p.account_id = a.id WHERE p.account_id IS NULL")"
           test "$profile_seed_count" = "0"
+          handle_cooldown_column_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'account_profiles' AND column_name = 'last_handle_changed_at'")"
+          test "$handle_cooldown_column_count" = "1"
 
       - name: Verify email verification schema constraints
         run: |
