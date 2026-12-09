@@ -692,6 +692,14 @@ impl AccountClient {
         self.get(&format!("profiles/{handle}"), Some(access_token))
     }
 
+    pub fn public_social_profile_anonymous(
+        &self,
+        handle: &str,
+    ) -> Result<SocialProfile, AccountApiError> {
+        validate_social_handle(handle)?;
+        self.get(&format!("profiles/{handle}"), None)
+    }
+
     pub fn friends(&self, access_token: &str) -> Result<Vec<FriendSummary>, AccountApiError> {
         self.get("account/friends", Some(access_token))
     }
