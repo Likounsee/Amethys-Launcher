@@ -2010,7 +2010,11 @@ impl App {
                         client.social_profile(&access_token)
                     },
                 )),
-                AccountTask::UploadProfileAsset { access_token, kind, path } => {
+                AccountTask::UploadProfileAsset {
+                    access_token,
+                    kind,
+                    path,
+                } => {
                     let result = match AccountClient::from_env() {
                         Err(error) => Err(error.message),
                         Ok(client) => (|| {
@@ -2034,7 +2038,9 @@ impl App {
                             std::io::Read::read_to_end(&mut limited, &mut bytes)
                                 .map_err(|error| format!("Impossible de lire l’image : {error}"))?;
                             if bytes.is_empty() || bytes.len() > max_bytes {
-                                return Err("L’image est vide ou dépasse la taille autorisée.".to_owned());
+                                return Err(
+                                    "L’image est vide ou dépasse la taille autorisée.".to_owned()
+                                );
                             }
                             client
                                 .upload_profile_asset(&access_token, kind, content_type, &bytes)
@@ -2047,10 +2053,12 @@ impl App {
                     AccountTaskResult::ProfileAssetChanged(result)
                 }
                 AccountTask::DeleteProfileAsset { access_token, kind } => {
-                    let result = AccountClient::from_env().and_then(|client| {
-                        client.delete_profile_asset(&access_token, kind)?;
-                        client.social_profile(&access_token)
-                    }).map_err(|error| error.message);
+                    let result = AccountClient::from_env()
+                        .and_then(|client| {
+                            client.delete_profile_asset(&access_token, kind)?;
+                            client.social_profile(&access_token)
+                        })
+                        .map_err(|error| error.message);
                     AccountTaskResult::ProfileAssetChanged(result)
                 }
                 AccountTask::LoadFriends { access_token } => {

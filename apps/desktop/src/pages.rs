@@ -5352,7 +5352,10 @@ fn account_settings_content(
                 false,
                 !view.loading,
             );
-            if view.social_profile.is_some_and(|profile| profile.avatar_asset_key.is_some()) {
+            if view
+                .social_profile
+                .is_some_and(|profile| profile.avatar_asset_key.is_some())
+            {
                 cy += account_button(
                     p,
                     inner_x,
@@ -5364,7 +5367,10 @@ fn account_settings_content(
                     !view.loading,
                 );
             }
-            if view.social_profile.is_some_and(|profile| profile.banner_asset_key.is_some()) {
+            if view
+                .social_profile
+                .is_some_and(|profile| profile.banner_asset_key.is_some())
+            {
                 cy += account_button(
                     p,
                     inner_x,
