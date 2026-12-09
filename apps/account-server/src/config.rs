@@ -13,6 +13,7 @@ pub struct Config {
     pub bind_addr: SocketAddr,
     pub max_connections: NonZeroU32,
     pub mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
+    pub mail_outbox_keyring: Option<Arc<TotpKeyRing>>,
     pub account_mailer: Option<Arc<AccountMailer>>,
     pub login_rate_limit_keyring: Option<Arc<LoginRateLimitKeyRing>>,
     pub login_email_limit: u32,
@@ -27,6 +28,13 @@ impl fmt::Debug for Config {
             .field("bind_addr", &self.bind_addr)
             .field("max_connections", &self.max_connections)
             .field("account_mailer_configured", &self.account_mailer.is_some())
+            .field(
+                "mail_outbox_keyring",
+                &self
+                    .mail_outbox_keyring
+                    .as_ref()
+                    .map(|ring| ring.active_version()),
+            )
             .field(
                 "mfa_totp_keyring",
                 &self
@@ -50,6 +58,10 @@ pub enum ConfigError {
     InvalidMaxConnections,
     #[error("MFA_TOTP_KEYS or MFA_TOTP_ACTIVE_KEY_VERSION is invalid or incomplete")]
     InvalidTotpKeyring,
+    #[error(
+        "ACCOUNT_MAIL_ENCRYPTION_KEYS or ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION is invalid or incomplete"
+    )]
+    InvalidMailOutboxKeyring,
     #[error("ACCOUNT_SMTP_* and ACCOUNT_PUBLIC_BASE_URL configuration is invalid or incomplete")]
     InvalidAccountMailer,
     #[error(
@@ -74,7 +86,11 @@ impl Config {
 
         let mut config = Self::from_values(database_url.as_str(), &bind_addr, &max_connections)?;
         config.mfa_totp_keyring = load_totp_keyring()?;
+        config.mail_outbox_keyring = load_mail_outbox_keyring()?;
         config.account_mailer = load_account_mailer()?;
+        if config.account_mailer.is_some() && config.mail_outbox_keyring.is_none() {
+            return Err(ConfigError::InvalidMailOutboxKeyring);
+        }
         config.login_rate_limit_keyring = Some(Arc::new(load_login_rate_limit_keyring()?));
         config.login_email_limit = load_positive_limit("ACCOUNT_LOGIN_EMAIL_LIMIT", 8)?;
         config.login_ip_limit = load_non_negative_limit("ACCOUNT_LOGIN_IP_LIMIT", 60)?;
@@ -104,6 +120,7 @@ impl Config {
             bind_addr,
             max_connections,
             mfa_totp_keyring: None,
+            mail_outbox_keyring: None,
             account_mailer: None,
             login_rate_limit_keyring: None,
             login_email_limit: 8,
@@ -223,6 +240,27 @@ fn decode_login_hmac_key(encoded: &str) -> Result<[u8; 32], ConfigError> {
         key[index] = (high << 4) | low;
     }
     Ok(key)
+}
+
+fn load_mail_outbox_keyring() -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
+    let encoded_keys = match std::env::var("ACCOUNT_MAIL_ENCRYPTION_KEYS") {
+        Ok(value) => Zeroizing::new(value),
+        Err(std::env::VarError::NotPresent) => {
+            return if std::env::var_os("ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION").is_some() {
+                Err(ConfigError::InvalidMailOutboxKeyring)
+            } else {
+                Ok(None)
+            };
+        }
+        Err(std::env::VarError::NotUnicode(_)) => {
+            return Err(ConfigError::InvalidMailOutboxKeyring);
+        }
+    };
+    let active_version = std::env::var("ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION")
+        .map_err(|_| ConfigError::InvalidMailOutboxKeyring)?;
+    let keyring = parse_totp_keyring(&active_version, &encoded_keys)
+        .map_err(|_| ConfigError::InvalidMailOutboxKeyring)?;
+    Ok(Some(Arc::new(keyring)))
 }
 
 fn load_totp_keyring() -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {

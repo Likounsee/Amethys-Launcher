@@ -8,6 +8,7 @@ use amethys_account_server::{
             verify_totp_login_challenge,
         },
         password::{PasswordError, change_password, set_initial_password, verify_login_password},
+        password_reset::{request_password_reset, reset_password},
         session::{
             SessionError, authenticate_access_token, list_active_sessions,
             reauthenticate_session_with_totp, revoke_current_session, revoke_other_sessions,
@@ -1406,7 +1407,7 @@ async fn expired_refresh_receipt_cannot_recover_a_rotated_session() {
 
     let original_hash = Sha256::digest(original.refresh_token.as_bytes());
     let expired = sqlx::query(
-        "UPDATE account_session_refresh_receipts SET expires_at = NOW() - INTERVAL '1 second' \
+        "UPDATE account_session_refresh_receipts SET created_at = NOW() - INTERVAL '2 days', expires_at = NOW() - INTERVAL '1 second' \
          WHERE refresh_token_hash = $1 AND request_id = $2",
     )
     .bind(&original_hash[..])
@@ -1439,6 +1440,171 @@ async fn expired_refresh_receipt_cannot_recover_a_rotated_session() {
         .execute(&pool)
         .await
         .expect("delete expired-receipt test account");
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
+async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
+    let pool = test_pool().await;
+    let account_id = create_active_account(&pool).await;
+    let email = format!("{account_id}@example.test");
+    sqlx::query("UPDATE accounts SET email_verified_at = NOW() WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("mark reset fixture email as verified");
+
+    let old_password = "a sufficiently long original password";
+    let new_password = "a sufficiently long replacement password";
+    set_initial_password(&pool, account_id, old_password)
+        .await
+        .expect("set original password");
+
+    let key_ring = test_key_ring();
+    let enrollment = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        recent_reauthentication_time(),
+        "Password reset fixture factor",
+        &email,
+    )
+    .await
+    .expect("begin password-reset fixture TOTP enrollment");
+    let secret = BASE32_NOPAD
+        .decode(provisioning_secret(enrollment.otpauth_uri()).as_bytes())
+        .expect("decode password-reset fixture TOTP secret");
+    let code = current_totp_code(provisioning_secret(enrollment.otpauth_uri()));
+    assert!(
+        confirm_totp_enrollment(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &code,
+        )
+        .await
+        .expect("confirm password-reset fixture TOTP enrollment")
+    );
+    let session = create_session_with_totp(
+        &pool,
+        &key_ring,
+        account_id,
+        old_password,
+        enrollment.credential_id,
+        &secret,
+        Some("Password reset fixture desktop"),
+    )
+    .await;
+
+    assert!(
+        request_password_reset(&pool, "unknown-address@example.test")
+            .await
+            .expect("request reset for unknown address")
+            .is_none(),
+        "unknown addresses must not receive reset proofs"
+    );
+
+    let first_proof = request_password_reset(&pool, &email)
+        .await
+        .expect("request first password reset")
+        .expect("verified active account receives reset proof");
+    let expired_proof = request_password_reset(&pool, &email)
+        .await
+        .expect("rotate password reset proof")
+        .expect("second request issues a replacement proof");
+    assert!(
+        !reset_password(&pool, first_proof.token.as_str(), new_password)
+            .await
+            .expect("reject replaced reset proof"),
+        "requesting a replacement must invalidate the previous proof"
+    );
+    let expired_proof_hash = Sha256::digest(expired_proof.token.as_bytes());
+    sqlx::query(
+        "UPDATE account_password_reset_tokens SET created_at = NOW() - INTERVAL '2 days', expires_at = NOW() - INTERVAL '1 second' \
+         WHERE account_id = $1 AND token_hash = $2",
+    )
+    .bind(account_id)
+    .bind(expired_proof_hash.as_slice())
+    .execute(&pool)
+    .await
+    .expect("expire replacement reset proof");
+    assert!(
+        !reset_password(&pool, expired_proof.token.as_str(), new_password)
+            .await
+            .expect("reject expired reset proof"),
+        "expired proofs must not change credentials"
+    );
+
+    let proof = request_password_reset(&pool, &email)
+        .await
+        .expect("request final password reset")
+        .expect("verified active account receives reset proof");
+    assert!(proof.token.starts_with("am_pw_"));
+    assert!(matches!(
+        reset_password(&pool, proof.token.as_str(), old_password).await,
+        Err(amethys_account_server::auth::password_reset::PasswordResetError::PasswordReuse)
+    ));
+    let proof_hash = Sha256::digest(proof.token.as_bytes());
+    let stored_hash = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT token_hash FROM account_password_reset_tokens WHERE account_id = $1 AND token_hash = $2",
+    )
+    .bind(account_id)
+    .bind(proof_hash.as_slice())
+    .fetch_one(&pool)
+    .await
+    .expect("read stored password-reset digest");
+    assert_eq!(stored_hash.len(), 32);
+    assert_ne!(
+        stored_hash.as_slice(),
+        proof.token.as_bytes(),
+        "the reset bearer token must never be persisted in plaintext"
+    );
+
+    assert!(
+        reset_password(&pool, proof.token.as_str(), new_password)
+            .await
+            .expect("consume password reset proof"),
+        "valid reset proof must replace the password"
+    );
+    assert!(
+        !reset_password(
+            &pool,
+            proof.token.as_str(),
+            "another sufficiently long password"
+        )
+        .await
+        .expect("reject consumed reset proof"),
+        "a reset proof must be one-time"
+    );
+    assert!(
+        verify_login_password(&pool, &email, old_password)
+            .await
+            .expect("verify old password")
+            .is_none(),
+        "the previous password must no longer authenticate"
+    );
+    assert!(
+        verify_login_password(&pool, &email, new_password)
+            .await
+            .expect("verify replacement password")
+            .is_some(),
+        "the replacement password must authenticate"
+    );
+
+    assert!(
+        authenticate_access_token(&pool, session.access_token.as_str())
+            .await
+            .expect("check pre-reset session")
+            .is_none(),
+        "password reset must revoke every previously active session"
+    );
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("delete password-reset test account");
 }
 
 #[tokio::test]

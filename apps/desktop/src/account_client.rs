@@ -125,6 +125,19 @@ pub struct MfaFactor {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct AccountProfile {
+    pub email: String,
+    pub display_name: Option<String>,
+    pub created_at_unix: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EmailChangeAccepted {
+    pub status: String,
+    pub message_key: String,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct SessionSummary {
     pub session_id: String,
     pub device_name: Option<String>,
@@ -158,6 +171,27 @@ struct Email<'a> {
 #[derive(Serialize)]
 struct Proof<'a> {
     token: &'a str,
+}
+
+#[derive(Serialize)]
+struct EmailChangeRequest<'a> {
+    new_email: &'a str,
+}
+
+#[derive(Serialize)]
+struct EmailChangeConfirm<'a> {
+    token: &'a str,
+}
+
+#[derive(Serialize)]
+struct UpdateProfileRequest<'a> {
+    display_name: &'a str,
+}
+
+#[derive(Serialize)]
+struct PasswordResetConfirm<'a> {
+    token: &'a str,
+    new_password: &'a str,
 }
 
 #[derive(Serialize)]
@@ -223,6 +257,17 @@ struct ReauthenticateRequest<'a> {
     code: &'a str,
 }
 
+#[derive(Serialize)]
+struct AuthenticatedTotpBegin<'a> {
+    display_name: &'a str,
+}
+
+#[derive(Serialize)]
+struct AuthenticatedTotpConfirm<'a> {
+    credential_id: &'a str,
+    code: &'a str,
+}
+
 #[derive(Deserialize)]
 struct ErrorBody {
     error: ErrorDetail,
@@ -285,6 +330,29 @@ impl AccountClient {
 
     pub fn verify_email(&self, token: &str) -> Result<OnboardingToken, AccountApiError> {
         self.post("accounts/email/verify", &Proof { token }, None)
+    }
+
+    /// Request a password-reset email. The server deliberately returns the
+    /// same accepted response for existing and unknown email addresses.
+    pub fn request_password_reset(&self, email: &str) -> Result<Accepted, AccountApiError> {
+        self.post("accounts/password/reset/request", &Email { email }, None)
+    }
+
+    /// Consume a one-time email proof and replace the password. All active
+    /// sessions are revoked by the server on successful completion.
+    pub fn confirm_password_reset(
+        &self,
+        token: &str,
+        new_password: &str,
+    ) -> Result<(), AccountApiError> {
+        self.post_empty(
+            "accounts/password/reset/confirm",
+            &PasswordResetConfirm {
+                token,
+                new_password,
+            },
+            None,
+        )
     }
 
     pub fn renew_initial_mfa(
@@ -412,6 +480,51 @@ impl AccountClient {
 
     /// Change the account password after a fresh TOTP step-up.
     /// The server revokes every other active session atomically.
+    /// Request a new email address. A one-time proof is sent to the new address;
+    /// the server requires recent MFA and retains the current session on success.
+    pub fn request_email_change(
+        &self,
+        access_token: &str,
+        new_email: &str,
+    ) -> Result<EmailChangeAccepted, AccountApiError> {
+        self.post(
+            "auth/email/change/request",
+            &EmailChangeRequest { new_email },
+            Some(access_token),
+        )
+    }
+
+    /// Confirm an email change with the one-time proof delivered to the new address.
+    pub fn confirm_email_change(
+        &self,
+        access_token: &str,
+        token: &str,
+    ) -> Result<(), AccountApiError> {
+        self.post_empty(
+            "auth/email/change/confirm",
+            &EmailChangeConfirm { token },
+            Some(access_token),
+        )
+    }
+
+    pub fn account_profile(&self, access_token: &str) -> Result<AccountProfile, AccountApiError> {
+        self.get("account/profile", Some(access_token))
+    }
+
+    pub fn update_account_display_name(
+        &self,
+        access_token: &str,
+        display_name: &str,
+    ) -> Result<(), AccountApiError> {
+        self.send(
+            "PATCH",
+            "account/profile",
+            Some(&UpdateProfileRequest { display_name }),
+            Some(access_token),
+        )?;
+        Ok(())
+    }
+
     pub fn change_password(
         &self,
         access_token: &str,
@@ -471,6 +584,50 @@ impl AccountClient {
         Ok(response.mfa_authenticated_at_unix)
     }
 
+    /// Begin adding another TOTP factor after recent MFA reauthentication.
+    /// The provisioning URI is returned once and must never be persisted.
+    pub fn begin_totp_factor(
+        &self,
+        access_token: &str,
+        display_name: &str,
+    ) -> Result<TotpEnrollment, AccountApiError> {
+        self.post(
+            "auth/mfa/totp/enroll/begin",
+            &AuthenticatedTotpBegin { display_name },
+            Some(access_token),
+        )
+    }
+
+    /// Confirm a pending TOTP factor while the session's MFA step-up is fresh.
+    pub fn confirm_totp_factor(
+        &self,
+        access_token: &str,
+        credential_id: &str,
+        code: &str,
+    ) -> Result<(), AccountApiError> {
+        self.post_empty(
+            "auth/mfa/totp/enroll/confirm",
+            &AuthenticatedTotpConfirm {
+                credential_id,
+                code,
+            },
+            Some(access_token),
+        )
+    }
+
+    /// Revoke a TOTP factor. The server refuses to remove the account's last
+    /// active factor and requires a recent MFA-authenticated session.
+    pub fn revoke_totp_factor(
+        &self,
+        access_token: &str,
+        credential_id: &str,
+    ) -> Result<(), AccountApiError> {
+        if !is_canonical_uuid(credential_id) {
+            return Err(error(None, "L'identifiant du facteur MFA est invalide."));
+        }
+        self.delete(&format!("auth/mfa/factors/{credential_id}"), access_token)
+    }
+
     pub fn sessions(&self, access_token: &str) -> Result<Vec<SessionSummary>, AccountApiError> {
         self.get("sessions", Some(access_token))
     }
@@ -480,7 +637,7 @@ impl AccountClient {
         access_token: &str,
         session_id: &str,
     ) -> Result<(), AccountApiError> {
-        if !is_canonical_session_id(session_id) {
+        if !is_canonical_uuid(session_id) {
             return Err(error(None, "L'identifiant de session est invalide."));
         }
         self.delete(&format!("sessions/{session_id}"), access_token)
@@ -668,9 +825,9 @@ impl AccountClient {
     }
 }
 
-/// Accepts only the canonical UUID path segment returned by the account API.
-/// This prevents an untrusted session identifier from changing the DELETE route.
-fn is_canonical_session_id(value: &str) -> bool {
+/// Accepts only a canonical UUID path segment returned by the account API.
+/// This prevents untrusted identifiers from changing DELETE route paths.
+fn is_canonical_uuid(value: &str) -> bool {
     value.len() == 36
         && value.bytes().enumerate().all(|(index, byte)| match index {
             8 | 13 | 18 | 23 => byte == b'-',
@@ -871,7 +1028,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_session_ids_that_could_escape_the_sessions_route() {
+    fn rejects_uuid_path_segments_that_could_escape_delete_routes() {
         for value in [
             "",
             "../auth/logout",
@@ -880,13 +1037,11 @@ mod tests {
             "00000000-0000-0000-0000-00000000000g",
         ] {
             assert!(
-                !is_canonical_session_id(value),
-                "accepted unsafe session id: {value}"
+                !is_canonical_uuid(value),
+                "accepted unsafe UUID path segment: {value}"
             );
         }
-        assert!(is_canonical_session_id(
-            "00000000-0000-0000-0000-000000000000"
-        ));
+        assert!(is_canonical_uuid("00000000-0000-0000-0000-000000000000"));
     }
 
     #[test]

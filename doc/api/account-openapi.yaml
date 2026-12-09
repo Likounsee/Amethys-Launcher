@@ -4,7 +4,7 @@ info:
   version: 0.4.0
   description: |
     Account registration, email verification, initial TOTP activation,
-    password + TOTP login, rotating sessions and sensitive session management.
+    password + TOTP login, email changes, account profiles, rotating sessions and sensitive session management.
     The service is separate from the local Amethys Core and game-library API.
 servers:
   - url: /
@@ -13,6 +13,7 @@ tags:
   - name: Health
   - name: Registration
   - name: Authentication
+  - name: Account
   - name: Sessions
 paths:
   /health/live:
@@ -81,6 +82,49 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Accepted' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/accounts/password/reset/request:
+    post:
+      tags: [Registration]
+      operationId: requestPasswordReset
+      summary: Request a password reset email
+      description: |
+        Always returns the same accepted response for existing and unknown addresses.
+        Only active, email-verified accounts receive a one-time reset proof.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailRequest' }
+      responses:
+        '202':
+          description: Generic accepted response; does not reveal account eligibility.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Accepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/accounts/password/reset/confirm:
+    post:
+      tags: [Registration]
+      operationId: confirmPasswordReset
+      summary: Consume a one-time email proof and replace the password
+      description: |
+        The proof expires after 30 minutes and is single-use. The password change,
+        proof consumption, audit event and revocation of every active session are
+        committed atomically. MFA factors and recovery codes remain unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordResetConfirmRequest' }
+      responses:
+        '204': { description: Password reset completed; all active sessions were revoked. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /api/v1/accounts/email/verify:
@@ -268,6 +312,79 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/email/change/request:
+    post:
+      tags: [Authentication]
+      operationId: requestEmailChange
+      summary: Request an authenticated account email change
+      description: Requires recent MFA. A one-time proof is sent to the new address; the current address remains active until confirmation.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailChangeRequest' }
+      responses:
+        '202':
+          description: Generic accepted response; does not reveal whether the address is available.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailChangeAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/email/change/confirm:
+    post:
+      tags: [Authentication]
+      operationId: confirmEmailChange
+      summary: Confirm an account email change
+      description: Requires recent MFA in the same authenticated session. The current session is retained and other active sessions are revoked.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailChangeConfirmRequest' }
+      responses:
+        '204':
+          description: The new email address is verified and active.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/account/profile:
+    get:
+      tags: [Account]
+      operationId: getAccountProfile
+      summary: Get the authenticated account profile
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Private account profile.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Account]
+      operationId: updateAccountProfile
+      summary: Update the account display name
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAccountProfileRequest' }
+      responses:
+        '204': { description: Profile display name updated. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /api/v1/auth/refresh:
     post:
       tags: [Authentication]
@@ -294,6 +411,66 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SessionTokens' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/auth/mfa/totp/enroll/begin:
+    post:
+      tags: [Authentication]
+      operationId: beginAuthenticatedTotpEnrollment
+      summary: Add another TOTP factor to the authenticated account
+      description: Requires a bearer session with a successful MFA verification in the last five minutes.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuthenticatedTotpBeginRequest' }
+      responses:
+        '200':
+          description: One-time TOTP provisioning material.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TotpEnrollment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/auth/mfa/totp/enroll/confirm:
+    post:
+      tags: [Authentication]
+      operationId: confirmAuthenticatedTotpEnrollment
+      summary: Confirm a newly enrolled TOTP factor
+      description: Requires the same authenticated session to retain a fresh MFA step-up.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuthenticatedTotpConfirmRequest' }
+      responses:
+        '204': { description: The new TOTP factor is active. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/mfa/factors/{credential_id}:
+    delete:
+      tags: [Authentication]
+      operationId: revokeTotpFactor
+      summary: Revoke an active TOTP factor
+      description: Requires recent MFA reauthentication. The last active MFA factor cannot be revoked.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: credential_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: The factor was revoked and its encrypted seed erased. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api/v1/auth/mfa/factors:
     get:
       tags: [Authentication]
@@ -469,6 +646,12 @@ components:
       required: [token]
       properties:
         token: { type: string, maxLength: 64, writeOnly: true }
+    PasswordResetConfirmRequest:
+      type: object
+      required: [token, new_password]
+      properties:
+        token: { type: string, maxLength: 64, writeOnly: true }
+        new_password: { type: string, minLength: 12, maxLength: 128, writeOnly: true }
     BootstrapRequest:
       type: object
       required: [email, password]
@@ -530,6 +713,34 @@ components:
           minItems: 10
           maxItems: 10
           items: { type: string, minLength: 26, maxLength: 26 }
+    EmailChangeRequest:
+      type: object
+      required: [new_email]
+      properties:
+        new_email: { type: string, format: email, maxLength: 254 }
+    EmailChangeConfirmRequest:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string, maxLength: 64, writeOnly: true }
+    EmailChangeAccepted:
+      type: object
+      required: [status, message_key]
+      properties:
+        status: { type: string, const: accepted }
+        message_key: { type: string, const: account.email_change_if_available }
+    AccountProfile:
+      type: object
+      required: [email, created_at_unix]
+      properties:
+        email: { type: string, format: email }
+        display_name: { type: [string, 'null'], maxLength: 80 }
+        created_at_unix: { type: integer, format: int64 }
+    UpdateAccountProfileRequest:
+      type: object
+      required: [display_name]
+      properties:
+        display_name: { type: string, minLength: 1, maxLength: 80 }
     ChangePasswordRequest:
       type: object
       required: [current_password, new_password]
@@ -541,6 +752,17 @@ components:
       required: [refresh_token]
       properties:
         refresh_token: { type: string, maxLength: 64, writeOnly: true }
+    AuthenticatedTotpBeginRequest:
+      type: object
+      required: [display_name]
+      properties:
+        display_name: { type: string, minLength: 1, maxLength: 80 }
+    AuthenticatedTotpConfirmRequest:
+      type: object
+      required: [credential_id, code]
+      properties:
+        credential_id: { type: string, format: uuid }
+        code: { type: string, maxLength: 8, writeOnly: true }
     TotpReauthenticationRequest:
       type: object
       required: [factor_id, code]

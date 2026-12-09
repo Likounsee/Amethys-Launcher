@@ -57,6 +57,7 @@ const MAX_ENDPOINT_RATE_LIMIT_BUCKETS: usize = 10_000;
 pub struct AppState {
     database: PgPool,
     mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
+    mail_outbox_keyring: Option<Arc<TotpKeyRing>>,
     account_mailer: Option<Arc<dyn crate::mailer::AccountMailDelivery>>,
     endpoint_limiter: LocalEndpointRateLimiter,
     password_login_limiter: Option<LoginAttemptLimiter>,
@@ -67,6 +68,7 @@ impl AppState {
         Self {
             database,
             mfa_totp_keyring,
+            mail_outbox_keyring: None,
             account_mailer: None,
             endpoint_limiter: LocalEndpointRateLimiter::default(),
             password_login_limiter: None,
@@ -82,6 +84,11 @@ impl AppState {
     ) -> Self {
         self.password_login_limiter =
             Some(LoginAttemptLimiter::new(key_ring, email_limit, ip_limit));
+        self
+    }
+
+    pub fn with_mail_outbox_keyring(mut self, keyring: Option<Arc<TotpKeyRing>>) -> Self {
+        self.mail_outbox_keyring = keyring;
         self
     }
 
@@ -104,6 +111,26 @@ impl AppState {
     }
 }
 
+fn kick_mail_outbox(state: &AppState) {
+    let (Some(keyring), Some(mailer)) = (
+        state.mail_outbox_keyring.as_ref(),
+        state.account_mailer.as_ref(),
+    ) else {
+        return;
+    };
+    let pool = state.database.clone();
+    let keyring = Arc::clone(keyring);
+    let mailer = Arc::clone(mailer);
+    let _worker = tokio::spawn(async move {
+        if crate::mail_outbox::deliver_pending_batch(&pool, &keyring, mailer.as_ref())
+            .await
+            .is_err()
+        {
+            warn!("account mail outbox batch failed");
+        }
+    });
+}
+
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health/live", get(liveness))
@@ -112,6 +139,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/accounts/email/resend",
             post(resend_email_verification),
+        )
+        .route(
+            "/api/v1/accounts/password/reset/request",
+            post(request_password_reset),
+        )
+        .route(
+            "/api/v1/accounts/password/reset/confirm",
+            post(confirm_password_reset),
         )
         .route("/api/v1/accounts/email/verify", post(verify_email))
         .route(
@@ -135,8 +170,32 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/auth/password/change", post(change_password_http))
         .route(
+            "/api/v1/auth/email/change/request",
+            post(request_email_change),
+        )
+        .route(
+            "/api/v1/auth/email/change/confirm",
+            post(confirm_email_change),
+        )
+        .route(
+            "/api/v1/account/profile",
+            get(get_account_profile).patch(update_account_profile),
+        )
+        .route(
             "/api/v1/auth/mfa/totp/reauthenticate",
             post(reauthenticate_totp),
+        )
+        .route(
+            "/api/v1/auth/mfa/totp/enroll/begin",
+            post(begin_authenticated_totp_enrollment),
+        )
+        .route(
+            "/api/v1/auth/mfa/totp/enroll/confirm",
+            post(confirm_authenticated_totp_enrollment),
+        )
+        .route(
+            "/api/v1/auth/mfa/factors/{credential_id}",
+            delete(revoke_mfa_factor),
         )
         .route("/api/v1/auth/mfa/factors", get(mfa_factors))
         .route("/api/v1/auth/refresh", post(refresh))
@@ -222,15 +281,27 @@ fn registration_accepted() -> (StatusCode, Json<RegistrationAcceptedResponse>) {
     )
 }
 
+fn password_reset_accepted() -> (StatusCode, Json<RegistrationAcceptedResponse>) {
+    (
+        StatusCode::ACCEPTED,
+        Json(RegistrationAcceptedResponse {
+            status: "accepted",
+            message_key: "account.password_reset_if_eligible",
+        }),
+    )
+}
+
 async fn register_account(
     State(state): State<AppState>,
     Json(request): Json<RegistrationRequest>,
 ) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
-    let mailer = state
-        .account_mailer
-        .as_ref()
-        .filter(|_| state.mfa_totp_keyring.is_some())
-        .ok_or_else(ApiError::registration_unavailable)?;
+    if state.account_mailer.is_none()
+        || state.mail_outbox_keyring.is_none()
+        || state.mfa_totp_keyring.is_none()
+    {
+        return Err(ApiError::registration_unavailable());
+    }
+    let keyring = state.mail_outbox_keyring.as_deref().expect("checked above");
     if request.email.len() > 254 || request.password.len() > 1024 {
         return Err(ApiError::invalid_registration());
     }
@@ -240,23 +311,17 @@ async fn register_account(
     }
 
     let password = Zeroizing::new(request.password);
-    let registration = crate::auth::registration::register_pending_account(
+    let registration = crate::auth::registration::register_pending_account_with_outbox(
         &state.database,
         &email,
         password.as_str(),
+        keyring,
     )
     .await
     .map_err(map_registration_error)?;
 
-    if let Some(registration) = registration
-        && mailer
-            .send_verification(&email, &registration.verification_token)
-            .await
-            .is_err()
-    {
-        // SMTP diagnostics may contain peer-controlled details; never log them.
-        warn!("verification email delivery failed");
-    }
+    drop(registration);
+    kick_mail_outbox(&state);
 
     Ok(registration_accepted())
 }
@@ -265,10 +330,10 @@ async fn resend_email_verification(
     State(state): State<AppState>,
     Json(request): Json<EmailResendRequest>,
 ) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
-    let mailer = state
-        .account_mailer
-        .as_ref()
-        .ok_or_else(ApiError::registration_unavailable)?;
+    if state.account_mailer.is_none() || state.mail_outbox_keyring.is_none() {
+        return Err(ApiError::registration_unavailable());
+    }
+    let keyring = state.mail_outbox_keyring.as_deref().expect("checked above");
     if request.email.len() > 254 {
         return Err(ApiError::invalid_registration());
     }
@@ -277,21 +342,86 @@ async fn resend_email_verification(
         return Err(ApiError::rate_limited());
     }
 
-    let registration =
-        crate::auth::registration::resend_email_verification(&state.database, &email)
-            .await
-            .map_err(map_registration_error)?;
-    if let Some(registration) = registration
-        && mailer
-            .send_verification(&email, &registration.verification_token)
-            .await
-            .is_err()
-    {
-        // Do not log transport errors or account identifiers on this path.
-        warn!("verification email resend failed");
-    }
+    let registration = crate::auth::registration::resend_email_verification_with_outbox(
+        &state.database,
+        &email,
+        keyring,
+    )
+    .await
+    .map_err(map_registration_error)?;
+    drop(registration);
+    kick_mail_outbox(&state);
 
     Ok(registration_accepted())
+}
+
+#[derive(Deserialize)]
+struct PasswordResetRequest {
+    email: String,
+}
+
+#[derive(Deserialize)]
+struct PasswordResetConfirmRequest {
+    token: String,
+    new_password: String,
+}
+
+/// Always returns the same accepted response for known and unknown addresses.
+async fn request_password_reset(
+    State(state): State<AppState>,
+    Json(request): Json<PasswordResetRequest>,
+) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
+    if state.account_mailer.is_none() || state.mail_outbox_keyring.is_none() {
+        return Err(ApiError::registration_unavailable());
+    }
+    let keyring = state.mail_outbox_keyring.as_deref().expect("checked above");
+    if request.email.len() > 254 {
+        return Err(ApiError::invalid_registration());
+    }
+    let email = request.email.trim().to_ascii_lowercase();
+    if !state
+        .endpoint_limiter
+        .allow(&format!("password-reset:{email}"))
+    {
+        return Err(ApiError::rate_limited());
+    }
+
+    let proof = crate::auth::password_reset::request_password_reset_with_outbox(
+        &state.database,
+        &email,
+        keyring,
+    )
+    .await
+    .map_err(map_password_reset_error)?;
+    drop(proof);
+    kick_mail_outbox(&state);
+    Ok(password_reset_accepted())
+}
+
+async fn confirm_password_reset(
+    State(state): State<AppState>,
+    Json(request): Json<PasswordResetConfirmRequest>,
+) -> Result<StatusCode, ApiError> {
+    if request.token.len() > 64 || request.new_password.len() > 1024 {
+        return Err(ApiError::invalid_password());
+    }
+    let token = Zeroizing::new(request.token);
+    let new_password = Zeroizing::new(request.new_password);
+    if !state.endpoint_limiter.allow(token.as_str()) {
+        return Err(ApiError::rate_limited());
+    }
+
+    let reset = crate::auth::password_reset::reset_password(
+        &state.database,
+        token.as_str(),
+        new_password.as_str(),
+    )
+    .await
+    .map_err(map_password_reset_error)?;
+    if !reset {
+        return Err(ApiError::invalid_credentials());
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -836,6 +966,168 @@ async fn change_password_http(
 }
 
 #[derive(Deserialize)]
+struct EmailChangeRequest {
+    new_email: String,
+}
+
+#[derive(Deserialize)]
+struct EmailChangeConfirmRequest {
+    token: String,
+}
+
+#[derive(Serialize)]
+struct EmailChangeAcceptedResponse {
+    status: &'static str,
+    message_key: &'static str,
+}
+
+async fn request_email_change(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<EmailChangeRequest>,
+) -> Result<
+    (
+        StatusCode,
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<EmailChangeAcceptedResponse>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
+        return Err(ApiError::recent_mfa_required());
+    }
+    if state.account_mailer.is_none() || state.mail_outbox_keyring.is_none() {
+        return Err(ApiError::registration_unavailable());
+    }
+    let keyring = state.mail_outbox_keyring.as_deref().expect("checked above");
+    if request.new_email.len() > 254 {
+        return Err(ApiError::invalid_registration());
+    }
+    if !state
+        .endpoint_limiter
+        .allow(&format!("email-change:{}", identity.account_id))
+    {
+        return Err(ApiError::rate_limited());
+    }
+    let new_email = request.new_email.trim().to_ascii_lowercase();
+    let proof = crate::auth::email_change::begin_email_change_with_outbox(
+        &state.database,
+        identity.account_id,
+        identity.session_id,
+        &new_email,
+        keyring,
+    )
+    .await
+    .map_err(map_email_change_error)?;
+    drop(proof);
+    kick_mail_outbox(&state);
+    Ok((
+        StatusCode::ACCEPTED,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(EmailChangeAcceptedResponse {
+            status: "accepted",
+            message_key: "account.email_change_if_available",
+        }),
+    ))
+}
+
+async fn confirm_email_change(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<EmailChangeConfirmRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        StatusCode,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
+        return Err(ApiError::recent_mfa_required());
+    }
+    let token = Zeroizing::new(request.token);
+    if token.len() > 64 {
+        return Err(ApiError::invalid_credentials());
+    }
+    if !state.endpoint_limiter.allow(token.as_str()) {
+        return Err(ApiError::rate_limited());
+    }
+    let changed = crate::auth::email_change::confirm_email_change(
+        &state.database,
+        identity.account_id,
+        identity.session_id,
+        token.as_str(),
+    )
+    .await
+    .map_err(map_email_change_error)?;
+    if !changed {
+        return Err(ApiError::invalid_credentials());
+    }
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        StatusCode::NO_CONTENT,
+    ))
+}
+
+#[derive(Serialize)]
+struct AccountProfileResponse {
+    email: String,
+    display_name: Option<String>,
+    created_at_unix: i64,
+}
+
+#[derive(Deserialize)]
+struct UpdateAccountProfileRequest {
+    display_name: String,
+}
+
+async fn get_account_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<AccountProfileResponse>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let (email, display_name, created_at_unix) =
+        crate::auth::email_change::get_profile(&state.database, identity.account_id)
+            .await
+            .map_err(map_email_change_error)?;
+    Ok(no_store_json(AccountProfileResponse {
+        email,
+        display_name,
+        created_at_unix,
+    }))
+}
+
+async fn update_account_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<UpdateAccountProfileRequest>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !state
+        .endpoint_limiter
+        .allow(&format!("profile:{}", identity.account_id))
+    {
+        return Err(ApiError::rate_limited());
+    }
+    crate::auth::email_change::update_display_name(
+        &state.database,
+        identity.account_id,
+        &request.display_name,
+    )
+    .await
+    .map_err(map_email_change_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
 struct RefreshRequest {
     refresh_token: String,
 }
@@ -909,6 +1201,147 @@ async fn refresh(
         [(axum::http::header::CACHE_CONTROL, "no-store")],
         Json(TokenResponse::from(tokens)),
     ))
+}
+
+#[derive(Deserialize)]
+struct AuthenticatedTotpBeginRequest {
+    display_name: String,
+}
+
+#[derive(Serialize)]
+struct AuthenticatedTotpBeginResponse {
+    credential_id: Uuid,
+    otpauth_uri: String,
+    expires_at_unix: i64,
+}
+
+impl Drop for AuthenticatedTotpBeginResponse {
+    fn drop(&mut self) {
+        self.otpauth_uri.zeroize();
+    }
+}
+
+async fn begin_authenticated_totp_enrollment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<AuthenticatedTotpBeginRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<AuthenticatedTotpBeginResponse>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if request.display_name.chars().count() > 80
+        || request.display_name.chars().any(char::is_control)
+    {
+        return Err(ApiError::invalid_registration());
+    }
+    if !state
+        .endpoint_limiter
+        .allow(&identity.account_id.to_string())
+    {
+        return Err(ApiError::rate_limited());
+    }
+    let key_ring = state
+        .mfa_totp_keyring
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+    let account_label = sqlx::query_scalar::<_, String>(
+        "SELECT email_normalized FROM accounts WHERE id = $1 AND status = 'active'",
+    )
+    .bind(identity.account_id)
+    .fetch_optional(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?
+    .ok_or_else(ApiError::unauthorized)?;
+    let enrollment = crate::mfa::enrollment::begin_totp_enrollment(
+        &state.database,
+        Some(key_ring),
+        identity.account_id,
+        identity.mfa_authenticated_at_unix,
+        &request.display_name,
+        &account_label,
+    )
+    .await
+    .map_err(map_totp_enrollment_error)?;
+
+    Ok(no_store_json(AuthenticatedTotpBeginResponse {
+        credential_id: enrollment.credential_id,
+        otpauth_uri: enrollment.otpauth_uri().to_owned(),
+        expires_at_unix: enrollment.expires_at_unix,
+    }))
+}
+
+#[derive(Deserialize)]
+struct AuthenticatedTotpConfirmRequest {
+    credential_id: Uuid,
+    code: String,
+}
+
+async fn confirm_authenticated_totp_enrollment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<AuthenticatedTotpConfirmRequest>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if request.code.len() > 8 {
+        return Err(ApiError::invalid_credentials());
+    }
+    if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
+        return Err(ApiError::recent_mfa_required());
+    }
+    if !state
+        .endpoint_limiter
+        .allow(&identity.account_id.to_string())
+    {
+        return Err(ApiError::rate_limited());
+    }
+    let key_ring = state
+        .mfa_totp_keyring
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+    let code = Zeroizing::new(request.code);
+    let confirmed = crate::mfa::enrollment::confirm_totp_enrollment(
+        &state.database,
+        key_ring,
+        identity.account_id,
+        request.credential_id,
+        code.as_str(),
+    )
+    .await
+    .map_err(map_totp_enrollment_error)?;
+    if !confirmed {
+        return Err(ApiError::invalid_credentials());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn revoke_mfa_factor(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(credential_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !state
+        .endpoint_limiter
+        .allow(&identity.account_id.to_string())
+    {
+        return Err(ApiError::rate_limited());
+    }
+    let revoked = crate::mfa::revocation::revoke_totp_factor(
+        &state.database,
+        identity.account_id,
+        credential_id,
+        identity.mfa_authenticated_at_unix,
+    )
+    .await
+    .map_err(map_totp_revocation_error)?;
+    if !revoked {
+        return Err(ApiError::not_found());
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Serialize)]
@@ -1264,6 +1697,59 @@ impl IntoResponse for ApiError {
     }
 }
 
+fn map_totp_enrollment_error(error: crate::mfa::enrollment::EnrollmentError) -> ApiError {
+    use crate::mfa::enrollment::EnrollmentError;
+    match error {
+        EnrollmentError::RecentAuthenticationRequired => ApiError::recent_mfa_required(),
+        EnrollmentError::KeyRingUnavailable => ApiError::mfa_unavailable(),
+        EnrollmentError::InvalidDisplayName => ApiError::invalid_registration(),
+        EnrollmentError::AccountUnavailable => ApiError::unauthorized(),
+        EnrollmentError::Database(_)
+        | EnrollmentError::InvalidSystemClock
+        | EnrollmentError::InvalidStoredConfiguration
+        | EnrollmentError::Secret(_)
+        | EnrollmentError::Provisioning(_)
+        | EnrollmentError::Verification(_)
+        | EnrollmentError::Persistence(_) => ApiError::internal(),
+    }
+}
+
+fn map_totp_revocation_error(error: crate::mfa::revocation::TotpRevocationError) -> ApiError {
+    use crate::mfa::revocation::TotpRevocationError;
+    match error {
+        TotpRevocationError::RecentAuthenticationRequired => ApiError::recent_mfa_required(),
+        TotpRevocationError::LastActiveFactorRequired => ApiError::conflict(),
+        TotpRevocationError::Database(_) => ApiError::internal(),
+    }
+}
+
+fn map_email_change_error(error: crate::auth::email_change::EmailChangeError) -> ApiError {
+    use crate::auth::email_change::EmailChangeError;
+    match error {
+        EmailChangeError::InvalidEmail | EmailChangeError::InvalidDisplayName => {
+            ApiError::invalid_registration()
+        }
+        EmailChangeError::RecentMfaAuthenticationRequired => ApiError::recent_mfa_required(),
+        EmailChangeError::SessionUnavailable => ApiError::unauthorized(),
+        EmailChangeError::Database(_)
+        | EmailChangeError::RandomFailure
+        | EmailChangeError::MailOutbox(_) => ApiError::internal(),
+    }
+}
+
+fn map_password_reset_error(error: crate::auth::password_reset::PasswordResetError) -> ApiError {
+    use crate::auth::password_reset::PasswordResetError;
+    match error {
+        PasswordResetError::InvalidEmail => ApiError::invalid_registration(),
+        PasswordResetError::InvalidPassword => ApiError::invalid_password(),
+        PasswordResetError::PasswordReuse => ApiError::password_reused(),
+        PasswordResetError::Database(_)
+        | PasswordResetError::Password(_)
+        | PasswordResetError::RandomFailure
+        | PasswordResetError::MailOutbox(_) => ApiError::internal(),
+    }
+}
+
 fn map_registration_error(error: crate::auth::registration::RegistrationError) -> ApiError {
     use crate::auth::registration::RegistrationError;
     match error {
@@ -1273,7 +1759,8 @@ fn map_registration_error(error: crate::auth::registration::RegistrationError) -
         }
         RegistrationError::Database(_)
         | RegistrationError::Password(_)
-        | RegistrationError::RandomFailure => ApiError::internal(),
+        | RegistrationError::RandomFailure
+        | RegistrationError::MailOutbox(_) => ApiError::internal(),
     }
 }
 

@@ -1,6 +1,6 @@
 mod config;
 
-use std::{error::Error, net::SocketAddr, time::Duration};
+use std::{error::Error, net::SocketAddr, sync::Arc, time::Duration};
 
 use amethys_account_server::http::{AppState, router};
 use config::Config;
@@ -23,6 +23,25 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let login_rate_limit_keyring = config
         .login_rate_limit_keyring
         .ok_or("password-login HMAC key ring is required")?;
+    let mail_outbox_keyring = config.mail_outbox_keyring;
+    let account_mailer = config.account_mailer;
+    if config.mfa_totp_keyring.is_some() || mail_outbox_keyring.is_some() {
+        tokio::spawn(amethys_account_server::key_rotation::run_worker(
+            database.clone(),
+            config.mfa_totp_keyring.clone(),
+            mail_outbox_keyring.clone(),
+        ));
+    }
+    if let (Some(keyring), Some(mailer)) = (&mail_outbox_keyring, &account_mailer) {
+        let worker_keyring = Arc::clone(keyring);
+        let worker_mailer: Arc<dyn amethys_account_server::mailer::AccountMailDelivery> =
+            mailer.clone();
+        tokio::spawn(amethys_account_server::mail_outbox::run_worker(
+            database.clone(),
+            worker_keyring,
+            worker_mailer,
+        ));
+    }
     let app = router(
         AppState::new(database, config.mfa_totp_keyring)
             .with_password_login_limiter(
@@ -30,7 +49,8 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
                 config.login_email_limit,
                 config.login_ip_limit,
             )
-            .with_account_mailer(config.account_mailer),
+            .with_mail_outbox_keyring(mail_outbox_keyring)
+            .with_account_mailer(account_mailer),
     );
     run_server(app, config.bind_addr).await
 }
