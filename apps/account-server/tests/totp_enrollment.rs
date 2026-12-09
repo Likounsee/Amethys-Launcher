@@ -522,7 +522,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .expect("activate second TOTP factor")
     );
 
-    let login_challenge = begin_password_login_challenge(&pool, account_id, login_password).await;
+    let login_challenge = begin_password_login_challenge(&pool, account_id, &login_password).await;
     let login_factors = list_login_totp_factors(
         &pool,
         login_challenge.challenge_id,
@@ -618,7 +618,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     );
 
     let exhausted_challenge =
-        begin_password_login_challenge(&pool, account_id, login_password).await;
+        begin_password_login_challenge(&pool, account_id, &login_password).await;
     for _ in 0..5 {
         assert!(
             verify_totp_login_challenge(
@@ -698,7 +698,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         &pool,
         &key_ring,
         account_id,
-        login_password,
+        &login_password,
         enrollment.credential_id,
         &secret,
         Some("Current desktop"),
@@ -708,7 +708,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         &pool,
         &key_ring,
         account_id,
-        login_password,
+        &login_password,
         second_enrollment.credential_id,
         &second_secret,
         Some("Other desktop"),
@@ -1244,7 +1244,7 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
     .await
     .expect("age previous login challenges");
 
-    let renewed = begin_password_login_challenge(&pool_b, account_id, password).await;
+    let renewed = begin_password_login_challenge(&pool_b, account_id, &password).await;
     assert!(renewed.expires_at_unix > recent_reauthentication_time());
 
     sqlx::query("DELETE FROM accounts WHERE id = $1")
