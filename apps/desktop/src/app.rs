@@ -170,6 +170,9 @@ enum AccountTask {
     LoadFactors {
         access_token: Zeroizing<String>,
     },
+    LoadSocialProfile {
+        access_token: Zeroizing<String>,
+    },
     Reauthenticate {
         access_token: Zeroizing<String>,
         factor_id: String,
@@ -232,6 +235,7 @@ enum AccountTaskResult {
     FactorsLoaded(
         Result<Vec<crate::account_client::MfaFactor>, crate::account_client::AccountApiError>,
     ),
+    SocialProfileLoaded(Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>),
     Reauthenticated(Result<i64, crate::account_client::AccountApiError>),
     SessionRevoked(Result<(), crate::account_client::AccountApiError>),
     OthersRevoked(
@@ -1905,6 +1909,9 @@ impl App {
                 AccountTask::LoadFactors { access_token } => AccountTaskResult::FactorsLoaded(
                     AccountClient::from_env().and_then(|client| client.factors(&access_token)),
                 ),
+                AccountTask::LoadSocialProfile { access_token } => AccountTaskResult::SocialProfileLoaded(
+                    AccountClient::from_env().and_then(|client| client.social_profile(&access_token)),
+                ),
                 AccountTask::Reauthenticate {
                     access_token,
                     factor_id,
@@ -3310,6 +3317,7 @@ impl App {
                         selected_factor: self.account_selected_factor,
                         remember_me: self.account_remember_me,
                         sessions: &self.account_sessions,
+                        social_profile: self.account_social_profile.as_ref(),
                         mfa_fresh: unix_now() < self.account_mfa_fresh_until_unix,
                     },
                 },
