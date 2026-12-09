@@ -87,6 +87,17 @@ impl AppState {
         self
     }
 
+    /// Override the process-local per-account endpoint guard (primarily for integration tests).
+    pub fn with_endpoint_rate_limit(
+        mut self,
+        subject_limit: usize,
+        window: Duration,
+    ) -> Self {
+        self.endpoint_limiter =
+            LocalEndpointRateLimiter::with_limits(subject_limit, window);
+        self
+    }
+
     pub fn with_mail_outbox_keyring(mut self, keyring: Option<Arc<TotpKeyRing>>) -> Self {
         self.mail_outbox_keyring = keyring;
         self
@@ -1861,19 +1872,35 @@ fn map_session_error(error: SessionError) -> ApiError {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct LocalEndpointRateLimiter {
     buckets: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
+    window: Duration,
+    subject_limit: usize,
+}
+
+impl Default for LocalEndpointRateLimiter {
+    fn default() -> Self {
+        Self::with_limits(ENDPOINT_RATE_LIMIT_SUBJECT, ENDPOINT_RATE_LIMIT_WINDOW)
+    }
 }
 
 impl LocalEndpointRateLimiter {
+    fn with_limits(subject_limit: usize, window: Duration) -> Self {
+        Self {
+            buckets: Arc::default(),
+            window,
+            subject_limit: subject_limit.max(1),
+        }
+    }
+
     /// Apply a per-subject process-local guard. IP-based limits belong at the
     /// trusted ingress: behind a reverse proxy, the TCP peer is the proxy and
     /// an application-level peer-IP bucket would throttle every user together.
     fn allow(&self, subject: &str) -> bool {
         let subject_key = endpoint_rate_limit_key("subject", subject);
         let now = Instant::now();
-        let cutoff = now - ENDPOINT_RATE_LIMIT_WINDOW;
+        let cutoff = now - self.window;
         let mut buckets = self
             .buckets
             .lock()
@@ -1883,7 +1910,7 @@ impl LocalEndpointRateLimiter {
             while attempts.front().is_some_and(|attempt| *attempt <= cutoff) {
                 attempts.pop_front();
             }
-            if attempts.len() >= ENDPOINT_RATE_LIMIT_SUBJECT {
+            if attempts.len() >= self.subject_limit {
                 return false;
             }
         }
