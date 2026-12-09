@@ -260,7 +260,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     );
     let app = router(
         AppState::new(pool.clone(), Some(Arc::clone(&key_ring)))
-            .with_password_login_limiter(login_rate_limit_keyring, 8, 60)
+            .with_password_login_limiter(login_rate_limit_keyring, 20, 60)
             .with_mail_outbox_keyring(Some(Arc::clone(&mail_key_ring)))
             .with_account_mail_delivery(Some(mail_delivery)),
     );
