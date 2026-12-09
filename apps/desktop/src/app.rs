@@ -1988,12 +1988,14 @@ impl App {
                     |client| {
                         client.update_social_profile(
                             &access_token,
-                            &handle,
-                            &bio,
-                            &profile_visibility,
-                            &activity_visibility,
-                            show_presence,
-                            show_game_activity,
+                            &crate::account_client::SocialProfileUpdate {
+                                handle: &handle,
+                                bio: &bio,
+                                profile_visibility: &profile_visibility,
+                                activity_visibility: &activity_visibility,
+                                show_presence,
+                                show_game_activity,
+                            },
                         )?;
                         client.social_profile(&access_token)
                     },
