@@ -1,6 +1,6 @@
 # Amethys Account System — modèle de données cible
 
-> Modèle logique cible et état SQL réellement présent. Les migrations `0001` à `0016` créent les fondations comptes/MFA, sessions, e-mail, profil social, relations d'amis, connexions de plateformes, temps de jeu et succès. Les routes et services applicatifs de ces domaines restent à implémenter avant de les considérer utilisables.
+ > Modèle logique cible et état SQL réellement présent. Les migrations `0001` à `0017` couvrent comptes/MFA, sessions, e-mail, profils sociaux, relations d'amis, connexions de plateformes, temps de jeu et succès. Les API natives de profil et d'amitié sont exposées ; médias et synchronisation des fournisseurs restent à développer.
 
 ## 1. Principes
 
@@ -21,7 +21,7 @@ Identifiant, statut, e-mail principal normalisé et vérifié, e-mail de récup�
 
 ### account_profiles
 
-**Implémenté en SQL par la migration `0016` ; API sociale encore à développer.** Un profil est créé automatiquement à l'insertion d'un compte, y compris pour les comptes existants via backfill. Il contient un handle unique sans distinction de casse, une bio, des clés d'assets avatar/bannière (jamais des URL arbitraires), la visibilité du profil et de l'activité (`public`, `friends`, `private`) ainsi que les préférences de présence et d'activité. Les handles générés pour les anciens comptes sont stables (`player_<id>`). Les règles de changement de handle et leur cooldown seront imposées côté serveur lors de l'implémentation de l'API.
+**Implémenté en SQL par les migrations `0016` et `0017`, avec API HTTP et UI de base.** Un profil est créé automatiquement à l'insertion d'un compte, y compris pour les comptes existants via backfill. Il contient un handle unique sans distinction de casse, une bio, des clés d'assets avatar/bannière (jamais des URL arbitraires), la visibilité du profil et de l'activité (`public`, `friends`, `private`) ainsi que les préférences de présence et d'activité. Les handles générés pour les anciens comptes sont stables (`player_<id>`). Le serveur valide le handle et limite son changement à une fois tous les 30 jours. L'édition du handle, de la bio et des paramètres de visibilité est disponible dans l'écran Compte. L'upload d'avatar/bannière et les médias servis restent à développer.
 
 ### password_credentials
 
@@ -33,7 +33,7 @@ Compte, type de facteur, état, dates, nom d'appareil/facteur. TOTP : secret chi
 
 ### account_friendships
 
-**Implémenté en SQL par la migration `0016` ; API sociale encore à développer.** Une relation unique par paire de comptes, ordonnée en base, couvre les demandes en attente, les amitiés acceptées et les blocages. Le demandeur et l'auteur du blocage sont conservés ; les contraintes empêchent les relations incohérentes.
+**Implémenté en SQL par la migration `0016` avec API HTTP et interface de base.** Une relation unique par paire de comptes, ordonnée en base, couvre les demandes en attente, les amitiés acceptées et les blocages. Le demandeur et l'auteur du blocage sont conservés ; les contraintes empêchent les relations incohérentes.
 
 ### account_platform_connections
 
@@ -133,4 +133,4 @@ erDiagram
 
 ## 6. Migrations
 
-SQL versionné et immuable après production ; migrations présentes : `0001` à `0016`, dont `0016_social_profile_and_gaming.sql` pour profils, amitiés, plateformes, temps de jeu et succès. La migration `0004` exige le rôle `account_runtime` et lui accorde uniquement USAGE sur le schéma et SELECT/INSERT/UPDATE/DELETE sur les tables applicatives ; les privilèges par défaut s'appliquent aux futures tables créées par le rôle migrateur. Test sur DB vide et depuis la version précédente ; stratégie expand/contract ; pas de migration destructive sans sauvegarde et plan de compatibilité. Les migrations ne sont pas considérées validées avant test de restauration et test CI.
+SQL versionné et immuable après production ; migrations présentes : `0001` à `0017`, dont `0016_social_profile_and_gaming.sql` pour profils, amitiés, plateformes, temps de jeu et succès, puis `0017_social_profile_handle_cooldown.sql` pour le cooldown des pseudonymes. La migration `0004` exige le rôle `account_runtime` et lui accorde uniquement USAGE sur le schéma et SELECT/INSERT/UPDATE/DELETE sur les tables applicatives ; les privilèges par défaut s'appliquent aux futures tables créées par le rôle migrateur. Test sur DB vide et depuis la version précédente ; stratégie expand/contract ; pas de migration destructive sans sauvegarde et plan de compatibilité. Les migrations ne sont pas considérées validées avant test de restauration et test CI.
