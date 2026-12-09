@@ -152,7 +152,6 @@ pub struct AccountProfile {
     pub created_at_unix: i64,
 }
 
-
 #[derive(Debug, Deserialize)]
 pub struct SocialProfile {
     pub handle: String,
@@ -182,7 +181,6 @@ pub struct FriendRequestSummary {
     pub requested_at_unix: i64,
     pub requested_by_me: bool,
 }
-
 
 #[derive(Serialize)]
 struct UpdateSocialProfileRequest<'a> {
@@ -654,7 +652,6 @@ impl AccountClient {
         Ok(())
     }
 
-
     /// Fetches the Amethys-native social profile. It does not depend on a
     /// linked Steam/Epic/GOG account.
     pub fn social_profile(&self, access_token: &str) -> Result<SocialProfile, AccountApiError> {
@@ -714,7 +711,6 @@ impl AccountClient {
     ) -> Result<Vec<FriendRequestSummary>, AccountApiError> {
         self.get("account/friend-requests", Some(access_token))
     }
-
 
     pub fn request_friend(&self, access_token: &str, handle: &str) -> Result<(), AccountApiError> {
         self.friend_action(access_token, handle, "POST", "")
@@ -1120,7 +1116,6 @@ fn is_canonical_uuid(value: &str) -> bool {
             _ => byte.is_ascii_hexdigit(),
         })
 }
-
 
 fn validate_social_handle(handle: &str) -> Result<(), AccountApiError> {
     if !(3..=24).contains(&handle.chars().count())
