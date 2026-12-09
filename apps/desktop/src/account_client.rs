@@ -167,6 +167,33 @@ pub struct SocialProfile {
     pub updated_at_unix: i64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProfileAssetKind {
+    Avatar,
+    Banner,
+}
+
+impl ProfileAssetKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Avatar => "avatar",
+            Self::Banner => "banner",
+        }
+    }
+
+    fn max_bytes(self) -> usize {
+        match self {
+            Self::Avatar => 8 * 1024 * 1024,
+            Self::Banner => 16 * 1024 * 1024,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ProfileAssetUploadResponse {
+    asset_key: String,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct FriendSummary {
     pub handle: String,
@@ -670,6 +697,94 @@ impl AccountClient {
             Some(access_token),
         )?;
         Ok(())
+    }
+
+    /// Uploads a PNG/JPEG avatar or banner to the account service.
+    /// The server validates, decodes, resizes and re-encodes the image.
+    pub fn upload_profile_asset(
+        &self,
+        access_token: &str,
+        kind: ProfileAssetKind,
+        content_type: &str,
+        bytes: &[u8],
+    ) -> Result<String, AccountApiError> {
+        if bytes.is_empty()
+            || bytes.len() > kind.max_bytes()
+            || !matches!(content_type, "image/png" | "image/jpeg")
+        {
+            return Err(error(None, "Le fichier image est invalide ou trop volumineux."));
+        }
+        if access_token.is_empty()
+            || access_token.len() > 256
+            || !access_token
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+        {
+            return Err(error(None, "La session de compte est invalide."));
+        }
+
+        let url = self.endpoint(&format!("account/social-profile/assets/{}", kind.as_str()))?;
+        let authorization = Zeroizing::new(format!("Bearer {access_token}"));
+        let response = self
+            .agent
+            .put(&url)
+            .set("Authorization", authorization.as_str())
+            .set("Accept", "application/json")
+            .set("Content-Type", content_type)
+            .set(
+                "User-Agent",
+                concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")),
+            )
+            .send_bytes(bytes);
+
+        let response = match response {
+            Ok(response) => response,
+            Err(ureq::Error::Status(status, response)) => {
+                let mut body = Zeroizing::new(Vec::new());
+                let _ = response
+                    .into_reader()
+                    .take(MAX_RESPONSE_BYTES + 1)
+                    .read_to_end(&mut body);
+                let parsed = if body.len() as u64 <= MAX_RESPONSE_BYTES {
+                    serde_json::from_slice::<ErrorBody>(&body).ok()
+                } else {
+                    None
+                };
+                return Err(AccountApiError {
+                    status: Some(status),
+                    code: parsed.as_ref().map(|value| value.error.code.clone()),
+                    message_key: parsed.map(|value| value.error.message_key),
+                    message: message_for_status(status),
+                });
+            }
+            Err(_) => {
+                return Err(error(
+                    None,
+                    "Impossible de joindre le service de compte. Vérifie ta connexion.",
+                ));
+            }
+        };
+        let status = response.status();
+        if (300..400).contains(&status) {
+            return Err(AccountApiError {
+                status: Some(status),
+                code: None,
+                message_key: None,
+                message: "Le service de compte a tenté une redirection non autorisée.".to_owned(),
+            });
+        }
+        let mut body = Zeroizing::new(Vec::new());
+        response
+            .into_reader()
+            .take(MAX_RESPONSE_BYTES + 1)
+            .read_to_end(&mut body)
+            .map_err(|_| error(None, "Impossible de lire la réponse du service de compte."))?;
+        if body.len() as u64 > MAX_RESPONSE_BYTES {
+            return Err(error(None, "La réponse du service de compte est trop volumineuse."));
+        }
+        let parsed: ProfileAssetUploadResponse = serde_json::from_slice(&body)
+            .map_err(|_| error(None, "La réponse du service de compte est invalide."))?;
+        Ok(parsed.asset_key)
     }
 
     pub fn public_social_profile(
