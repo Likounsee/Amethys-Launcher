@@ -1486,20 +1486,21 @@ async fn upload_profile_asset(
         .begin()
         .await
         .map_err(|_| ApiError::internal())?;
-    let old_key = match kind {
-        AssetKind::Avatar => sqlx::query_scalar::<_, Option<String>>(
-            "SELECT avatar_asset_key FROM account_profiles WHERE account_id = $1 FOR UPDATE",
-        )
-        .bind(identity.account_id)
-        .fetch_one(&mut *tx)
-        .await,
-        AssetKind::Banner => sqlx::query_scalar::<_, Option<String>>(
-            "SELECT banner_asset_key FROM account_profiles WHERE account_id = $1 FOR UPDATE",
-        )
-        .bind(identity.account_id)
-        .fetch_one(&mut *tx)
-        .await,
-    };
+    let old_key =
+        match kind {
+            AssetKind::Avatar => sqlx::query_scalar::<_, Option<String>>(
+                "SELECT avatar_asset_key FROM account_profiles WHERE account_id = $1 FOR UPDATE",
+            )
+            .bind(identity.account_id)
+            .fetch_one(&mut *tx)
+            .await,
+            AssetKind::Banner => sqlx::query_scalar::<_, Option<String>>(
+                "SELECT banner_asset_key FROM account_profiles WHERE account_id = $1 FOR UPDATE",
+            )
+            .bind(identity.account_id)
+            .fetch_one(&mut *tx)
+            .await,
+        };
     let old_key = match old_key {
         Ok(key) => key,
         Err(_) => {
@@ -1532,17 +1533,16 @@ async fn upload_profile_asset(
         let _ = store.remove(kind, &new_key).await;
         return Err(ApiError::internal());
     }
-    let event_result = sqlx::query(
-        "INSERT INTO security_events (id, account_id, event_type) VALUES ($1, $2, $3)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(identity.account_id)
-    .bind(match kind {
-        AssetKind::Avatar => "account.social_profile.avatar_updated",
-        AssetKind::Banner => "account.social_profile.banner_updated",
-    })
-    .execute(&mut *tx)
-    .await;
+    let event_result =
+        sqlx::query("INSERT INTO security_events (id, account_id, event_type) VALUES ($1, $2, $3)")
+            .bind(Uuid::new_v4())
+            .bind(identity.account_id)
+            .bind(match kind {
+                AssetKind::Avatar => "account.social_profile.avatar_updated",
+                AssetKind::Banner => "account.social_profile.banner_updated",
+            })
+            .execute(&mut *tx)
+            .await;
     if event_result.is_err()
     {
         let _ = tx.rollback().await;
