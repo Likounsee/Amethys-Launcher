@@ -203,6 +203,10 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/account/friends/{handle}/accept",
             post(accept_friend),
         )
+        .route(
+            "/api/v1/account/friends/{handle}/decline",
+            post(decline_friend_request),
+        )
         .route("/api/v1/account/friends/{handle}/block", post(block_friend))
         .route(
             "/api/v1/account/friends/{handle}/unblock",
@@ -1556,6 +1560,43 @@ async fn accept_friend(
         "UPDATE account_friendships SET status = 'accepted', responded_at = NOW(), updated_at = NOW() \
          WHERE account_low = $1 AND account_high = $2 AND status = 'pending' AND requested_by = $3",
     ).bind(low).bind(high).bind(target).execute(&state.database).await.map_err(|_| ApiError::internal())?;
+    if result.rows_affected() != 1 {
+        return Err(ApiError::conflict());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+
+async fn decline_friend_request(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(handle): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let target = sqlx::query_scalar::<_, Uuid>(
+        "SELECT account_id FROM account_profiles WHERE lower(handle) = lower($1)",
+    )
+    .bind(handle)
+    .fetch_optional(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?
+    .ok_or_else(ApiError::invalid_credentials)?;
+    let (low, high) = if identity.account_id < target {
+        (identity.account_id, target)
+    } else {
+        (target, identity.account_id)
+    };
+    let result = sqlx::query(
+        "DELETE FROM account_friendships \
+         WHERE account_low = $1 AND account_high = $2 \
+         AND status = 'pending' AND requested_by = $3",
+    )
+    .bind(low)
+    .bind(high)
+    .bind(target)
+    .execute(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?;
     if result.rows_affected() != 1 {
         return Err(ApiError::conflict());
     }
