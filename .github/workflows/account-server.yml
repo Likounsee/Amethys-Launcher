@@ -11,7 +11,7 @@ name: Account server integration
       - 'apps/desktop/tests/**'
       - '.github/workflows/account-server.yml'
   pull_request:
-    branches: [main]
+    branches: [main, 'feat/**']
     paths:
       - 'Cargo.toml'
       - 'rust-toolchain.toml'

@@ -1073,3 +1073,57 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         .await
         .expect("delete test account");
 }
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
+async fn login_challenges_are_rate_limited_per_account_across_server_instances() {
+    let pool = test_pool().await;
+    let account_id = create_active_account(&pool).await;
+    let password = "a sufficiently long rate-limit test password";
+    set_initial_password(&pool, account_id, password)
+        .await
+        .expect("set rate-limit test password");
+
+    let factor_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO mfa_credentials \
+         (id, account_id, kind, display_name, status, verified_at) \
+         VALUES ($1, $2, 'totp', 'Rate-limit test factor', 'active', NOW())",
+    )
+    .bind(factor_id)
+    .bind(account_id)
+    .execute(&pool)
+    .await
+    .expect("create active TOTP factor");
+
+    for _ in 0..8 {
+        begin_password_login_challenge(&pool, account_id, password).await;
+    }
+
+    let blocked = verify_login_password(&pool, &format!("{account_id}@example.test"), password)
+        .await
+        .expect("verify password for blocked challenge")
+        .expect("valid password remains valid");
+    assert!(matches!(
+        begin_totp_login_challenge(&pool, blocked).await,
+        Err(amethys_account_server::auth::login_challenge::LoginChallengeError::RateLimited)
+    ));
+
+    sqlx::query(
+        "UPDATE mfa_challenges SET created_at = NOW() - INTERVAL '16 minutes' \
+         WHERE account_id = $1 AND purpose = 'login' AND method = 'totp'",
+    )
+    .bind(account_id)
+    .execute(&pool)
+    .await
+    .expect("age previous login challenges");
+
+    let renewed = begin_password_login_challenge(&pool, account_id, password).await;
+    assert!(renewed.expires_at_unix > recent_reauthentication_time());
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("delete test account");
+}
