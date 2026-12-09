@@ -117,6 +117,15 @@ enum StoreTaskResult {
     },
 }
 
+#[derive(Clone, Copy)]
+enum SocialFriendOperation {
+    Request,
+    Accept,
+    Decline,
+    Remove,
+    Block,
+}
+
 enum AccountTask {
     Register {
         email: String,
@@ -172,6 +181,23 @@ enum AccountTask {
     },
     LoadSocialProfile {
         access_token: Zeroizing<String>,
+    },
+    SaveSocialProfile {
+        access_token: Zeroizing<String>,
+        handle: String,
+        bio: String,
+        profile_visibility: String,
+        activity_visibility: String,
+        show_presence: bool,
+        show_game_activity: bool,
+    },
+    LoadFriends {
+        access_token: Zeroizing<String>,
+    },
+    FriendAction {
+        access_token: Zeroizing<String>,
+        handle: String,
+        operation: SocialFriendOperation,
     },
     Reauthenticate {
         access_token: Zeroizing<String>,
@@ -236,6 +262,9 @@ enum AccountTaskResult {
         Result<Vec<crate::account_client::MfaFactor>, crate::account_client::AccountApiError>,
     ),
     SocialProfileLoaded(Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>),
+    SocialProfileSaved(Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>),
+    FriendsLoaded(Result<(Vec<crate::account_client::FriendSummary>, Vec<crate::account_client::FriendRequestSummary>), crate::account_client::AccountApiError>),
+    FriendActionDone(Result<(), crate::account_client::AccountApiError>),
     Reauthenticated(Result<i64, crate::account_client::AccountApiError>),
     SessionRevoked(Result<(), crate::account_client::AccountApiError>),
     OthersRevoked(
@@ -1291,6 +1320,15 @@ pub struct App {
     account_mfa_fresh_until_unix: i64,
     account_factors: Vec<(String, String)>,
     account_social_profile: Option<crate::account_client::SocialProfile>,
+    account_social_handle: String,
+    account_social_bio: String,
+    account_friend_handle: String,
+    account_friends: Vec<crate::account_client::FriendSummary>,
+    account_friend_requests: Vec<crate::account_client::FriendRequestSummary>,
+    account_profile_visibility: String,
+    account_activity_visibility: String,
+    account_show_presence: bool,
+    account_show_game_activity: bool,
     account_selected_factor: usize,
     account_status: Option<String>,
     account_error: Option<String>,
@@ -1573,6 +1611,15 @@ impl App {
             account_mfa_fresh_until_unix: 0,
             account_factors: Vec::new(),
             account_social_profile: None,
+            account_social_handle: String::new(),
+            account_social_bio: String::new(),
+            account_friend_handle: String::new(),
+            account_friends: Vec::new(),
+            account_friend_requests: Vec::new(),
+            account_profile_visibility: "public".to_owned(),
+            account_activity_visibility: "friends".to_owned(),
+            account_show_presence: true,
+            account_show_game_activity: true,
             account_selected_factor: 0,
             account_status: None,
             account_error: None,
@@ -1914,6 +1961,39 @@ impl App {
                 AccountTask::LoadSocialProfile { access_token } => AccountTaskResult::SocialProfileLoaded(
                     AccountClient::from_env().and_then(|client| client.social_profile(&access_token)),
                 ),
+                AccountTask::SaveSocialProfile {
+                    access_token,
+                    handle,
+                    bio,
+                    profile_visibility,
+                    activity_visibility,
+                    show_presence,
+                    show_game_activity,
+                } => AccountTaskResult::SocialProfileSaved(AccountClient::from_env().and_then(|client| {
+                    client.update_social_profile(
+                        &access_token, &handle, &bio, &profile_visibility,
+                        &activity_visibility, show_presence, show_game_activity,
+                    )?;
+                    client.social_profile(&access_token)
+                })),
+                AccountTask::LoadFriends { access_token } => AccountTaskResult::FriendsLoaded(
+                    AccountClient::from_env().and_then(|client| {
+                        let friends = client.friends(&access_token)?;
+                        let requests = client.friend_requests(&access_token)?;
+                        Ok((friends, requests))
+                    }),
+                ),
+                AccountTask::FriendAction { access_token, handle, operation } => {
+                    AccountTaskResult::FriendActionDone(AccountClient::from_env().and_then(|client| {
+                        match operation {
+                            SocialFriendOperation::Request => client.request_friend(&access_token, &handle),
+                            SocialFriendOperation::Accept => client.accept_friend(&access_token, &handle),
+                            SocialFriendOperation::Decline => client.decline_friend_request(&access_token, &handle),
+                            SocialFriendOperation::Remove => client.remove_friend(&access_token, &handle),
+                            SocialFriendOperation::Block => client.block_friend(&access_token, &handle),
+                        }
+                    }))
+                }
                 AccountTask::Reauthenticate {
                     access_token,
                     factor_id,
@@ -2095,6 +2175,11 @@ impl App {
             AccountTaskResult::LoggedOut(Ok(()), cleanup_error) => {
                 self.account_tokens = None;
                 self.account_social_profile = None;
+                self.account_social_handle.clear();
+                self.account_social_bio.clear();
+                self.account_friend_handle.clear();
+                self.account_friends.clear();
+                self.account_friend_requests.clear();
                 self.account_sessions.clear();
                 self.account_refresh_due_unix = None;
                 self.account_mfa_fresh_until_unix = 0;
@@ -2212,12 +2297,55 @@ impl App {
                 }
             }
             AccountTaskResult::SocialProfileLoaded(Ok(profile)) => {
+                self.account_social_handle = profile.handle.clone();
+                self.account_social_bio = profile.bio.clone();
+                self.account_profile_visibility = profile.profile_visibility.clone();
+                self.account_activity_visibility = profile.activity_visibility.clone();
+                self.account_show_presence = profile.show_presence;
+                self.account_show_game_activity = profile.show_game_activity;
                 self.account_social_profile = Some(profile);
+                if let Some(access_token) = self.account_tokens.as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone())) {
+                    self.start_account_task(AccountTask::LoadFriends { access_token });
+                    return;
+                }
                 if let Some(warning) = self.account_persistence_warning.take() {
                     self.account_status = Some(warning);
                 }
             }
             AccountTaskResult::SocialProfileLoaded(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
+            AccountTaskResult::SocialProfileSaved(Ok(profile)) => {
+                self.account_social_handle = profile.handle.clone();
+                self.account_social_bio = profile.bio.clone();
+                self.account_profile_visibility = profile.profile_visibility.clone();
+                self.account_activity_visibility = profile.activity_visibility.clone();
+                self.account_show_presence = profile.show_presence;
+                self.account_show_game_activity = profile.show_game_activity;
+                self.account_social_profile = Some(profile);
+                self.account_status = Some("Profil Amethys enregistré.".to_owned());
+            }
+            AccountTaskResult::SocialProfileSaved(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
+            AccountTaskResult::FriendsLoaded(Ok((friends, requests))) => {
+                self.account_friends = friends;
+                self.account_friend_requests = requests;
+            }
+            AccountTaskResult::FriendsLoaded(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
+            AccountTaskResult::FriendActionDone(Ok(())) => {
+                self.account_friend_handle.clear();
+                self.account_status = Some("La liste sociale a été mise à jour.".to_owned());
+                if let Some(access_token) = self.account_tokens.as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone())) {
+                    self.start_account_task(AccountTask::LoadFriends { access_token });
+                    return;
+                }
+            }
+            AccountTaskResult::FriendActionDone(Err(error)) => {
                 self.account_error = Some(error.message);
             }
             AccountTaskResult::FactorsLoaded(Err(error)) => {
@@ -3321,6 +3449,15 @@ impl App {
                         remember_me: self.account_remember_me,
                         sessions: &self.account_sessions,
                         social_profile: self.account_social_profile.as_ref(),
+                        social_handle: &self.account_social_handle,
+                        social_bio: &self.account_social_bio,
+                        friend_handle: &self.account_friend_handle,
+                        friends: &self.account_friends,
+                        friend_requests: &self.account_friend_requests,
+                        profile_visibility: &self.account_profile_visibility,
+                        activity_visibility: &self.account_activity_visibility,
+                        show_presence: self.account_show_presence,
+                        show_game_activity: self.account_show_game_activity,
                         mfa_fresh: unix_now() < self.account_mfa_fresh_until_unix,
                     },
                 },
