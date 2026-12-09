@@ -1439,7 +1439,7 @@ async fn list_account_friends(
          FROM account_friendships f \
          JOIN account_profiles p ON p.account_id = CASE WHEN f.account_low = $1 THEN f.account_high ELSE f.account_low END \
          JOIN accounts a ON a.id = p.account_id \
-         WHERE (f.account_low = $1 OR f.account_high = $1) AND f.status = 'accepted' \
+         WHERE (f.account_low = $1 OR f.account_high = $1) AND f.status = 'accepted' AND a.status = 'active' \
          ORDER BY f.updated_at DESC LIMIT 500",
     )
     .bind(identity.account_id)
@@ -1490,7 +1490,7 @@ async fn list_account_friend_requests(
          FROM account_friendships f \
          JOIN account_profiles p ON p.account_id = CASE WHEN f.account_low = $1 THEN f.account_high ELSE f.account_low END \
          JOIN accounts a ON a.id = p.account_id \
-         WHERE (f.account_low = $1 OR f.account_high = $1) AND f.status = 'pending' \
+         WHERE (f.account_low = $1 OR f.account_high = $1) AND f.status = 'pending' AND a.status = 'active' \
          ORDER BY f.requested_at DESC LIMIT 200",
     )
     .bind(identity.account_id)
@@ -1524,6 +1524,9 @@ async fn request_friend(
     Path(handle): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
+    if !state.endpoint_limiter.allow(&format!("social-friends:{}", identity.account_id)) {
+        return Err(ApiError::rate_limited());
+    }
     let target = sqlx::query_scalar::<_, Uuid>(
         "SELECT p.account_id FROM account_profiles p JOIN accounts a ON a.id = p.account_id \
          WHERE lower(p.handle) = lower($1) AND a.status = 'active'",
@@ -1648,6 +1651,9 @@ async fn block_friend(
     Path(handle): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let identity = authenticated_identity(&state, &headers).await?;
+    if !state.endpoint_limiter.allow(&format!("social-friends:{}", identity.account_id)) {
+        return Err(ApiError::rate_limited());
+    }
     let target = sqlx::query_scalar::<_, Uuid>(
         "SELECT account_id FROM account_profiles WHERE lower(handle) = lower($1)",
     )
@@ -1664,11 +1670,21 @@ async fn block_friend(
     } else {
         (target, identity.account_id)
     };
-    sqlx::query(
+    let result = sqlx::query(
         "INSERT INTO account_friendships (account_low, account_high, requested_by, status, blocked_by, responded_at) \
          VALUES ($1, $2, $3, 'blocked', $3, NOW()) \
-         ON CONFLICT (account_low, account_high) DO UPDATE SET status = 'blocked', blocked_by = EXCLUDED.blocked_by, responded_at = NOW(), updated_at = NOW()",
-    ).bind(low).bind(high).bind(identity.account_id).execute(&state.database).await.map_err(|_| ApiError::internal())?;
+         ON CONFLICT (account_low, account_high) DO UPDATE SET status = 'blocked', blocked_by = EXCLUDED.blocked_by, responded_at = NOW(), updated_at = NOW() \
+         WHERE account_friendships.status <> 'blocked' OR account_friendships.blocked_by = EXCLUDED.blocked_by",
+    )
+    .bind(low)
+    .bind(high)
+    .bind(identity.account_id)
+    .execute(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?;
+    if result.rows_affected() != 1 {
+        return Err(ApiError::conflict());
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
