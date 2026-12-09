@@ -1,5 +1,8 @@
 //! Persistent, normalized profile image storage.
-use std::{io::Cursor, path::{Path, PathBuf}};
+use std::{
+    io::Cursor,
+    path::{Path, PathBuf},
+};
 
 use image::{ImageFormat, ImageReader, Limits};
 use tokio::io::AsyncWriteExt;
@@ -106,7 +109,10 @@ impl ProfileAssetStore {
     pub async fn read(&self, kind: AssetKind, key: &str) -> std::io::Result<Vec<u8>> {
         let path = self.resolve_key(kind, key)?;
         let metadata = tokio::fs::symlink_metadata(&path).await?;
-        if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() > 32 * 1024 * 1024 {
+        if metadata.file_type().is_symlink()
+            || !metadata.is_file()
+            || metadata.len() > 32 * 1024 * 1024
+        {
             return Err(invalid_data("profile asset is not a regular bounded file"));
         }
         tokio::fs::read(path).await
@@ -122,11 +128,15 @@ impl ProfileAssetStore {
     }
 
     fn resolve_key(&self, kind: AssetKind, key: &str) -> std::io::Result<PathBuf> {
-        let (prefix, filename) = key.split_once('/').ok_or_else(|| invalid_data("invalid asset key"))?;
+        let (prefix, filename) = key
+            .split_once('/')
+            .ok_or_else(|| invalid_data("invalid asset key"))?;
         if prefix != kind.as_str() || !filename.ends_with(".png") {
             return Err(invalid_data("invalid asset key"));
         }
-        let id = filename.strip_suffix(".png").ok_or_else(|| invalid_data("invalid asset key"))?;
+        let id = filename
+            .strip_suffix(".png")
+            .ok_or_else(|| invalid_data("invalid asset key"))?;
         let uuid = Uuid::parse_str(id).map_err(|_| invalid_data("invalid asset key"))?;
         Ok(self.root.join(prefix).join(format!("{uuid}.png")))
     }
@@ -135,7 +145,9 @@ impl ProfileAssetStore {
 async fn reject_symlink_directory(path: &Path) -> std::io::Result<()> {
     let metadata = tokio::fs::symlink_metadata(path).await?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        return Err(invalid_data("profile asset directory must be a real directory"));
+        return Err(invalid_data(
+            "profile asset directory must be a real directory",
+        ));
     }
     Ok(())
 }
@@ -148,21 +160,27 @@ fn normalize_image(
     let mut reader = ImageReader::new(Cursor::new(input))
         .with_guessed_format()
         .map_err(|_| invalid_data("invalid image format"))?;
-    let format = reader.format().ok_or_else(|| invalid_data("unknown image format"))?;
+    let format = reader
+        .format()
+        .ok_or_else(|| invalid_data("unknown image format"))?;
     let expected_type = match format {
         ImageFormat::Png => "image/png",
         ImageFormat::Jpeg => "image/jpeg",
         _ => return Err(invalid_data("only PNG and JPEG images are accepted")),
     };
     if declared_content_type.split(';').next().unwrap_or("").trim() != expected_type {
-        return Err(invalid_data("declared image MIME type does not match content"));
+        return Err(invalid_data(
+            "declared image MIME type does not match content",
+        ));
     }
     let mut limits = Limits::default();
     limits.max_image_width = Some(12_000);
     limits.max_image_height = Some(12_000);
     limits.max_alloc = Some(256 * 1024 * 1024);
     reader.limits(limits);
-    let image = reader.decode().map_err(|_| invalid_data("image decoding failed"))?;
+    let image = reader
+        .decode()
+        .map_err(|_| invalid_data("image decoding failed"))?;
     let (width, height) = (image.width(), image.height());
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_PIXELS {
         return Err(invalid_data("image dimensions exceed limits"));
@@ -186,14 +204,16 @@ mod tests {
     fn png_fixture(width: u32, height: u32) -> Vec<u8> {
         let image = image::DynamicImage::new_rgb8(width, height);
         let mut output = Cursor::new(Vec::new());
-        image.write_to(&mut output, ImageFormat::Png).expect("encode fixture");
+        image
+            .write_to(&mut output, ImageFormat::Png)
+            .expect("encode fixture");
         output.into_inner()
     }
 
     #[test]
     fn normalizes_png_and_bounds_avatar_dimensions() {
-        let bytes = normalize_image(png_fixture(1800, 1200), (1024, 1024), "image/png")
-            .expect("valid PNG");
+        let bytes =
+            normalize_image(png_fixture(1800, 1200), (1024, 1024), "image/png").expect("valid PNG");
         let decoded = image::load_from_memory(&bytes).expect("normalized PNG");
         assert_eq!(decoded.width(), 1024);
         assert!(decoded.height() <= 1024);

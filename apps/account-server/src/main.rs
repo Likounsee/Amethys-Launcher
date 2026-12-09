@@ -2,7 +2,10 @@ mod config;
 
 use std::{error::Error, net::SocketAddr, sync::Arc, time::Duration};
 
-use amethys_account_server::{http::{AppState, router}, profile_assets::ProfileAssetStore};
+use amethys_account_server::{
+    http::{AppState, router},
+    profile_assets::ProfileAssetStore,
+};
 use config::Config;
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;

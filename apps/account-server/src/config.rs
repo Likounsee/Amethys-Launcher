@@ -1,4 +1,6 @@
-use std::{fmt, io::Read, net::SocketAddr, num::NonZeroU32, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    fmt, io::Read, net::SocketAddr, num::NonZeroU32, path::PathBuf, sync::Arc, time::Duration,
+};
 
 use amethys_account_server::{
     auth::login_rate_limit::LoginRateLimitKeyRing,
