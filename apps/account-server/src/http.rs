@@ -1452,7 +1452,6 @@ async fn upload_profile_asset(
     body: Bytes,
 ) -> Result<
     (
-        StatusCode,
         [(axum::http::header::HeaderName, &'static str); 1],
         Json<ProfileAssetUploadResponse>,
     ),
