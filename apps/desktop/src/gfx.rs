@@ -128,6 +128,7 @@ pub enum Action {
     AccountRequestFriend,
     AccountAcceptFriendRequest(usize),
     AccountDeclineFriendRequest(usize),
+    AccountCancelFriendRequest(usize),
     AccountRemoveFriend(usize),
     AccountBlockFriend(usize),
     SetSocialProfileVisibility(usize),
