@@ -1,6 +1,6 @@
 # Amethys Account System — modèle de données cible
 
-> Modèle logique cible et état SQL réellement présent. Les migrations `0001` à `0005` créent les fondations comptes/MFA, l'expiration d'enrôlement TOTP, les sessions opaques, les privilèges minimaux du rôle PostgreSQL `account_runtime` et le stockage des credentials Argon2id. Les autres entités restent des éléments du modèle cible, pas des tables déjà implémentées.
+> Modèle logique cible et état SQL réellement présent. Les migrations `0001` à `0016` créent les fondations comptes/MFA, sessions, e-mail, profil social, relations d'amis, connexions de plateformes, temps de jeu et succès. Les routes et services applicatifs de ces domaines restent à implémenter avant de les considérer utilisables.
 
 ## 1. Principes
 
@@ -19,9 +19,9 @@ Identifiant, statut, e-mail principal normalisé et vérifié, e-mail de récup�
 
 **Aucun champ date_of_birth dans le profil.** La date saisie dans la confirmation locale des pages matures n'est pas envoyée à cette table.
 
-### public_profiles
+### account_profiles
 
-Compte, pseudo affiché, pseudo canonique normalisé unique, date de dernier changement et indicateur de génération. Le cooldown de 30 jours est contrôlé côté serveur et protégé contre les courses par transaction.
+**Implémenté en SQL par la migration `0016` ; API sociale encore à développer.** Un profil est créé automatiquement à l'insertion d'un compte, y compris pour les comptes existants via backfill. Il contient un handle unique sans distinction de casse, une bio, des clés d'assets avatar/bannière (jamais des URL arbitraires), la visibilité du profil et de l'activité (`public`, `friends`, `private`) ainsi que les préférences de présence et d'activité. Les handles générés pour les anciens comptes sont stables (`player_<id>`). Les règles de changement de handle et leur cooldown seront imposées côté serveur lors de l'implémentation de l'API.
 
 ### password_credentials
 
@@ -30,6 +30,22 @@ Implémentation actuelle : table `password_credentials` séparée, hash Argon2id
 ### mfa_credentials
 
 Compte, type de facteur, état, dates, nom d'appareil/facteur. TOTP : secret chiffré avec clé externe à la base. WebAuthn : credential ID et clé publique. Codes de récupération : valeurs aléatoires affichées une fois et stockées hashées.
+
+### account_friendships
+
+**Implémenté en SQL par la migration `0016` ; API sociale encore à développer.** Une relation unique par paire de comptes, ordonnée en base, couvre les demandes en attente, les amitiés acceptées et les blocages. Le demandeur et l'auteur du blocage sont conservés ; les contraintes empêchent les relations incohérentes.
+
+### account_platform_connections
+
+**Implémenté en SQL par la migration `0016` ; OAuth et synchronisation à développer par fournisseur.** Une connexion par fournisseur et par compte, identifiant externe unique, état de connexion et champs réservés aux tokens chiffrés avec version de clé. Aucun mot de passe de plateforme ni cookie brut n'est prévu. Une intégration ne doit jamais être requise pour créer un profil ou utiliser les amis Amethys.
+
+### account_game_activity
+
+**Implémenté en SQL par la migration `0016` ; collecte et agrégation à développer.** Temps total en secondes par compte/source/jeu, identifiants externes et identifiant canonique de catalogue facultatif, dates de première et dernière activité. La donnée est agrégée, pas un journal détaillé de chaque session.
+
+### account_game_achievements
+
+**Implémenté en SQL par la migration `0016` ; import et normalisation à développer.** Succès par compte/source/jeu, identifiant externe, titre et description snapshot, clé d'asset, progression et date de déblocage. Les IDs canoniques permettent une présentation unifiée lorsque le catalogue sait faire correspondre les jeux.
 
 ### devices
 
@@ -117,4 +133,4 @@ erDiagram
 
 ## 6. Migrations
 
-SQL versionné et immuable après production ; migrations présentes : `0001_account_mfa_foundation.sql`, `0002_totp_enrollment_expiry.sql`, `0003_account_sessions.sql`, `0004_runtime_role_privileges.sql`, `0005_password_credentials.sql`, `0006_session_mfa_timestamp.sql`. La migration `0004` exige le rôle `account_runtime` et lui accorde uniquement USAGE sur le schéma et SELECT/INSERT/UPDATE/DELETE sur les tables applicatives ; les privilèges par défaut s'appliquent aux futures tables créées par le rôle migrateur. Test sur DB vide et depuis la version précédente ; stratégie expand/contract ; pas de migration destructive sans sauvegarde et plan de compatibilité. Les migrations ne sont pas considérées validées avant test de restauration et test CI.
+SQL versionné et immuable après production ; migrations présentes : `0001` à `0016`, dont `0016_social_profile_and_gaming.sql` pour profils, amitiés, plateformes, temps de jeu et succès. La migration `0004` exige le rôle `account_runtime` et lui accorde uniquement USAGE sur le schéma et SELECT/INSERT/UPDATE/DELETE sur les tables applicatives ; les privilèges par défaut s'appliquent aux futures tables créées par le rôle migrateur. Test sur DB vide et depuis la version précédente ; stratégie expand/contract ; pas de migration destructive sans sauvegarde et plan de compatibilité. Les migrations ne sont pas considérées validées avant test de restauration et test CI.
