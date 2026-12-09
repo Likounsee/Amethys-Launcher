@@ -395,6 +395,44 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .public_social_profile(&session.access_token, &social_handle)
         .expect("owner can read their public profile");
     assert_eq!(public_profile.handle, social_handle);
+    assert!(client.friends(&session.access_token).expect("list empty friend list").is_empty());
+    assert!(client.friend_requests(&session.access_token).expect("list empty friend requests").is_empty());
+    let self_friend_request = client
+        .request_friend(&session.access_token, &social_handle)
+        .expect_err("an account cannot send a friend request to itself");
+    assert_eq!(self_friend_request.status, Some(409));
+
+    let handle_cooldown = client
+        .update_social_profile(
+            &session.access_token,
+            "another_e2e_handle",
+            "This handle change must be rejected during cooldown.",
+            "public",
+            "friends",
+            true,
+            true,
+        )
+        .expect_err("a second handle change inside 30 days must be rejected");
+    assert_eq!(handle_cooldown.status, Some(409));
+
+    client
+        .update_social_profile(
+            &session.access_token,
+            &social_handle,
+            "Profil privé.",
+            "private",
+            "private",
+            false,
+            false,
+        )
+        .expect("update privacy without changing the handle");
+    let private_profile = client
+        .social_profile(&session.access_token)
+        .expect("owner can read a private profile");
+    assert_eq!(private_profile.profile_visibility, "private");
+    assert_eq!(private_profile.activity_visibility, "private");
+    assert!(!private_profile.show_presence);
+    assert!(!private_profile.show_game_activity);
 
     let disabled_passkey = client
         .begin_passkey_enrollment(&session.access_token, "E2E test passkey")
