@@ -354,9 +354,16 @@ mod tests {
 
     #[tokio::test]
     async fn bootstrap_proofs_require_the_exact_prefix_and_payload_size() {
-        let valid = format!("am_on_{}", data_encoding::BASE64URL_NOPAD.encode(&[7_u8; 32]));
-        let first = parse_and_hash_token(&valid).await.expect("valid token hash");
-        let second = parse_and_hash_token(&valid).await.expect("repeat token hash");
+        let valid = format!(
+            "am_on_{}",
+            data_encoding::BASE64URL_NOPAD.encode(&[7_u8; 32])
+        );
+        let first = parse_and_hash_token(&valid)
+            .await
+            .expect("valid token hash");
+        let second = parse_and_hash_token(&valid)
+            .await
+            .expect("repeat token hash");
         assert_eq!(first, second, "token lookup hash must be deterministic");
         assert!(parse_and_hash_token("am_ev_invalid").await.is_none());
         assert!(parse_and_hash_token("am_on_short").await.is_none());
