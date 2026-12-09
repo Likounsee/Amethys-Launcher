@@ -639,6 +639,7 @@ fn error(status: Option<u16>, message: &str) -> AccountApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use uuid::Uuid;
     use std::{
         io::{BufRead, BufReader, Read, Write},
         net::TcpListener,

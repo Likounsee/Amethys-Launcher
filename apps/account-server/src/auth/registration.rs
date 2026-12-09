@@ -29,6 +29,8 @@ pub enum RegistrationError {
     Password(#[from] PasswordError),
     #[error("operating-system random generator failed")]
     RandomFailure,
+    #[error("onboarding token digest operation failed")]
+    TokenHashFailure,
 }
 
 pub struct PendingRegistration {
@@ -225,7 +227,9 @@ pub async fn renew_initial_mfa_onboarding(
         "{ONBOARDING_TOKEN_PREFIX}{}",
         BASE64URL_NOPAD.encode(&*random)
     ));
-    let onboarding_hash = Sha256::digest(onboarding_token.as_bytes());
+    let onboarding_hash = crate::mfa::onboarding::parse_and_hash_token(onboarding_token.as_str())
+        .await
+        .ok_or(RegistrationError::TokenHashFailure)?;
 
     sqlx::query(
         "UPDATE account_onboarding_tokens SET consumed_at = NOW() \
@@ -280,7 +284,9 @@ pub async fn verify_email_token(
         "{ONBOARDING_TOKEN_PREFIX}{}",
         BASE64URL_NOPAD.encode(&*random)
     ));
-    let onboarding_hash = Sha256::digest(onboarding_token.as_bytes());
+    let onboarding_hash = crate::mfa::onboarding::parse_and_hash_token(onboarding_token.as_str())
+        .await
+        .ok_or(RegistrationError::TokenHashFailure)?;
 
     let mut transaction = pool.begin().await?;
     let account_id = sqlx::query_scalar::<_, Uuid>(
