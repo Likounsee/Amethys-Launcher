@@ -1426,5 +1426,4 @@ mod tests {
         }
         assert!(super::validate_social_handle(&"a".repeat(25)).is_err());
     }
-
 }
