@@ -1587,21 +1587,22 @@ async fn delete_profile_asset(
         .begin()
         .await
         .map_err(|_| ApiError::internal())?;
-    let old_key = match kind {
-        AssetKind::Avatar => sqlx::query_scalar::<_, Option<String>>(
-            "SELECT avatar_asset_key FROM account_profiles WHERE account_id = $1 FOR UPDATE",
-        )
-        .bind(identity.account_id)
-        .fetch_one(&mut *tx)
-        .await,
-        AssetKind::Banner => sqlx::query_scalar::<_, Option<String>>(
-            "SELECT banner_asset_key FROM account_profiles WHERE account_id = $1 FOR UPDATE",
-        )
-        .bind(identity.account_id)
-        .fetch_one(&mut *tx)
-        .await,
-    }
-    .map_err(|_| ApiError::internal())?;
+    let old_key =
+        match kind {
+            AssetKind::Avatar => sqlx::query_scalar::<_, Option<String>>(
+                "SELECT avatar_asset_key FROM account_profiles WHERE account_id = $1 FOR UPDATE",
+            )
+            .bind(identity.account_id)
+            .fetch_one(&mut *tx)
+            .await,
+            AssetKind::Banner => sqlx::query_scalar::<_, Option<String>>(
+                "SELECT banner_asset_key FROM account_profiles WHERE account_id = $1 FOR UPDATE",
+            )
+            .bind(identity.account_id)
+            .fetch_one(&mut *tx)
+            .await,
+        }
+        .map_err(|_| ApiError::internal())?;
 
     let update = match kind {
         AssetKind::Avatar => sqlx::query(
