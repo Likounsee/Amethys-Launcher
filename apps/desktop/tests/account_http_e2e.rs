@@ -530,9 +530,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .sessions(&recovery_session.access_token)
         .expect_err("password change must revoke all other active sessions");
     assert_eq!(revoked_recovery_session.status, Some(401));
-    let old_password_login = client
-        .login(&email, password, Some("Old password must fail"))
-        .expect_err("the old password must no longer authenticate");
+    let old_password_login = match client.login(&email, password, Some("Old password must fail")) {
+        Err(error) => error,
+        Ok(_) => panic!("the old password must no longer authenticate"),
+    };
     assert_eq!(old_password_login.status, Some(401));
 
     // The TOTP step used for password-change reauthentication cannot be replayed.
@@ -578,9 +579,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .confirm_password_reset(&reset_token, password)
         .expect("consume one-time password recovery proof");
 
-    let previous_password = client
-        .login(&email, replacement_password, Some("Previous password"))
-        .expect_err("password recovery must invalidate the previous password");
+    let previous_password = match client.login(&email, replacement_password, Some("Previous password")) {
+        Err(error) => error,
+        Ok(_) => panic!("password recovery must invalidate the previous password"),
+    };
     assert_eq!(previous_password.status, Some(401));
 
     wait_for_next_totp_step();
