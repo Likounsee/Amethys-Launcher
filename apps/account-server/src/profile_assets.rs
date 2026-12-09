@@ -239,12 +239,29 @@ mod tests {
             .await
             .expect("replace avatar with a distinct asset");
         assert_ne!(first, second);
-        assert!(!store.read(AssetKind::Avatar, &first).await.expect("read first").is_empty());
+        assert!(
+            !store
+                .read(AssetKind::Avatar, &first)
+                .await
+                .expect("read first")
+                .is_empty()
+        );
         assert!(store.read(AssetKind::Banner, &first).await.is_err());
-        store.remove(AssetKind::Avatar, &first).await.expect("remove first");
+        store
+            .remove(AssetKind::Avatar, &first)
+            .await
+            .expect("remove first");
         assert!(store.read(AssetKind::Avatar, &first).await.is_err());
-        assert!(!store.read(AssetKind::Avatar, &second).await.expect("read second").is_empty());
-        tokio::fs::remove_dir_all(root).await.expect("remove test directory");
+        assert!(
+            !store
+                .read(AssetKind::Avatar, &second)
+                .await
+                .expect("read second")
+                .is_empty()
+        );
+        tokio::fs::remove_dir_all(root)
+            .await
+            .expect("remove test directory");
     }
 
     #[cfg(unix)]
@@ -267,16 +284,22 @@ mod tests {
             .expect("outside directory");
         symlink(&outside, root.join("avatar")).expect("create avatar symlink");
         let store = ProfileAssetStore::new(root.clone());
-        assert!(store
-            .put(AssetKind::Avatar, png_fixture(32, 32), "image/png")
-            .await
-            .is_err());
+        assert!(
+            store
+                .put(AssetKind::Avatar, png_fixture(32, 32), "image/png")
+                .await
+                .is_err()
+        );
         let mut entries = tokio::fs::read_dir(&outside)
             .await
             .expect("outside contents");
         assert!(entries.next_entry().await.expect("read entry").is_none());
-        tokio::fs::remove_dir_all(root).await.expect("remove test root");
-        tokio::fs::remove_dir_all(outside).await.expect("remove outside directory");
+        tokio::fs::remove_dir_all(root)
+            .await
+            .expect("remove test root");
+        tokio::fs::remove_dir_all(outside)
+            .await
+            .expect("remove outside directory");
     }
 
     #[test]
