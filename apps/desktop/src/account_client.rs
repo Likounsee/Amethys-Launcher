@@ -675,8 +675,12 @@ impl AccountClient {
             "PUT",
             "account/social-profile",
             Some(&UpdateSocialProfileRequest {
-                handle, bio, profile_visibility, activity_visibility,
-                show_presence, show_game_activity,
+                handle,
+                bio,
+                profile_visibility,
+                activity_visibility,
+                show_presence,
+                show_game_activity,
             }),
             Some(access_token),
         )?;
@@ -1120,7 +1124,9 @@ fn is_canonical_uuid(value: &str) -> bool {
 
 fn validate_social_handle(handle: &str) -> Result<(), AccountApiError> {
     if !(3..=24).contains(&handle.chars().count())
-        || !handle.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        || !handle
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
     {
         return Err(error(None, "Le pseudonyme Amethys est invalide."));
     }
@@ -1410,8 +1416,18 @@ mod tests {
     fn social_handles_are_strict_ascii_path_segments() {
         assert!(super::validate_social_handle("player_123").is_ok());
         assert!(super::validate_social_handle("ABC").is_ok());
-        for invalid in ["", "ab", "contains space", "../admin", "name/name", "étoile"] {
-            assert!(super::validate_social_handle(invalid).is_err(), "accepted {invalid}");
+        for invalid in [
+            "",
+            "ab",
+            "contains space",
+            "../admin",
+            "name/name",
+            "étoile",
+        ] {
+            assert!(
+                super::validate_social_handle(invalid).is_err(),
+                "accepted {invalid}"
+            );
         }
         assert!(super::validate_social_handle(&"a".repeat(25)).is_err());
     }
