@@ -2023,9 +2023,7 @@ impl App {
                         SocialFriendOperation::Remove => {
                             client.remove_friend(&access_token, &handle)
                         }
-                        SocialFriendOperation::Block => {
-                            client.block_friend(&access_token, &handle)
-                        }
+                        SocialFriendOperation::Block => client.block_friend(&access_token, &handle),
                     },
                 )),
                 AccountTask::Reauthenticate {
