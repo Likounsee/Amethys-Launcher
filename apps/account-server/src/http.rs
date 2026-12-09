@@ -1305,10 +1305,10 @@ async fn update_social_profile(
     .await;
     if let Err(error) = result {
         tx.rollback().await.map_err(|_| ApiError::internal())?;
-        if let sqlx::Error::Database(db) = error {
-            if db.code().as_deref() == Some("23505") {
-                return Err(ApiError::conflict());
-            }
+        if let sqlx::Error::Database(db) = error
+            && db.code().as_deref() == Some("23505")
+        {
+            return Err(ApiError::conflict());
         }
         return Err(ApiError::internal());
     }
