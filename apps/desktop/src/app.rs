@@ -1285,7 +1285,7 @@ pub struct App {
     account_sessions: Vec<crate::account_client::SessionSummary>,
     account_refresh_due_unix: Option<i64>,
     account_mfa_fresh_until_unix: i64,
-    account_factors: Vec<(String, String)>,
+    account_factors: Vec<(String, String)>,\n    account_social_profile: Option<crate::account_client::SocialProfile>,
     account_selected_factor: usize,
     account_status: Option<String>,
     account_error: Option<String>,
@@ -1566,7 +1566,7 @@ impl App {
             account_sessions: Vec::new(),
             account_refresh_due_unix: None,
             account_mfa_fresh_until_unix: 0,
-            account_factors: Vec::new(),
+            account_factors: Vec::new(),\n            account_social_profile: None,
             account_selected_factor: 0,
             account_status: None,
             account_error: None,
@@ -2192,9 +2192,23 @@ impl App {
                 self.account_selected_factor = self
                     .account_selected_factor
                     .min(self.account_factors.len().saturating_sub(1));
+                if let Some(access_token) = self.account_tokens.as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone())) {
+                    self.start_account_task(AccountTask::LoadSocialProfile { access_token });
+                    return;
+                }
                 if let Some(warning) = self.account_persistence_warning.take() {
                     self.account_status = Some(warning);
                 }
+            }
+            AccountTaskResult::SocialProfileLoaded(Ok(profile)) => {
+                self.account_social_profile = Some(profile);
+                if let Some(warning) = self.account_persistence_warning.take() {
+                    self.account_status = Some(warning);
+                }
+            }
+            AccountTaskResult::SocialProfileLoaded(Err(error)) => {
+                self.account_error = Some(error.message);
             }
             AccountTaskResult::FactorsLoaded(Err(error)) => {
                 self.account_error = Some(error.message);
