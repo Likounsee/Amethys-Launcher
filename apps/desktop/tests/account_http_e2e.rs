@@ -13,10 +13,11 @@ use amethys_account_server::{
         secret::{TotpKeyRing, TotpSecretKey},
         totp::{generate_code, TotpAlgorithm, TotpDigits},
     },
+    profile_assets::ProfileAssetStore,
 };
-use amethys_desktop::account_client::{AccountClient, SocialProfileUpdate};
+use amethys_desktop::account_client::{AccountClient, ProfileAssetKind, SocialProfileUpdate};
 use axum::serve;
-use data_encoding::BASE32_NOPAD;
+use data_encoding::{BASE32_NOPAD, BASE64};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use tokio::{net::TcpListener, runtime::Builder, sync::oneshot};
 use uuid::Uuid;
@@ -258,8 +259,11 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         LoginRateLimitKeyRing::new("e2e-rate-v1", [("e2e-rate-v1".to_owned(), [0x73; 32])])
             .expect("construct test password-login HMAC key ring"),
     );
+    let asset_root =
+        std::env::temp_dir().join(format!("amethys-account-e2e-assets-{}", Uuid::new_v4()));
     let app = router(
         AppState::new(pool.clone(), Some(Arc::clone(&key_ring)))
+            .with_profile_asset_store(ProfileAssetStore::new(asset_root.clone()))
             .with_password_login_limiter(login_rate_limit_keyring, 8, 60)
             .with_endpoint_rate_limit(32, Duration::from_secs(15 * 60))
             .with_mail_outbox_keyring(Some(Arc::clone(&mail_key_ring)))
@@ -398,6 +402,69 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .public_social_profile(&session.access_token, &social_handle)
         .expect("owner can read their public profile");
     assert_eq!(public_profile.handle, social_handle);
+    let avatar_png = BASE64
+        .decode(b"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==")
+        .expect("decode one-pixel PNG fixture");
+    let first_avatar_key = client
+        .upload_profile_asset(
+            &session.access_token,
+            ProfileAssetKind::Avatar,
+            "image/png",
+            &avatar_png,
+        )
+        .expect("upload normalized profile avatar");
+    assert!(first_avatar_key.starts_with("avatar/"));
+    let profile_with_avatar = client
+        .social_profile(&session.access_token)
+        .expect("read profile with avatar");
+    assert_eq!(
+        profile_with_avatar.avatar_asset_key.as_deref(),
+        Some(first_avatar_key.as_str())
+    );
+    let avatar_key = client
+        .upload_profile_asset(
+            &session.access_token,
+            ProfileAssetKind::Avatar,
+            "image/png",
+            &avatar_png,
+        )
+        .expect("replace profile avatar");
+    assert_ne!(first_avatar_key, avatar_key);
+    assert!(!asset_root.join(&first_avatar_key).exists());
+
+    let banner_key = client
+        .upload_profile_asset(
+            &session.access_token,
+            ProfileAssetKind::Banner,
+            "image/png",
+            &avatar_png,
+        )
+        .expect("upload profile banner");
+    assert!(banner_key.starts_with("banner/"));
+    let profile_with_assets = client
+        .social_profile(&session.access_token)
+        .expect("read profile with avatar and banner");
+    assert_eq!(
+        profile_with_assets.avatar_asset_key.as_deref(),
+        Some(avatar_key.as_str())
+    );
+    assert_eq!(
+        profile_with_assets.banner_asset_key.as_deref(),
+        Some(banner_key.as_str())
+    );
+
+    client
+        .delete_profile_asset(&session.access_token, ProfileAssetKind::Avatar)
+        .expect("delete profile avatar");
+    client
+        .delete_profile_asset(&session.access_token, ProfileAssetKind::Banner)
+        .expect("delete profile banner");
+    let profile_without_assets = client
+        .social_profile(&session.access_token)
+        .expect("read profile after asset deletion");
+    assert!(profile_without_assets.avatar_asset_key.is_none());
+    assert!(profile_without_assets.banner_asset_key.is_none());
+
     // Completed game sessions are idempotent and aggregated per account/game.
     let game_session_id = Uuid::new_v4();
     let game_session_started = SystemTime::now()
@@ -1076,6 +1143,9 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .await
         .expect("verify account deletion cascades to queued mail");
         assert_eq!(remaining_outbox_rows, 0);
+        tokio::fs::remove_dir_all(&asset_root)
+            .await
+            .expect("remove E2E profile asset directory");
         pool.close().await;
     });
 }
