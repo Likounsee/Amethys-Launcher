@@ -195,6 +195,25 @@ struct ProfileAssetUploadResponse {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct GameAchievementEntry {
+    pub source: String,
+    pub external_game_id: String,
+    pub achievement_id: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub icon_asset_key: Option<String>,
+    pub progress_current: Option<i64>,
+    pub progress_target: Option<i64>,
+    pub unlocked_at_unix: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProfileGaming {
+    pub game_activity: Vec<GameActivityEntry>,
+    pub achievements: Vec<GameAchievementEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct GameActivityEntry {
     pub external_game_id: String,
     pub game_title: String,
@@ -833,6 +852,15 @@ impl AccountClient {
     ) -> Result<SocialProfile, AccountApiError> {
         validate_social_handle(handle)?;
         self.get(&format!("profiles/{handle}"), Some(access_token))
+    }
+
+    pub fn public_profile_gaming(
+        &self,
+        access_token: Option<&str>,
+        handle: &str,
+    ) -> Result<ProfileGaming, AccountApiError> {
+        validate_social_handle(handle)?;
+        self.get(&format!("profiles/{handle}/gaming"), access_token)
     }
 
     pub fn public_social_profile_anonymous(
