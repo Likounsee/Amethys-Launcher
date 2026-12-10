@@ -5332,6 +5332,56 @@ fn account_settings_content(
                 true,
                 !view.loading,
             );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Importer un avatar (PNG/JPEG)",
+                Action::AccountUploadAvatar,
+                false,
+                !view.loading,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Importer une bannière (PNG/JPEG)",
+                Action::AccountUploadBanner,
+                false,
+                !view.loading,
+            );
+            if view
+                .social_profile
+                .is_some_and(|profile| profile.avatar_asset_key.is_some())
+            {
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Supprimer l’avatar",
+                    Action::AccountDeleteAvatar,
+                    false,
+                    !view.loading,
+                );
+            }
+            if view
+                .social_profile
+                .is_some_and(|profile| profile.banner_asset_key.is_some())
+            {
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Supprimer la bannière",
+                    Action::AccountDeleteBanner,
+                    false,
+                    !view.loading,
+                );
+            }
 
             p.text(inner_x, cy, 20, "AMIS", 12.5, W::Semi, SOFT);
             cy += 24;
