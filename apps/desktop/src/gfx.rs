@@ -54,6 +54,8 @@ pub enum Page {
     Settings,
     /// Own account profile, reached from the account badge menu.
     Profile,
+    /// Another account's profile, opened from a friend row or a typed handle.
+    ProfileOther,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -171,6 +173,18 @@ pub enum Action {
     AccountRevokeSession(usize),
     AccountRevokeOthers,
     AccountLogout,
+    AccountUseRecoveryCode,
+    AccountSubmitRecoveryLogin,
+    AccountBackToTotp,
+    AccountForgotPassword,
+    AccountSendReset,
+    AccountConfirmReset,
+    AccountCopyRecoveryCodes,
+    AccountFinishRecoveryCodes,
+    OpenFriendProfile(usize),
+    ViewTypedProfile,
+    ProfileRequestFriend,
+    ProfileRemoveFriend,
 }
 
 /// How a hit region reacts when the pointer (or keyboard focus) is on it.
@@ -1491,6 +1505,35 @@ pub fn save_png(
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rectangle_edges_stay_aligned_at_fractional_scale() {
+        let (x, y, w, h) = Painter::scaled_rect(1.58, 10, 10, 100, 44);
+        let px = |value: i32| (value as f32 * 1.58).round() as i32;
+        assert_eq!((x, y), (16, 16));
+        assert_eq!((w, h), (158, 69));
+        assert_eq!(x + w, px(110));
+        assert_eq!(y + h, px(54));
+    }
+
+    #[test]
+    fn placeholder_colours_are_stable_and_name_dependent() {
+        assert_eq!(placeholder_colors("Hades"), placeholder_colors("  hades "));
+        assert_ne!(placeholder_colors("Hades"), placeholder_colors("Celeste"));
+    }
+
+    #[test]
+    fn hsl_primary_hues_round_trip() {
+        let red = hsl(0.0, 1.0, 0.5);
+        assert_eq!((red.r, red.g, red.b), (255, 0, 0));
+        let green = hsl(120.0, 1.0, 0.5);
+        assert_eq!((green.r, green.g, green.b), (0, 255, 0));
+    }
+}
+
 /// Separable box blur of a rectangle (two passes), used behind modal dialogs.
 /// Coordinates are physical pixels; the rectangle is clipped to the framebuffer.
 pub fn fb_box_blur(fb: &mut Framebuffer, x: i32, y: i32, w: i32, h: i32, radius: i32) {
@@ -1562,34 +1605,5 @@ pub fn fb_box_blur(fb: &mut Framebuffer, x: i32, y: i32, w: i32, h: i32, radius:
             px[(y0 as usize + row) * stride + x0 as usize + col] =
                 Color::rgb((sr / n) as u8, (sg / n) as u8, (sb / n) as u8);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rectangle_edges_stay_aligned_at_fractional_scale() {
-        let (x, y, w, h) = Painter::scaled_rect(1.58, 10, 10, 100, 44);
-        let px = |value: i32| (value as f32 * 1.58).round() as i32;
-        assert_eq!((x, y), (16, 16));
-        assert_eq!((w, h), (158, 69));
-        assert_eq!(x + w, px(110));
-        assert_eq!(y + h, px(54));
-    }
-
-    #[test]
-    fn placeholder_colours_are_stable_and_name_dependent() {
-        assert_eq!(placeholder_colors("Hades"), placeholder_colors("  hades "));
-        assert_ne!(placeholder_colors("Hades"), placeholder_colors("Celeste"));
-    }
-
-    #[test]
-    fn hsl_primary_hues_round_trip() {
-        let red = hsl(0.0, 1.0, 0.5);
-        assert_eq!((red.r, red.g, red.b), (255, 0, 0));
-        let green = hsl(120.0, 1.0, 0.5);
-        assert_eq!((green.r, green.g, green.b), (0, 255, 0));
     }
 }
