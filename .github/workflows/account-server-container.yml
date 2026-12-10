@@ -1,0 +1,54 @@
+name: Account server container
+
+on:
+  push:
+    branches: [main, 'feat/**']
+    paths:
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'crates/**'
+      - 'apps/account-server/**'
+      - 'Dockerfile.account-server'
+      - 'compose.yaml'
+      - '.dockerignore'
+      - '.env.example'
+      - 'infra/**'
+      - '.github/workflows/account-server-container.yml'
+  pull_request:
+    branches: [main, 'feat/**']
+    paths:
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'crates/**'
+      - 'apps/account-server/**'
+      - 'Dockerfile.account-server'
+      - 'compose.yaml'
+      - '.dockerignore'
+      - '.env.example'
+      - 'infra/**'
+      - '.github/workflows/account-server-container.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: account-server-container-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image-build:
+    name: Validate Compose and build account-server image
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Validate Docker Compose configuration
+        run: docker compose --env-file .env.example config --quiet
+
+      - name: Build production runtime image
+        run: docker build --pull --file Dockerfile.account-server --tag amethys-account-server:ci .

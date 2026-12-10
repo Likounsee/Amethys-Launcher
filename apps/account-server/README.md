@@ -156,3 +156,15 @@ The desktop HTTP end-to-end test starts the real Axum router on loopback, inject
 Password-reset proof rotation, expiry, one-time consumption, password replacement and revocation of active sessions are covered by the PostgreSQL domain integration suite. Authenticated additional-factor enrollment and revocation, including last-factor protection, are covered by the same domain suite; the HTTP handlers and typed desktop methods are exposed separately.
 
 The native desktop vault round-trip test is run separately on Windows Credential Manager, macOS Keychain and Linux Secret Service by `.github/workflows/desktop-vault.yml`. It verifies save/load/delete through the same `account_store` functions used by the launcher; it does not substitute a mock backend for the operating-system store.
+
+
+## Docker Compose deployment
+
+For a single Linux host, the repository includes a multi-stage image, an isolated PostgreSQL/migration/runtime topology, and Caddy-managed HTTPS:
+
+- Copy `.env.example` to `.env`, replace every placeholder with independently generated secrets and real domain/SMTP values, then set permissions to `0600`.
+- Validate with `docker compose --env-file .env config --quiet`.
+- Start with `docker compose --env-file .env up --build --detach`.
+- Read [the single-host deployment guide](../../doc/deployment/server-compose.md) and complete [the production go-live checklist](../../doc/deployment/account-server-production.md) before onboarding real accounts.
+
+PostgreSQL is not published to the host. The service is reachable only through Caddy, runs without Linux capabilities and uses a persistent profile-assets volume. This is a single-host baseline; it does not provision DNS, SMTP, a WAF, an external secret manager, off-host backups or high availability.
