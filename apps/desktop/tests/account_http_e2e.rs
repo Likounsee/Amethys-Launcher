@@ -14,7 +14,7 @@ use amethys_account_server::{
         totp::{generate_code, TotpAlgorithm, TotpDigits},
     },
 };
-use amethys_desktop::account_client::AccountClient;
+use amethys_desktop::account_client::{AccountClient, SocialProfileUpdate};
 use axum::serve;
 use data_encoding::BASE32_NOPAD;
 use sqlx::{postgres::PgPoolOptions, PgPool};
@@ -29,20 +29,72 @@ struct CapturingMailer {
 
 impl CapturingMailer {
     fn take_verification_token(&self, expected_recipient: &str) -> String {
-        let (recipient, token) = self
-            .messages
-            .lock()
-            .expect("lock captured mail")
-            .pop()
-            .expect("registration sent a verification email");
-        assert_eq!(recipient, expected_recipient);
-        token
+        for _ in 0..200 {
+            if let Some((recipient, token)) =
+                self.messages.lock().expect("lock captured mail").pop()
+            {
+                assert_eq!(recipient, expected_recipient);
+                return token;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("registration did not deliver a verification email");
+    }
+
+    fn take_email_change_token(&self, expected_recipient: &str) -> String {
+        for _ in 0..200 {
+            if let Some((recipient, token)) =
+                self.messages.lock().expect("lock captured mail").pop()
+            {
+                assert_eq!(recipient, expected_recipient);
+                return token;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("email change did not deliver a verification code");
+    }
+
+    fn take_password_reset_token(&self, expected_recipient: &str) -> String {
+        for _ in 0..200 {
+            if let Some((recipient, token)) =
+                self.messages.lock().expect("lock captured mail").pop()
+            {
+                assert_eq!(recipient, expected_recipient);
+                return token;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("password reset did not deliver an email");
     }
 }
 
 #[async_trait::async_trait]
 impl AccountMailDelivery for CapturingMailer {
     async fn send_verification(
+        &self,
+        recipient: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError> {
+        self.messages
+            .lock()
+            .expect("lock captured mail")
+            .push((recipient.to_owned(), token.as_str().to_owned()));
+        Ok(())
+    }
+
+    async fn send_password_reset(
+        &self,
+        recipient: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError> {
+        self.messages
+            .lock()
+            .expect("lock captured mail")
+            .push((recipient.to_owned(), token.as_str().to_owned()));
+        Ok(())
+    }
+
+    async fn send_email_change(
         &self,
         recipient: &str,
         token: &Zeroizing<String>,
@@ -158,11 +210,47 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .build()
         .expect("build database test runtime");
     let pool = test_pool(&runtime);
-    let mut encryption_key = Zeroizing::new([0_u8; 32]);
-    getrandom::fill(&mut *encryption_key).expect("generate test encryption key");
+    let mut old_encryption_key = Zeroizing::new([0_u8; 32]);
+    let mut active_encryption_key = Zeroizing::new([0_u8; 32]);
+    getrandom::fill(&mut *old_encryption_key).expect("generate retiring test encryption key");
+    getrandom::fill(&mut *active_encryption_key).expect("generate active test encryption key");
+    let old_key_ring = Arc::new(
+        TotpKeyRing::new(
+            "e2e-v1",
+            [TotpSecretKey::new("e2e-v1", *old_encryption_key)],
+        )
+        .expect("construct retiring TOTP key ring"),
+    );
     let key_ring = Arc::new(
-        TotpKeyRing::new("e2e-v1", [TotpSecretKey::new("e2e-v1", *encryption_key)])
-            .expect("construct test TOTP key ring"),
+        TotpKeyRing::new(
+            "e2e-v2",
+            [
+                TotpSecretKey::new("e2e-v1", *old_encryption_key),
+                TotpSecretKey::new("e2e-v2", *active_encryption_key),
+            ],
+        )
+        .expect("construct overlapping TOTP key ring"),
+    );
+    let mut old_mail_encryption_key = Zeroizing::new([0_u8; 32]);
+    let mut active_mail_encryption_key = Zeroizing::new([0_u8; 32]);
+    getrandom::fill(&mut *old_mail_encryption_key).expect("generate retiring mail outbox key");
+    getrandom::fill(&mut *active_mail_encryption_key).expect("generate active mail outbox key");
+    let old_mail_key_ring = Arc::new(
+        TotpKeyRing::new(
+            "mail-e2e-v1",
+            [TotpSecretKey::new("mail-e2e-v1", *old_mail_encryption_key)],
+        )
+        .expect("construct retiring mail outbox key ring"),
+    );
+    let mail_key_ring = Arc::new(
+        TotpKeyRing::new(
+            "mail-e2e-v2",
+            [
+                TotpSecretKey::new("mail-e2e-v1", *old_mail_encryption_key),
+                TotpSecretKey::new("mail-e2e-v2", *active_mail_encryption_key),
+            ],
+        )
+        .expect("construct overlapping mail outbox key ring"),
     );
     let mailer = Arc::new(CapturingMailer::default());
     let mail_delivery: Arc<dyn AccountMailDelivery> = mailer.clone();
@@ -171,19 +259,21 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             .expect("construct test password-login HMAC key ring"),
     );
     let app = router(
-        AppState::new(pool.clone(), Some(key_ring))
+        AppState::new(pool.clone(), Some(Arc::clone(&key_ring)))
             .with_password_login_limiter(login_rate_limit_keyring, 8, 60)
+            .with_endpoint_rate_limit(32, Duration::from_secs(15 * 60))
+            .with_mail_outbox_keyring(Some(Arc::clone(&mail_key_ring)))
             .with_account_mail_delivery(Some(mail_delivery)),
     );
     let server = TestServer::start(app);
     let client = AccountClient::new(&format!("http://{}", server.address))
         .expect("construct desktop account API client");
 
-    let email = format!("desktop-e2e-{}@example.test", Uuid::new_v4());
-    let password = Uuid::new_v4().to_string();
+    let mut email = format!("desktop-e2e-{}@example.test", Uuid::new_v4());
+    let password = "a sufficiently long e2e password";
 
     let accepted = client
-        .register(&email, &password)
+        .register(&email, password)
         .expect("register account through desktop HTTP client");
     assert_eq!(accepted.status, "accepted");
     let verification_token = mailer.take_verification_token(&email);
@@ -211,10 +301,61 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         )
         .expect("activate account with first TOTP code over HTTP");
 
+    // Simulate a deployment that has switched the active key while retaining
+    // the retiring version, then prove the online worker migrates live factors.
+    let credential_id =
+        Uuid::parse_str(&enrollment.credential_id).expect("parse TOTP credential ID");
+    let (stored_version, stored_ciphertext): (String, Vec<u8>) = runtime
+        .block_on(
+            sqlx::query_as(
+                "SELECT encryption_key_version, encrypted_secret FROM totp_credentials \
+             WHERE mfa_credential_id = $1",
+            )
+            .bind(credential_id)
+            .fetch_one(&pool),
+        )
+        .expect("read active TOTP ciphertext");
+    let secret = key_ring
+        .decrypt(&stored_version, credential_id, &stored_ciphertext)
+        .expect("decrypt TOTP with active key ring");
+    let (retiring_version, retiring_ciphertext) = old_key_ring
+        .encrypt(credential_id, secret.as_slice())
+        .expect("encrypt TOTP with retiring key");
+    runtime
+        .block_on(
+            sqlx::query(
+                "UPDATE totp_credentials SET encryption_key_version = $2, encrypted_secret = $3 \
+             WHERE mfa_credential_id = $1",
+            )
+            .bind(credential_id)
+            .bind(retiring_version)
+            .bind(retiring_ciphertext)
+            .execute(&pool),
+        )
+        .expect("place TOTP ciphertext on retiring key");
+    let rotated_totp = runtime
+        .block_on(amethys_account_server::key_rotation::rotate_totp_batch(
+            &pool, &key_ring,
+        ))
+        .expect("rotate TOTP ciphertext online");
+    assert_eq!(rotated_totp.rotated, 1);
+    assert_eq!(rotated_totp.failed, 0);
+    let active_totp_version: String = runtime
+        .block_on(
+            sqlx::query_scalar(
+                "SELECT encryption_key_version FROM totp_credentials WHERE mfa_credential_id = $1",
+            )
+            .bind(credential_id)
+            .fetch_one(&pool),
+        )
+        .expect("read rotated TOTP key version");
+    assert_eq!(active_totp_version, "e2e-v2");
+
     let challenge = client
-        .login(&email, &password, Some("Amethys desktop E2E"))
+        .login(&email, password, Some("Amethys desktop E2E"))
         .expect("start password login over HTTP");
     assert_eq!(challenge.factors.len(), 1);
+    assert!(!challenge.passkey_available);
     let factor_id = challenge.factors[0].id.clone();
     let session = client
         .verify_login_totp(
@@ -225,11 +366,280 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         )
         .expect("complete TOTP login over HTTP");
 
+    assert!(!session.refresh_request_id.is_nil());
+
+    // Every verified account receives an Amethys-native social profile before
+    // any external platform is linked.
+    let initial_social_profile = client
+        .social_profile(&session.access_token)
+        .expect("new account has an Amethys social profile");
+    assert!(initial_social_profile.handle.starts_with("player_"));
+    let social_handle = format!("e2e_{}", &Uuid::new_v4().simple().to_string()[..12]);
+    client
+        .update_social_profile(
+            &session.access_token,
+            &SocialProfileUpdate {
+                handle: &social_handle,
+                bio: "Profil social Amethys de test.",
+                profile_visibility: "public",
+                activity_visibility: "friends",
+                show_presence: true,
+                show_game_activity: true,
+            },
+        )
+        .expect("update the Amethys-native social profile");
+    let social_profile = client
+        .social_profile(&session.access_token)
+        .expect("read the updated Amethys social profile");
+    assert_eq!(social_profile.handle, social_handle);
+    assert_eq!(social_profile.bio, "Profil social Amethys de test.");
+    assert_eq!(social_profile.profile_visibility, "public");
+    let public_profile = client
+        .public_social_profile(&session.access_token, &social_handle)
+        .expect("owner can read their public profile");
+    assert_eq!(public_profile.handle, social_handle);
+    assert_eq!(
+        client
+            .public_social_profile_anonymous(&social_handle)
+            .expect("public profile is readable without a session")
+            .handle,
+        social_handle
+    );
+    assert!(client
+        .friends(&session.access_token)
+        .expect("list empty friend list")
+        .is_empty());
+    assert!(client
+        .friend_requests(&session.access_token)
+        .expect("list empty friend requests")
+        .is_empty());
+    let self_friend_request = client
+        .request_friend(&session.access_token, &social_handle)
+        .expect_err("an account cannot send a friend request to itself");
+    assert_eq!(self_friend_request.status, Some(409));
+
+    let handle_cooldown = client
+        .update_social_profile(
+            &session.access_token,
+            &SocialProfileUpdate {
+                handle: "another_e2e_handle",
+                bio: "This handle change must be rejected during cooldown.",
+                profile_visibility: "public",
+                activity_visibility: "friends",
+                show_presence: true,
+                show_game_activity: true,
+            },
+        )
+        .expect_err("a second handle change inside 30 days must be rejected");
+    assert_eq!(handle_cooldown.status, Some(409));
+
+    client
+        .update_social_profile(
+            &session.access_token,
+            &SocialProfileUpdate {
+                handle: &social_handle,
+                bio: "Profil privé.",
+                profile_visibility: "private",
+                activity_visibility: "private",
+                show_presence: false,
+                show_game_activity: false,
+            },
+        )
+        .expect("update privacy without changing the handle");
+    let private_profile = client
+        .social_profile(&session.access_token)
+        .expect("owner can read a private profile");
+    assert_eq!(private_profile.profile_visibility, "private");
+    assert_eq!(private_profile.activity_visibility, "private");
+    assert!(client
+        .public_social_profile_anonymous(&social_handle)
+        .is_err());
+    assert!(!private_profile.show_presence);
+    assert!(!private_profile.show_game_activity);
+
+    // Create a second independent Amethys account to exercise real friendship
+    // direction, acceptance, friends-only visibility and block ownership.
+    let second_email = format!("desktop-e2e-friend-{}@example.test", Uuid::new_v4());
+    client
+        .register(&second_email, password)
+        .expect("register second account");
+    let second_verification = mailer.take_verification_token(&second_email);
+    let second_onboarding = client
+        .verify_email(&second_verification)
+        .expect("verify second account email");
+    let second_enrollment = client
+        .begin_initial_totp(
+            &second_onboarding.onboarding_token,
+            "Friend test authenticator",
+            &second_email,
+        )
+        .expect("begin second account TOTP");
+    client
+        .confirm_initial_totp(
+            &second_onboarding.onboarding_token,
+            &second_enrollment.credential_id,
+            &totp_code(&second_enrollment.otpauth_uri, 0),
+        )
+        .expect("activate second account");
+    let second_challenge = client
+        .login(&second_email, password, Some("Amethys friend E2E"))
+        .expect("start second account login");
+    let second_session = client
+        .verify_login_totp(
+            &second_challenge,
+            &second_challenge.factors[0].id,
+            &totp_code(&second_enrollment.otpauth_uri, 1),
+            Some("Amethys friend E2E"),
+        )
+        .expect("authenticate second account");
+    let second_handle = client
+        .social_profile(&second_session.access_token)
+        .expect("read second account's native profile")
+        .handle;
+
+    client
+        .update_social_profile(
+            &session.access_token,
+            &SocialProfileUpdate {
+                handle: &social_handle,
+                bio: "Visible uniquement par mes amis.",
+                profile_visibility: "friends",
+                activity_visibility: "friends",
+                show_presence: true,
+                show_game_activity: true,
+            },
+        )
+        .expect("set first profile visibility to friends");
+    assert!(
+        client
+            .public_social_profile(&second_session.access_token, &social_handle)
+            .is_err(),
+        "friends-only profile must be hidden before friendship acceptance"
+    );
+    assert!(
+        client
+            .public_social_profile_anonymous(&social_handle)
+            .is_err(),
+        "friends-only profile must remain hidden from anonymous visitors"
+    );
+
+    client
+        .request_friend(&session.access_token, &second_handle)
+        .expect("send friend request from first account");
+    let incoming = client
+        .friend_requests(&second_session.access_token)
+        .expect("list second account incoming request");
+    assert!(incoming
+        .iter()
+        .any(|request| request.handle == social_handle && !request.requested_by_me));
+    client
+        .accept_friend(&second_session.access_token, &social_handle)
+        .expect("accept incoming friend request");
+    assert!(client
+        .friends(&session.access_token)
+        .expect("list accepted friends")
+        .iter()
+        .any(|friend| friend.handle == second_handle));
+    assert_eq!(
+        client
+            .public_social_profile(&second_session.access_token, &social_handle)
+            .expect("accepted friend can read friends-only profile")
+            .handle,
+        social_handle
+    );
+
+    client
+        .block_friend(&session.access_token, &second_handle)
+        .expect("block accepted friend");
+    assert!(
+        client
+            .public_social_profile(&second_session.access_token, &social_handle)
+            .is_err(),
+        "blocking must immediately revoke friends-only visibility"
+    );
+    assert!(
+        client
+            .request_friend(&second_session.access_token, &social_handle)
+            .is_err(),
+        "a blocked account cannot send a new friend request"
+    );
+    client
+        .unblock_friend(&session.access_token, &second_handle)
+        .expect("unblock account using block owner");
+    client
+        .request_friend(&second_session.access_token, &social_handle)
+        .expect("send a fresh request after unblock");
+    let incoming_after_unblock = client
+        .friend_requests(&session.access_token)
+        .expect("read incoming request after unblock");
+    assert!(incoming_after_unblock
+        .iter()
+        .any(|request| request.handle == second_handle && !request.requested_by_me));
+    client
+        .decline_friend_request(&session.access_token, &second_handle)
+        .expect("decline incoming friend request");
+    assert!(client
+        .friend_requests(&second_session.access_token)
+        .expect("read outgoing requests after decline")
+        .is_empty());
+
+    let disabled_passkey = client
+        .begin_passkey_enrollment(&session.access_token, "E2E test passkey")
+        .expect_err("passkey enrollment must fail closed without RP configuration");
+    assert_eq!(disabled_passkey.status, Some(503));
+
     let factors = client
         .factors(&session.access_token)
         .expect("list authenticated TOTP factors");
     assert_eq!(factors.len(), 1);
     assert_eq!(factors[0].id, factor_id);
+
+    let profile = client
+        .account_profile(&session.access_token)
+        .expect("read authenticated account profile");
+    assert_eq!(profile.email, email);
+    client
+        .update_account_display_name(&session.access_token, "Desktop E2E Player")
+        .expect("update account display name");
+    let updated_profile = client
+        .account_profile(&session.access_token)
+        .expect("read updated account profile");
+    assert_eq!(
+        updated_profile.display_name.as_deref(),
+        Some("Desktop E2E Player")
+    );
+
+    let old_email = email.clone();
+    let new_email = format!("desktop-e2e-new-{}@example.test", Uuid::new_v4());
+    let email_change = client
+        .request_email_change(&session.access_token, &new_email)
+        .expect("request email change after recent MFA");
+    assert_eq!(email_change.status, "accepted");
+    let email_change_token = mailer.take_email_change_token(&new_email);
+    client
+        .confirm_email_change(&session.access_token, &email_change_token)
+        .expect("confirm one-time email change proof");
+    assert!(
+        client
+            .confirm_email_change(&session.access_token, &email_change_token)
+            .is_err(),
+        "a consumed email-change proof must not be reusable"
+    );
+    email = new_email;
+    assert!(
+        client
+            .login(&old_email, password, Some("Old email must fail"))
+            .is_err(),
+        "the old email address must no longer authenticate"
+    );
+    let changed_profile = client
+        .account_profile(&session.access_token)
+        .expect("read profile after email change");
+    assert_eq!(changed_profile.email, email);
+    assert_eq!(
+        changed_profile.display_name.as_deref(),
+        Some("Desktop E2E Player")
+    );
 
     let sessions = client
         .sessions(&session.access_token)
@@ -252,6 +662,14 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         Ok(_) => panic!("recovery-code rotation must reject stale MFA"),
     };
     assert_eq!(stale_recovery_rotation.status, Some(403));
+    let stale_password_change = client
+        .change_password(
+            &session.access_token,
+            password,
+            "a replacement password for Amethys",
+        )
+        .expect_err("password change must reject stale MFA");
+    assert_eq!(stale_password_change.status, Some(403));
 
     wait_for_next_totp_step();
     let step_up_code = totp_code(&enrollment.otpauth_uri, 1);
@@ -264,30 +682,24 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     assert_eq!(recovery_codes.codes.len(), 10);
     assert!(recovery_codes.codes.iter().all(|code| code.len() == 26));
 
+    let refresh_request_id = session.refresh_request_id;
     let rotated = client
-        .refresh(&session.refresh_token)
+        .refresh(&session.refresh_token, refresh_request_id)
         .expect("rotate refresh token over HTTP");
+    let retried = client
+        .refresh(&session.refresh_token, refresh_request_id)
+        .expect("retry the committed refresh request with the same idempotency key");
+    assert_eq!(rotated.access_token, retried.access_token);
+    assert_eq!(rotated.refresh_token, retried.refresh_token);
+    assert_eq!(rotated.refresh_request_id, retried.refresh_request_id);
     assert_ne!(rotated.refresh_token, session.refresh_token);
     assert!(
         client.sessions(&rotated.access_token).is_ok(),
         "the rotated access token remains authenticated"
     );
 
-    client
-        .logout(&rotated.access_token)
-        .expect("revoke current session over HTTP");
-    let unauthorized = client
-        .sessions(&rotated.access_token)
-        .expect_err("logged-out access token must no longer work");
-    assert_eq!(unauthorized.status, Some(401));
-    let revoked_refresh = match client.refresh(&rotated.refresh_token) {
-        Err(error) => error,
-        Ok(_) => panic!("logout must revoke the current refresh token"),
-    };
-    assert_eq!(revoked_refresh.status, Some(401));
-
     let recovery_login_challenge = client
-        .login(&email, &password, Some("Amethys recovery E2E"))
+        .login(&email, password, Some("Amethys recovery E2E"))
         .expect("start a second password login for recovery");
     let recovery_session = client
         .verify_login_recovery(
@@ -309,16 +721,280 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         replayed_recovery.is_err(),
         "the consumed recovery challenge and code must not be replayable"
     );
+    let invalid_new_password = client
+        .change_password(&rotated.access_token, password, "too short")
+        .expect_err("password policy must be enforced over HTTP");
+    assert_eq!(invalid_new_password.status, Some(400));
+
+    let wrong_current_password = client
+        .change_password(
+            &rotated.access_token,
+            "a different current password",
+            "a replacement password for Amethys",
+        )
+        .expect_err("current password must be verified");
+    assert_eq!(wrong_current_password.status, Some(401));
+
+    let reused_password = client
+        .change_password(&rotated.access_token, password, password)
+        .expect_err("the current password cannot be reused");
+    assert_eq!(reused_password.status, Some(409));
+
+    let replacement_password = "a replacement password for Amethys";
     client
-        .logout(&recovery_session.access_token)
-        .expect("logout recovery-created session");
+        .change_password(&rotated.access_token, password, replacement_password)
+        .expect("change password after fresh TOTP reauthentication");
+
+    assert!(
+        client.sessions(&rotated.access_token).is_ok(),
+        "the current session remains active after password change"
+    );
+    let revoked_recovery_session = client
+        .sessions(&recovery_session.access_token)
+        .expect_err("password change must revoke all other active sessions");
+    assert_eq!(revoked_recovery_session.status, Some(401));
+    let old_password_login = match client.login(&email, password, Some("Old password must fail")) {
+        Err(error) => error,
+        Ok(_) => panic!("the old password must no longer authenticate"),
+    };
+    assert_eq!(old_password_login.status, Some(401));
+
+    // The TOTP step used for password-change reauthentication cannot be replayed.
+    wait_for_next_totp_step();
+    let replacement_challenge = client
+        .login(
+            &email,
+            replacement_password,
+            Some("Amethys password-change E2E"),
+        )
+        .expect("the replacement password must authenticate");
+    let replacement_session = client
+        .verify_login_totp(
+            &replacement_challenge,
+            &factor_id,
+            &totp_code(&enrollment.otpauth_uri, 1),
+            Some("Amethys password-change E2E"),
+        )
+        .expect("complete MFA login with the replacement password");
+    client
+        .logout(&replacement_session.access_token)
+        .expect("logout replacement-password session");
+
+    client
+        .logout(&rotated.access_token)
+        .expect("revoke current session over HTTP");
+    let unauthorized = client
+        .sessions(&rotated.access_token)
+        .expect_err("logged-out access token must no longer work");
+    assert_eq!(unauthorized.status, Some(401));
+    let revoked_refresh = match client.refresh(&rotated.refresh_token, rotated.refresh_request_id) {
+        Err(error) => error,
+        Ok(_) => panic!("logout must revoke the current refresh token"),
+    };
+    assert_eq!(revoked_refresh.status, Some(401));
+
+    let accepted = client
+        .request_password_reset(&email)
+        .expect("request email password recovery");
+    assert_eq!(accepted.status, "accepted");
+    let reset_token = mailer.take_password_reset_token(&email);
+    client
+        .confirm_password_reset(&reset_token, password)
+        .expect("consume one-time password recovery proof");
+
+    let previous_password =
+        match client.login(&email, replacement_password, Some("Previous password")) {
+            Err(error) => error,
+            Ok(_) => panic!("password recovery must invalidate the previous password"),
+        };
+    assert_eq!(previous_password.status, Some(401));
+
+    wait_for_next_totp_step();
+    let reset_challenge = client
+        .login(&email, password, Some("Password recovery E2E"))
+        .expect("the recovered password must authenticate");
+    let reset_session = client
+        .verify_login_totp(
+            &reset_challenge,
+            &factor_id,
+            &totp_code(&enrollment.otpauth_uri, 1),
+            Some("Password recovery E2E"),
+        )
+        .expect("MFA remains required after password recovery");
+    client
+        .logout(&reset_session.access_token)
+        .expect("logout after password recovery");
 
     runtime.block_on(async {
+        let account_id =
+            sqlx::query_scalar::<_, Uuid>("SELECT id FROM accounts WHERE email_normalized = $1")
+                .bind(&email)
+        .fetch_one(&pool)
+        .await
+        .expect("read E2E account ID");
+        let (delivered, pending): (i64, i64) = sqlx::query_as(
+            "SELECT COUNT(*) FILTER (WHERE status = 'delivered' AND encrypted_token IS NULL), \
+                    COUNT(*) FILTER (WHERE status IN ('pending', 'processing')) \
+             FROM account_mail_outbox WHERE account_id = $1",
+        )
+        .bind(account_id)
+        .fetch_one(&pool)
+        .await
+        .expect("inspect durable mail outbox lifecycle");
+        assert!(
+            delivered >= 3,
+            "verification, email-change and reset mail must be acknowledged"
+        );
+        assert_eq!(pending, 0, "all test mail must leave the pending queue");
+
+        let rotation_id = Uuid::new_v4();
+        let rotation_context = format!("amethys/account/mail-outbox/v1/{rotation_id}");
+        let rotation_token = format!("am_pw_{}", "B".repeat(43));
+        let (retiring_mail_version, retiring_mail_ciphertext) = old_mail_key_ring
+            .encrypt_with_context(rotation_context.as_bytes(), rotation_token.as_bytes())
+            .expect("encrypt queued proof with retiring mail key");
+        sqlx::query(
+            "INSERT INTO account_mail_outbox \
+             (id, account_id, message_kind, recipient_normalized, encryption_key_version, \
+              encrypted_token, proof_expires_at) \
+             VALUES ($1, $2, 'password_reset', $3, $4, $5, NOW() + INTERVAL '1 hour')",
+        )
+        .bind(rotation_id)
+        .bind(account_id)
+        .bind(&email)
+        .bind(retiring_mail_version)
+        .bind(retiring_mail_ciphertext)
+        .execute(&pool)
+        .await
+        .expect("insert old-key outbox fixture");
+        let invalid_rotation_id = Uuid::new_v4();
+        let invalid_rotation_context =
+            format!("amethys/account/mail-outbox/v1/{invalid_rotation_id}");
+        let invalid_rotation_token = format!("am_pw_{}", "C".repeat(43));
+        let (_, invalid_rotation_ciphertext) = old_mail_key_ring
+            .encrypt_with_context(
+                invalid_rotation_context.as_bytes(),
+                invalid_rotation_token.as_bytes(),
+            )
+            .expect("encrypt fixture with a deliberately unavailable key version");
+        sqlx::query(
+            "INSERT INTO account_mail_outbox \
+             (id, account_id, message_kind, recipient_normalized, encryption_key_version, \
+              encrypted_token, proof_expires_at) \
+             VALUES ($1, $2, 'password_reset', $3, 'missing-mail-v0', $4, NOW() + INTERVAL '1 hour')",
+        )
+        .bind(invalid_rotation_id)
+        .bind(account_id)
+        .bind(&email)
+        .bind(invalid_rotation_ciphertext)
+        .execute(&pool)
+        .await
+        .expect("insert outbox row with unavailable retiring key");
+
+        let rotated_mail = amethys_account_server::key_rotation::rotate_mail_batch(
+            &pool,
+            &mail_key_ring,
+        )
+        .await
+        .expect("rotate queued mail ciphertext online");
+        assert_eq!(rotated_mail.rotated, 1);
+        assert_eq!(rotated_mail.failed, 1);
+        let (invalid_version, invalid_ciphertext): (String, Option<Vec<u8>>) = sqlx::query_as(
+            "SELECT encryption_key_version, encrypted_token FROM account_mail_outbox WHERE id = $1",
+        )
+        .bind(invalid_rotation_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read row that could not be decrypted");
+        assert_eq!(invalid_version, "missing-mail-v0");
+        assert!(
+            invalid_ciphertext.is_some(),
+            "a row without its old key must remain intact for recovery"
+        );
+        let (active_mail_version, active_mail_ciphertext): (String, Vec<u8>) = sqlx::query_as(
+            "SELECT encryption_key_version, encrypted_token FROM account_mail_outbox WHERE id = $1",
+        )
+        .bind(rotation_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read rotated mail ciphertext");
+        assert_eq!(active_mail_version, "mail-e2e-v2");
+        let rotated_token = mail_key_ring
+            .decrypt_with_context(
+                &active_mail_version,
+                rotation_context.as_bytes(),
+                &active_mail_ciphertext,
+            )
+            .expect("decrypt rotated mail proof with active key");
+        assert_eq!(rotated_token.as_slice(), rotation_token.as_bytes());
+        sqlx::query(
+            "UPDATE account_mail_outbox SET status = 'delivered', delivered_at = NOW(), \
+             encrypted_token = NULL WHERE id = $1",
+        )
+        .bind(rotation_id)
+        .execute(&pool)
+        .await
+        .expect("close the isolated key-rotation fixture without sending it");
+
+        let expired_id = Uuid::new_v4();
+        let expired_context = format!("amethys/account/mail-outbox/v1/{expired_id}");
+        let expired_token = format!("am_pw_{}", "A".repeat(43));
+        let (mail_key_version, encrypted_token) = mail_key_ring
+            .encrypt_with_context(expired_context.as_bytes(), expired_token.as_bytes())
+            .expect("encrypt expired outbox proof");
+        sqlx::query(
+            "INSERT INTO account_mail_outbox \
+             (id, account_id, message_kind, recipient_normalized, encryption_key_version, \
+              encrypted_token, created_at, proof_expires_at) \
+             VALUES ($1, $2, 'password_reset', $3, $4, $5, NOW() - INTERVAL '1 hour', NOW() - INTERVAL '30 minutes')",
+        )
+        .bind(expired_id)
+        .bind(account_id)
+        .bind(&email)
+        .bind(mail_key_version)
+        .bind(encrypted_token)
+        .execute(&pool)
+        .await
+        .expect("insert expired mail outbox fixture");
+        let captured_before = mailer.messages.lock().expect("lock captured mail").len();
+        amethys_account_server::mail_outbox::deliver_pending_batch(
+            &pool,
+            &mail_key_ring,
+            mailer.as_ref(),
+        )
+        .await
+        .expect("process expired outbox proof");
+        let expired_status: (String, Option<Vec<u8>>) = sqlx::query_as(
+            "SELECT status, encrypted_token FROM account_mail_outbox WHERE id = $1",
+        )
+        .bind(expired_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read expired outbox state");
+        assert_eq!(expired_status.0, "dead");
+        assert!(
+            expired_status.1.is_none(),
+            "expired proof ciphertext must be erased"
+        );
+        assert_eq!(
+            mailer.messages.lock().expect("lock captured mail").len(),
+            captured_before,
+            "expired proof must never be delivered"
+        );
+
         sqlx::query("DELETE FROM accounts WHERE email_normalized = $1")
             .bind(&email)
             .execute(&pool)
             .await
             .expect("remove E2E account fixture");
+        let remaining_outbox_rows = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM account_mail_outbox WHERE account_id = $1",
+        )
+        .bind(account_id)
+        .fetch_one(&pool)
+        .await
+        .expect("verify account deletion cascades to queued mail");
+        assert_eq!(remaining_outbox_rows, 0);
         pool.close().await;
     });
 }

@@ -8,10 +8,11 @@ use amethys_account_server::{
             verify_totp_login_challenge,
         },
         password::{PasswordError, change_password, set_initial_password, verify_login_password},
+        password_reset::{request_password_reset, reset_password},
         session::{
             SessionError, authenticate_access_token, list_active_sessions,
             reauthenticate_session_with_totp, revoke_current_session, revoke_other_sessions,
-            revoke_session, rotate_refresh_token,
+            revoke_session, rotate_refresh_token_idempotent,
         },
     },
     mfa::{
@@ -24,6 +25,7 @@ use amethys_account_server::{
     },
 };
 use data_encoding::BASE32_NOPAD;
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use uuid::Uuid;
 
@@ -194,8 +196,8 @@ fn current_totp_code(secret_base32: &str) -> String {
 async fn recovery_login_consumes_code_and_challenge_with_session_atomically() {
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
-    let password = Uuid::new_v4().to_string();
-    set_initial_password(&pool, account_id, &password)
+    let password = "a sufficiently long recovery login password";
+    set_initial_password(&pool, account_id, password)
         .await
         .expect("set recovery login password");
 
@@ -215,7 +217,7 @@ async fn recovery_login_consumes_code_and_challenge_with_session_atomically() {
         .await
         .expect("generate one-time recovery codes");
     let recovery_code = recovery_codes[0].to_string();
-    let challenge = begin_password_login_challenge(&pool, account_id, &password).await;
+    let challenge = begin_password_login_challenge(&pool, account_id, password).await;
     let recovery_challenge = challenge
         .recovery_challenge
         .expect("login response includes a recovery challenge");
@@ -290,8 +292,8 @@ async fn recovery_login_consumes_code_and_challenge_with_session_atomically() {
 async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() {
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
-    let login_password = Uuid::new_v4().to_string();
-    set_initial_password(&pool, account_id, &login_password)
+    let login_password = "a sufficiently long integration password";
+    set_initial_password(&pool, account_id, login_password)
         .await
         .expect("set integration login password");
     let key_ring = test_key_ring();
@@ -522,7 +524,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .expect("activate second TOTP factor")
     );
 
-    let login_challenge = begin_password_login_challenge(&pool, account_id, &login_password).await;
+    let login_challenge = begin_password_login_challenge(&pool, account_id, login_password).await;
     let login_factors = list_login_totp_factors(
         &pool,
         login_challenge.challenge_id,
@@ -618,7 +620,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     );
 
     let exhausted_challenge =
-        begin_password_login_challenge(&pool, account_id, &login_password).await;
+        begin_password_login_challenge(&pool, account_id, login_password).await;
     for _ in 0..5 {
         assert!(
             verify_totp_login_challenge(
@@ -665,9 +667,21 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         "session must retain the trusted MFA authentication time"
     );
 
+    let first_request_id = first_session.refresh_request_id;
+    let second_request_id = Uuid::new_v4();
     let (first_rotation, second_rotation) = tokio::join!(
-        rotate_refresh_token(&pool, first_session.refresh_token.as_str()),
-        rotate_refresh_token(&pool, first_session.refresh_token.as_str())
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            first_session.refresh_token.as_str(),
+            first_request_id,
+        ),
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            first_session.refresh_token.as_str(),
+            second_request_id,
+        )
     );
     let rotated_session = match (first_rotation, second_rotation) {
         (Ok(tokens), Err(SessionError::RefreshTokenReuseDetected))
@@ -698,7 +712,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         &pool,
         &key_ring,
         account_id,
-        &login_password,
+        login_password,
         enrollment.credential_id,
         &secret,
         Some("Current desktop"),
@@ -708,7 +722,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         &pool,
         &key_ring,
         account_id,
-        &login_password,
+        login_password,
         second_enrollment.credential_id,
         &second_secret,
         Some("Other desktop"),
@@ -719,9 +733,14 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .await
         .expect("authenticate current session")
         .expect("current session is active");
-    let current_session = rotate_refresh_token(&pool, current_session.refresh_token.as_str())
-        .await
-        .expect("rotate current session refresh token");
+    let current_session = rotate_refresh_token_idempotent(
+        &pool,
+        &key_ring,
+        current_session.refresh_token.as_str(),
+        current_session.refresh_request_id,
+    )
+    .await
+    .expect("rotate current session refresh token");
     let refreshed_identity =
         authenticate_access_token(&pool, current_session.access_token.as_str())
             .await
@@ -859,6 +878,733 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .execute(&pool)
         .await
         .expect("delete test account");
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
+async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session() {
+    let pool = test_pool().await;
+    let account_id = create_active_account(&pool).await;
+    let password = "a sufficiently long refresh rotation password";
+    set_initial_password(&pool, account_id, password)
+        .await
+        .expect("set refresh-rotation test password");
+
+    let key_ring = test_key_ring();
+    let enrollment = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        recent_reauthentication_time(),
+        "Refresh rotation test factor",
+        "refresh-rotation@example.test",
+    )
+    .await
+    .expect("begin refresh-rotation TOTP enrollment");
+    let secret = BASE32_NOPAD
+        .decode(provisioning_secret(enrollment.otpauth_uri()).as_bytes())
+        .expect("decode refresh-rotation TOTP secret");
+    let code = current_totp_code(provisioning_secret(enrollment.otpauth_uri()));
+    assert!(
+        confirm_totp_enrollment(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &code,
+        )
+        .await
+        .expect("confirm refresh-rotation TOTP enrollment")
+    );
+
+    let original = create_session_with_totp(
+        &pool,
+        &key_ring,
+        account_id,
+        password,
+        enrollment.credential_id,
+        &secret,
+        Some("Refresh rotation test desktop"),
+    )
+    .await;
+
+    // Inject a failure after the old token is marked used but before the new
+    // token row can be inserted. The enclosing transaction must roll back both
+    // the consumed marker and the access-token update.
+    let suffix = Uuid::new_v4().simple().to_string();
+    let function_name = format!("test_fail_refresh_insert_{suffix}");
+    let trigger_name = format!("test_fail_refresh_receipt_{suffix}");
+    sqlx::query(&format!(
+        r#"CREATE FUNCTION {function_name}() RETURNS trigger LANGUAGE plpgsql AS $func$
+           BEGIN
+             IF NEW.session_id = '{session_id}'::UUID THEN
+               RAISE EXCEPTION 'injected refresh-receipt insert failure';
+             END IF;
+             RETURN NEW;
+           END;
+           $func$"#,
+        session_id = original.session_id,
+    ))
+    .execute(&pool)
+    .await
+    .expect("create scoped refresh receipt failure function");
+    sqlx::query(&format!(
+        "CREATE TRIGGER {trigger_name} BEFORE INSERT ON account_session_refresh_receipts FOR EACH ROW EXECUTE FUNCTION {function_name}()"
+    ))
+    .execute(&pool)
+    .await
+    .expect("create scoped refresh receipt failure trigger");
+
+    let request_id = original.refresh_request_id;
+    assert!(
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            original.refresh_token.as_str(),
+            request_id,
+        )
+        .await
+        .is_err(),
+        "injected receipt failure must abort the complete refresh rotation"
+    );
+    let original_refresh_hash = Sha256::digest(original.refresh_token.as_bytes());
+    let rollback_state = sqlx::query(
+        "SELECT used_at IS NULL AS token_unused, replaced_by_hash IS NULL AS no_replacement \
+         FROM account_session_refresh_tokens WHERE token_hash = $1",
+    )
+    .bind(&original_refresh_hash[..])
+    .fetch_one(&pool)
+    .await
+    .expect("read refresh token after rolled-back rotation");
+    assert!(
+        rollback_state
+            .try_get::<bool, _>("token_unused")
+            .expect("unused marker")
+    );
+    assert!(
+        rollback_state
+            .try_get::<bool, _>("no_replacement")
+            .expect("replacement marker")
+    );
+    let receipt_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM account_session_refresh_receipts WHERE refresh_token_hash = $1",
+    )
+    .bind(&original_refresh_hash[..])
+    .fetch_one(&pool)
+    .await
+    .expect("read receipt count after rolled-back rotation");
+    assert_eq!(
+        receipt_count, 0,
+        "a rolled-back rotation cannot leave a receipt"
+    );
+    assert!(
+        authenticate_access_token(&pool, original.access_token.as_str())
+            .await
+            .expect("authenticate original access token after rollback")
+            .is_some(),
+        "a failed rotation must not invalidate the original access token"
+    );
+
+    sqlx::query(&format!(
+        "DROP TRIGGER {trigger_name} ON account_session_refresh_receipts"
+    ))
+    .execute(&pool)
+    .await
+    .expect("drop scoped refresh failure trigger");
+    sqlx::query(&format!("DROP FUNCTION {function_name}()"))
+        .execute(&pool)
+        .await
+        .expect("drop scoped refresh failure function");
+
+    let rotated = rotate_refresh_token_idempotent(
+        &pool,
+        &key_ring,
+        original.refresh_token.as_str(),
+        request_id,
+    )
+    .await
+    .expect("rotate refresh token after removing injected failure");
+    let retry = rotate_refresh_token_idempotent(
+        &pool,
+        &key_ring,
+        original.refresh_token.as_str(),
+        request_id,
+    )
+    .await
+    .expect("retry retrieves the receipt created by the successful rotation");
+    assert_eq!(rotated.access_token.as_str(), retry.access_token.as_str());
+    assert_eq!(rotated.refresh_token.as_str(), retry.refresh_token.as_str());
+    assert_eq!(rotated.refresh_request_id, retry.refresh_request_id);
+    assert_eq!(rotated.session_id, original.session_id);
+    assert!(
+        authenticate_access_token(&pool, original.access_token.as_str())
+            .await
+            .expect("check replaced access token")
+            .is_none(),
+        "successful rotation must invalidate the previous access token"
+    );
+    assert!(
+        authenticate_access_token(&pool, rotated.access_token.as_str())
+            .await
+            .expect("check replacement access token")
+            .is_some()
+    );
+    let audit_suffix = Uuid::new_v4().simple().to_string();
+    let audit_function = format!("test_fail_refresh_reuse_audit_{audit_suffix}");
+    let audit_trigger = format!("test_fail_refresh_reuse_audit_{audit_suffix}");
+    sqlx::query(&format!(
+        r#"CREATE FUNCTION {audit_function}() RETURNS trigger LANGUAGE plpgsql AS $func$
+           BEGIN
+             IF NEW.session_id = '{session_id}'::UUID
+                AND NEW.event_type = 'session.refresh_reuse_detected' THEN
+               RAISE EXCEPTION 'injected refresh-reuse audit failure';
+             END IF;
+             RETURN NEW;
+           END;
+           $func$"#,
+        session_id = rotated.session_id,
+    ))
+    .execute(&pool)
+    .await
+    .expect("create scoped refresh-reuse audit failure function");
+    sqlx::query(&format!(
+        "CREATE TRIGGER {audit_trigger} BEFORE INSERT ON account_session_security_events FOR EACH ROW EXECUTE FUNCTION {audit_function}()"
+    ))
+    .execute(&pool)
+    .await
+    .expect("create scoped refresh-reuse audit failure trigger");
+
+    assert!(matches!(
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            original.refresh_token.as_str(),
+            Uuid::new_v4(),
+        )
+        .await,
+        Err(SessionError::RefreshTokenReuseDetected)
+    ));
+
+    sqlx::query(&format!(
+        "DROP TRIGGER {audit_trigger} ON account_session_security_events"
+    ))
+    .execute(&pool)
+    .await
+    .expect("drop scoped refresh-reuse audit failure trigger");
+    sqlx::query(&format!("DROP FUNCTION {audit_function}()"))
+        .execute(&pool)
+        .await
+        .expect("drop scoped refresh-reuse audit failure function");
+    let replay_audit_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM account_session_security_events \
+         WHERE session_id = $1 AND event_type = 'session.refresh_reuse_detected'",
+    )
+    .bind(rotated.session_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read refresh-reuse audit count");
+    assert_eq!(
+        replay_audit_count, 0,
+        "the injected audit failure must not undo session revocation"
+    );
+    assert!(
+        authenticate_access_token(&pool, rotated.access_token.as_str())
+            .await
+            .expect("check access token after refresh-token replay")
+            .is_none(),
+        "replaying a consumed refresh token must revoke the whole session"
+    );
+
+    // Two clients racing with the same refresh token but different request IDs
+    // must not receive two valid successor sessions. The row lock serializes
+    // them: one rotates, then the other detects replay and revokes the session.
+    let concurrent = create_session_with_totp(
+        &pool,
+        &key_ring,
+        account_id,
+        password,
+        enrollment.credential_id,
+        &secret,
+        Some("Concurrent refresh test desktop"),
+    )
+    .await;
+    let first_request_id = concurrent.refresh_request_id;
+    let second_request_id = Uuid::new_v4();
+    let (first, second) = tokio::join!(
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            concurrent.refresh_token.as_str(),
+            first_request_id,
+        ),
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            concurrent.refresh_token.as_str(),
+            second_request_id,
+        ),
+    );
+    let first_reused = matches!(&first, Err(SessionError::RefreshTokenReuseDetected));
+    let second_reused = matches!(&second, Err(SessionError::RefreshTokenReuseDetected));
+    assert_ne!(
+        first.is_ok(),
+        second.is_ok(),
+        "exactly one concurrent rotation succeeds"
+    );
+    assert_ne!(
+        first_reused, second_reused,
+        "the losing request detects token reuse"
+    );
+    let concurrent_access_token = first
+        .ok()
+        .or_else(|| second.ok())
+        .expect("one concurrent request returned the rotated session")
+        .access_token;
+    assert!(
+        authenticate_access_token(&pool, concurrent_access_token.as_str())
+            .await
+            .expect("check concurrent session after replay detection")
+            .is_none(),
+        "the losing concurrent replay must revoke the winning session"
+    );
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("delete refresh-rotation test account");
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
+async fn idempotent_refresh_retry_returns_the_same_encrypted_rotation_receipt() {
+    let pool = test_pool().await;
+    let account_id = create_active_account(&pool).await;
+    let password = "a sufficiently long idempotent refresh password";
+    set_initial_password(&pool, account_id, password)
+        .await
+        .expect("set idempotent-refresh test password");
+
+    let key_ring = test_key_ring();
+    let enrollment = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        recent_reauthentication_time(),
+        "Idempotent refresh test factor",
+        "idempotent-refresh@example.test",
+    )
+    .await
+    .expect("begin idempotent-refresh TOTP enrollment");
+    let secret = BASE32_NOPAD
+        .decode(provisioning_secret(enrollment.otpauth_uri()).as_bytes())
+        .expect("decode idempotent-refresh TOTP secret");
+    let code = current_totp_code(provisioning_secret(enrollment.otpauth_uri()));
+    assert!(
+        confirm_totp_enrollment(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &code,
+        )
+        .await
+        .expect("confirm idempotent-refresh TOTP enrollment")
+    );
+
+    let original = create_session_with_totp(
+        &pool,
+        &key_ring,
+        account_id,
+        password,
+        enrollment.credential_id,
+        &secret,
+        Some("Idempotent refresh desktop"),
+    )
+    .await;
+    let request_id = original.refresh_request_id;
+
+    // Two copies of the same in-flight HTTP request must receive the exact same
+    // successor credentials, not trigger the theft/replay revocation path.
+    let (first, retry) = tokio::join!(
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            original.refresh_token.as_str(),
+            request_id,
+        ),
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            original.refresh_token.as_str(),
+            request_id,
+        ),
+    );
+    let first = first.expect("first idempotent rotation succeeds");
+    let retry = retry.expect("concurrent retry retrieves the committed receipt");
+    assert_eq!(first.session_id, retry.session_id);
+    assert_eq!(first.access_token.as_str(), retry.access_token.as_str());
+    assert_eq!(first.refresh_token.as_str(), retry.refresh_token.as_str());
+    assert_eq!(first.refresh_request_id, retry.refresh_request_id);
+    assert_ne!(first.refresh_request_id, request_id);
+    assert_eq!(first.access_expires_at_unix, retry.access_expires_at_unix);
+    assert!(
+        authenticate_access_token(&pool, first.access_token.as_str())
+            .await
+            .expect("authenticate idempotently rotated access token")
+            .is_some(),
+        "same-ID retries must not revoke the resulting session"
+    );
+
+    // Simulate multiple rotations while the OS vault still contains the first
+    // token/request-ID pair. Each encrypted receipt must carry the next ID so
+    // startup restoration can walk the entire chain without guessing.
+    let second = rotate_refresh_token_idempotent(
+        &pool,
+        &key_ring,
+        first.refresh_token.as_str(),
+        first.refresh_request_id,
+    )
+    .await
+    .expect("rotate the successor refresh token");
+    assert_ne!(second.refresh_request_id, first.refresh_request_id);
+    let recovered_first = rotate_refresh_token_idempotent(
+        &pool,
+        &key_ring,
+        original.refresh_token.as_str(),
+        request_id,
+    )
+    .await
+    .expect("recover the first rotation from the stale vault pair");
+    assert_eq!(
+        recovered_first.refresh_token.as_str(),
+        first.refresh_token.as_str()
+    );
+    assert_eq!(recovered_first.refresh_request_id, first.refresh_request_id);
+    let recovered_second = rotate_refresh_token_idempotent(
+        &pool,
+        &key_ring,
+        recovered_first.refresh_token.as_str(),
+        recovered_first.refresh_request_id,
+    )
+    .await
+    .expect("recover the second rotation using its receipt-provided ID");
+    assert_eq!(
+        recovered_second.access_token.as_str(),
+        second.access_token.as_str()
+    );
+    assert_eq!(
+        recovered_second.refresh_token.as_str(),
+        second.refresh_token.as_str()
+    );
+    assert_eq!(
+        recovered_second.refresh_request_id,
+        second.refresh_request_id
+    );
+
+    let original_hash = Sha256::digest(original.refresh_token.as_bytes());
+    let ciphertext = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT ciphertext FROM account_session_refresh_receipts WHERE refresh_token_hash = $1",
+    )
+    .bind(&original_hash[..])
+    .fetch_one(&pool)
+    .await
+    .expect("read encrypted refresh receipt");
+    assert!(
+        !ciphertext
+            .windows(first.access_token.len())
+            .any(|window| window == first.access_token.as_bytes()),
+        "plaintext access token must never be stored in the receipt table"
+    );
+    assert!(
+        !ciphertext
+            .windows(first.refresh_token.len())
+            .any(|window| window == first.refresh_token.as_bytes()),
+        "plaintext refresh token must never be stored in the receipt table"
+    );
+
+    assert!(matches!(
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            original.refresh_token.as_str(),
+            Uuid::new_v4(),
+        )
+        .await,
+        Err(SessionError::RefreshTokenReuseDetected)
+    ));
+    assert!(
+        authenticate_access_token(&pool, second.access_token.as_str())
+            .await
+            .expect("check access token after different-ID replay")
+            .is_none(),
+        "a different request ID must still revoke the session"
+    );
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("delete idempotent-refresh test account");
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
+async fn expired_refresh_receipt_cannot_recover_a_rotated_session() {
+    let pool = test_pool().await;
+    let account_id = create_active_account(&pool).await;
+    let password = "a sufficiently long expired receipt test password";
+    set_initial_password(&pool, account_id, password)
+        .await
+        .expect("set expired-receipt test password");
+
+    let key_ring = test_key_ring();
+    let enrollment = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        recent_reauthentication_time(),
+        "Expired receipt test factor",
+        "expired-receipt@example.test",
+    )
+    .await
+    .expect("begin expired-receipt TOTP enrollment");
+    let secret = BASE32_NOPAD
+        .decode(provisioning_secret(enrollment.otpauth_uri()).as_bytes())
+        .expect("decode expired-receipt TOTP secret");
+    let code = current_totp_code(provisioning_secret(enrollment.otpauth_uri()));
+    assert!(
+        confirm_totp_enrollment(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &code,
+        )
+        .await
+        .expect("confirm expired-receipt TOTP enrollment")
+    );
+
+    let original = create_session_with_totp(
+        &pool,
+        &key_ring,
+        account_id,
+        password,
+        enrollment.credential_id,
+        &secret,
+        Some("Expired receipt test desktop"),
+    )
+    .await;
+    let request_id = original.refresh_request_id;
+    let rotated = rotate_refresh_token_idempotent(
+        &pool,
+        &key_ring,
+        original.refresh_token.as_str(),
+        request_id,
+    )
+    .await
+    .expect("rotate refresh token before receipt expiry");
+
+    let original_hash = Sha256::digest(original.refresh_token.as_bytes());
+    let expired = sqlx::query(
+        "UPDATE account_session_refresh_receipts SET created_at = NOW() - INTERVAL '2 days', expires_at = NOW() - INTERVAL '1 second' \
+         WHERE refresh_token_hash = $1 AND request_id = $2",
+    )
+    .bind(&original_hash[..])
+    .bind(request_id)
+    .execute(&pool)
+    .await
+    .expect("expire the original refresh receipt");
+    assert_eq!(expired.rows_affected(), 1);
+
+    assert!(matches!(
+        rotate_refresh_token_idempotent(
+            &pool,
+            &key_ring,
+            original.refresh_token.as_str(),
+            request_id,
+        )
+        .await,
+        Err(SessionError::RefreshTokenReuseDetected)
+    ));
+    assert!(
+        authenticate_access_token(&pool, rotated.access_token.as_str())
+            .await
+            .expect("check access token after expired receipt replay")
+            .is_none(),
+        "an expired receipt must not recover credentials and must revoke the session"
+    );
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("delete expired-receipt test account");
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
+async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
+    let pool = test_pool().await;
+    let account_id = create_active_account(&pool).await;
+    let email = format!("{account_id}@example.test");
+    sqlx::query("UPDATE accounts SET email_verified_at = NOW() WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("mark reset fixture email as verified");
+
+    let old_password = "a sufficiently long original password";
+    let new_password = "a sufficiently long replacement password";
+    set_initial_password(&pool, account_id, old_password)
+        .await
+        .expect("set original password");
+
+    let key_ring = test_key_ring();
+    let enrollment = begin_totp_enrollment(
+        &pool,
+        Some(&key_ring),
+        account_id,
+        recent_reauthentication_time(),
+        "Password reset fixture factor",
+        &email,
+    )
+    .await
+    .expect("begin password-reset fixture TOTP enrollment");
+    let secret = BASE32_NOPAD
+        .decode(provisioning_secret(enrollment.otpauth_uri()).as_bytes())
+        .expect("decode password-reset fixture TOTP secret");
+    let code = current_totp_code(provisioning_secret(enrollment.otpauth_uri()));
+    assert!(
+        confirm_totp_enrollment(
+            &pool,
+            &key_ring,
+            account_id,
+            enrollment.credential_id,
+            &code,
+        )
+        .await
+        .expect("confirm password-reset fixture TOTP enrollment")
+    );
+    let session = create_session_with_totp(
+        &pool,
+        &key_ring,
+        account_id,
+        old_password,
+        enrollment.credential_id,
+        &secret,
+        Some("Password reset fixture desktop"),
+    )
+    .await;
+
+    assert!(
+        request_password_reset(&pool, "unknown-address@example.test")
+            .await
+            .expect("request reset for unknown address")
+            .is_none(),
+        "unknown addresses must not receive reset proofs"
+    );
+
+    let first_proof = request_password_reset(&pool, &email)
+        .await
+        .expect("request first password reset")
+        .expect("verified active account receives reset proof");
+    let expired_proof = request_password_reset(&pool, &email)
+        .await
+        .expect("rotate password reset proof")
+        .expect("second request issues a replacement proof");
+    assert!(
+        !reset_password(&pool, first_proof.token.as_str(), new_password)
+            .await
+            .expect("reject replaced reset proof"),
+        "requesting a replacement must invalidate the previous proof"
+    );
+    let expired_proof_hash = Sha256::digest(expired_proof.token.as_bytes());
+    sqlx::query(
+        "UPDATE account_password_reset_tokens SET created_at = NOW() - INTERVAL '2 days', expires_at = NOW() - INTERVAL '1 second' \
+         WHERE account_id = $1 AND token_hash = $2",
+    )
+    .bind(account_id)
+    .bind(expired_proof_hash.as_slice())
+    .execute(&pool)
+    .await
+    .expect("expire replacement reset proof");
+    assert!(
+        !reset_password(&pool, expired_proof.token.as_str(), new_password)
+            .await
+            .expect("reject expired reset proof"),
+        "expired proofs must not change credentials"
+    );
+
+    let proof = request_password_reset(&pool, &email)
+        .await
+        .expect("request final password reset")
+        .expect("verified active account receives reset proof");
+    assert!(proof.token.starts_with("am_pw_"));
+    assert!(matches!(
+        reset_password(&pool, proof.token.as_str(), old_password).await,
+        Err(amethys_account_server::auth::password_reset::PasswordResetError::PasswordReuse)
+    ));
+    let proof_hash = Sha256::digest(proof.token.as_bytes());
+    let stored_hash = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT token_hash FROM account_password_reset_tokens WHERE account_id = $1 AND token_hash = $2",
+    )
+    .bind(account_id)
+    .bind(proof_hash.as_slice())
+    .fetch_one(&pool)
+    .await
+    .expect("read stored password-reset digest");
+    assert_eq!(stored_hash.len(), 32);
+    assert_ne!(
+        stored_hash.as_slice(),
+        proof.token.as_bytes(),
+        "the reset bearer token must never be persisted in plaintext"
+    );
+
+    assert!(
+        reset_password(&pool, proof.token.as_str(), new_password)
+            .await
+            .expect("consume password reset proof"),
+        "valid reset proof must replace the password"
+    );
+    assert!(
+        !reset_password(
+            &pool,
+            proof.token.as_str(),
+            "another sufficiently long password"
+        )
+        .await
+        .expect("reject consumed reset proof"),
+        "a reset proof must be one-time"
+    );
+    assert!(
+        verify_login_password(&pool, &email, old_password)
+            .await
+            .expect("verify old password")
+            .is_none(),
+        "the previous password must no longer authenticate"
+    );
+    assert!(
+        verify_login_password(&pool, &email, new_password)
+            .await
+            .expect("verify replacement password")
+            .is_some(),
+        "the replacement password must authenticate"
+    );
+
+    assert!(
+        authenticate_access_token(&pool, session.access_token.as_str())
+            .await
+            .expect("check pre-reset session")
+            .is_none(),
+        "password reset must revoke every previously active session"
+    );
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("delete password-reset test account");
 }
 
 #[tokio::test]
@@ -1178,8 +1924,8 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
     let pool_a = test_pool().await;
     let pool_b = test_pool().await;
     let account_id = create_active_account(&pool_a).await;
-    let password = Uuid::new_v4().to_string();
-    set_initial_password(&pool_a, account_id, &password)
+    let password = "a sufficiently long rate-limit test password";
+    set_initial_password(&pool_a, account_id, password)
         .await
         .expect("set rate-limit test password");
 
@@ -1197,15 +1943,15 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
 
     // Fill all but one slot. The final two requests will race from independent pools.
     for _ in 0..7 {
-        begin_password_login_challenge(&pool_a, account_id, &password).await;
+        begin_password_login_challenge(&pool_a, account_id, password).await;
     }
 
     let email = format!("{account_id}@example.test");
-    let proof_a = verify_login_password(&pool_a, &email, &password)
+    let proof_a = verify_login_password(&pool_a, &email, password)
         .await
         .expect("verify password for first server instance")
         .expect("valid password yields first login proof");
-    let proof_b = verify_login_password(&pool_b, &email, &password)
+    let proof_b = verify_login_password(&pool_b, &email, password)
         .await
         .expect("verify password for second server instance")
         .expect("valid password yields second login proof");
@@ -1244,7 +1990,7 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
     .await
     .expect("age previous login challenges");
 
-    let renewed = begin_password_login_challenge(&pool_b, account_id, &password).await;
+    let renewed = begin_password_login_challenge(&pool_b, account_id, password).await;
     assert!(renewed.expires_at_unix > recent_reauthentication_time());
 
     sqlx::query("DELETE FROM accounts WHERE id = $1")

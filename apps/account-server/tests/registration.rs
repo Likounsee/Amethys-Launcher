@@ -28,11 +28,11 @@ async fn test_pool() -> PgPool {
 async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     let pool = test_pool().await;
     let email = format!("registration-{}@example.test", Uuid::new_v4());
-    let password = Uuid::new_v4().to_string();
-    let registration = register_pending_account(&pool, &email, &password)
-        .await
-        .expect("create pending registration")
-        .expect("new address creates an account");
+    let registration =
+        register_pending_account(&pool, &email, "a sufficiently long registration password")
+            .await
+            .expect("create pending registration")
+            .expect("new address creates an account");
 
     let account = sqlx::query(
         "SELECT status, email_verified_at IS NULL AS email_unverified \
@@ -69,7 +69,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     );
 
     assert!(
-        register_pending_account(&pool, &email, &password,)
+        register_pending_account(&pool, &email, "a sufficiently long registration password",)
             .await
             .expect("duplicate registration lookup")
             .is_none(),
@@ -144,18 +144,18 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
             .expect("email verification state")
     );
 
-    let renewed_onboarding = renew_initial_mfa_onboarding(&pool, &email, &password)
-        .await
-        .expect("renew initial MFA proof")
-        .expect("verified pending account can renew its bootstrap proof");
+    let renewed_onboarding =
+        renew_initial_mfa_onboarding(&pool, &email, "a sufficiently long registration password")
+            .await
+            .expect("renew initial MFA proof")
+            .expect("verified pending account can renew its bootstrap proof");
     assert_ne!(
         email_verification.onboarding_token.as_str(),
         renewed_onboarding.onboarding_token.as_str(),
         "renewal must rotate the onboarding bearer token"
     );
-    let incorrect_password = Uuid::new_v4().to_string();
     assert!(
-        renew_initial_mfa_onboarding(&pool, &email, &incorrect_password)
+        renew_initial_mfa_onboarding(&pool, &email, "incorrect password")
             .await
             .expect("reject incorrect password")
             .is_none(),

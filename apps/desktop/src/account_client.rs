@@ -1,11 +1,13 @@
 //! Typed HTTP client for the Amethys Account API.
 //!
 //! Authentication material is never written to launcher preferences or logs.
-//! The desktop persists only the rotating refresh token in the OS credential vault;
+//! The desktop persists the rotating refresh token and its stable retry ID in the OS credential vault;
 //! passwords, access tokens, MFA proofs and onboarding secrets remain transient.
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{io::Read, time::Duration};
 use url::{Host, Url};
+use uuid::Uuid;
+use zeroize::{Zeroize, Zeroizing};
 
 const API_PREFIX: &str = "api/v1/";
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
@@ -40,12 +42,22 @@ pub struct OnboardingToken {
     pub onboarding_token: String,
     pub expires_at_unix: i64,
 }
+impl Drop for OnboardingToken {
+    fn drop(&mut self) {
+        self.onboarding_token.zeroize();
+    }
+}
 
 #[derive(Deserialize)]
 pub struct TotpEnrollment {
     pub credential_id: String,
     pub otpauth_uri: String,
     pub expires_at_unix: i64,
+}
+impl Drop for TotpEnrollment {
+    fn drop(&mut self) {
+        self.otpauth_uri.zeroize();
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -68,11 +80,25 @@ pub struct LoginChallenge {
     pub expires_at_unix: i64,
     pub factors: Vec<LoginFactor>,
     pub recovery_challenge: Option<RecoveryLoginChallenge>,
+    #[serde(default)]
+    pub passkey_available: bool,
+}
+impl Drop for LoginChallenge {
+    fn drop(&mut self) {
+        self.pre_auth_token.zeroize();
+    }
 }
 
 #[derive(Deserialize)]
 pub struct RecoveryCodes {
     pub codes: Vec<String>,
+}
+impl Drop for RecoveryCodes {
+    fn drop(&mut self) {
+        for code in &mut self.codes {
+            code.zeroize();
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -83,12 +109,93 @@ pub struct SessionTokens {
     pub token_type: String,
     pub access_expires_at_unix: i64,
     pub refresh_expires_at_unix: i64,
+    /// Server-issued request identity to use for the next refresh rotation.
+    pub refresh_request_id: Uuid,
+}
+
+impl Drop for SessionTokens {
+    fn drop(&mut self) {
+        self.access_token.zeroize();
+        self.refresh_token.zeroize();
+    }
 }
 
 #[derive(Debug, Deserialize)]
 pub struct MfaFactor {
     pub id: String,
     pub display_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PasskeyCeremony {
+    pub challenge_id: String,
+    pub options: serde_json::Value,
+    pub expires_at_unix: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PasskeyFactor {
+    pub id: String,
+    pub display_name: String,
+    pub created_at_unix: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct PasskeyEnrollmentResult {
+    credential_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AccountProfile {
+    pub email: String,
+    pub display_name: Option<String>,
+    pub created_at_unix: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SocialProfile {
+    pub handle: String,
+    pub display_name: Option<String>,
+    pub bio: String,
+    pub avatar_asset_key: Option<String>,
+    pub banner_asset_key: Option<String>,
+    pub profile_visibility: String,
+    pub activity_visibility: String,
+    pub show_presence: bool,
+    pub show_game_activity: bool,
+    pub created_at_unix: i64,
+    pub updated_at_unix: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FriendSummary {
+    pub handle: String,
+    pub display_name: Option<String>,
+    pub since_unix: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FriendRequestSummary {
+    pub handle: String,
+    pub display_name: Option<String>,
+    pub requested_at_unix: i64,
+    pub requested_by_me: bool,
+}
+
+#[derive(Serialize)]
+pub struct SocialProfileUpdate<'a> {
+    pub handle: &'a str,
+    pub bio: &'a str,
+    pub profile_visibility: &'a str,
+    pub activity_visibility: &'a str,
+    pub show_presence: bool,
+    pub show_game_activity: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EmailChangeAccepted {
+    pub status: String,
+    pub message_key: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -125,6 +232,27 @@ struct Email<'a> {
 #[derive(Serialize)]
 struct Proof<'a> {
     token: &'a str,
+}
+
+#[derive(Serialize)]
+struct EmailChangeRequest<'a> {
+    new_email: &'a str,
+}
+
+#[derive(Serialize)]
+struct EmailChangeConfirm<'a> {
+    token: &'a str,
+}
+
+#[derive(Serialize)]
+struct UpdateProfileRequest<'a> {
+    display_name: &'a str,
+}
+
+#[derive(Serialize)]
+struct PasswordResetConfirm<'a> {
+    token: &'a str,
+    new_password: &'a str,
 }
 
 #[derive(Serialize)]
@@ -174,6 +302,39 @@ struct RecoveryLoginRequest<'a> {
 }
 
 #[derive(Serialize)]
+struct PasskeyLoginBeginRequest<'a> {
+    challenge_id: &'a str,
+    pre_auth_session_id: &'a str,
+    pre_auth_token: &'a str,
+}
+
+#[derive(Serialize)]
+struct PasskeyLoginFinishRequest<'a> {
+    challenge_id: &'a str,
+    pre_auth_session_id: &'a str,
+    pre_auth_token: &'a str,
+    credential: &'a serde_json::Value,
+    device_name: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct PasskeyEnrollmentBeginRequest<'a> {
+    display_name: &'a str,
+}
+
+#[derive(Serialize)]
+struct PasskeyEnrollmentFinishRequest<'a> {
+    challenge_id: &'a str,
+    credential: &'a serde_json::Value,
+}
+
+#[derive(Serialize)]
+struct ChangePasswordRequest<'a> {
+    current_password: &'a str,
+    new_password: &'a str,
+}
+
+#[derive(Serialize)]
 struct RefreshRequest<'a> {
     refresh_token: &'a str,
 }
@@ -181,6 +342,17 @@ struct RefreshRequest<'a> {
 #[derive(Serialize)]
 struct ReauthenticateRequest<'a> {
     factor_id: &'a str,
+    code: &'a str,
+}
+
+#[derive(Serialize)]
+struct AuthenticatedTotpBegin<'a> {
+    display_name: &'a str,
+}
+
+#[derive(Serialize)]
+struct AuthenticatedTotpConfirm<'a> {
+    credential_id: &'a str,
     code: &'a str,
 }
 
@@ -248,6 +420,29 @@ impl AccountClient {
         self.post("accounts/email/verify", &Proof { token }, None)
     }
 
+    /// Request a password-reset email. The server deliberately returns the
+    /// same accepted response for existing and unknown email addresses.
+    pub fn request_password_reset(&self, email: &str) -> Result<Accepted, AccountApiError> {
+        self.post("accounts/password/reset/request", &Email { email }, None)
+    }
+
+    /// Consume a one-time email proof and replace the password. All active
+    /// sessions are revoked by the server on successful completion.
+    pub fn confirm_password_reset(
+        &self,
+        token: &str,
+        new_password: &str,
+    ) -> Result<(), AccountApiError> {
+        self.post_empty(
+            "accounts/password/reset/confirm",
+            &PasswordResetConfirm {
+                token,
+                new_password,
+            },
+            None,
+        )
+    }
+
     pub fn renew_initial_mfa(
         &self,
         email: &str,
@@ -305,6 +500,45 @@ impl AccountClient {
             &LoginRequest {
                 email,
                 password,
+                device_name,
+            },
+            None,
+        )
+    }
+
+    /// Begin a WebAuthn assertion after the password challenge. Ceremony
+    /// options are transient and must not be persisted by the desktop client.
+    pub fn begin_passkey_login(
+        &self,
+        challenge: &LoginChallenge,
+    ) -> Result<PasskeyCeremony, AccountApiError> {
+        self.post(
+            "auth/mfa/webauthn/login/begin",
+            &PasskeyLoginBeginRequest {
+                challenge_id: &challenge.challenge_id,
+                pre_auth_session_id: &challenge.pre_auth_session_id,
+                pre_auth_token: &challenge.pre_auth_token,
+            },
+            None,
+        )
+    }
+
+    /// Finish a browser/platform WebAuthn assertion and exchange it for a
+    /// session. The assertion is passed through unchanged to the verifier.
+    pub fn finish_passkey_login(
+        &self,
+        challenge: &LoginChallenge,
+        passkey_challenge_id: &str,
+        credential: &serde_json::Value,
+        device_name: Option<&str>,
+    ) -> Result<SessionTokens, AccountApiError> {
+        self.post(
+            "auth/mfa/webauthn/login/finish",
+            &PasskeyLoginFinishRequest {
+                challenge_id: passkey_challenge_id,
+                pre_auth_session_id: &challenge.pre_auth_session_id,
+                pre_auth_token: &challenge.pre_auth_token,
+                credential,
                 device_name,
             },
             None,
@@ -371,8 +605,181 @@ impl AccountClient {
         )
     }
 
-    pub fn refresh(&self, refresh_token: &str) -> Result<SessionTokens, AccountApiError> {
-        self.post("auth/refresh", &RefreshRequest { refresh_token }, None)
+    /// Change the account password after a fresh TOTP step-up.
+    /// The server revokes every other active session atomically.
+    /// Request a new email address. A one-time proof is sent to the new address;
+    /// the server requires recent MFA and retains the current session on success.
+    pub fn request_email_change(
+        &self,
+        access_token: &str,
+        new_email: &str,
+    ) -> Result<EmailChangeAccepted, AccountApiError> {
+        self.post(
+            "auth/email/change/request",
+            &EmailChangeRequest { new_email },
+            Some(access_token),
+        )
+    }
+
+    /// Confirm an email change with the one-time proof delivered to the new address.
+    pub fn confirm_email_change(
+        &self,
+        access_token: &str,
+        token: &str,
+    ) -> Result<(), AccountApiError> {
+        self.post_empty(
+            "auth/email/change/confirm",
+            &EmailChangeConfirm { token },
+            Some(access_token),
+        )
+    }
+
+    pub fn account_profile(&self, access_token: &str) -> Result<AccountProfile, AccountApiError> {
+        self.get("account/profile", Some(access_token))
+    }
+
+    pub fn update_account_display_name(
+        &self,
+        access_token: &str,
+        display_name: &str,
+    ) -> Result<(), AccountApiError> {
+        self.send(
+            "PATCH",
+            "account/profile",
+            Some(&UpdateProfileRequest { display_name }),
+            Some(access_token),
+        )?;
+        Ok(())
+    }
+
+    /// Fetches the Amethys-native social profile. It does not depend on a
+    /// linked Steam/Epic/GOG account.
+    pub fn social_profile(&self, access_token: &str) -> Result<SocialProfile, AccountApiError> {
+        self.get("account/social-profile", Some(access_token))
+    }
+
+    pub fn update_social_profile(
+        &self,
+        access_token: &str,
+        update: &SocialProfileUpdate<'_>,
+    ) -> Result<(), AccountApiError> {
+        self.send(
+            "PUT",
+            "account/social-profile",
+            Some(update),
+            Some(access_token),
+        )?;
+        Ok(())
+    }
+
+    pub fn public_social_profile(
+        &self,
+        access_token: &str,
+        handle: &str,
+    ) -> Result<SocialProfile, AccountApiError> {
+        validate_social_handle(handle)?;
+        self.get(&format!("profiles/{handle}"), Some(access_token))
+    }
+
+    pub fn public_social_profile_anonymous(
+        &self,
+        handle: &str,
+    ) -> Result<SocialProfile, AccountApiError> {
+        validate_social_handle(handle)?;
+        self.get(&format!("profiles/{handle}"), None)
+    }
+
+    pub fn friends(&self, access_token: &str) -> Result<Vec<FriendSummary>, AccountApiError> {
+        self.get("account/friends", Some(access_token))
+    }
+
+    pub fn friend_requests(
+        &self,
+        access_token: &str,
+    ) -> Result<Vec<FriendRequestSummary>, AccountApiError> {
+        self.get("account/friend-requests", Some(access_token))
+    }
+
+    pub fn request_friend(&self, access_token: &str, handle: &str) -> Result<(), AccountApiError> {
+        self.friend_action(access_token, handle, "POST", "")
+    }
+
+    pub fn accept_friend(&self, access_token: &str, handle: &str) -> Result<(), AccountApiError> {
+        self.friend_action(access_token, handle, "POST", "/accept")
+    }
+
+    pub fn decline_friend_request(
+        &self,
+        access_token: &str,
+        handle: &str,
+    ) -> Result<(), AccountApiError> {
+        self.friend_action(access_token, handle, "POST", "/decline")
+    }
+
+    pub fn remove_friend(&self, access_token: &str, handle: &str) -> Result<(), AccountApiError> {
+        self.friend_action(access_token, handle, "DELETE", "")
+    }
+
+    pub fn block_friend(&self, access_token: &str, handle: &str) -> Result<(), AccountApiError> {
+        self.friend_action(access_token, handle, "POST", "/block")
+    }
+
+    pub fn unblock_friend(&self, access_token: &str, handle: &str) -> Result<(), AccountApiError> {
+        self.friend_action(access_token, handle, "POST", "/unblock")
+    }
+
+    fn friend_action(
+        &self,
+        access_token: &str,
+        handle: &str,
+        method: &str,
+        suffix: &str,
+    ) -> Result<(), AccountApiError> {
+        validate_social_handle(handle)?;
+        self.send(
+            method,
+            &format!("account/friends/{handle}{suffix}"),
+            None::<&serde_json::Value>,
+            Some(access_token),
+        )?;
+        Ok(())
+    }
+
+    pub fn change_password(
+        &self,
+        access_token: &str,
+        current_password: &str,
+        new_password: &str,
+    ) -> Result<(), AccountApiError> {
+        self.post_empty(
+            "auth/password/change",
+            &ChangePasswordRequest {
+                current_password,
+                new_password,
+            },
+            Some(access_token),
+        )
+    }
+
+    /// Reuse the same request ID only when retrying this exact refresh attempt.
+    pub fn refresh(
+        &self,
+        refresh_token: &str,
+        request_id: Uuid,
+    ) -> Result<SessionTokens, AccountApiError> {
+        if request_id.is_nil() {
+            return Err(error(None, "L'identifiant de renouvellement est invalide."));
+        }
+        let request_id = request_id.to_string();
+        let response = self.send_with_header(
+            "POST",
+            "auth/refresh",
+            Some(&RefreshRequest { refresh_token }),
+            None,
+            Some(("Idempotency-Key", request_id.as_str())),
+        )?;
+        serde_json::from_str(&response)
+            .map_err(|_| error(None, "La réponse du service de compte est invalide."))
     }
 
     pub fn logout(&self, access_token: &str) -> Result<(), AccountApiError> {
@@ -381,6 +788,56 @@ impl AccountClient {
 
     pub fn factors(&self, access_token: &str) -> Result<Vec<MfaFactor>, AccountApiError> {
         self.get("auth/mfa/factors", Some(access_token))
+    }
+
+    pub fn begin_passkey_enrollment(
+        &self,
+        access_token: &str,
+        display_name: &str,
+    ) -> Result<PasskeyCeremony, AccountApiError> {
+        self.post(
+            "auth/mfa/webauthn/enroll/begin",
+            &PasskeyEnrollmentBeginRequest { display_name },
+            Some(access_token),
+        )
+    }
+
+    pub fn finish_passkey_enrollment(
+        &self,
+        access_token: &str,
+        challenge_id: &str,
+        credential: &serde_json::Value,
+    ) -> Result<String, AccountApiError> {
+        let response: PasskeyEnrollmentResult = self.post(
+            "auth/mfa/webauthn/enroll/finish",
+            &PasskeyEnrollmentFinishRequest {
+                challenge_id,
+                credential,
+            },
+            Some(access_token),
+        )?;
+        Ok(response.credential_id)
+    }
+
+    pub fn passkey_factors(
+        &self,
+        access_token: &str,
+    ) -> Result<Vec<PasskeyFactor>, AccountApiError> {
+        self.get("auth/mfa/webauthn/factors", Some(access_token))
+    }
+
+    pub fn revoke_passkey_factor(
+        &self,
+        access_token: &str,
+        credential_id: &str,
+    ) -> Result<(), AccountApiError> {
+        if !is_canonical_uuid(credential_id) {
+            return Err(error(None, "L'identifiant du passkey est invalide."));
+        }
+        self.delete(
+            &format!("auth/mfa/webauthn/factors/{credential_id}"),
+            access_token,
+        )
     }
 
     pub fn reauthenticate_totp(
@@ -397,6 +854,50 @@ impl AccountClient {
         Ok(response.mfa_authenticated_at_unix)
     }
 
+    /// Begin adding another TOTP factor after recent MFA reauthentication.
+    /// The provisioning URI is returned once and must never be persisted.
+    pub fn begin_totp_factor(
+        &self,
+        access_token: &str,
+        display_name: &str,
+    ) -> Result<TotpEnrollment, AccountApiError> {
+        self.post(
+            "auth/mfa/totp/enroll/begin",
+            &AuthenticatedTotpBegin { display_name },
+            Some(access_token),
+        )
+    }
+
+    /// Confirm a pending TOTP factor while the session's MFA step-up is fresh.
+    pub fn confirm_totp_factor(
+        &self,
+        access_token: &str,
+        credential_id: &str,
+        code: &str,
+    ) -> Result<(), AccountApiError> {
+        self.post_empty(
+            "auth/mfa/totp/enroll/confirm",
+            &AuthenticatedTotpConfirm {
+                credential_id,
+                code,
+            },
+            Some(access_token),
+        )
+    }
+
+    /// Revoke a TOTP factor. The server refuses to remove the account's last
+    /// active factor and requires a recent MFA-authenticated session.
+    pub fn revoke_totp_factor(
+        &self,
+        access_token: &str,
+        credential_id: &str,
+    ) -> Result<(), AccountApiError> {
+        if !is_canonical_uuid(credential_id) {
+            return Err(error(None, "L'identifiant du facteur MFA est invalide."));
+        }
+        self.delete(&format!("auth/mfa/factors/{credential_id}"), access_token)
+    }
+
     pub fn sessions(&self, access_token: &str) -> Result<Vec<SessionSummary>, AccountApiError> {
         self.get("sessions", Some(access_token))
     }
@@ -406,7 +907,7 @@ impl AccountClient {
         access_token: &str,
         session_id: &str,
     ) -> Result<(), AccountApiError> {
-        if !is_canonical_session_id(session_id) {
+        if !is_canonical_uuid(session_id) {
             return Err(error(None, "L'identifiant de session est invalide."));
         }
         self.delete(&format!("sessions/{session_id}"), access_token)
@@ -478,7 +979,18 @@ impl AccountClient {
         path: &str,
         body: Option<&B>,
         bearer: Option<&str>,
-    ) -> Result<String, AccountApiError> {
+    ) -> Result<Zeroizing<String>, AccountApiError> {
+        self.send_with_header(method, path, body, bearer, None)
+    }
+
+    fn send_with_header<B: Serialize>(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&B>,
+        bearer: Option<&str>,
+        extra_header: Option<(&str, &str)>,
+    ) -> Result<Zeroizing<String>, AccountApiError> {
         let url = self.endpoint(path)?;
         let mut request = self
             .agent
@@ -497,17 +1009,22 @@ impl AccountClient {
             {
                 return Err(error(None, "La session de compte est invalide."));
             }
-            Some(format!("Bearer {token}"))
+            Some(Zeroizing::new(format!("Bearer {token}")))
         } else {
             None
         };
         if let Some(value) = authorization.as_deref() {
             request = request.set("Authorization", value);
         }
+        if let Some((name, value)) = extra_header {
+            request = request.set(name, value);
+        }
 
         let response = if let Some(body) = body {
-            let encoded = serde_json::to_string(body)
-                .map_err(|_| error(None, "Impossible de préparer la requête de compte."))?;
+            let encoded = Zeroizing::new(
+                serde_json::to_string(body)
+                    .map_err(|_| error(None, "Impossible de préparer la requête de compte."))?,
+            );
             if encoded.len() > MAX_REQUEST_BYTES {
                 return Err(error(
                     None,
@@ -524,17 +1041,17 @@ impl AccountClient {
         let response = match response {
             Ok(response) => response,
             Err(ureq::Error::Status(status, response)) => {
-                let mut bytes = Vec::new();
+                let mut bytes = Zeroizing::new(Vec::new());
                 let _ = response
                     .into_reader()
                     .take(MAX_RESPONSE_BYTES + 1)
                     .read_to_end(&mut bytes);
                 let body = if bytes.len() as u64 <= MAX_RESPONSE_BYTES {
-                    String::from_utf8(bytes).unwrap_or_default()
+                    std::str::from_utf8(&bytes).unwrap_or_default()
                 } else {
-                    String::new()
+                    ""
                 };
-                let parsed = serde_json::from_str::<ErrorBody>(&body).ok();
+                let parsed = serde_json::from_str::<ErrorBody>(body).ok();
                 return Err(AccountApiError {
                     status: Some(status),
                     code: parsed.as_ref().map(|value| value.error.code.clone()),
@@ -560,7 +1077,7 @@ impl AccountClient {
             });
         }
 
-        let mut bytes = Vec::new();
+        let mut bytes = Zeroizing::new(Vec::new());
         response
             .into_reader()
             .take(MAX_RESPONSE_BYTES + 1)
@@ -572,19 +1089,31 @@ impl AccountClient {
                 "La réponse du service de compte est trop volumineuse.",
             ));
         }
-        String::from_utf8(bytes)
-            .map_err(|_| error(None, "La réponse du service de compte n'est pas UTF-8."))
+        let body = String::from_utf8(std::mem::take(&mut *bytes))
+            .map_err(|_| error(None, "La réponse du service de compte n'est pas UTF-8."))?;
+        Ok(Zeroizing::new(body))
     }
 }
 
-/// Accepts only the canonical UUID path segment returned by the account API.
-/// This prevents an untrusted session identifier from changing the DELETE route.
-fn is_canonical_session_id(value: &str) -> bool {
+/// Accepts only a canonical UUID path segment returned by the account API.
+/// This prevents untrusted identifiers from changing DELETE route paths.
+fn is_canonical_uuid(value: &str) -> bool {
     value.len() == 36
         && value.bytes().enumerate().all(|(index, byte)| match index {
             8 | 13 | 18 | 23 => byte == b'-',
             _ => byte.is_ascii_hexdigit(),
         })
+}
+
+fn validate_social_handle(handle: &str) -> Result<(), AccountApiError> {
+    if !(3..=24).contains(&handle.chars().count())
+        || !handle
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return Err(error(None, "Le pseudonyme Amethys est invalide."));
+    }
+    Ok(())
 }
 
 fn validate_base_url(url: &Url) -> Result<(), AccountApiError> {
@@ -644,11 +1173,6 @@ mod tests {
         net::TcpListener,
         thread::{self, JoinHandle},
     };
-    use uuid::Uuid;
-
-    fn random_test_password() -> String {
-        Uuid::new_v4().to_string()
-    }
 
     fn fake_api(status: &str, body: String) -> (AccountClient, JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake API");
@@ -721,9 +1245,8 @@ mod tests {
             "202 Accepted",
             r#"{"status":"accepted","message_key":"account.verification_if_eligible"}"#.into(),
         );
-        let password = random_test_password();
         let accepted = client
-            .register("person@example.test", &password)
+            .register("person@example.test", "a long test password")
             .expect("registration response");
         let request = server.join().expect("fake API thread");
         assert!(request.starts_with("POST /api/v1/accounts HTTP/1.1\r\n"));
@@ -735,7 +1258,7 @@ mod tests {
             json_body(&request),
             serde_json::json!({
                 "email": "person@example.test",
-                "password": password
+                "password": "a long test password"
             })
         );
         assert_eq!(accepted.status, "accepted");
@@ -749,7 +1272,7 @@ mod tests {
             r#"{"error":{"code":"invalid_credentials","message_key":"auth.invalid_credentials","message":"sensitive internal detail"}}"#.into(),
         );
         let error = client
-            .register("person@example.test", &random_test_password())
+            .register("person@example.test", "password")
             .expect_err("401 must be returned as an API error");
         let _request = server.join().expect("fake API thread");
         assert_eq!(error.status, Some(401));
@@ -765,7 +1288,7 @@ mod tests {
     fn oversized_api_responses_are_rejected() {
         let (client, server) = fake_api("200 OK", "x".repeat(MAX_RESPONSE_BYTES as usize + 1));
         let error = client
-            .register("person@example.test", &random_test_password())
+            .register("person@example.test", "password")
             .expect_err("oversized response must be rejected");
         let _request = server.join().expect("fake API thread");
         assert!(error.message.contains("trop volumineuse"));
@@ -778,7 +1301,7 @@ mod tests {
             r#"{"status":"accepted","message_key":"account.verification_if_eligible"}"#.into(),
         );
         let error = client
-            .register("person@example.test", &random_test_password())
+            .register("person@example.test", "password")
             .expect_err("redirects must not be followed");
         let request = server.join().expect("fake API thread");
         assert!(request.starts_with("POST /api/v1/accounts HTTP/1.1\r\n"));
@@ -786,7 +1309,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_session_ids_that_could_escape_the_sessions_route() {
+    fn rejects_uuid_path_segments_that_could_escape_delete_routes() {
         for value in [
             "",
             "../auth/logout",
@@ -795,13 +1318,11 @@ mod tests {
             "00000000-0000-0000-0000-00000000000g",
         ] {
             assert!(
-                !is_canonical_session_id(value),
-                "accepted unsafe session id: {value}"
+                !is_canonical_uuid(value),
+                "accepted unsafe UUID path segment: {value}"
             );
         }
-        assert!(is_canonical_session_id(
-            "00000000-0000-0000-0000-000000000000"
-        ));
+        assert!(is_canonical_uuid("00000000-0000-0000-0000-000000000000"));
     }
 
     #[test]
@@ -819,6 +1340,27 @@ mod tests {
             assert_eq!(error.status, None);
             assert_eq!(error.message, "La session de compte est invalide.");
         }
+    }
+
+    #[test]
+    fn deserialized_sessions_keep_server_issued_refresh_request_ids() {
+        let response = r#"{
+            "session_id": "00000000-0000-0000-0000-000000000001",
+            "access_token": "am_at_access",
+            "refresh_token": "am_rt_refresh",
+            "token_type": "Bearer",
+            "access_expires_at_unix": 100,
+            "refresh_expires_at_unix": 200,
+            "refresh_request_id": "00000000-0000-4000-8000-000000000001"
+        }"#;
+        let first: SessionTokens =
+            serde_json::from_str(response).expect("deserialize first token response");
+        let second: SessionTokens =
+            serde_json::from_str(response).expect("deserialize retry token response");
+        let expected = Uuid::parse_str("00000000-0000-4000-8000-000000000001")
+            .expect("valid server-issued request ID");
+        assert_eq!(first.refresh_request_id, expected);
+        assert_eq!(second.refresh_request_id, expected);
     }
 
     #[test]
@@ -852,5 +1394,24 @@ mod tests {
     fn refuses_plain_http_for_non_loopback_hosts() {
         assert!(AccountClient::new("http://192.0.2.1:8080").is_err());
         assert!(AccountClient::new("http://account-server.internal").is_err());
+    }
+    #[test]
+    fn social_handles_are_strict_ascii_path_segments() {
+        assert!(super::validate_social_handle("player_123").is_ok());
+        assert!(super::validate_social_handle("ABC").is_ok());
+        for invalid in [
+            "",
+            "ab",
+            "contains space",
+            "../admin",
+            "name/name",
+            "étoile",
+        ] {
+            assert!(
+                super::validate_social_handle(invalid).is_err(),
+                "accepted {invalid}"
+            );
+        }
+        assert!(super::validate_social_handle(&"a".repeat(25)).is_err());
     }
 }

@@ -1,6 +1,6 @@
 # Amethys MFA — architecture indépendante des fournisseurs
 
-> Décision de conception pour 0.4.0. Le serveur Axum et la migration SQL initiale existent. Les primitives TOTP (RFC 6238), le chiffrement authentifié des secrets, un key ring versionné et le chargement des clés injectées dans l'environnement au démarrage sont implémentés ; les services de domaine couvrent maintenant l'enrôlement TOTP avec réauthentification récente, la confirmation/activation transactionnelle, la vérification active avec anti-rejeu, la révocation auditée avec protection du dernier facteur et les codes de récupération Argon2id à usage unique avec régénération atomique. Des tests PostgreSQL couvrent expiration, activation concurrente, rejeu, révocation, réauthentification ancienne et consommation concurrente des codes de récupération. Le domaine de sessions opaques est également implémenté : access tokens de dix minutes, durée absolue de session de trente jours, rotation atomique des refresh tokens, détection de réutilisation avec révocation de la session, liste des appareils actifs et révocation individuelle ou globale des autres sessions. Le passage mot de passe → TOTP utilise maintenant un challenge de pré-authentification de cinq minutes, dont seul le hash du jeton est stocké ; cinq échecs épuisent ce challenge et sa consommation avec l'émission de session est atomique. Les endpoints authentifiés, WebAuthn et les tests HTTP restent à réaliser. Le KMS externe et la ré-encryption automatisée des secrets lors d'une rotation restent à intégrer.
+> État au 8 décembre 2026. Le serveur Axum, le stockage PostgreSQL, le MFA TOTP, les codes de récupération, les sessions opaques et la rotation des refresh tokens sont implémentés. Les endpoints HTTP TOTP, la réauthentification récente, la révocation protégée, les preuves e-mail durables et les fonctions de compte sont en place. WebAuthn/passkeys utilisent désormais `webauthn-rs 0.5.5` pour l'enrôlement, la vérification d'assertion et la gestion des facteurs ; le parcours passkey est un second facteur après mot de passe, avec TOTP conservé comme secours. Le serveur persiste l'état de cérémonie dans PostgreSQL pour cinq minutes, à usage unique. Le key ring versionné prend en charge les clés hexadécimales d'environnement ou le déchiffrement de DEK par Vault Transit. La rotation applicative des secrets TOTP et des preuves e-mail est automatisée par lots. Les validations de navigateur/authentificateur, le KMS AWS/Azure et la politique de suppression de compte restent à terminer.
 
 ## 1. Décision fondamentale
 
@@ -42,12 +42,13 @@ Cette absence de plafond produit ne supprime pas les limites techniques nécessa
 
 ### WebAuthn, passkeys et clés FIDO2
 
-- Le serveur génère et stocke un challenge aléatoire, à durée courte, lié au compte, à l'opération et à la session.
-- Vérifier strictement challenge, origine autorisée, RP ID, type d'opération, signature, credential ID, présence et vérification utilisateur selon la politique.
-- Enrôlement : la nouvelle credential reste en attente jusqu'à validation complète de l'attestation/credential ; elle n'est pas utilisable avant finalisation.
-- Persister le credential ID, la clé publique, les transports connus si utiles, les métadonnées nécessaires et les dates ; ne jamais stocker de clé privée.
-- Ne pas supposer que le compteur de signature est toujours strictement croissant : les passkeys synchronisées peuvent avoir des compteurs nuls ou non fiables. Appliquer la détection de clonage selon les signaux réellement disponibles, sans bloquer abusivement une passkey légitime.
-- La politique exige la vérification utilisateur (UV) pour les opérations où le facteur doit prouver l'intention de l'utilisateur. Une passkey n'est considérée comme facteur MFA satisfaisant que si les propriétés vérifiées correspondent à la politique du compte.
+- Le serveur utilise `webauthn-rs 0.5.5` pour CBOR, COSE, validation d'origine/RP ID, signatures et données d'authentificateur ; aucune cryptographie WebAuthn n'est réimplémentée.
+- `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_ORIGIN` et `WEBAUTHN_RP_NAME` doivent être configurés ensemble. L'origine de production doit être HTTPS ; HTTP est permis uniquement sur localhost. Le RP ID est un identifiant durable qui doit être choisi avant le premier enrôlement.
+- Enrôlement : session authentifiée avec MFA récent, challenge à usage unique de cinq minutes, exclusions des credentials déjà enregistrés, validation serveur complète et stockage du credential ID/public key uniquement. Le nom de facteur est lié au challenge côté serveur.
+- Connexion : le passkey est proposé comme second facteur après le mot de passe. L'assertion est liée au challenge TOTP de pré-authentification et au jeton opaque. Le serveur exige la vérification utilisateur, met à jour le compteur/backup state et consomme le challenge ainsi que les challenges frères dans la transaction de création de session.
+- L'état de cérémonie sérialisé est stocké uniquement dans `mfa_challenges.challenge_state` (migration 0015), jamais envoyé au client. Les états expirés/consommés sont effacés par lots bornés.
+- Les facteurs peuvent être listés et révoqués. La dernière credential TOTP reste obligatoire comme solution de secours pour le parcours de connexion actuel ; le passkey ne la remplace pas encore.
+- Les tests de compatibilité Windows Hello, clés de sécurité itinérantes et passkeys synchronisées restent requis en staging avant de promettre une compatibilité universelle.
 
 ### Codes de récupération
 
@@ -136,7 +137,7 @@ Le modèle `mfa_credentials` existant reste l'entité de rattachement, mais l'im
 - `totp_credentials` : mfa_credential_id, encrypted_secret, encryption_key_version, algorithm, digits, period, last_accepted_step ;
 - `webauthn_credentials` : mfa_credential_id, credential_id, public_key, sign_count, transports, backup_eligible, backup_state, aaguid si nécessaire ;
 - `mfa_recovery_codes` : id, account_id, code_hash, created_at, consumed_at ;
-- `mfa_challenges` : id, account_id, pre_auth_session_id, purpose, method, challenge_hash, expires_at, consumed_at, attempts ;
+- `mfa_challenges` : id, account_id, pre_auth_session_id, purpose, method, challenge_hash, `challenge_state` JSONB privé (WebAuthn uniquement), expires_at, consumed_at, attempts ;
 - `security_events` : événements minimisés d'enrôlement, révocation, échec agrégé et récupération.
 
 Les contraintes d'unicité doivent empêcher l'enregistrement deux fois du même credential WebAuthn. Les clés étrangères et transactions doivent empêcher toute lecture ou modification inter-comptes. Les secrets TOTP sont chiffrés avant persistance ; les codes de récupération et challenges sont stockés sous forme non réutilisable (hash ou représentation dérivée adaptée).
@@ -157,18 +158,17 @@ Le domaine expose des opérations métier stables, par exemple :
 
 Les handlers Axum traduisent HTTP vers ces opérations ; ils ne contiennent ni logique cryptographique ni règles métier.
 
-Le key ring accepte plusieurs versions : la version active chiffre les nouveaux secrets et les anciennes versions restent disponibles pour déchiffrer les facteurs existants. Au démarrage, `MFA_TOTP_KEYS` reçoit des entrées `version=hex` séparées par des points-virgules et `MFA_TOTP_ACTIVE_KEY_VERSION` désigne la version active. Les clés doivent être injectées par le gestionnaire de secrets du déploiement, jamais commitées ni journalisées. La rotation cryptographique est amorcée, mais la tâche de ré-encryption des lignes existantes et l'adaptateur KMS externe restent à développer. Une interface de notification permet de changer Brevo ou un autre fournisseur. Ces interfaces ne doivent pas masquer les différences de sécurité entre TOTP et WebAuthn, ni transformer un échec fournisseur en validation MFA.
+Le key ring accepte plusieurs versions : la version active chiffre les nouveaux secrets et les anciennes versions restent disponibles pour déchiffrer les facteurs existants. Au démarrage, `MFA_TOTP_KEYS` et `ACCOUNT_MAIL_ENCRYPTION_KEYS` acceptent des entrées `version=hex` ou `version=vault:vN:...`. Le fournisseur `ACCOUNT_KEY_PROVIDER=vault-transit` utilise `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_TRANSIT_KEY` et, facultativement, `VAULT_NAMESPACE` pour déballer les DEK depuis Vault Transit ; le service n'a besoin que du droit `transit/decrypt`. Le provider environnement hexadécimal reste disponible. La rotation applicative ré-encrypte les secrets TOTP et les preuves e-mail par lots de 100. AWS KMS/Azure Key Vault, la création automatisée de DEK et la publication des valeurs enveloppées dans le gestionnaire de secrets restent à développer. Une interface de notification permet de changer Brevo ou un autre fournisseur. Ces interfaces ne doivent pas masquer les différences de sécurité entre TOTP et WebAuthn, ni transformer un échec fournisseur en validation MFA.
 
 ## 9. API cible
 
-Les routes de connexion déjà listées dans le contrat API sont complétées par :
-- `GET /auth/mfa/factors` : lister les facteurs du compte courant (métadonnées uniquement) ;
-- `POST /auth/mfa/totp/enroll` : commencer un enrôlement TOTP ;
-- `POST /auth/mfa/totp/confirm` : confirmer et activer TOTP ;
-- `POST /auth/mfa/webauthn/register/options` : options de création ;
-- `POST /auth/mfa/webauthn/register/verify` : vérifier et activer la credential ;
-- `DELETE /auth/mfa/factors/{factor_id}` : révoquer un facteur après réauthentification récente ;
-- `POST /auth/mfa/recovery-codes/regenerate` : régénérer les codes de secours après MFA forte.
+Les routes implémentées comprennent :
+- `GET /api/v1/auth/mfa/factors` : facteurs TOTP (métadonnées uniquement) ;
+- `POST /api/v1/auth/mfa/totp/enroll/begin` et `/enroll/confirm` : enrôlement TOTP ;
+- `POST /api/v1/auth/mfa/webauthn/enroll/begin` et `/enroll/finish` : enrôlement passkey après MFA récent ;
+- `GET /api/v1/auth/mfa/webauthn/factors` et `DELETE /api/v1/auth/mfa/webauthn/factors/{credential_id}` : lister/révoquer les passkeys ;
+- `POST /api/v1/auth/mfa/webauthn/login/begin` et `/login/finish` : second facteur passkey après mot de passe ;
+- `POST /api/v1/auth/mfa/recovery-codes/regenerate` : régénérer les codes de secours après MFA forte.
 
 Les réponses de listing ne renvoient jamais de secret, code, clé privée ou matériel de challenge réutilisable.
 
@@ -190,4 +190,4 @@ Les réponses de listing ne renvoient jamais de secret, code, clé privée ou ma
 - Isolation inter-comptes et opérations transactionnelles.
 - Remplacement du fournisseur e-mail sans changement de schéma MFA ni des facteurs existants.
 
-Aucun service de compte ne doit être ouvert avant la réussite des tests de sécurité, de récupération et de restauration définis dans le plan 0.4.0.
+La mise en production des passkeys exige encore les tests authentificateur/navigateur et la validation RP/origin en staging. Les contrôles TOTP, récupération, sessions, rotation et restauration restent des gates de sécurité pour tout déploiement.

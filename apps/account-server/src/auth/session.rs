@@ -2,18 +2,20 @@
 //!
 //! Call `create_authenticated_session` only after password verification and a
 //! successful MFA challenge. Plaintext tokens are returned once; PostgreSQL
-//! stores only SHA-256 digests. Refresh-token reuse revokes the whole session.
+//! stores only SHA-256 digests. Same-ID retries recover encrypted rotation receipts;
+//! reuse with a different request ID revokes the whole session.
 
 use data_encoding::BASE64URL_NOPAD;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use thiserror::Error;
 use uuid::Uuid;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::mfa::{
     has_recent_mfa_reauthentication,
-    secret::TotpKeyRing,
+    secret::{SecretError, TotpKeyRing},
     verification::{TotpVerificationError, VerifiedTotpAuthentication, verify_active_totp},
 };
 
@@ -21,6 +23,8 @@ const ACCESS_TOKEN_PREFIX: &str = "am_at_";
 const REFRESH_TOKEN_PREFIX: &str = "am_rt_";
 const TOKEN_RANDOM_BYTES: usize = 32;
 const TOKEN_HASH_BYTES: usize = 32;
+const REFRESH_RECEIPT_TTL_SECONDS: i64 = 86_400;
+const REFRESH_RECEIPT_AAD_PREFIX: &[u8] = b"amethys/account/refresh-receipt/v1\0";
 
 #[derive(Debug, Error)]
 pub enum SessionError {
@@ -36,6 +40,10 @@ pub enum SessionError {
     RefreshTokenReuseDetected,
     #[error("operating-system random generator failed")]
     RandomFailure,
+    #[error("refresh receipt serialization failed")]
+    ReceiptSerialization,
+    #[error("refresh receipt encryption failed")]
+    ReceiptCrypto(#[from] SecretError),
     #[error("TOTP reauthentication failed")]
     Totp(#[from] TotpVerificationError),
     #[error("database operation failed")]
@@ -48,6 +56,7 @@ pub struct SessionTokens {
     pub refresh_token: Zeroizing<String>,
     pub access_expires_at_unix: i64,
     pub refresh_expires_at_unix: i64,
+    pub refresh_request_id: Uuid,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +110,23 @@ pub(crate) async fn create_recovery_authenticated_session_in_transaction(
     device_name: Option<&str>,
 ) -> Result<SessionTokens, SessionError> {
     create_session_in_transaction(transaction, account_id, None, None, device_name).await
+}
+
+/// Create a session after a passkey assertion was verified in the same transaction.
+pub(crate) async fn create_factor_authenticated_session_in_transaction(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+    verified_factor_id: Uuid,
+    device_name: Option<&str>,
+) -> Result<SessionTokens, SessionError> {
+    create_session_in_transaction(
+        transaction,
+        account_id,
+        Some(verified_factor_id),
+        None,
+        device_name,
+    )
+    .await
 }
 
 async fn create_session_in_transaction(
@@ -181,6 +207,7 @@ async fn create_session_in_transaction(
         refresh_token,
         access_expires_at_unix,
         refresh_expires_at_unix,
+        refresh_request_id: Uuid::new_v4(),
     })
 }
 
@@ -291,16 +318,65 @@ pub async fn reauthenticate_session_with_totp(
     Ok(Some(authenticated_at))
 }
 
-/// Rotate a refresh token. A previously consumed token is treated as replay
-/// and revokes the associated session, including any newly issued access token.
-pub async fn rotate_refresh_token(
+#[derive(Serialize, Deserialize)]
+struct RefreshReceiptPayload {
+    session_id: Uuid,
+    request_id: Uuid,
+    refresh_request_id: Uuid,
+    access_token: String,
+    refresh_token: String,
+    access_expires_at_unix: i64,
+    refresh_expires_at_unix: i64,
+}
+
+impl Drop for RefreshReceiptPayload {
+    fn drop(&mut self) {
+        self.access_token.zeroize();
+        self.refresh_token.zeroize();
+    }
+}
+
+fn refresh_receipt_context(session_id: Uuid, request_id: Uuid, token_hash: &[u8]) -> Vec<u8> {
+    let mut context =
+        Vec::with_capacity(REFRESH_RECEIPT_AAD_PREFIX.len() + 16 + 16 + token_hash.len());
+    context.extend_from_slice(REFRESH_RECEIPT_AAD_PREFIX);
+    context.extend_from_slice(session_id.as_bytes());
+    context.extend_from_slice(request_id.as_bytes());
+    context.extend_from_slice(token_hash);
+    context
+}
+
+/// Rotate a refresh token with a durable idempotency receipt.
+///
+/// A retry is accepted only when it presents the same random request UUID and
+/// the original refresh token. A different request UUID is still treated as
+/// token theft and revokes the session. The response is AEAD-encrypted and
+/// committed atomically with token consumption and successor creation.
+pub async fn rotate_refresh_token_idempotent(
     pool: &PgPool,
+    key_ring: &TotpKeyRing,
     refresh_token: &str,
+    request_id: Uuid,
 ) -> Result<SessionTokens, SessionError> {
+    if request_id.is_nil() {
+        return Err(SessionError::SessionUnavailable);
+    }
     let token_hash = parse_and_hash_token(refresh_token, REFRESH_TOKEN_PREFIX)
         .ok_or(SessionError::SessionUnavailable)?;
 
     let mut transaction = pool.begin().await?;
+
+    // Bound cleanup work per request; the expiry index keeps this predictable.
+    sqlx::query(
+        "WITH expired AS ( \
+             SELECT refresh_token_hash FROM account_session_refresh_receipts \
+             WHERE expires_at <= NOW() ORDER BY expires_at LIMIT 100 \
+         ) DELETE FROM account_session_refresh_receipts AS receipt \
+           USING expired WHERE receipt.refresh_token_hash = expired.refresh_token_hash",
+    )
+    .execute(&mut *transaction)
+    .await?;
+
     let token_row = sqlx::query(
         "SELECT session_id, used_at IS NOT NULL AS was_used \
          FROM account_session_refresh_tokens WHERE token_hash = $1 FOR UPDATE",
@@ -314,6 +390,58 @@ pub async fn rotate_refresh_token(
     let was_used: bool = token_row.try_get("was_used")?;
 
     if was_used {
+        let receipt = sqlx::query(
+            "SELECT key_version, ciphertext FROM account_session_refresh_receipts \
+             WHERE refresh_token_hash = $1 AND request_id = $2 AND session_id = $3 \
+               AND expires_at > NOW()",
+        )
+        .bind(token_hash.as_slice())
+        .bind(request_id)
+        .bind(session_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+
+        if let Some(receipt) = receipt {
+            let session_active = sqlx::query_scalar::<_, bool>(
+                "SELECT sessions.revoked_at IS NULL \
+                        AND sessions.refresh_expires_at > NOW() \
+                        AND accounts.status = 'active' \
+                 FROM account_sessions AS sessions \
+                 JOIN accounts ON accounts.id = sessions.account_id \
+                 WHERE sessions.id = $1",
+            )
+            .bind(session_id)
+            .fetch_optional(&mut *transaction)
+            .await?
+            .unwrap_or(false);
+
+            if session_active {
+                let key_version: String = receipt.try_get("key_version")?;
+                let ciphertext: Vec<u8> = receipt.try_get("ciphertext")?;
+                let context =
+                    refresh_receipt_context(session_id, request_id, token_hash.as_slice());
+                if let Ok(plaintext) =
+                    key_ring.decrypt_with_context(&key_version, &context, &ciphertext)
+                    && let Ok(payload) = serde_json::from_slice::<RefreshReceiptPayload>(&plaintext)
+                    && payload.session_id == session_id
+                    && payload.request_id == request_id
+                    && !payload.refresh_request_id.is_nil()
+                    && payload.refresh_request_id != request_id
+                {
+                    transaction.commit().await?;
+                    return Ok(SessionTokens {
+                        session_id,
+                        access_token: Zeroizing::new(payload.access_token.clone()),
+                        refresh_token: Zeroizing::new(payload.refresh_token.clone()),
+                        access_expires_at_unix: payload.access_expires_at_unix,
+                        refresh_expires_at_unix: payload.refresh_expires_at_unix,
+                        refresh_request_id: payload.refresh_request_id,
+                    });
+                }
+            }
+        }
+
+        // No valid matching receipt: preserve strict replay detection.
         let account_id = sqlx::query_scalar::<_, Uuid>(
             "UPDATE account_sessions SET revoked_at = NOW() \
              WHERE id = $1 AND revoked_at IS NULL RETURNING account_id",
@@ -321,17 +449,30 @@ pub async fn rotate_refresh_token(
         .bind(session_id)
         .fetch_optional(&mut *transaction)
         .await?;
-
-        if let Some(account_id) = account_id {
-            insert_session_event(
-                &mut transaction,
-                account_id,
-                session_id,
-                "session.refresh_reuse_detected",
-            )
-            .await?;
-        }
         transaction.commit().await?;
+        if let Some(account_id) = account_id {
+            // Revocation is the security-critical action. Do not roll it back if
+            // the separate audit write fails or the audit table is unavailable.
+            let audit_result = async {
+                let mut audit_transaction = pool.begin().await?;
+                insert_session_event(
+                    &mut audit_transaction,
+                    account_id,
+                    session_id,
+                    "session.refresh_reuse_detected",
+                )
+                .await?;
+                audit_transaction.commit().await
+            }
+            .await;
+            if let Err(error) = audit_result {
+                tracing::warn!(
+                    session_id = %session_id,
+                    error = %error,
+                    "failed to record refresh-token reuse after session revocation"
+                );
+            }
+        }
         return Err(SessionError::RefreshTokenReuseDetected);
     }
 
@@ -403,6 +544,39 @@ pub async fn rotate_refresh_token(
     .fetch_one(&mut *transaction)
     .await?;
 
+    let mut refresh_request_id = Uuid::new_v4();
+    while refresh_request_id == request_id {
+        refresh_request_id = Uuid::new_v4();
+    }
+    let payload = RefreshReceiptPayload {
+        session_id,
+        request_id,
+        refresh_request_id,
+        access_token: access_token.to_string(),
+        refresh_token: next_refresh_token.to_string(),
+        access_expires_at_unix,
+        refresh_expires_at_unix,
+    };
+    let serialized = Zeroizing::new(
+        serde_json::to_vec(&payload).map_err(|_| SessionError::ReceiptSerialization)?,
+    );
+    let context = refresh_receipt_context(session_id, request_id, token_hash.as_slice());
+    let (key_version, ciphertext) =
+        key_ring.encrypt_with_context(&context, serialized.as_slice())?;
+    sqlx::query(
+        "INSERT INTO account_session_refresh_receipts \
+         (refresh_token_hash, request_id, session_id, key_version, ciphertext, expires_at) \
+         VALUES ($1, $2, $3, $4, $5, NOW() + ($6::DOUBLE PRECISION * INTERVAL '1 second'))",
+    )
+    .bind(token_hash.as_slice())
+    .bind(request_id)
+    .bind(session_id)
+    .bind(key_version)
+    .bind(ciphertext)
+    .bind(REFRESH_RECEIPT_TTL_SECONDS)
+    .execute(&mut *transaction)
+    .await?;
+
     insert_session_event(
         &mut transaction,
         account_id,
@@ -418,10 +592,10 @@ pub async fn rotate_refresh_token(
         refresh_token: next_refresh_token,
         access_expires_at_unix,
         refresh_expires_at_unix,
+        refresh_request_id,
     })
 }
 
-/// List active, unexpired sessions without exposing bearer tokens or token hashes.
 pub async fn list_active_sessions(
     pool: &PgPool,
     account_id: Uuid,
@@ -622,7 +796,7 @@ fn generate_token(prefix: &str) -> Result<Zeroizing<String>, SessionError> {
     let mut random = Zeroizing::new([0_u8; TOKEN_RANDOM_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| SessionError::RandomFailure)?;
 
-    let encoded = BASE64URL_NOPAD.encode(&*random);
+    let encoded = Zeroizing::new(BASE64URL_NOPAD.encode(&*random));
     let mut token = Zeroizing::new(String::with_capacity(prefix.len() + encoded.len()));
     token.push_str(prefix);
     token.push_str(&encoded);

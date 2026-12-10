@@ -30,6 +30,8 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use uuid::Uuid;
+use zeroize::{Zeroize, Zeroizing};
 
 fn unix_now() -> i64 {
     SystemTime::now()
@@ -115,69 +117,104 @@ enum StoreTaskResult {
     },
 }
 
+#[derive(Clone, Copy)]
+enum SocialFriendOperation {
+    Request,
+    Accept,
+    Decline,
+    Remove,
+    Block,
+}
+
 enum AccountTask {
     Register {
         email: String,
-        password: String,
+        password: Zeroizing<String>,
     },
     Login {
         email: String,
-        password: String,
+        password: Zeroizing<String>,
     },
     VerifyEmail {
-        token: String,
+        token: Zeroizing<String>,
     },
     ResendVerification {
         email: String,
     },
     BeginTotp {
-        onboarding_token: String,
+        onboarding_token: Zeroizing<String>,
         email: String,
     },
     RecoverTotp {
         email: String,
-        password: String,
+        password: Zeroizing<String>,
     },
     ConfirmTotp {
-        onboarding_token: String,
+        onboarding_token: Zeroizing<String>,
         credential_id: String,
-        code: String,
+        code: Zeroizing<String>,
     },
     VerifyLoginTotp {
         challenge: crate::account_client::LoginChallenge,
         factor_id: String,
-        code: String,
+        code: Zeroizing<String>,
         email: String,
         remember_me: bool,
     },
     Logout {
-        access_token: String,
+        access_token: Zeroizing<String>,
         clear_saved: bool,
     },
     ClearRememberedSession,
     Refresh {
-        refresh_token: String,
+        refresh_token: Zeroizing<String>,
+        request_id: Uuid,
         email: String,
         remember_me: bool,
     },
     RestoreSession,
     LoadSessions {
-        access_token: String,
+        access_token: Zeroizing<String>,
     },
     LoadFactors {
-        access_token: String,
+        access_token: Zeroizing<String>,
+    },
+    LoadSocialProfile {
+        access_token: Zeroizing<String>,
+    },
+    SaveSocialProfile {
+        access_token: Zeroizing<String>,
+        handle: String,
+        bio: String,
+        profile_visibility: String,
+        activity_visibility: String,
+        show_presence: bool,
+        show_game_activity: bool,
+    },
+    LoadFriends {
+        access_token: Zeroizing<String>,
+    },
+    FriendAction {
+        access_token: Zeroizing<String>,
+        handle: String,
+        operation: SocialFriendOperation,
     },
     Reauthenticate {
-        access_token: String,
+        access_token: Zeroizing<String>,
         factor_id: String,
-        code: String,
+        code: Zeroizing<String>,
     },
     RevokeSession {
-        access_token: String,
+        access_token: Zeroizing<String>,
         session_id: String,
     },
     RevokeOthers {
-        access_token: String,
+        access_token: Zeroizing<String>,
+    },
+    ChangePassword {
+        access_token: Zeroizing<String>,
+        current_password: Zeroizing<String>,
+        new_password: Zeroizing<String>,
     },
 }
 
@@ -224,11 +261,28 @@ enum AccountTaskResult {
     FactorsLoaded(
         Result<Vec<crate::account_client::MfaFactor>, crate::account_client::AccountApiError>,
     ),
+    SocialProfileLoaded(
+        Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>,
+    ),
+    SocialProfileSaved(
+        Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>,
+    ),
+    FriendsLoaded(
+        Result<
+            (
+                Vec<crate::account_client::FriendSummary>,
+                Vec<crate::account_client::FriendRequestSummary>,
+            ),
+            crate::account_client::AccountApiError,
+        >,
+    ),
+    FriendActionDone(Result<(), crate::account_client::AccountApiError>),
     Reauthenticated(Result<i64, crate::account_client::AccountApiError>),
     SessionRevoked(Result<(), crate::account_client::AccountApiError>),
     OthersRevoked(
         Result<crate::account_client::RevokedSessions, crate::account_client::AccountApiError>,
     ),
+    PasswordChanged(Result<(), crate::account_client::AccountApiError>),
 }
 
 enum CoreMutationResult {
@@ -1261,21 +1315,32 @@ pub struct App {
     account_receiver: Option<std::sync::mpsc::Receiver<AccountTaskResult>>,
     account_stage: pages::AccountStage,
     account_email: String,
-    account_password: String,
-    account_proof: String,
-    account_code: String,
+    account_password: Zeroizing<String>,
+    account_proof: Zeroizing<String>,
+    account_code: Zeroizing<String>,
     account_input: Option<pages::AccountField>,
     account_onboarding: Option<crate::account_client::OnboardingToken>,
     account_totp: Option<crate::account_client::TotpEnrollment>,
-    account_clipboard_request: Option<String>,
+    account_clipboard_request: Option<Zeroizing<String>>,
     account_challenge: Option<crate::account_client::LoginChallenge>,
     account_tokens: Option<crate::account_client::SessionTokens>,
     account_remember_me: bool,
+    account_refresh_request_id: Uuid,
     account_persistence_warning: Option<String>,
     account_sessions: Vec<crate::account_client::SessionSummary>,
     account_refresh_due_unix: Option<i64>,
     account_mfa_fresh_until_unix: i64,
     account_factors: Vec<(String, String)>,
+    account_social_profile: Option<crate::account_client::SocialProfile>,
+    account_social_handle: String,
+    account_social_bio: String,
+    account_friend_handle: String,
+    account_friends: Vec<crate::account_client::FriendSummary>,
+    account_friend_requests: Vec<crate::account_client::FriendRequestSummary>,
+    account_profile_visibility: String,
+    account_activity_visibility: String,
+    account_show_presence: bool,
+    account_show_game_activity: bool,
     account_selected_factor: usize,
     account_status: Option<String>,
     account_error: Option<String>,
@@ -1541,9 +1606,9 @@ impl App {
             account_receiver: None,
             account_stage: pages::AccountStage::Login,
             account_email: String::new(),
-            account_password: String::new(),
-            account_proof: String::new(),
-            account_code: String::new(),
+            account_password: Zeroizing::default(),
+            account_proof: Zeroizing::default(),
+            account_code: Zeroizing::default(),
             account_input: None,
             account_onboarding: None,
             account_totp: None,
@@ -1551,11 +1616,22 @@ impl App {
             account_challenge: None,
             account_tokens: None,
             account_remember_me: false,
+            account_refresh_request_id: Uuid::new_v4(),
             account_persistence_warning: None,
             account_sessions: Vec::new(),
             account_refresh_due_unix: None,
             account_mfa_fresh_until_unix: 0,
             account_factors: Vec::new(),
+            account_social_profile: None,
+            account_social_handle: String::new(),
+            account_social_bio: String::new(),
+            account_friend_handle: String::new(),
+            account_friends: Vec::new(),
+            account_friend_requests: Vec::new(),
+            account_profile_visibility: "public".to_owned(),
+            account_activity_visibility: "friends".to_owned(),
+            account_show_presence: true,
+            account_show_game_activity: true,
             account_selected_factor: 0,
             account_status: None,
             account_error: None,
@@ -1702,16 +1778,29 @@ impl App {
     }
 
     fn start_account_task(&mut self, task: AccountTask) {
+        // Keep account side effects strictly serialized. Replacing the receiver
+        // would detach an in-flight worker while allowing it to rotate/delete
+        // credentials after a newer operation had already started.
+        if self.account_receiver.is_some() {
+            self.account_error = Some(
+                "Une opération de compte est déjà en cours. Attends sa fin avant de réessayer."
+                    .to_owned(),
+            );
+            self.render(false);
+            return;
+        }
+
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             use crate::account_client::AccountClient;
             let result = match task {
                 AccountTask::Register { email, password } => AccountTaskResult::Registered(
-                    AccountClient::from_env().and_then(|client| client.register(&email, &password)),
+                    AccountClient::from_env()
+                        .and_then(|client| client.register(&email, password.as_str())),
                 ),
                 AccountTask::Login { email, password } => {
                     AccountTaskResult::Login(AccountClient::from_env().and_then(|client| {
-                        client.login(&email, &password, Some("Amethys Desktop"))
+                        client.login(&email, password.as_str(), Some("Amethys Desktop"))
                     }))
                 }
                 AccountTask::VerifyEmail { token } => AccountTaskResult::EmailVerified(
@@ -1729,7 +1818,7 @@ impl App {
                 AccountTask::RecoverTotp { email, password } => {
                     AccountTaskResult::TotpBootstrapRenewed(
                         AccountClient::from_env()
-                            .and_then(|client| client.renew_initial_mfa(&email, &password)),
+                            .and_then(|client| client.renew_initial_mfa(&email, password.as_str())),
                     )
                 }
                 AccountTask::ConfirmTotp {
@@ -1759,7 +1848,12 @@ impl App {
                         })
                         .map(|tokens| {
                             let persistence_error = if remember_me {
-                                crate::account_store::save(&email, &tokens.refresh_token).err()
+                                crate::account_store::replace_session(
+                                    &email,
+                                    &tokens.refresh_token,
+                                    tokens.refresh_request_id,
+                                )
+                                .err()
                             } else {
                                 crate::account_store::delete().err()
                             };
@@ -1791,6 +1885,7 @@ impl App {
                 }
                 AccountTask::Refresh {
                     refresh_token,
+                    request_id,
                     email,
                     remember_me,
                 } => match AccountClient::from_env() {
@@ -1798,10 +1893,15 @@ impl App {
                         result: Err(error),
                         rotation_attempted: false,
                     },
-                    Ok(client) => match client.refresh(&refresh_token) {
+                    Ok(client) => match client.refresh(&refresh_token, request_id) {
                         Ok(tokens) => {
                             let persistence_error = if remember_me {
-                                crate::account_store::save(&email, &tokens.refresh_token).err()
+                                crate::account_store::replace_after_refresh(
+                                    &email,
+                                    &tokens.refresh_token,
+                                    tokens.refresh_request_id,
+                                )
+                                .err()
                             } else {
                                 None
                             };
@@ -1811,7 +1911,7 @@ impl App {
                             }
                         }
                         Err(mut error) => {
-                            if remember_me {
+                            if remember_me && error.status == Some(401) {
                                 if let Err(cleanup_error) = crate::account_store::delete() {
                                     error
                                         .message
@@ -1828,12 +1928,27 @@ impl App {
                 },
                 AccountTask::RestoreSession => {
                     let result = crate::account_store::load().and_then(|stored| {
-                        let Some(stored) = stored else { return Ok(None) };
+                        let Some(stored) = stored else {
+                            return Ok(None);
+                        };
+                        // Upgrade legacy vault entries (which had no retry ID) before
+                        // sending a one-time refresh request. Never consume a token
+                        // whose idempotency identity has not been persisted locally.
+                        crate::account_store::replace_after_refresh(
+                            &stored.email,
+                            &stored.refresh_token,
+                            stored.refresh_request_id,
+                        )?;
                         let client = AccountClient::from_env().map_err(|error| error.message)?;
-                        match client.refresh(&stored.refresh_token) {
+                        match client.refresh(&stored.refresh_token, stored.refresh_request_id) {
                             Ok(tokens) => {
                                 let persistence_error =
-                                    crate::account_store::save(&stored.email, &tokens.refresh_token).err();
+                                    crate::account_store::replace_after_refresh(
+                                        &stored.email,
+                                        &tokens.refresh_token,
+                                        tokens.refresh_request_id,
+                                    )
+                                    .err();
                                 Ok(Some((tokens, stored.email, persistence_error)))
                             }
                             Err(error) if error.status == Some(401) => {
@@ -1841,11 +1956,9 @@ impl App {
                                 Ok(None)
                             }
                             Err(error) => {
-                                let cleanup_error = crate::account_store::delete().err();
-                                Err(cleanup_error.map_or_else(
-                                    || error.message.clone(),
-                                    |cleanup| format!("{} Le jeton sauvegardé n'a pas pu être effacé : {cleanup}", error.message),
-                                ))
+                                // Keep the old credential and request ID so a committed
+                                // rotation can be recovered with the same idempotency key.
+                                Err(error.message.clone())
                             }
                         }
                     });
@@ -1857,6 +1970,64 @@ impl App {
                 AccountTask::LoadFactors { access_token } => AccountTaskResult::FactorsLoaded(
                     AccountClient::from_env().and_then(|client| client.factors(&access_token)),
                 ),
+                AccountTask::LoadSocialProfile { access_token } => {
+                    AccountTaskResult::SocialProfileLoaded(
+                        AccountClient::from_env()
+                            .and_then(|client| client.social_profile(&access_token)),
+                    )
+                }
+                AccountTask::SaveSocialProfile {
+                    access_token,
+                    handle,
+                    bio,
+                    profile_visibility,
+                    activity_visibility,
+                    show_presence,
+                    show_game_activity,
+                } => AccountTaskResult::SocialProfileSaved(AccountClient::from_env().and_then(
+                    |client| {
+                        client.update_social_profile(
+                            &access_token,
+                            &crate::account_client::SocialProfileUpdate {
+                                handle: &handle,
+                                bio: &bio,
+                                profile_visibility: &profile_visibility,
+                                activity_visibility: &activity_visibility,
+                                show_presence,
+                                show_game_activity,
+                            },
+                        )?;
+                        client.social_profile(&access_token)
+                    },
+                )),
+                AccountTask::LoadFriends { access_token } => {
+                    AccountTaskResult::FriendsLoaded(AccountClient::from_env().and_then(|client| {
+                        let friends = client.friends(&access_token)?;
+                        let requests = client.friend_requests(&access_token)?;
+                        Ok((friends, requests))
+                    }))
+                }
+                AccountTask::FriendAction {
+                    access_token,
+                    handle,
+                    operation,
+                } => AccountTaskResult::FriendActionDone(AccountClient::from_env().and_then(
+                    |client| match operation {
+                        SocialFriendOperation::Request => {
+                            client.request_friend(&access_token, &handle)
+                        }
+                        SocialFriendOperation::Accept => {
+                            client.accept_friend(&access_token, &handle)
+                        }
+                        SocialFriendOperation::Decline => {
+                            client.decline_friend_request(&access_token, &handle)
+                        }
+                        SocialFriendOperation::Remove => {
+                            client.remove_friend(&access_token, &handle)
+                        }
+                        SocialFriendOperation::Block => client.block_friend(&access_token, &handle),
+                    },
+                )),
                 AccountTask::Reauthenticate {
                     access_token,
                     factor_id,
@@ -1875,6 +2046,19 @@ impl App {
                     AccountClient::from_env()
                         .and_then(|client| client.revoke_other_sessions(&access_token)),
                 ),
+                AccountTask::ChangePassword {
+                    access_token,
+                    current_password,
+                    new_password,
+                } => AccountTaskResult::PasswordChanged(AccountClient::from_env().and_then(
+                    |client| {
+                        client.change_password(
+                            &access_token,
+                            current_password.as_str(),
+                            new_password.as_str(),
+                        )
+                    },
+                )),
             };
             let _ = sender.send(result);
         });
@@ -1893,11 +2077,12 @@ impl App {
                 (self.account_refresh_due_unix, self.account_tokens.as_ref())
             {
                 if unix_now() >= due {
-                    let refresh_token = tokens.refresh_token.clone();
+                    let refresh_token = Zeroizing::new(tokens.refresh_token.clone());
                     let email = self.account_email.clone();
                     let remember_me = self.account_remember_me;
                     self.start_account_task(AccountTask::Refresh {
                         refresh_token,
+                        request_id: self.account_refresh_request_id,
                         email,
                         remember_me,
                     });
@@ -1927,7 +2112,7 @@ impl App {
         match result {
             AccountTaskResult::Registered(Ok(_)) => {
                 self.account_stage = pages::AccountStage::VerifyEmail;
-                self.account_password.clear();
+                self.account_password.zeroize();
                 self.account_status = Some(
                     "Si cette adresse peut être inscrite, un e-mail de vérification va arriver."
                         .to_owned(),
@@ -1942,12 +2127,12 @@ impl App {
                 self.account_selected_factor = 0;
                 self.account_challenge = Some(challenge);
                 self.account_stage = pages::AccountStage::LoginTotp;
-                self.account_password.clear();
+                self.account_password.zeroize();
                 self.account_status = None;
             }
             AccountTaskResult::EmailVerified(Ok(onboarding)) => {
                 self.account_onboarding = Some(onboarding);
-                self.account_proof.clear();
+                self.account_proof.zeroize();
                 self.account_stage = pages::AccountStage::SetupTotp;
                 self.account_status = Some(
                     "Adresse vérifiée. La dernière étape est la configuration TOTP.".to_owned(),
@@ -1962,7 +2147,7 @@ impl App {
             AccountTaskResult::TotpBootstrapRenewed(Ok(onboarding)) => {
                 self.account_onboarding = Some(onboarding);
                 self.account_totp = None;
-                self.account_password.clear();
+                self.account_password.zeroize();
                 self.account_status = Some(
                     "Configuration récupérée. Tu peux générer un nouveau secret TOTP.".to_owned(),
                 );
@@ -1978,7 +2163,7 @@ impl App {
             AccountTaskResult::TotpConfirmed(Ok(())) => {
                 self.account_onboarding = None;
                 self.account_totp = None;
-                self.account_code.clear();
+                self.account_code.zeroize();
                 self.account_stage = pages::AccountStage::Login;
                 self.account_status = Some(
                     "Compte activé. Tu peux maintenant te connecter avec ton mot de passe et ton TOTP."
@@ -1988,10 +2173,11 @@ impl App {
             AccountTaskResult::Restored(Ok(Some((tokens, email, persistence_error)))) => {
                 self.account_email = email;
                 self.account_remember_me = true;
+                self.account_refresh_request_id = tokens.refresh_request_id;
                 self.account_persistence_warning = persistence_error;
                 self.account_refresh_due_unix =
                     Some(tokens.access_expires_at_unix.saturating_sub(60));
-                let access_token = tokens.access_token.clone();
+                let access_token = Zeroizing::new(tokens.access_token.clone());
                 self.account_tokens = Some(tokens);
                 self.account_stage = pages::AccountStage::SignedIn;
                 self.account_mfa_fresh_until_unix = 0;
@@ -2003,14 +2189,18 @@ impl App {
                 self.account_error = Some(error);
             }
             AccountTaskResult::LoginVerified(Ok((tokens, persistence_error))) => {
+                self.account_refresh_request_id = tokens.refresh_request_id;
                 self.account_persistence_warning = persistence_error;
                 self.account_refresh_due_unix =
                     Some(tokens.access_expires_at_unix.saturating_sub(60));
                 self.account_mfa_fresh_until_unix = unix_now().saturating_add(300);
-                let access_token = tokens.access_token.clone();
+                let access_token = Zeroizing::new(tokens.access_token.clone());
                 self.account_tokens = Some(tokens);
                 self.account_challenge = None;
-                self.account_code.clear();
+                self.account_code.zeroize();
+                self.account_password.zeroize();
+                self.account_proof.zeroize();
+                self.account_input = None;
                 self.account_stage = pages::AccountStage::SignedIn;
                 self.account_status = Some("Connexion sécurisée établie.".to_owned());
                 self.start_account_task(AccountTask::LoadSessions { access_token });
@@ -2018,10 +2208,20 @@ impl App {
             }
             AccountTaskResult::LoggedOut(Ok(()), cleanup_error) => {
                 self.account_tokens = None;
+                self.account_social_profile = None;
+                self.account_social_handle.clear();
+                self.account_social_bio.clear();
+                self.account_friend_handle.clear();
+                self.account_friends.clear();
+                self.account_friend_requests.clear();
                 self.account_sessions.clear();
                 self.account_refresh_due_unix = None;
                 self.account_mfa_fresh_until_unix = 0;
                 self.account_challenge = None;
+                self.account_code.zeroize();
+                self.account_password.zeroize();
+                self.account_proof.zeroize();
+                self.account_input = None;
                 self.account_remember_me = false;
                 self.account_persistence_warning = None;
                 self.account_stage = pages::AccountStage::Login;
@@ -2037,7 +2237,13 @@ impl App {
                 self.account_sessions.clear();
                 self.account_refresh_due_unix = None;
                 self.account_mfa_fresh_until_unix = 0;
+                self.account_challenge = None;
+                self.account_code.zeroize();
+                self.account_password.zeroize();
+                self.account_proof.zeroize();
+                self.account_input = None;
                 self.account_remember_me = false;
+                self.account_persistence_warning = None;
                 self.account_stage = pages::AccountStage::Login;
                 self.account_status = Some(cleanup_error.map_or_else(
                     || "La session était déjà invalide.".to_owned(),
@@ -2048,6 +2254,7 @@ impl App {
                 result: Ok((tokens, persistence_error)),
                 ..
             } => {
+                self.account_refresh_request_id = tokens.refresh_request_id;
                 self.account_refresh_due_unix =
                     Some(tokens.access_expires_at_unix.saturating_sub(60));
                 self.account_persistence_warning = persistence_error.clone();
@@ -2056,27 +2263,37 @@ impl App {
             }
             AccountTaskResult::Refreshed {
                 result: Err(error),
-                rotation_attempted,
-            } => {
-                // Refresh tokens are one-time-use. After an ambiguous network/server
-                // failure, never replay the old token: the server may already have
-                // rotated it and would correctly treat a replay as token theft.
+                rotation_attempted: _,
+            } if error.status == Some(401) => {
                 self.account_tokens = None;
                 self.account_sessions.clear();
                 self.account_refresh_due_unix = None;
                 self.account_mfa_fresh_until_unix = 0;
-                if rotation_attempted {
-                    self.account_remember_me = false;
-                    self.account_persistence_warning = None;
-                }
+                self.account_remember_me = false;
+                self.account_persistence_warning = None;
                 self.account_stage = pages::AccountStage::Login;
+                self.account_status = Some(format!(
+                    "La session a expiré ou n'est plus valide. Reconnecte-toi. {}",
+                    error.message
+                ));
+            }
+            AccountTaskResult::Refreshed {
+                result: Err(error),
+                rotation_attempted,
+            } => {
+                // Retry the exact same rotation with the same ID. The server either
+                // has not committed it yet, or returns the encrypted receipt if it has.
+                self.account_refresh_due_unix = Some(unix_now().saturating_add(30));
                 self.account_status = Some(if rotation_attempted {
                     format!(
-                        "Le renouvellement de session n'a pas pu être confirmé. Reconnecte-toi. {}",
+                        "Le service de compte est temporairement inaccessible. Nouvelle tentative automatique. {}",
                         error.message
                     )
                 } else {
-                    format!("Le service de compte n'est pas configuré correctement. Reconnecte-toi après correction. {}", error.message)
+                    format!(
+                        "Le service de compte n'est pas configuré correctement. {}",
+                        error.message
+                    )
                 });
             }
             AccountTaskResult::SessionsLoaded(Ok(sessions)) => {
@@ -2084,7 +2301,7 @@ impl App {
                 if let Some(access_token) = self
                     .account_tokens
                     .as_ref()
-                    .map(|tokens| tokens.access_token.clone())
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 {
                     self.start_account_task(AccountTask::LoadFactors { access_token });
                     return;
@@ -2104,9 +2321,75 @@ impl App {
                 self.account_selected_factor = self
                     .account_selected_factor
                     .min(self.account_factors.len().saturating_sub(1));
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.start_account_task(AccountTask::LoadSocialProfile { access_token });
+                    return;
+                }
                 if let Some(warning) = self.account_persistence_warning.take() {
                     self.account_status = Some(warning);
                 }
+            }
+            AccountTaskResult::SocialProfileLoaded(Ok(profile)) => {
+                self.account_social_handle = profile.handle.clone();
+                self.account_social_bio = profile.bio.clone();
+                self.account_profile_visibility = profile.profile_visibility.clone();
+                self.account_activity_visibility = profile.activity_visibility.clone();
+                self.account_show_presence = profile.show_presence;
+                self.account_show_game_activity = profile.show_game_activity;
+                self.account_social_profile = Some(profile);
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.start_account_task(AccountTask::LoadFriends { access_token });
+                    return;
+                }
+                if let Some(warning) = self.account_persistence_warning.take() {
+                    self.account_status = Some(warning);
+                }
+            }
+            AccountTaskResult::SocialProfileLoaded(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
+            AccountTaskResult::SocialProfileSaved(Ok(profile)) => {
+                self.account_social_handle = profile.handle.clone();
+                self.account_social_bio = profile.bio.clone();
+                self.account_profile_visibility = profile.profile_visibility.clone();
+                self.account_activity_visibility = profile.activity_visibility.clone();
+                self.account_show_presence = profile.show_presence;
+                self.account_show_game_activity = profile.show_game_activity;
+                self.account_social_profile = Some(profile);
+                self.account_status = Some("Profil Amethys enregistré.".to_owned());
+            }
+            AccountTaskResult::SocialProfileSaved(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
+            AccountTaskResult::FriendsLoaded(Ok((friends, requests))) => {
+                self.account_friends = friends;
+                self.account_friend_requests = requests;
+            }
+            AccountTaskResult::FriendsLoaded(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
+            AccountTaskResult::FriendActionDone(Ok(())) => {
+                self.account_friend_handle.clear();
+                self.account_status = Some("La liste sociale a été mise à jour.".to_owned());
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.start_account_task(AccountTask::LoadFriends { access_token });
+                    return;
+                }
+            }
+            AccountTaskResult::FriendActionDone(Err(error)) => {
+                self.account_error = Some(error.message);
             }
             AccountTaskResult::FactorsLoaded(Err(error)) => {
                 self.account_error = Some(error.message);
@@ -2123,7 +2406,7 @@ impl App {
             }
             AccountTaskResult::Reauthenticated(Ok(authenticated_at)) => {
                 self.account_mfa_fresh_until_unix = authenticated_at.saturating_add(300);
-                self.account_code.clear();
+                self.account_code.zeroize();
                 self.account_status = Some("Authentification MFA renouvelée. Tu peux gérer tes sessions pendant cinq minutes.".to_owned());
             }
             AccountTaskResult::SessionRevoked(Ok(())) => {
@@ -2131,11 +2414,18 @@ impl App {
                 let access_token = self
                     .account_tokens
                     .as_ref()
-                    .map(|tokens| tokens.access_token.clone());
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()));
                 if let Some(access_token) = access_token {
                     self.start_account_task(AccountTask::LoadSessions { access_token });
                     return;
                 }
+            }
+            AccountTaskResult::PasswordChanged(Ok(())) => {
+                self.account_password.zeroize();
+                self.account_proof.zeroize();
+                self.account_sessions.retain(|session| session.is_current);
+                self.account_status =
+                    Some("Mot de passe modifié. Les autres sessions ont été révoquées.".to_owned());
             }
             AccountTaskResult::OthersRevoked(Ok(result)) => {
                 self.account_status = Some(format!(
@@ -2145,7 +2435,7 @@ impl App {
                 let access_token = self
                     .account_tokens
                     .as_ref()
-                    .map(|tokens| tokens.access_token.clone());
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()));
                 if let Some(access_token) = access_token {
                     self.start_account_task(AccountTask::LoadSessions { access_token });
                     return;
@@ -2162,7 +2452,8 @@ impl App {
             | AccountTaskResult::LoggedOut(Err(error), _)
             | AccountTaskResult::Reauthenticated(Err(error))
             | AccountTaskResult::SessionRevoked(Err(error))
-            | AccountTaskResult::OthersRevoked(Err(error)) => {
+            | AccountTaskResult::OthersRevoked(Err(error))
+            | AccountTaskResult::PasswordChanged(Err(error)) => {
                 self.account_error = Some(error.message);
             }
         }
@@ -3200,6 +3491,16 @@ impl App {
                         selected_factor: self.account_selected_factor,
                         remember_me: self.account_remember_me,
                         sessions: &self.account_sessions,
+                        social_profile: self.account_social_profile.as_ref(),
+                        social_handle: &self.account_social_handle,
+                        social_bio: &self.account_social_bio,
+                        friend_handle: &self.account_friend_handle,
+                        friends: &self.account_friends,
+                        friend_requests: &self.account_friend_requests,
+                        profile_visibility: &self.account_profile_visibility,
+                        activity_visibility: &self.account_activity_visibility,
+                        show_presence: self.account_show_presence,
+                        show_game_activity: self.account_show_game_activity,
                         mfa_fresh: unix_now() < self.account_mfa_fresh_until_unix,
                     },
                 },
@@ -3370,12 +3671,65 @@ impl App {
     }
 
     fn apply(&mut self, action: Action) {
+        // Reject account mutations before they take passwords, proofs or MFA
+        // codes out of the UI buffers. The worker receiver remains the source
+        // of truth; controls can be retried once the active operation completes.
+        if self.account_loading
+            && matches!(
+                action,
+                Action::FocusAccountEmail
+                    | Action::FocusAccountPassword
+                    | Action::FocusAccountProof
+                    | Action::FocusAccountCode
+                    | Action::FocusSocialHandle
+                    | Action::FocusSocialBio
+                    | Action::FocusFriendHandle
+                    | Action::AccountSaveSocialProfile
+                    | Action::AccountRequestFriend
+                    | Action::AccountAcceptFriendRequest(_)
+                    | Action::AccountDeclineFriendRequest(_)
+                    | Action::AccountCancelFriendRequest(_)
+                    | Action::AccountRemoveFriend(_)
+                    | Action::AccountBlockFriend(_)
+                    | Action::SetSocialProfileVisibility(_)
+                    | Action::SetSocialActivityVisibility(_)
+                    | Action::ToggleSocialPresence
+                    | Action::ToggleSocialGameActivity
+                    | Action::AccountChangePassword
+                    | Action::AccountSwitchLogin
+                    | Action::AccountSwitchRegistration
+                    | Action::AccountToggleRemember
+                    | Action::AccountSubmitLogin
+                    | Action::AccountSubmitRegistration
+                    | Action::AccountVerifyEmail
+                    | Action::AccountResendVerification
+                    | Action::AccountBeginTotp
+                    | Action::AccountRecoverTotp
+                    | Action::AccountCopyTotpUri
+                    | Action::AccountConfirmTotp
+                    | Action::AccountSubmitTotpLogin
+                    | Action::AccountReauthenticate
+                    | Action::AccountRevokeSession(_)
+                    | Action::AccountRevokeOthers
+                    | Action::AccountLogout
+            )
+        {
+            self.account_error = Some(
+                "Une opération de compte est déjà en cours. Attends sa fin avant de réessayer."
+                    .to_owned(),
+            );
+            self.render(false);
+            return;
+        }
         if !matches!(
             action,
             Action::FocusAccountEmail
                 | Action::FocusAccountPassword
                 | Action::FocusAccountProof
                 | Action::FocusAccountCode
+                | Action::FocusSocialHandle
+                | Action::FocusSocialBio
+                | Action::FocusFriendHandle
         ) {
             self.account_input = None;
         }
@@ -3698,20 +4052,173 @@ impl App {
                 self.account_input = Some(pages::AccountField::Code);
                 self.render(false);
             }
+            Action::FocusSocialHandle => {
+                self.account_input = Some(pages::AccountField::SocialHandle);
+                self.render(false);
+            }
+            Action::FocusSocialBio => {
+                self.account_input = Some(pages::AccountField::SocialBio);
+                self.render(false);
+            }
+            Action::FocusFriendHandle => {
+                self.account_input = Some(pages::AccountField::FriendHandle);
+                self.render(false);
+            }
+            Action::AccountSaveSocialProfile => {
+                let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                else {
+                    self.account_error = Some("Connecte-toi pour modifier ton profil.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                if self.account_social_handle.trim().len() < 3 {
+                    self.account_error =
+                        Some("Le pseudonyme doit contenir au moins trois caractères.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                self.account_input = None;
+                self.start_account_task(AccountTask::SaveSocialProfile {
+                    access_token,
+                    handle: self.account_social_handle.trim().to_owned(),
+                    bio: self.account_social_bio.trim().to_owned(),
+                    profile_visibility: self.account_profile_visibility.clone(),
+                    activity_visibility: self.account_activity_visibility.clone(),
+                    show_presence: self.account_show_presence,
+                    show_game_activity: self.account_show_game_activity,
+                });
+            }
+            Action::AccountRequestFriend => {
+                let handle = self.account_friend_handle.trim().to_owned();
+                if handle.is_empty() {
+                    self.account_error =
+                        Some("Saisis le pseudonyme de la personne à ajouter.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                self.start_social_friend_action(handle, SocialFriendOperation::Request);
+            }
+            Action::AccountAcceptFriendRequest(index) => {
+                if let Some(request) = self
+                    .account_friend_requests
+                    .iter()
+                    .filter(|r| !r.requested_by_me)
+                    .nth(index)
+                {
+                    self.start_social_friend_action(
+                        request.handle.clone(),
+                        SocialFriendOperation::Accept,
+                    );
+                }
+            }
+            Action::AccountDeclineFriendRequest(index) => {
+                if let Some(request) = self
+                    .account_friend_requests
+                    .iter()
+                    .filter(|r| !r.requested_by_me)
+                    .nth(index)
+                {
+                    self.start_social_friend_action(
+                        request.handle.clone(),
+                        SocialFriendOperation::Decline,
+                    );
+                }
+            }
+            Action::AccountRemoveFriend(index) => {
+                if let Some(friend) = self.account_friends.get(index) {
+                    self.start_social_friend_action(
+                        friend.handle.clone(),
+                        SocialFriendOperation::Remove,
+                    );
+                }
+            }
+            Action::AccountBlockFriend(index) => {
+                if let Some(friend) = self.account_friends.get(index) {
+                    self.start_social_friend_action(
+                        friend.handle.clone(),
+                        SocialFriendOperation::Block,
+                    );
+                }
+            }
+            Action::AccountCancelFriendRequest(index) => {
+                if let Some(request) = self
+                    .account_friend_requests
+                    .iter()
+                    .filter(|r| r.requested_by_me)
+                    .nth(index)
+                {
+                    self.start_social_friend_action(
+                        request.handle.clone(),
+                        SocialFriendOperation::Remove,
+                    );
+                }
+            }
+            Action::SetSocialProfileVisibility(index) => {
+                self.account_profile_visibility =
+                    ["public", "friends", "private"][index.min(2)].to_owned();
+                self.render(false);
+            }
+            Action::SetSocialActivityVisibility(index) => {
+                self.account_activity_visibility =
+                    ["public", "friends", "private"][index.min(2)].to_owned();
+                self.render(false);
+            }
+            Action::ToggleSocialPresence => {
+                self.account_show_presence = !self.account_show_presence;
+                self.render(false);
+            }
+            Action::ToggleSocialGameActivity => {
+                self.account_show_game_activity = !self.account_show_game_activity;
+                self.render(false);
+            }
+            Action::AccountChangePassword => {
+                if !self.account_mfa_fresh() {
+                    self.account_error =
+                        Some("Confirme d'abord ton authentificateur TOTP.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                if self.account_password.is_empty() || self.account_proof.is_empty() {
+                    self.account_error =
+                        Some("Renseigne le mot de passe actuel et le nouveau.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                else {
+                    self.account_error = Some("Aucune session active.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                let current_password = std::mem::take(&mut self.account_password);
+                let new_password = std::mem::take(&mut self.account_proof);
+                self.account_input = None;
+                self.start_account_task(AccountTask::ChangePassword {
+                    access_token,
+                    current_password,
+                    new_password,
+                });
+            }
             Action::AccountSwitchLogin => {
                 self.account_stage = pages::AccountStage::Login;
-                self.account_password.clear();
-                self.account_proof.clear();
-                self.account_code.clear();
+                self.account_password.zeroize();
+                self.account_proof.zeroize();
+                self.account_code.zeroize();
                 self.account_error = None;
                 self.account_status = None;
                 self.render(true);
             }
             Action::AccountSwitchRegistration => {
                 self.account_stage = pages::AccountStage::Register;
-                self.account_password.clear();
-                self.account_proof.clear();
-                self.account_code.clear();
+                self.account_password.zeroize();
+                self.account_proof.zeroize();
+                self.account_code.zeroize();
                 self.account_error = None;
                 self.account_status = None;
                 self.render(true);
@@ -3761,7 +4268,7 @@ impl App {
                     self.render(false);
                 } else {
                     self.start_account_task(AccountTask::VerifyEmail {
-                        token: token.to_owned(),
+                        token: Zeroizing::new(token.to_owned()),
                     });
                 }
             }
@@ -3781,7 +4288,7 @@ impl App {
                     .account_onboarding
                     .as_ref()
                     .filter(|onboarding| onboarding.expires_at_unix > unix_now())
-                    .map(|onboarding| onboarding.onboarding_token.clone())
+                    .map(|onboarding| Zeroizing::new(onboarding.onboarding_token.clone()))
                 {
                     self.start_account_task(AccountTask::BeginTotp {
                         onboarding_token,
@@ -3808,7 +4315,7 @@ impl App {
             }
             Action::AccountCopyTotpUri => {
                 if let Some(totp) = self.account_totp.as_ref() {
-                    self.account_clipboard_request = Some(totp.otpauth_uri.clone());
+                    self.account_clipboard_request = Some(Zeroizing::new(totp.otpauth_uri.clone()));
                 } else {
                     self.account_error =
                         Some("La configuration TOTP n'est plus disponible.".to_owned());
@@ -3817,7 +4324,7 @@ impl App {
             }
             Action::AccountProceedTotpConfirm => {
                 self.account_stage = pages::AccountStage::ConfirmTotp;
-                self.account_code.clear();
+                self.account_code.zeroize();
                 self.render(false);
             }
             Action::AccountConfirmTotp => {
@@ -3839,7 +4346,7 @@ impl App {
                         Some("Saisis le code à six chiffres de ton application.".to_owned());
                     self.render(false);
                 } else {
-                    let onboarding_token = onboarding.onboarding_token.clone();
+                    let onboarding_token = Zeroizing::new(onboarding.onboarding_token.clone());
                     let credential_id = totp.credential_id.clone();
                     let code = std::mem::take(&mut self.account_code);
                     self.start_account_task(AccountTask::ConfirmTotp {
@@ -3906,7 +4413,7 @@ impl App {
                         Some("Saisis le code à six chiffres de ton application.".to_owned());
                     self.render(false);
                 } else {
-                    let access_token = tokens.access_token.clone();
+                    let access_token = Zeroizing::new(tokens.access_token.clone());
                     let factor_id = factor_id.clone();
                     let code = std::mem::take(&mut self.account_code);
                     self.start_account_task(AccountTask::Reauthenticate {
@@ -3934,7 +4441,7 @@ impl App {
                 let Some(access_token) = self
                     .account_tokens
                     .as_ref()
-                    .map(|tokens| tokens.access_token.clone())
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 else {
                     return;
                 };
@@ -3953,7 +4460,7 @@ impl App {
                 let access_token = self
                     .account_tokens
                     .as_ref()
-                    .map(|tokens| tokens.access_token.clone());
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()));
                 if let Some(access_token) = access_token {
                     self.start_account_task(AccountTask::RevokeOthers { access_token });
                 }
@@ -3965,10 +4472,10 @@ impl App {
                 if let Some(access_token) = self
                     .account_tokens
                     .as_ref()
-                    .map(|tokens| tokens.access_token.clone())
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 {
                     self.account_challenge = None;
-                    self.account_code.clear();
+                    self.account_code.zeroize();
                     self.start_account_task(AccountTask::Logout {
                         access_token,
                         clear_saved: self.account_remember_me,
@@ -5292,21 +5799,56 @@ impl App {
     }
 
     // -------------------------------------------------------------------- input
+    fn start_social_friend_action(&mut self, handle: String, operation: SocialFriendOperation) {
+        let Some(access_token) = self
+            .account_tokens
+            .as_ref()
+            .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+        else {
+            self.account_error = Some("Connecte-toi pour gérer tes amis.".to_owned());
+            self.render(false);
+            return;
+        };
+        self.account_input = None;
+        self.start_account_task(AccountTask::FriendAction {
+            access_token,
+            handle,
+            operation,
+        });
+    }
+
     fn handle_text_input(&mut self, input: &InputState) {
+        // Account forms are immutable while their background request is active.
+        // This avoids silently accumulating stale credentials/codes for the next action.
+        if self.account_loading {
+            return;
+        }
         if let Some(field) = self.account_input {
             let max_chars = match field {
                 pages::AccountField::Email => 254,
                 pages::AccountField::Password => 1024,
-                pages::AccountField::Proof => 512,
+                pages::AccountField::Proof => {
+                    if self.account_tokens.is_some() {
+                        1024
+                    } else {
+                        512
+                    }
+                }
                 pages::AccountField::Code => 8,
+                pages::AccountField::SocialHandle => 24,
+                pages::AccountField::SocialBio => 280,
+                pages::AccountField::FriendHandle => 24,
             };
             let mut changed = false;
             {
                 let target = match field {
                     pages::AccountField::Email => &mut self.account_email,
-                    pages::AccountField::Password => &mut self.account_password,
-                    pages::AccountField::Proof => &mut self.account_proof,
-                    pages::AccountField::Code => &mut self.account_code,
+                    pages::AccountField::Password => &mut *self.account_password,
+                    pages::AccountField::Proof => &mut *self.account_proof,
+                    pages::AccountField::Code => &mut *self.account_code,
+                    pages::AccountField::SocialHandle => &mut self.account_social_handle,
+                    pages::AccountField::SocialBio => &mut self.account_social_bio,
+                    pages::AccountField::FriendHandle => &mut self.account_friend_handle,
                 };
                 if input.backspace_pressed {
                     changed |= target.pop().is_some();
@@ -5347,17 +5889,29 @@ impl App {
             if input.enter_pressed {
                 let next_action = match field {
                     pages::AccountField::Email => Some(Action::FocusAccountPassword),
-                    pages::AccountField::Password => Some(match self.account_stage {
-                        pages::AccountStage::Register => Action::AccountSubmitRegistration,
-                        pages::AccountStage::SetupTotp => Action::AccountRecoverTotp,
-                        _ => Action::AccountSubmitLogin,
+                    pages::AccountField::Password => Some(if self.account_tokens.is_some() {
+                        Action::FocusAccountProof
+                    } else {
+                        match self.account_stage {
+                            pages::AccountStage::Register => Action::AccountSubmitRegistration,
+                            pages::AccountStage::SetupTotp => Action::AccountRecoverTotp,
+                            _ => Action::AccountSubmitLogin,
+                        }
                     }),
-                    pages::AccountField::Proof => Some(Action::AccountVerifyEmail),
+                    pages::AccountField::Proof => Some(if self.account_tokens.is_some() {
+                        Action::AccountChangePassword
+                    } else {
+                        Action::AccountVerifyEmail
+                    }),
                     pages::AccountField::Code => Some(match self.account_stage {
                         pages::AccountStage::LoginTotp => Action::AccountSubmitTotpLogin,
                         pages::AccountStage::SignedIn => Action::AccountReauthenticate,
                         _ => Action::AccountConfirmTotp,
                     }),
+                    pages::AccountField::SocialHandle | pages::AccountField::SocialBio => {
+                        Some(Action::AccountSaveSocialProfile)
+                    }
+                    pages::AccountField::FriendHandle => Some(Action::AccountRequestFriend),
                 };
                 if let Some(action) = next_action {
                     self.apply(action);
@@ -5562,7 +6116,7 @@ impl App {
     /// Runs one frame: input -> state -> pixels. The result tells the window whether to
     /// close and whether another frame is needed right away (animation in progress).
     /// Takes a one-shot sensitive value requested by the account UI for native clipboard delivery.
-    pub fn take_account_clipboard_request(&mut self) -> Option<String> {
+    pub fn take_account_clipboard_request(&mut self) -> Option<Zeroizing<String>> {
         self.account_clipboard_request.take()
     }
 

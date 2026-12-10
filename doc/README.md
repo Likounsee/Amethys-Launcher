@@ -33,6 +33,7 @@ These documents define the service architecture and implementation status. The f
 - [Account security architecture](security/ACCOUNT-SECURITY-ARCHITECTURE.md) — SQL injection prevention, authorization boundaries, MFA, sessions, administration and required security tests.
 - [MFA architecture](security/ACCOUNT-MFA-ARCHITECTURE.md) — provider-independent TOTP/WebAuthn/recovery design, unlimited normal use, anti-abuse limits, lifecycle, storage and required tests.
 - [Account operations and infrastructure](technical/ACCOUNT-OPERATIONS.md) — zero-cost starter hosting architecture: Render Free + Neon Free, e-mail, backups, deployment, monitoring and disaster recovery.
+- [Remaining account security design](security/ACCOUNT-REMAINING-SECURITY-DESIGN.md) — durable email outbox, WebAuthn/passkeys, deletion retention and KMS/rotation requirements.
 - [Transactional e-mail and partner funding](technical/ACCOUNT-EMAIL-AND-PARTNERSHIPS.md) — provider-independent e-mail delivery, free-tier quota strategy, Oracle/Render hosting evaluation and funding/hosting-support requests to Valve and cloud partners.
 
 - [Rust toolchain policy](technical/RUST-TOOLCHAIN.md) — current stable channel, MSRV policy and cross-platform validation.
