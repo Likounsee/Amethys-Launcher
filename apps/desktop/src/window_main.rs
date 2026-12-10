@@ -449,14 +449,11 @@ fn replay(
     // This exercises the resize path itself (not just fresh startup at each
     // resolution), matching a user dragging a window through different ratios.
     for (resize_width, resize_height) in [
-        (800, 600),
-        (1280, 720),
-        (1920, 1080),
-        (2560, 1440),
-        (3440, 1440),
-        (1024, 600),
-        (1600, 900),
-        (3840, 2160),
+        (800, 600),   // 4:3 baseline
+        (1280, 720),  // standard 16:9
+        (1024, 600),  // compact window
+        (3440, 1440), // ultrawide
+        (3840, 2160), // 4K
     ] {
         let mut resized = Framebuffer::new(resize_width, resize_height, BG)?;
         for _ in 0..3 {

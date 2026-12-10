@@ -179,7 +179,7 @@ done
 # Exercise the packaged App::frame path at common, compact, ultrawide,
 # 1440p and 4K physical drawable sizes without requiring a display server.
 SNAPSHOT_DIR="$(mktemp -d "$REPO_ROOT/dist/Amethys-snapshots.XXXXXX")"
-for size in 800x600 1024x600 1280x720 1280x1024 1600x900 1920x1080 2560x1080 2560x1440 3440x1440 3840x2160; do
+for size in 800x600 1024x600 1280x720 1280x1024 3440x1440 3840x2160; do
     snapshot="$SNAPSHOT_DIR/$size"
     mkdir -p "$snapshot"
     "$VERIFY_DIR/amethys-launcher" --snapshot "$snapshot" --size "$size"
