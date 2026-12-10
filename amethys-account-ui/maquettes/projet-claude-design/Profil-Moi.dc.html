@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Amethys — Mon profil</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Sora:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}button{font-family:inherit}</style>
+</helmet>
+<div style="width: 100%; min-height: 900px; box-sizing: border-box; position: relative; background: #0B0A11; font-family: 'Inter', sans-serif; color: #F3F0FA; overflow: hidden; padding-left: 260px;">
+
+  <div style="position: absolute; top: 0; left: 0; width: 260px; height: 900px; background: #0E0C15; border-right: 1px solid rgba(255,255,255,0.08);"></div>
+
+  <div style="width: 100%; height: 190px; background: linear-gradient(120deg, #6E4FD9 0%, #2A2145 55%, #0E0C15 100%); position: relative;">
+    <button type="button" aria-label="Changer la bannière" style="position: absolute; top: 16px; right: 16px; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.22); background: rgba(11,10,17,0.5); backdrop-filter: blur(4px); color: #F3F0FA; font-size: 12.5px; font-weight: 600; cursor: pointer;">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#F3F0FA" stroke-width="2" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+      Changer la bannière
+    </button>
+  </div>
+
+  <div style="padding: 0 48px 40px 48px; position: relative;">
+    <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: -48px;">
+      <div style="display: flex; align-items: flex-end; gap: 20px;">
+        <div style="position: relative; width: 104px; height: 104px;">
+          <div style="width: 104px; height: 104px; border-radius: 50%; border: 5px solid #0B0A11; background: linear-gradient(150deg, #B59BFF 0%, #6E4FD9 100%); display: flex; align-items: center; justify-content: center; font-family: 'Sora', sans-serif; font-weight: 700; font-size: 32px; color: #140B2C;">LK</div>
+          <button type="button" aria-label="Changer la photo de profil" style="position: absolute; bottom: 2px; right: 2px; width: 32px; height: 32px; border-radius: 50%; border: 3px solid #0B0A11; background: #1D1929; display: flex; align-items: center; justify-content: center; cursor: pointer;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#CDBCFF" stroke-width="2" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+          </button>
+        </div>
+        <div style="padding-bottom: 8px;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <h1 style="margin: 0; font-family: 'Sora', sans-serif; font-size: 26px; font-weight: 700;">Likounsee</h1>
+            <span style="font-size: 11px; font-weight: 600; background: rgba(255,255,255,0.1); border-radius: 8px; padding: 3px 9px; color: #CFC8E0;">Profil public</span>
+          </div>
+          <div style="font-size: 13.5px; color: #9A93AE; margin-top: 2px;">@likounsee · Développeur du launcher Amethys, GhostEngine et Rust.</div>
+        </div>
+      </div>
+      <button type="button" style="height: 40px; padding: 0 18px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.14); background: transparent; color: #CFC8E0; font-size: 13.5px; font-weight: 600; cursor: pointer; margin-bottom: 8px;">Modifier le profil</button>
+    </div>
+
+    <div style="display: flex; gap: 14px; margin-top: 28px;">
+      <div style="flex: 1; background: #15121E; border: 1px solid rgba(255,255,255,0.06); border-radius: 14px; padding: 14px 18px;"><div style="font-size: 20px; font-weight: 700; font-family: 'Sora', sans-serif;">128</div><div style="font-size: 12px; color: #9A93AE;">Jeux possédés</div></div>
+      <div style="flex: 1; background: #15121E; border: 1px solid rgba(255,255,255,0.06); border-radius: 14px; padding: 14px 18px;"><div style="font-size: 20px; font-weight: 700; font-family: 'Sora', sans-serif;">342</div><div style="font-size: 12px; color: #9A93AE;">Trophées</div></div>
+      <div style="flex: 1; background: #15121E; border: 1px solid rgba(255,255,255,0.06); border-radius: 14px; padding: 14px 18px;"><div style="font-size: 20px; font-weight: 700; font-family: 'Sora', sans-serif;">980h</div><div style="font-size: 12px; color: #9A93AE;">Temps de jeu</div></div>
+      <div style="flex: 1; background: #15121E; border: 1px solid rgba(255,255,255,0.06); border-radius: 14px; padding: 14px 18px;"><div style="font-size: 20px; font-weight: 700; font-family: 'Sora', sans-serif;">17</div><div style="font-size: 12px; color: #9A93AE;">Amis</div></div>
+    </div>
+
+    <div style="margin-top: 30px; font-size: 14px; font-weight: 600; color: #F3F0FA; margin-bottom: 12px;">Jeux récents</div>
+    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px;">
+      <sc-for item="g" list="{{recent}}" key="name">
+        <div style="background: #15121E; border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 10px; display: flex; gap: 10px; align-items: center;">
+          <div style="width: 40px; height: 40px; border-radius: 8px; background: linear-gradient(160deg, {{g.c1}} 0%, {{g.c2}} 100%); flex-shrink: 0;"></div>
+          <div style="min-width: 0;"><div style="font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{g.name}}</div><div style="font-size: 11px; color: #6C6682;">{{g.meta}}</div></div>
+        </div>
+      </sc-for>
+    </div>
+
+    <div style="margin-top: 28px; font-size: 14px; font-weight: 600; color: #F3F0FA; margin-bottom: 12px;">Trophées récents</div>
+    <div style="display: flex; gap: 14px;">
+      <sc-for item="t" list="{{trophies}}" key="label">
+        <div style="width: 108px; text-align: center;">
+          <div style="width: 56px; height: 56px; margin: 0 auto 8px auto; border-radius: 50%; background: #2A2145; border: 1px solid rgba(181,155,255,0.3); display: flex; align-items: center; justify-content: center;"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#CDBCFF" stroke-width="2" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0V4z"></path><path d="M7 7H4a2 2 0 0 0 2 4M17 7h3a2 2 0 0 1-2 4"></path></svg></div>
+          <div style="font-size: 11px; color: #CFC8E0; line-height: 1.3;">{{t.label}}</div>
+        </div>
+      </sc-for>
+    </div>
+
+    <div style="margin-top: 28px; font-size: 14px; font-weight: 600; color: #F3F0FA; margin-bottom: 12px;">Amis</div>
+    <div style="display: flex; gap: 16px; align-items: center;">
+      <sc-for item="f" list="{{friends}}" key="name">
+        <div style="text-align: center; width: 72px;">
+          <div style="position: relative; width: 52px; height: 52px; margin: 0 auto 6px auto;">
+            <div style="width: 52px; height: 52px; border-radius: 50%; background: linear-gradient(150deg, {{f.c1}} 0%, {{f.c2}} 100%); display: flex; align-items: center; justify-content: center; font-family: 'Sora', sans-serif; font-weight: 700; font-size: 14px; color: rgba(0,0,0,0.6);">{{f.initials}}</div>
+            <div style="position: absolute; bottom: 0; right: 0; width: 13px; height: 13px; border-radius: 50%; border: 2px solid #0B0A11; background: {{f.dot}};"></div>
+          </div>
+          <div style="font-size: 11px; color: #CFC8E0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{f.name}}</div>
+        </div>
+      </sc-for>
+      <div style="width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: #9A93AE;">+12</div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"recent":{"editor":"json","default":[{"name":"ABZU","c1":"#2e7ea8","c2":"#0c2436","meta":"Il y a 2h · 6h"},{"name":"A Short Hike","c1":"#e08a3e","c2":"#2b4a3d","meta":"Hier · 3h"},{"name":"20XX","c1":"#cf5fb0","c2":"#241033","meta":"Il y a 3j · 11h"},{"name":"Alan Wake","c1":"#5c5c66","c2":"#121214","meta":"La semaine dernière"}]},"trophies":{"editor":"json","default":[{"label":"Terminé à 100%"},{"label":"Premier lancement"},{"label":"50h de jeu"},{"label":"Explorateur"},{"label":"Platine"}]},"friends":{"editor":"json","default":[{"name":"Nova","initials":"NV","c1":"#ffb199","c2":"#ff6a88","dot":"#5FDE8F"},{"name":"Theo","initials":"TH","c1":"#9ad1ff","c2":"#4f7bd9","dot":"#6C6682"},{"name":"Juno","initials":"JN","c1":"#c6f17d","c2":"#4f9d4a","dot":"#5FDE8F"}]},"$preview":{"width":1280,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return { recent: this.props.recent ?? [], trophies: this.props.trophies ?? [], friends: this.props.friends ?? [] }; }
+}
+</script>
+</body>
+</html>

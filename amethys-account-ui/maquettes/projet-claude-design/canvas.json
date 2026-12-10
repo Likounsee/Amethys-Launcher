@@ -1,0 +1,75 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "Bibliothèque — menu de compte ouvert",
+      "expand": "fill"
+    },
+    {
+      "file": "Profil-Moi.dc.html",
+      "x": 0,
+      "y": 920,
+      "w": 1280,
+      "h": 900,
+      "title": "Ton profil (vue propriétaire)",
+      "expand": "fill"
+    },
+    {
+      "file": "Profil-Ami.dc.html",
+      "x": 1360,
+      "y": 920,
+      "w": 1280,
+      "h": 900,
+      "title": "Profil d'un ami (vue visiteur)",
+      "expand": "fill"
+    },
+    {
+      "file": "Profil-Inconnu.dc.html",
+      "x": 2720,
+      "y": 920,
+      "w": 1280,
+      "h": 900,
+      "title": "Profil d'un inconnu (non-ami)",
+      "expand": "fill"
+    },
+    {
+      "file": "Popup-Connexion.dc.html",
+      "x": 0,
+      "y": 1940,
+      "w": 1280,
+      "h": 800,
+      "title": "Pop-up de connexion au démarrage",
+      "expand": "fill"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "n1",
+      "x": 1340,
+      "y": 60,
+      "w": 320,
+      "text": "Icône ronde en haut à droite, hors sidebar — toujours visible quelle que soit la page active (Bibliothèque / Boutique / Paramètres). Un clic ouvre ce menu ; il renvoie vers l'onglet « Compte » déjà présent dans Paramètres."
+    },
+    {
+      "id": "n2",
+      "x": 4100,
+      "y": 920,
+      "w": 340,
+      "text": "3 vues du même réglage profile_visibility=\"friends\" côté serveur (account_client.rs) : toi (propriétaire, tout visible + boutons Changer la photo/bannière = Action::AccountUploadAvatar/Banner déjà existantes) ; Nova en tant qu'ami (bio/bannière visibles, activity_visibility=\"private\" masque jeux/trophées) ; Nova vue par un inconnu (profile_visibility=\"friends\" bloque tout sauf nom + avatar). Les trophées et « jeux possédés publics » n'existent pas encore côté serveur : proposition."
+    },
+    {
+      "id": "n3",
+      "x": 1340,
+      "y": 1940,
+      "w": 320,
+      "text": "Même mécanisme que la fenêtre « Retirer de la bibliothèque » qui existe déjà (pages::remove_dialog) : scrim + carte centrée, dessinée en dernier dans paint(). Le flou du fond est nouveau (scrim actuel = juste un voile noir, pas de blur réel). Le snooze se stocke dans DesktopSettings (comme confirm_before_remove) sous forme de date, pas d'un simple booléen."
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  }
+}
