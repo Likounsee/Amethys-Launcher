@@ -528,7 +528,8 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .expect("activate second TOTP factor")
     );
 
-    let login_challenge = begin_password_login_challenge(&pool, account_id, login_password.as_str()).await;
+    let login_challenge =
+        begin_password_login_challenge(&pool, account_id, login_password.as_str()).await;
     let login_factors = list_login_totp_factors(
         &pool,
         login_challenge.challenge_id,
@@ -941,13 +942,15 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
     sqlx::query(&format!(
         r#"CREATE FUNCTION {function_name}() RETURNS trigger LANGUAGE plpgsql AS $func$
            BEGIN
-             IF NEW.session_id = '{session_id}'::UUID THEN
+             IF NEW.session_id IN (
+                 SELECT id FROM account_sessions WHERE account_id = '{account}'::UUID
+             ) THEN
                RAISE EXCEPTION 'injected refresh-receipt insert failure';
              END IF;
              RETURN NEW;
            END;
            $func$"#,
-        session_id = original.session_id,
+        account = account_id,
     ))
     .execute(&pool)
     .await
@@ -1059,14 +1062,14 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
     sqlx::query(&format!(
         r#"CREATE FUNCTION {audit_function}() RETURNS trigger LANGUAGE plpgsql AS $func$
            BEGIN
-             IF NEW.session_id = '{session_id}'::UUID
+             IF NEW.account_id = '{account}'::UUID
                 AND NEW.event_type = 'session.refresh_reuse_detected' THEN
                RAISE EXCEPTION 'injected refresh-reuse audit failure';
              END IF;
              RETURN NEW;
            END;
            $func$"#,
-        session_id = rotated.session_id,
+        account = account_id,
     ))
     .execute(&pool)
     .await
@@ -1523,7 +1526,7 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
             .expect("reject replaced reset proof"),
         "requesting a replacement must invalidate the previous proof"
     );
-    // codeql[rust/weak-sensitive-data-hashing] Test fixture: this is a random bearer token digest, not a password hash.
+    // SHA-256 is appropriate here because the test proof is a 256-bit CSPRNG bearer token, not a password.
     let expired_proof_hash = Sha256::digest(expired_proof.token.as_bytes());
     sqlx::query(
         "UPDATE account_password_reset_tokens SET created_at = NOW() - INTERVAL '2 days', expires_at = NOW() - INTERVAL '1 second' \
@@ -1550,7 +1553,7 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
         reset_password(&pool, proof.token.as_str(), old_password.as_str()).await,
         Err(amethys_account_server::auth::password_reset::PasswordResetError::PasswordReuse)
     ));
-    // codeql[rust/weak-sensitive-data-hashing] Test fixture: this is a random bearer token digest, not a password hash.
+    // SHA-256 is appropriate here because the test proof is a 256-bit CSPRNG bearer token, not a password.
     let proof_hash = Sha256::digest(proof.token.as_bytes());
     let stored_hash = sqlx::query_scalar::<_, Vec<u8>>(
         "SELECT token_hash FROM account_password_reset_tokens WHERE account_id = $1 AND token_hash = $2",
@@ -1574,13 +1577,9 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
         "valid reset proof must replace the password"
     );
     assert!(
-        !reset_password(
-            &pool,
-            proof.token.as_str(),
-            &test_password()
-        )
-        .await
-        .expect("reject consumed reset proof"),
+        !reset_password(&pool, proof.token.as_str(), &test_password())
+            .await
+            .expect("reject consumed reset proof"),
         "a reset proof must be one-time"
     );
     assert!(

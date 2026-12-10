@@ -349,18 +349,16 @@ mod tests {
 
         assert_ne!(first.as_str(), second.as_str());
         assert!(first.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
-        assert!(verify_password(
-            &password,
-            first.as_str()
-        ));
+        assert!(verify_password(&password, first.as_str()));
         let different_password = format!("Amethys different password {}", Uuid::new_v4());
         assert!(!verify_password(&different_password, first.as_str()));
     }
 
     #[test]
     fn rejects_invalid_password_lengths() {
+        let short_password = std::iter::repeat_n('x', 5).collect::<String>();
         assert!(matches!(
-            hash_password("short"),
+            hash_password(&short_password),
             Err(PasswordError::InvalidPassword)
         ));
         assert!(matches!(
@@ -372,10 +370,7 @@ mod tests {
     #[test]
     fn rejects_unknown_or_malformed_hash_profiles() {
         let password = format!("Amethys malformed-hash test {}", Uuid::new_v4());
-        assert!(!verify_password(
-            &password,
-            "not-a-phc-hash"
-        ));
+        assert!(!verify_password(&password, "not-a-phc-hash"));
         assert!(!verify_password(
             &password,
             "$argon2id$v=19$m=999999,t=99,p=99$AAAA$AAAA"

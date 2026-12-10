@@ -477,7 +477,7 @@ fn parse_and_hash_pre_auth_token(token: &str) -> Option<[u8; 32]> {
 }
 
 fn hash_pre_auth_token(token: &str) -> [u8; 32] {
-    // codeql[rust/weak-sensitive-data-hashing] The input is a uniformly random 256-bit pre-auth bearer token, not a human password.
+    // SHA-256 is appropriate here because the pre-auth token contains 256 bits of CSPRNG entropy; this is not password hashing.
     Sha256::digest(token.as_bytes()).into()
 }
 
