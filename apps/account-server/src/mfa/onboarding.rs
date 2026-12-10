@@ -322,6 +322,7 @@ fn parse_and_hash_token(token: &str) -> Option<[u8; 32]> {
     let encoded = token.strip_prefix(TOKEN_PREFIX)?;
     let decoded = BASE64URL_NOPAD.decode(encoded.as_bytes()).ok()?;
     let _: [u8; TOKEN_BYTES] = decoded.try_into().ok()?;
+    // codeql[rust/weak-sensitive-data-hashing] The input is a uniformly random 256-bit onboarding bearer token, not a human password.
     Some(Sha256::digest(token.as_bytes()).into())
 }
 

@@ -28,8 +28,9 @@ async fn test_pool() -> PgPool {
 async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     let pool = test_pool().await;
     let email = format!("registration-{}@example.test", Uuid::new_v4());
+    let password = format!("Amethys registration test {}", Uuid::new_v4());
     let registration =
-        register_pending_account(&pool, &email, "a sufficiently long registration password")
+        register_pending_account(&pool, &email, &password)
             .await
             .expect("create pending registration")
             .expect("new address creates an account");
@@ -69,7 +70,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     );
 
     assert!(
-        register_pending_account(&pool, &email, "a sufficiently long registration password",)
+        register_pending_account(&pool, &email, &password,)
             .await
             .expect("duplicate registration lookup")
             .is_none(),
@@ -145,7 +146,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     );
 
     let renewed_onboarding =
-        renew_initial_mfa_onboarding(&pool, &email, "a sufficiently long registration password")
+        renew_initial_mfa_onboarding(&pool, &email, &password)
             .await
             .expect("renew initial MFA proof")
             .expect("verified pending account can renew its bootstrap proof");
@@ -155,7 +156,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         "renewal must rotate the onboarding bearer token"
     );
     assert!(
-        renew_initial_mfa_onboarding(&pool, &email, "incorrect password")
+        renew_initial_mfa_onboarding(&pool, &email, &format!("Amethys incorrect test {}", Uuid::new_v4()))
             .await
             .expect("reject incorrect password")
             .is_none(),

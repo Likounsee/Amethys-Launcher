@@ -226,15 +226,17 @@ impl AccountMailDelivery for AccountMailer {
 #[cfg(test)]
 mod tests {
     use super::{AccountMailer, MailerError};
+    use uuid::Uuid;
 
     #[test]
     fn accepts_secure_smtp_and_public_urls() {
+        let smtp_password = format!("Amethys SMTP test {}", Uuid::new_v4());
         assert!(
             AccountMailer::from_values(
                 "smtp.example.test",
                 587,
                 "mailer",
-                "secret",
+                &smtp_password,
                 "Amethys <no-reply@example.test>",
                 "https://accounts.example.test",
             )
@@ -245,7 +247,7 @@ mod tests {
                 "smtp.example.test",
                 465,
                 "mailer",
-                "secret",
+                &smtp_password,
                 "no-reply@example.test",
                 "https://accounts.example.test",
             )
@@ -256,7 +258,7 @@ mod tests {
                 "localhost",
                 2525,
                 "mailer",
-                "secret",
+                &smtp_password,
                 "no-reply@example.test",
                 "http://localhost:3000",
             )
@@ -266,6 +268,7 @@ mod tests {
 
     #[test]
     fn rejects_insecure_or_ambiguous_mailer_configuration() {
+        let smtp_password = format!("Amethys SMTP test {}", Uuid::new_v4());
         for public_url in [
             "http://accounts.example.test",
             "http://localhost.attacker.test",
@@ -278,7 +281,7 @@ mod tests {
                     "smtp.example.test",
                     587,
                     "mailer",
-                    "secret",
+                    &smtp_password,
                     "no-reply@example.test",
                     public_url,
                 ),
@@ -291,7 +294,7 @@ mod tests {
                 "smtp.example.test\r\nMAIL FROM:<attacker@example.test>",
                 587,
                 "mailer",
-                "secret",
+                &smtp_password,
                 "no-reply@example.test",
                 "https://accounts.example.test",
             )

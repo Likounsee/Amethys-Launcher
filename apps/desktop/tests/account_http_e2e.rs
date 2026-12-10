@@ -274,10 +274,11 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("construct desktop account API client");
 
     let mut email = format!("desktop-e2e-{}@example.test", Uuid::new_v4());
-    let password = "a sufficiently long e2e password";
+    let password = format!("Amethys E2E test {}", Uuid::new_v4());
+    let replacement_password = format!("Amethys E2E replacement {}", Uuid::new_v4());
 
     let accepted = client
-        .register(&email, password)
+        .register(&email, password.as_str())
         .expect("register account through desktop HTTP client");
     assert_eq!(accepted.status, "accepted");
     let verification_token = mailer.take_verification_token(&email);
@@ -356,7 +357,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     assert_eq!(active_totp_version, "e2e-v2");
 
     let challenge = client
-        .login(&email, password, Some("Amethys desktop E2E"))
+        .login(&email, password.as_str(), Some("Amethys desktop E2E"))
         .expect("start password login over HTTP");
     assert_eq!(challenge.factors.len(), 1);
     assert!(!challenge.passkey_available);
@@ -633,7 +634,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     // direction, acceptance, friends-only visibility and block ownership.
     let second_email = format!("desktop-e2e-friend-{}@example.test", Uuid::new_v4());
     client
-        .register(&second_email, password)
+        .register(&second_email, password.as_str())
         .expect("register second account");
     let second_verification = mailer.take_verification_token(&second_email);
     let second_onboarding = client
@@ -654,7 +655,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         )
         .expect("activate second account");
     let second_challenge = client
-        .login(&second_email, password, Some("Amethys friend E2E"))
+        .login(&second_email, password.as_str(), Some("Amethys friend E2E"))
         .expect("start second account login");
     let second_session = client
         .verify_login_totp(
@@ -819,7 +820,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     email = new_email;
     assert!(
         client
-            .login(&old_email, password, Some("Old email must fail"))
+            .login(&old_email, password.as_str(), Some("Old email must fail"))
             .is_err(),
         "the old email address must no longer authenticate"
     );
@@ -856,8 +857,8 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     let stale_password_change = client
         .change_password(
             &session.access_token,
-            password,
-            "a replacement password for Amethys",
+            password.as_str(),
+            &replacement_password,
         )
         .expect_err("password change must reject stale MFA");
     assert_eq!(stale_password_change.status, Some(403));
@@ -890,7 +891,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     );
 
     let recovery_login_challenge = client
-        .login(&email, password, Some("Amethys recovery E2E"))
+        .login(&email, password.as_str(), Some("Amethys recovery E2E"))
         .expect("start a second password login for recovery");
     let recovery_session = client
         .verify_login_recovery(
@@ -913,27 +914,27 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         "the consumed recovery challenge and code must not be replayable"
     );
     let invalid_new_password = client
-        .change_password(&rotated.access_token, password, "too short")
+        .change_password(&rotated.access_token, password.as_str(), "too short")
         .expect_err("password policy must be enforced over HTTP");
     assert_eq!(invalid_new_password.status, Some(400));
 
     let wrong_current_password = client
         .change_password(
             &rotated.access_token,
-            "a different current password",
-            "a replacement password for Amethys",
+            &format!("Amethys incorrect current password {}", Uuid::new_v4()),
+            &replacement_password,
         )
         .expect_err("current password must be verified");
     assert_eq!(wrong_current_password.status, Some(401));
 
     let reused_password = client
-        .change_password(&rotated.access_token, password, password)
+        .change_password(&rotated.access_token, password.as_str(), password.as_str())
         .expect_err("the current password cannot be reused");
     assert_eq!(reused_password.status, Some(409));
 
-    let replacement_password = "a replacement password for Amethys";
+
     client
-        .change_password(&rotated.access_token, password, replacement_password)
+        .change_password(&rotated.access_token, password.as_str(), replacement_password.as_str())
         .expect("change password after fresh TOTP reauthentication");
 
     assert!(
@@ -944,7 +945,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .sessions(&recovery_session.access_token)
         .expect_err("password change must revoke all other active sessions");
     assert_eq!(revoked_recovery_session.status, Some(401));
-    let old_password_login = match client.login(&email, password, Some("Old password must fail")) {
+    let old_password_login = match client.login(&email, password.as_str(), Some("Old password must fail")) {
         Err(error) => error,
         Ok(_) => panic!("the old password must no longer authenticate"),
     };
@@ -990,11 +991,11 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     assert_eq!(accepted.status, "accepted");
     let reset_token = mailer.take_password_reset_token(&email);
     client
-        .confirm_password_reset(&reset_token, password)
+        .confirm_password_reset(&reset_token, password.as_str())
         .expect("consume one-time password recovery proof");
 
     let previous_password =
-        match client.login(&email, replacement_password, Some("Previous password")) {
+        match client.login(&email, replacement_password.as_str(), Some("Previous password")) {
             Err(error) => error,
             Ok(_) => panic!("password recovery must invalidate the previous password"),
         };
@@ -1002,7 +1003,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
 
     wait_for_next_totp_step();
     let reset_challenge = client
-        .login(&email, password, Some("Password recovery E2E"))
+        .login(&email, password.as_str(), Some("Password recovery E2E"))
         .expect("the recovered password must authenticate");
     let reset_session = client
         .verify_login_totp(

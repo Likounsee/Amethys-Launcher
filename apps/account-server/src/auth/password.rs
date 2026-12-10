@@ -339,19 +339,22 @@ fn burn_password_verification(password: &str) -> Result<(), PasswordError> {
 #[cfg(test)]
 mod tests {
     use super::{PasswordError, hash_password, verify_password};
+    use uuid::Uuid;
 
     #[test]
     fn hashes_and_verifies_passwords_with_random_salts() {
-        let first = hash_password("a sufficiently long password").expect("hash password");
-        let second = hash_password("a sufficiently long password").expect("hash password");
+        let password = format!("Amethys test password {}", Uuid::new_v4());
+        let first = hash_password(&password).expect("hash password");
+        let second = hash_password(&password).expect("hash password");
 
         assert_ne!(first.as_str(), second.as_str());
         assert!(first.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
         assert!(verify_password(
-            "a sufficiently long password",
+            &password,
             first.as_str()
         ));
-        assert!(!verify_password("a different password", first.as_str()));
+        let different_password = format!("Amethys different password {}", Uuid::new_v4());
+        assert!(!verify_password(&different_password, first.as_str()));
     }
 
     #[test]
@@ -368,12 +371,13 @@ mod tests {
 
     #[test]
     fn rejects_unknown_or_malformed_hash_profiles() {
+        let password = format!("Amethys malformed-hash test {}", Uuid::new_v4());
         assert!(!verify_password(
-            "a sufficiently long password",
+            &password,
             "not-a-phc-hash"
         ));
         assert!(!verify_password(
-            "a sufficiently long password",
+            &password,
             "$argon2id$v=19$m=999999,t=99,p=99$AAAA$AAAA"
         ));
     }

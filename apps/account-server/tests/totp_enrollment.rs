@@ -51,6 +51,10 @@ async fn create_active_account(pool: &PgPool) -> Uuid {
     account_id
 }
 
+fn test_password() -> String {
+    format!("Amethys integration test {}", Uuid::new_v4())
+}
+
 fn test_key_ring() -> TotpKeyRing {
     TotpKeyRing::new("test-v1", [TotpSecretKey::new("test-v1", [0x42; 32])])
         .expect("valid test key ring")
@@ -196,8 +200,8 @@ fn current_totp_code(secret_base32: &str) -> String {
 async fn recovery_login_consumes_code_and_challenge_with_session_atomically() {
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
-    let password = "a sufficiently long recovery login password";
-    set_initial_password(&pool, account_id, password)
+    let password = test_password();
+    set_initial_password(&pool, account_id, password.as_str())
         .await
         .expect("set recovery login password");
 
@@ -217,7 +221,7 @@ async fn recovery_login_consumes_code_and_challenge_with_session_atomically() {
         .await
         .expect("generate one-time recovery codes");
     let recovery_code = recovery_codes[0].to_string();
-    let challenge = begin_password_login_challenge(&pool, account_id, password).await;
+    let challenge = begin_password_login_challenge(&pool, account_id, password.as_str()).await;
     let recovery_challenge = challenge
         .recovery_challenge
         .expect("login response includes a recovery challenge");
@@ -292,8 +296,8 @@ async fn recovery_login_consumes_code_and_challenge_with_session_atomically() {
 async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() {
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
-    let login_password = "a sufficiently long integration password";
-    set_initial_password(&pool, account_id, login_password)
+    let login_password = test_password();
+    set_initial_password(&pool, account_id, login_password.as_str())
         .await
         .expect("set integration login password");
     let key_ring = test_key_ring();
@@ -524,7 +528,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         .expect("activate second TOTP factor")
     );
 
-    let login_challenge = begin_password_login_challenge(&pool, account_id, login_password).await;
+    let login_challenge = begin_password_login_challenge(&pool, account_id, login_password.as_str()).await;
     let login_factors = list_login_totp_factors(
         &pool,
         login_challenge.challenge_id,
@@ -620,7 +624,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
     );
 
     let exhausted_challenge =
-        begin_password_login_challenge(&pool, account_id, login_password).await;
+        begin_password_login_challenge(&pool, account_id, login_password.as_str()).await;
     for _ in 0..5 {
         assert!(
             verify_totp_login_challenge(
@@ -712,7 +716,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         &pool,
         &key_ring,
         account_id,
-        login_password,
+        login_password.as_str(),
         enrollment.credential_id,
         &secret,
         Some("Current desktop"),
@@ -722,7 +726,7 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
         &pool,
         &key_ring,
         account_id,
-        login_password,
+        login_password.as_str(),
         second_enrollment.credential_id,
         &second_secret,
         Some("Other desktop"),
@@ -885,8 +889,8 @@ async fn enrollment_is_encrypted_expires_and_activates_once_under_concurrency() 
 async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session() {
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
-    let password = "a sufficiently long refresh rotation password";
-    set_initial_password(&pool, account_id, password)
+    let password = test_password();
+    set_initial_password(&pool, account_id, password.as_str())
         .await
         .expect("set refresh-rotation test password");
 
@@ -921,7 +925,7 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
         &pool,
         &key_ring,
         account_id,
-        password,
+        password.as_str(),
         enrollment.credential_id,
         &secret,
         Some("Refresh rotation test desktop"),
@@ -1122,7 +1126,7 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
         &pool,
         &key_ring,
         account_id,
-        password,
+        password.as_str(),
         enrollment.credential_id,
         &secret,
         Some("Concurrent refresh test desktop"),
@@ -1180,8 +1184,8 @@ async fn refresh_rotation_rolls_back_atomically_and_replay_revokes_the_session()
 async fn idempotent_refresh_retry_returns_the_same_encrypted_rotation_receipt() {
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
-    let password = "a sufficiently long idempotent refresh password";
-    set_initial_password(&pool, account_id, password)
+    let password = test_password();
+    set_initial_password(&pool, account_id, password.as_str())
         .await
         .expect("set idempotent-refresh test password");
 
@@ -1216,7 +1220,7 @@ async fn idempotent_refresh_retry_returns_the_same_encrypted_rotation_receipt() 
         &pool,
         &key_ring,
         account_id,
-        password,
+        password.as_str(),
         enrollment.credential_id,
         &secret,
         Some("Idempotent refresh desktop"),
@@ -1353,8 +1357,8 @@ async fn idempotent_refresh_retry_returns_the_same_encrypted_rotation_receipt() 
 async fn expired_refresh_receipt_cannot_recover_a_rotated_session() {
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
-    let password = "a sufficiently long expired receipt test password";
-    set_initial_password(&pool, account_id, password)
+    let password = test_password();
+    set_initial_password(&pool, account_id, password.as_str())
         .await
         .expect("set expired-receipt test password");
 
@@ -1389,7 +1393,7 @@ async fn expired_refresh_receipt_cannot_recover_a_rotated_session() {
         &pool,
         &key_ring,
         account_id,
-        password,
+        password.as_str(),
         enrollment.credential_id,
         &secret,
         Some("Expired receipt test desktop"),
@@ -1454,9 +1458,9 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
         .await
         .expect("mark reset fixture email as verified");
 
-    let old_password = "a sufficiently long original password";
-    let new_password = "a sufficiently long replacement password";
-    set_initial_password(&pool, account_id, old_password)
+    let old_password = test_password();
+    let new_password = test_password();
+    set_initial_password(&pool, account_id, old_password.as_str())
         .await
         .expect("set original password");
 
@@ -1490,7 +1494,7 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
         &pool,
         &key_ring,
         account_id,
-        old_password,
+        old_password.as_str(),
         enrollment.credential_id,
         &secret,
         Some("Password reset fixture desktop"),
@@ -1514,11 +1518,12 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
         .expect("rotate password reset proof")
         .expect("second request issues a replacement proof");
     assert!(
-        !reset_password(&pool, first_proof.token.as_str(), new_password)
+        !reset_password(&pool, first_proof.token.as_str(), new_password.as_str())
             .await
             .expect("reject replaced reset proof"),
         "requesting a replacement must invalidate the previous proof"
     );
+    // codeql[rust/weak-sensitive-data-hashing] Test fixture: this is a random bearer token digest, not a password hash.
     let expired_proof_hash = Sha256::digest(expired_proof.token.as_bytes());
     sqlx::query(
         "UPDATE account_password_reset_tokens SET created_at = NOW() - INTERVAL '2 days', expires_at = NOW() - INTERVAL '1 second' \
@@ -1530,7 +1535,7 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
     .await
     .expect("expire replacement reset proof");
     assert!(
-        !reset_password(&pool, expired_proof.token.as_str(), new_password)
+        !reset_password(&pool, expired_proof.token.as_str(), new_password.as_str())
             .await
             .expect("reject expired reset proof"),
         "expired proofs must not change credentials"
@@ -1542,9 +1547,10 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
         .expect("verified active account receives reset proof");
     assert!(proof.token.starts_with("am_pw_"));
     assert!(matches!(
-        reset_password(&pool, proof.token.as_str(), old_password).await,
+        reset_password(&pool, proof.token.as_str(), old_password.as_str()).await,
         Err(amethys_account_server::auth::password_reset::PasswordResetError::PasswordReuse)
     ));
+    // codeql[rust/weak-sensitive-data-hashing] Test fixture: this is a random bearer token digest, not a password hash.
     let proof_hash = Sha256::digest(proof.token.as_bytes());
     let stored_hash = sqlx::query_scalar::<_, Vec<u8>>(
         "SELECT token_hash FROM account_password_reset_tokens WHERE account_id = $1 AND token_hash = $2",
@@ -1562,7 +1568,7 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
     );
 
     assert!(
-        reset_password(&pool, proof.token.as_str(), new_password)
+        reset_password(&pool, proof.token.as_str(), new_password.as_str())
             .await
             .expect("consume password reset proof"),
         "valid reset proof must replace the password"
@@ -1571,21 +1577,21 @@ async fn password_reset_is_one_time_and_replaces_the_password_atomically() {
         !reset_password(
             &pool,
             proof.token.as_str(),
-            "another sufficiently long password"
+            &test_password()
         )
         .await
         .expect("reject consumed reset proof"),
         "a reset proof must be one-time"
     );
     assert!(
-        verify_login_password(&pool, &email, old_password)
+        verify_login_password(&pool, &email, old_password.as_str())
             .await
             .expect("verify old password")
             .is_none(),
         "the previous password must no longer authenticate"
     );
     assert!(
-        verify_login_password(&pool, &email, new_password)
+        verify_login_password(&pool, &email, new_password.as_str())
             .await
             .expect("verify replacement password")
             .is_some(),
@@ -1677,14 +1683,14 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
     let pool = test_pool().await;
     let account_id = create_active_account(&pool).await;
     let email = format!("{account_id}@example.test");
-    let original_password = "a sufficiently long original password";
-    let replacement_password = "a sufficiently long replacement password";
+    let original_password = test_password();
+    let replacement_password = test_password();
 
-    set_initial_password(&pool, account_id, original_password)
+    set_initial_password(&pool, account_id, original_password.as_str())
         .await
         .expect("set initial password");
     assert!(matches!(
-        set_initial_password(&pool, account_id, original_password).await,
+        set_initial_password(&pool, account_id, original_password.as_str()).await,
         Err(PasswordError::CredentialAlreadyExists)
     ));
 
@@ -1699,19 +1705,19 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
     assert!(!stored_hash.contains(original_password));
 
     assert!(
-        verify_login_password(&pool, &email, original_password)
+        verify_login_password(&pool, &email, original_password.as_str())
             .await
             .expect("verify correct password")
             .is_some()
     );
     assert!(
-        verify_login_password(&pool, &email, "incorrect password")
+        verify_login_password(&pool, &email, &test_password())
             .await
             .expect("verify incorrect password")
             .is_none()
     );
     assert!(
-        verify_login_password(&pool, "missing@example.test", original_password)
+        verify_login_password(&pool, "missing@example.test", original_password.as_str())
             .await
             .expect("verify missing account")
             .is_none()
@@ -1750,7 +1756,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         &pool,
         &key_ring,
         account_id,
-        original_password,
+        original_password.as_str(),
         factor_id,
         &secret,
         Some("Current desktop"),
@@ -1767,8 +1773,8 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         change_password(
             &pool,
             account_id,
-            original_password,
-            replacement_password,
+            original_password.as_str(),
+            replacement_password.as_str(),
             current_session.session_id,
         )
         .await,
@@ -1822,7 +1828,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         &pool,
         &key_ring,
         account_id,
-        original_password,
+        original_password.as_str(),
         factor_id,
         &secret,
         Some("Other desktop"),
@@ -1833,8 +1839,8 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         change_password(
             &pool,
             account_id,
-            "wrong current password",
-            replacement_password,
+            &test_password(),
+            replacement_password.as_str(),
             current_session.session_id,
         )
         .await,
@@ -1844,8 +1850,8 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
         change_password(
             &pool,
             account_id,
-            original_password,
-            original_password,
+            original_password.as_str(),
+            original_password.as_str(),
             current_session.session_id,
         )
         .await,
@@ -1854,21 +1860,21 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
     change_password(
         &pool,
         account_id,
-        original_password,
-        replacement_password,
+        original_password.as_str(),
+        replacement_password.as_str(),
         current_session.session_id,
     )
     .await
     .expect("change password after MFA reauthentication");
 
     assert!(
-        verify_login_password(&pool, &email, original_password)
+        verify_login_password(&pool, &email, original_password.as_str())
             .await
             .expect("verify old password after change")
             .is_none()
     );
     assert!(
-        verify_login_password(&pool, &email, replacement_password)
+        verify_login_password(&pool, &email, replacement_password.as_str())
             .await
             .expect("verify replacement password")
             .is_some()
@@ -1924,8 +1930,8 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
     let pool_a = test_pool().await;
     let pool_b = test_pool().await;
     let account_id = create_active_account(&pool_a).await;
-    let password = "a sufficiently long rate-limit test password";
-    set_initial_password(&pool_a, account_id, password)
+    let password = test_password();
+    set_initial_password(&pool_a, account_id, password.as_str())
         .await
         .expect("set rate-limit test password");
 
@@ -1943,15 +1949,15 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
 
     // Fill all but one slot. The final two requests will race from independent pools.
     for _ in 0..7 {
-        begin_password_login_challenge(&pool_a, account_id, password).await;
+        begin_password_login_challenge(&pool_a, account_id, password.as_str()).await;
     }
 
     let email = format!("{account_id}@example.test");
-    let proof_a = verify_login_password(&pool_a, &email, password)
+    let proof_a = verify_login_password(&pool_a, &email, password.as_str())
         .await
         .expect("verify password for first server instance")
         .expect("valid password yields first login proof");
-    let proof_b = verify_login_password(&pool_b, &email, password)
+    let proof_b = verify_login_password(&pool_b, &email, password.as_str())
         .await
         .expect("verify password for second server instance")
         .expect("valid password yields second login proof");
@@ -1990,7 +1996,7 @@ async fn login_challenges_are_rate_limited_per_account_across_server_instances()
     .await
     .expect("age previous login challenges");
 
-    let renewed = begin_password_login_challenge(&pool_b, account_id, password).await;
+    let renewed = begin_password_login_challenge(&pool_b, account_id, password.as_str()).await;
     assert!(renewed.expires_at_unix > recent_reauthentication_time());
 
     sqlx::query("DELETE FROM accounts WHERE id = $1")
