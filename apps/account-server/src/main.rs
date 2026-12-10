@@ -88,18 +88,17 @@ async fn run_server(
 async fn shutdown_signal() {
     #[cfg(unix)]
     {
-        let mut terminate = match tokio::signal::unix::signal(
-            tokio::signal::unix::SignalKind::terminate(),
-        ) {
-            Ok(signal) => signal,
-            Err(error) => {
-                warn!(error = %error, "failed to install SIGTERM handler; waiting for Ctrl-C");
-                if let Err(error) = tokio::signal::ctrl_c().await {
-                    warn!(error = %error, "failed to listen for Ctrl-C; shutting down");
+        let mut terminate =
+            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                Ok(signal) => signal,
+                Err(error) => {
+                    warn!(error = %error, "failed to install SIGTERM handler; waiting for Ctrl-C");
+                    if let Err(error) = tokio::signal::ctrl_c().await {
+                        warn!(error = %error, "failed to listen for Ctrl-C; shutting down");
+                    }
+                    return;
                 }
-                return;
-            }
-        };
+            };
 
         tokio::select! {
             result = tokio::signal::ctrl_c() => {

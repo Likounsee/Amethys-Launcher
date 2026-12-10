@@ -1,5 +1,8 @@
 # Build both the HTTP service and the one-shot migration binary from the workspace.
 FROM rust:slim-bookworm AS builder
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends pkg-config libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace
 
 COPY . .
@@ -9,7 +12,7 @@ RUN cargo build --release --package amethys-account-server \
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends ca-certificates curl libgcc-s1 \
+    && apt-get install --yes --no-install-recommends ca-certificates curl libgcc-s1 libssl3 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 amethys \
     && useradd --system --uid 10001 --gid amethys --home-dir /app --no-create-home amethys \
