@@ -567,6 +567,8 @@ struct DesktopSettings {
     /// Preferred ISO-4217 price currency, independent from interface language.
     currency: String,
     pricing_country: String,
+    /// Unix time until which the startup sign-in prompt stays hidden (i64::MAX = never ask again).
+    login_prompt_snooze_until: i64,
 }
 
 impl Default for DesktopSettings {
@@ -585,6 +587,7 @@ impl Default for DesktopSettings {
                 .currency
                 .clone(),
             pricing_country: crate::locale::DEFAULT_PRICING_COUNTRY.to_owned(),
+            login_prompt_snooze_until: 0,
         }
     }
 }
@@ -660,9 +663,11 @@ fn load_desktop_settings(path: &std::path::Path) -> DesktopSettings {
                 crate::locale::locale_index(value).unwrap_or(crate::locale::DEFAULT_LOCALE);
         } else if let Some(value) = line.strip_prefix("currency=") {
             stored_currency = Some(value.trim().to_ascii_uppercase());
+        } else if let Some(value) = line.strip_prefix("login_prompt_snooze_until=") {
+            settings.login_prompt_snooze_until = value.trim().parse::<i64>().unwrap_or(0).max(0);
         }
     }
-    if !matches!(schema, Some(1..=9))
+    if !matches!(schema, Some(1..=10))
         || settings.startup_page > 1
         || settings.accent_color > 0x00FF_FFFF
     {
@@ -690,7 +695,7 @@ fn save_desktop_settings(
         .collect::<Vec<_>>()
         .join(",");
     let contents = format!(
-        "schema=9\nstartup_page={}\nclose_after_launch={}\nkeep_agent_running_on_close={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={:06X}\ncustom_colors={}\nlocale={}\ncurrency={}\npricing_country={}\n",
+        "schema=10\nstartup_page={}\nclose_after_launch={}\nkeep_agent_running_on_close={}\nconfirm_before_remove={}\nnotifications_enabled={}\naccent_color={:06X}\ncustom_colors={}\nlocale={}\ncurrency={}\npricing_country={}\nlogin_prompt_snooze_until={}\n",
         settings.startup_page.min(1),
         settings.close_after_launch,
         settings.keep_agent_running_on_close,
@@ -701,6 +706,7 @@ fn save_desktop_settings(
         crate::locale::locale(settings.locale).tag,
         settings.currency,
         settings.pricing_country,
+        settings.login_prompt_snooze_until.max(0),
     );
     write_atomic_text_file(path, &contents)
 }
@@ -1394,6 +1400,10 @@ pub struct App {
     pub selected_game: Option<usize>,
     selected_install_locations: HashMap<String, String>,
     pending_remove: Option<usize>,
+    account_menu_open: bool,
+    login_prompt_open: bool,
+    login_prompt_dont_ask: bool,
+    login_prompt_snooze_index: usize,
     pending_remove_location: Option<(String, String, String)>,
     search_query: String,
     search_focused: bool,
@@ -1680,6 +1690,10 @@ impl App {
             selected_game: None,
             selected_install_locations,
             pending_remove: None,
+            account_menu_open: false,
+            login_prompt_open: false,
+            login_prompt_dont_ask: true,
+            login_prompt_snooze_index: 0,
             pending_remove_location: None,
             search_query: String::new(),
             search_focused: false,
@@ -2245,9 +2259,10 @@ impl App {
                 self.start_account_task(AccountTask::LoadSessions { access_token });
                 return;
             }
-            AccountTaskResult::Restored(Ok(None)) => {}
+            AccountTaskResult::Restored(Ok(None)) => self.maybe_open_login_prompt(),
             AccountTaskResult::Restored(Err(error)) => {
                 self.account_error = Some(error);
+                self.maybe_open_login_prompt();
             }
             AccountTaskResult::LoginVerified(Ok((tokens, persistence_error))) => {
                 self.account_refresh_request_id = tokens.refresh_request_id;
@@ -3392,6 +3407,38 @@ impl App {
 
     // ------------------------------------------------------------------ render
     /// Pre-renders the current page into a fresh image (no state is touched).
+    /// Shows the startup sign-in prompt unless the user snoozed it.
+    fn maybe_open_login_prompt(&mut self) {
+        if self.account_tokens.is_none()
+            && unix_now() >= self.desktop_settings.login_prompt_snooze_until
+        {
+            self.login_prompt_open = true;
+        }
+    }
+
+    fn account_summary(&self) -> pages::account_ui::AccountSummary<'_> {
+        pages::account_ui::AccountSummary {
+            signed_in: self.account_tokens.is_some(),
+            email: &self.account_email,
+            profile: self.account_social_profile.as_ref(),
+        }
+    }
+
+    /// Hides the startup prompt, remembering the "ne plus me demander" choice.
+    fn dismiss_login_prompt(&mut self) {
+        if self.login_prompt_dont_ask {
+            let days = pages::account_ui::SNOOZE_DAYS[self.login_prompt_snooze_index % 4];
+            self.desktop_settings.login_prompt_snooze_until = if days == 0 {
+                i64::MAX
+            } else {
+                unix_now().saturating_add(days * 86_400)
+            };
+            self.persist_desktop_settings();
+        }
+        self.login_prompt_open = false;
+        self.keyboard_focus = None;
+    }
+
     fn paint(&self, buf_h: u32) -> (Vec<Hit>, Framebuffer, i32) {
         let lay = self.lay;
         let t_alloc = Instant::now();
@@ -3413,11 +3460,27 @@ impl App {
             Page::Library | Page::Product => Active::Library,
             Page::StoreProduct => Active::Store,
             Page::Settings => Active::Settings,
+            Page::Profile => Active::Account,
         };
         pages::sidebar(&mut p, &lay, active, &info);
         let side_ms = t_side.elapsed().as_secs_f64() * 1000.0;
         let t_page = Instant::now();
         let h = match self.page {
+            Page::Profile => pages::account_ui::profile(
+                &mut p,
+                &lay,
+                &pages::account_ui::ProfileView {
+                    account: self.account_summary(),
+                    game_count: self.games.len(),
+                    game_names: self
+                        .games
+                        .iter()
+                        .take(12)
+                        .map(|g| g.name.as_str())
+                        .collect(),
+                    friends: &self.account_friends,
+                },
+            ),
             Page::StoreProduct => pages::store_product(
                 &mut p,
                 &lay,
@@ -3574,6 +3637,34 @@ impl App {
                 },
             ),
         };
+        let remove_dialog_open =
+            self.pending_remove.is_some() || self.pending_remove_location.is_some();
+        let page_offset = (self.scroll.offset() as f32 / lay.scale).round() as i32;
+        if !remove_dialog_open && !self.login_prompt_open && self.page != Page::Profile {
+            pages::account_ui::badge_hit(&mut p, &lay);
+            if self.account_menu_open {
+                pages::account_ui::account_menu(&mut p, &lay, &self.account_summary(), page_offset);
+            }
+        }
+        if self.login_prompt_open && !remove_dialog_open {
+            // Real blur of what is behind the dialog: sidebar (fixed rows) and page (scrolled rows).
+            let side = self.side_px();
+            let off = self.scroll.offset() as i32;
+            let (w, hgt) = (self.win_w, self.win_h);
+            let radius = ((7.0 * lay.scale).round() as i32).max(3);
+            gfx::fb_box_blur(&mut p.fb, 0, 0, side, hgt, radius);
+            gfx::fb_box_blur(&mut p.fb, side, off, w - side, hgt, radius);
+            p.hits.clear();
+            pages::account_ui::login_prompt(
+                &mut p,
+                &lay,
+                &pages::account_ui::LoginPromptView {
+                    dont_ask: self.login_prompt_dont_ask,
+                    snooze_index: self.login_prompt_snooze_index,
+                },
+                page_offset,
+            );
+        }
         if let Some(index) = self.pending_remove {
             p.hits.clear();
             let name = self
@@ -3608,6 +3699,31 @@ impl App {
             );
         }
         (p.hits, p.fb, h.max(lay.h))
+    }
+
+    /// Draws the fixed top-right account badge over the blitted frame.
+    fn paint_account_badge(&self, fb: &mut Framebuffer) {
+        if self.login_prompt_open || self.pending_remove.is_some() || self.page == Page::Profile {
+            return;
+        }
+        let scale = self.lay.scale;
+        let (bx, by) = pages::account_ui::badge_origin(&self.lay);
+        let px = |value: i32| (value as f32 * scale).round() as i32;
+        let signed_in = self.account_tokens.is_some();
+        let label = self.account_summary().initials();
+        let open = self.account_menu_open;
+        self.overlay_scaled(
+            fb,
+            (
+                px(bx - 12),
+                px(by - 8),
+                px(pages::account_ui::BADGE + 24),
+                px(pages::account_ui::BADGE + 24),
+            ),
+            1.0,
+            scale,
+            move |p| pages::account_ui::draw_badge(p, 12, 8, signed_in, &label, open),
+        );
     }
 
     /// Updates only the store search field; artwork/cards stay in the cached framebuffer.
@@ -3887,7 +4003,47 @@ impl App {
                     }
                 }
             }
+            Action::ToggleAccountMenu => {
+                self.account_menu_open = !self.account_menu_open;
+                self.keyboard_focus = None;
+                self.render(false);
+            }
+            Action::CloseAccountMenu => {
+                self.account_menu_open = false;
+                self.render(false);
+            }
+            Action::OpenAccountSettings => {
+                self.account_menu_open = false;
+                self.settings_category = pages::SETTINGS_CATEGORY_COUNT - 1;
+                self.apply(Action::Go(Page::Settings));
+            }
+            Action::LoginPromptSignIn | Action::LoginPromptRegister => {
+                self.dismiss_login_prompt();
+                self.account_menu_open = false;
+                if self.account_tokens.is_none() {
+                    self.account_stage = if action == Action::LoginPromptRegister {
+                        pages::AccountStage::Register
+                    } else {
+                        pages::AccountStage::Login
+                    };
+                }
+                self.settings_category = pages::SETTINGS_CATEGORY_COUNT - 1;
+                self.apply(Action::Go(Page::Settings));
+            }
+            Action::LoginPromptLater => {
+                self.dismiss_login_prompt();
+                self.render(false);
+            }
+            Action::LoginPromptToggleSnooze => {
+                self.login_prompt_dont_ask = !self.login_prompt_dont_ask;
+                self.render(false);
+            }
+            Action::LoginPromptCycleSnooze => {
+                self.login_prompt_snooze_index = (self.login_prompt_snooze_index + 1) % 4;
+                self.render(false);
+            }
             Action::Go(page) => {
+                self.account_menu_open = false;
                 self.page = page;
                 self.store_search_focused = false;
                 if let Some(synchronize) = store_navigation_refresh_action(
@@ -5526,7 +5682,12 @@ impl App {
         }
 
         // Smooth scrolling toward the wheel target (frozen while a dialog is open).
-        if input.scroll_delta_y != 0 && in_main && self.pending_remove.is_none() {
+        if input.scroll_delta_y != 0
+            && in_main
+            && self.pending_remove.is_none()
+            && !self.login_prompt_open
+            && !self.account_menu_open
+        {
             let max = self.scroll.max_offset() as f32;
             self.scroll_target = (self.scroll_target + input.scroll_delta_y as f32).clamp(0.0, max);
         }
@@ -5578,6 +5739,7 @@ impl App {
         if clicked.is_none() {
             self.paint_fades(fb, pressed);
         }
+        self.paint_account_badge(fb);
         if let Some(index) = self.keyboard_focus {
             if let Some(hit) = self.hits.get(index) {
                 if let Some(r) = self.screen_rect(hit.rect, hit.fixed) {
@@ -6311,6 +6473,12 @@ impl App {
                     cancel.store(true, Ordering::Relaxed);
                     self.notify(ToastKind::Info, "Annulation de la détection demandée…");
                 }
+            } else if self.login_prompt_open {
+                self.dismiss_login_prompt();
+                self.render(false);
+            } else if self.account_menu_open {
+                self.account_menu_open = false;
+                self.render(false);
             } else if self.pending_remove.is_some() || self.pending_remove_location.is_some() {
                 self.pending_remove = None;
                 self.pending_remove_location = None;
@@ -6699,6 +6867,7 @@ mod tests {
             locale: crate::locale::locale_index("en-US").expect("known locale"),
             currency: "CAD".to_owned(),
             pricing_country: "CA".to_owned(),
+            login_prompt_snooze_until: 1_900_000_000,
         };
         save_desktop_settings(&path, &expected).expect("settings save");
         assert_eq!(load_desktop_settings(&path), expected);
@@ -6712,7 +6881,7 @@ mod tests {
 
         std::fs::write(
             &path,
-            "schema=10\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
+            "schema=11\nstartup_page=1\nclose_after_launch=true\nconfirm_before_remove=false\nnotifications_enabled=true\n",
         )
         .expect("unknown schema");
         assert_eq!(load_desktop_settings(&path), DesktopSettings::default());

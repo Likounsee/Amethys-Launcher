@@ -52,11 +52,24 @@ pub enum Page {
     Product,
     StoreProduct,
     Settings,
+    /// Own account profile, reached from the account badge menu.
+    Profile,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Go(Page),
+    /// Opens or closes the dropdown under the account badge (top right).
+    ToggleAccountMenu,
+    CloseAccountMenu,
+    /// Account menu shortcut to Settings, category "Compte et sécurité".
+    OpenAccountSettings,
+    /// Startup sign-in prompt.
+    LoginPromptSignIn,
+    LoginPromptRegister,
+    LoginPromptLater,
+    LoginPromptToggleSnooze,
+    LoginPromptCycleSnooze,
     CheckForUpdates,
     OpenUpdateNotes,
     DownloadUpdate,
@@ -1504,5 +1517,79 @@ mod tests {
         assert_eq!((red.r, red.g, red.b), (255, 0, 0));
         let green = hsl(120.0, 1.0, 0.5);
         assert_eq!((green.r, green.g, green.b), (0, 255, 0));
+    }
+}
+
+/// Separable box blur of a rectangle (two passes), used behind modal dialogs.
+/// Coordinates are physical pixels; the rectangle is clipped to the framebuffer.
+pub fn fb_box_blur(fb: &mut Framebuffer, x: i32, y: i32, w: i32, h: i32, radius: i32) {
+    let (fw, fh) = (fb.width() as i32, fb.height() as i32);
+    let (x0, y0) = (x.max(0), y.max(0));
+    let (x1, y1) = ((x + w).min(fw), (y + h).min(fh));
+    if x1 - x0 < 3 || y1 - y0 < 3 || radius < 1 {
+        return;
+    }
+    let (bw, bh) = ((x1 - x0) as usize, (y1 - y0) as usize);
+    let r = radius as usize;
+    let stride = fw as usize;
+    let mut tmp = vec![[0u8; 3]; bw * bh];
+    let px = fb.pixels_mut();
+    // Horizontal pass into tmp.
+    for row in 0..bh {
+        let base = (y0 as usize + row) * stride + x0 as usize;
+        let (mut sr, mut sg, mut sb, mut n) = (0u32, 0u32, 0u32, 0u32);
+        for col in 0..r.min(bw) {
+            let c = px[base + col];
+            sr += c.r as u32;
+            sg += c.g as u32;
+            sb += c.b as u32;
+            n += 1;
+        }
+        for col in 0..bw {
+            if col + r < bw {
+                let c = px[base + col + r];
+                sr += c.r as u32;
+                sg += c.g as u32;
+                sb += c.b as u32;
+                n += 1;
+            }
+            if col > r {
+                let c = px[base + col - r - 1];
+                sr -= c.r as u32;
+                sg -= c.g as u32;
+                sb -= c.b as u32;
+                n -= 1;
+            }
+            tmp[row * bw + col] = [(sr / n) as u8, (sg / n) as u8, (sb / n) as u8];
+        }
+    }
+    // Vertical pass back into the framebuffer.
+    for col in 0..bw {
+        let (mut sr, mut sg, mut sb, mut n) = (0u32, 0u32, 0u32, 0u32);
+        for row in 0..r.min(bh) {
+            let c = tmp[row * bw + col];
+            sr += c[0] as u32;
+            sg += c[1] as u32;
+            sb += c[2] as u32;
+            n += 1;
+        }
+        for row in 0..bh {
+            if row + r < bh {
+                let c = tmp[(row + r) * bw + col];
+                sr += c[0] as u32;
+                sg += c[1] as u32;
+                sb += c[2] as u32;
+                n += 1;
+            }
+            if row > r {
+                let c = tmp[(row - r - 1) * bw + col];
+                sr -= c[0] as u32;
+                sg -= c[1] as u32;
+                sb -= c[2] as u32;
+                n -= 1;
+            }
+            px[(y0 as usize + row) * stride + x0 as usize + col] =
+                Color::rgb((sr / n) as u8, (sg / n) as u8, (sb / n) as u8);
+        }
     }
 }

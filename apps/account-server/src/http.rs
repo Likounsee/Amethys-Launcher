@@ -213,7 +213,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/account/game-activity", get(get_game_activity))
         .route("/api/v1/profiles/{handle}", get(get_public_social_profile))
-        .route("/api/v1/profiles/{handle}/gaming", get(get_public_profile_gaming))
+        .route(
+            "/api/v1/profiles/{handle}/gaming",
+            get(get_public_profile_gaming),
+        )
         .route(
             "/api/v1/account/social-profile/assets/{kind}",
             put(upload_profile_asset)

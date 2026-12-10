@@ -5,6 +5,7 @@
 //! The explicit price-preview mode uses local fixtures and visibly labels them
 //! as simulated; other unavailable features remain unavailable.
 
+pub mod account_ui;
 use crate::gfx::*;
 use crate::status::{GameStatus, StatusKind};
 use amethys_ipc::{
@@ -86,6 +87,8 @@ pub enum Active {
     Store,
     Library,
     Settings,
+    /// Account profile (no sidebar entry highlighted).
+    Account,
 }
 
 pub struct SidebarInfo {
