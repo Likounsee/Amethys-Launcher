@@ -398,6 +398,78 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .public_social_profile(&session.access_token, &social_handle)
         .expect("owner can read their public profile");
     assert_eq!(public_profile.handle, social_handle);
+    // Completed game sessions are idempotent and aggregated per account/game.
+    let game_session_id = Uuid::new_v4();
+    let game_session_started = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock")
+        .as_secs() as i64
+        - 600;
+    let game_session_ended = game_session_started + 600;
+    client
+        .record_game_session(
+            &session.access_token,
+            game_session_id,
+            "amethys-test-game-1",
+            "Amethys E2E Game",
+            game_session_started,
+            game_session_ended,
+        )
+        .expect("record game session");
+    client
+        .record_game_session(
+            &session.access_token,
+            game_session_id,
+            "amethys-test-game-1",
+            "Amethys E2E Game",
+            game_session_started,
+            game_session_ended,
+        )
+        .expect("identical session retry is idempotent");
+    let game_activity = client
+        .game_activity(&session.access_token)
+        .expect("read game activity");
+    let tracked_game = game_activity
+        .iter()
+        .find(|entry| entry.external_game_id == "amethys-test-game-1")
+        .expect("tracked game");
+    assert_eq!(tracked_game.game_title, "Amethys E2E Game");
+    assert_eq!(tracked_game.total_play_seconds, 600);
+    let unauthenticated_activity = client
+        .game_activity("invalid-session-token")
+        .expect_err("game activity requires authentication");
+    assert_eq!(unauthenticated_activity.status, Some(401));
+    let conflicting_retry = client
+        .record_game_session(
+            &session.access_token,
+            game_session_id,
+            "amethys-test-game-1",
+            "Different title",
+            game_session_started,
+            game_session_ended,
+        )
+        .expect_err("session UUID cannot be reused with different data");
+    assert_eq!(conflicting_retry.status, Some(409));
+    let second_game_session_id = Uuid::new_v4();
+    client
+        .record_game_session(
+            &session.access_token,
+            second_game_session_id,
+            "amethys-test-game-1",
+            "Amethys E2E Game",
+            game_session_started - 900,
+            game_session_started - 600,
+        )
+        .expect("record a second game session");
+    let aggregated_activity = client
+        .game_activity(&session.access_token)
+        .expect("read aggregated game activity");
+    let aggregated_game = aggregated_activity
+        .iter()
+        .find(|entry| entry.external_game_id == "amethys-test-game-1")
+        .expect("aggregated game remains present");
+    assert_eq!(aggregated_game.total_play_seconds, 900);
+
     assert_eq!(
         client
             .public_social_profile_anonymous(&social_handle)
@@ -492,6 +564,15 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             Some("Amethys friend E2E"),
         )
         .expect("authenticate second account");
+    let second_activity = client
+        .game_activity(&second_session.access_token)
+        .expect("read second account's own game activity");
+    assert!(
+        !second_activity
+            .iter()
+            .any(|entry| entry.external_game_id == "amethys-test-game-1"),
+        "game activity must never leak between accounts"
+    );
     let second_handle = client
         .social_profile(&second_session.access_token)
         .expect("read second account's native profile")

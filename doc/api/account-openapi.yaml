@@ -385,6 +385,41 @@ paths:
         '204': { description: Profile display name updated. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/account/game-activity/sessions:
+    post:
+      tags: [Gaming]
+      operationId: recordGameSession
+      summary: Record one completed Amethys session idempotently
+      description: Identical session UUID retries are no-ops; conflicting reuse returns 409. Sessions are limited to 24 hours.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecordGameSessionRequest' }
+      responses:
+        '204': { description: Session recorded or identical retry accepted. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { description: Session UUID was already used for different data. }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/account/game-activity:
+    get:
+      tags: [Gaming]
+      operationId: getGameActivity
+      summary: List authenticated Amethys playtime aggregates
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Up to 100 games ordered by most recently played.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/GameActivityEntry' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /api/v1/account/social-profile:
     get:
       tags: [Account]
@@ -982,6 +1017,25 @@ components:
       required: [display_name]
       properties:
         display_name: { type: string, minLength: 1, maxLength: 80 }
+    RecordGameSessionRequest:
+      type: object
+      required: [session_id, external_game_id, game_title, started_at_unix, ended_at_unix]
+      properties:
+        session_id: { type: string, format: uuid }
+        external_game_id: { type: string, minLength: 1, maxLength: 256 }
+        game_title: { type: string, minLength: 1, maxLength: 200 }
+        started_at_unix: { type: integer, format: int64, minimum: 1 }
+        ended_at_unix: { type: integer, format: int64, minimum: 1 }
+    GameActivityEntry:
+      type: object
+      required: [external_game_id, game_title, total_play_seconds, updated_at_unix]
+      properties:
+        external_game_id: { type: string }
+        game_title: { type: string }
+        total_play_seconds: { type: integer, format: int64, minimum: 0 }
+        first_played_at_unix: { type: [integer, 'null'], format: int64 }
+        last_played_at_unix: { type: [integer, 'null'], format: int64 }
+        updated_at_unix: { type: integer, format: int64 }
     SocialProfile:
       type: object
       required: [handle, bio, profile_visibility, activity_visibility, show_presence, show_game_activity, created_at_unix, updated_at_unix]
