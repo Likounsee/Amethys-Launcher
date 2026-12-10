@@ -332,6 +332,8 @@ pub fn login_prompt(p: &mut Painter, lay: &Layout, view: &LoginPromptView, offse
 }
 
 pub struct ProfileView<'a> {
+    pub now: i64,
+    pub gaming: Option<&'a crate::account_client::ProfileGaming>,
     pub account: AccountSummary<'a>,
     pub game_count: usize,
     pub game_names: Vec<&'a str>,
@@ -500,17 +502,17 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
         y += BTN_H + 16;
     }
     y += 10;
-    // Stats: only values that exist. Trophies and play time are not synced yet.
+    // Stats come from the synced game activity; they stay "—" until it is loaded.
     let cols = if mw >= 640 { 4 } else { 2 };
     let gap = 14;
     let cw = (mw - gap * (cols - 1)) / cols;
-    let games = view.game_count.to_string();
+    let (hours, played, trophies) = gaming_figures(view.gaming);
     let friends = view.friends.len().to_string();
     let cards: [(&str, &str, bool); 4] = [
-        (&games, "Jeux dans la bibliothèque", false),
+        (&hours, "Temps de jeu", view.gaming.is_none()),
+        (&played, "Jeux joués avec Amethys", view.gaming.is_none()),
+        (&trophies, "Succès débloqués", view.gaming.is_none()),
         (&friends, "Amis", false),
-        ("—", "Trophées (bientôt)", true),
-        ("—", "Temps de jeu (bientôt)", true),
     ];
     for (i, (value, label, muted)) in cards.iter().enumerate() {
         let col = i as i32 % cols;
@@ -559,31 +561,15 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
         }
         y += 200;
     }
-    // Trophies: explicit empty state until the server data is wired.
-    section_title(p, mx, y, "Trophées", "");
-    y += 38;
-    p.rrect(mx, y, mw, 78, 14, PANEL);
-    p.rrect_line(mx, y, mw, 78, 14, LINE);
-    p.text(
-        mx + 20,
-        y + 18,
-        22,
-        "Aucun trophée affiché",
-        13.5,
-        W::Semi,
-        TXT,
-    );
-    p.text_fit(
-        mx + 20,
-        y + 44,
-        18,
-        "Les succès de jeu apparaîtront ici dès qu'ils seront synchronisés avec ton compte.",
-        12.0,
-        W::Reg,
-        MUT,
-        mw - 40,
-    );
-    y += 98;
+    // Activity and achievements synced with the account.
+    match view.gaming {
+        Some(gaming) => y = gaming_lists(p, mx, mw, y, gaming, view.now),
+        None => {
+            section_title(p, mx, y, "Activité récente", "");
+            y += 38;
+            y += empty_panel(p, mx, y, mw, "Chargement de ton activité de jeu…");
+        }
+    }
     // Friends.
     section_title(p, mx, y, "Amis", &format!("{}", view.friends.len()));
     y += 38;
@@ -601,7 +587,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
         );
         y += 86;
     } else {
-        for friend in view.friends.iter().take(8) {
+        for (friend_index, friend) in view.friends.iter().enumerate().take(8) {
             let name = friend
                 .display_name
                 .clone()
@@ -631,8 +617,349 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
                 MUT,
                 mw - 80,
             );
+            p.hit(
+                mx,
+                y,
+                mw,
+                56,
+                14,
+                Action::OpenFriendProfile(friend_index),
+                false,
+            );
             y += 64;
         }
     }
     y + 40
+}
+
+/// "6 h 12" or "35 min".
+fn duration_label(seconds: i64) -> String {
+    let minutes = seconds.max(0) / 60;
+    if minutes >= 60 {
+        format!("{} h {:02}", minutes / 60, minutes % 60)
+    } else {
+        format!("{minutes} min")
+    }
+}
+
+/// Relative date in French, from two Unix timestamps.
+fn ago_label(now: i64, then: i64) -> String {
+    let days = (now - then).max(0) / 86_400;
+    match days {
+        0 => "Aujourd'hui".to_owned(),
+        1 => "Hier".to_owned(),
+        2..=6 => format!("Il y a {days} jours"),
+        7..=59 => format!("Il y a {} sem.", days / 7),
+        _ => format!("Il y a {} mois", days / 30),
+    }
+}
+
+fn unlocked(a: &crate::account_client::GameAchievementEntry) -> bool {
+    a.unlocked_at_unix.is_some()
+}
+
+/// Four figures shared by both profile pages. `None` means "not available".
+fn gaming_figures(
+    gaming: Option<&crate::account_client::ProfileGaming>,
+) -> (String, String, String) {
+    match gaming {
+        Some(g) => (
+            duration_label(g.game_activity.iter().map(|e| e.total_play_seconds).sum()),
+            g.game_activity.len().to_string(),
+            g.achievements
+                .iter()
+                .filter(|a| unlocked(a))
+                .count()
+                .to_string(),
+        ),
+        None => ("—".to_owned(), "—".to_owned(), "—".to_owned()),
+    }
+}
+
+fn empty_panel(p: &mut Painter, x: i32, y: i32, w: i32, text: &str) -> i32 {
+    p.rrect(x, y, w, 62, 14, PANEL);
+    p.rrect_line(x, y, w, 62, 14, LINE);
+    p.text_fit(x + 20, y + 20, 22, text, 13.0, W::Reg, MUT, w - 40);
+    78
+}
+
+/// "Activité récente" and "Succès récents", drawn from real synced data.
+fn gaming_lists(
+    p: &mut Painter,
+    mx: i32,
+    mw: i32,
+    mut y: i32,
+    gaming: &crate::account_client::ProfileGaming,
+    now: i64,
+) -> i32 {
+    section_title(p, mx, y, "Activité récente", "");
+    y += 38;
+    let mut activity: Vec<_> = gaming.game_activity.iter().collect();
+    activity.sort_by_key(|e| std::cmp::Reverse(e.last_played_at_unix.unwrap_or(0)));
+    if activity.is_empty() {
+        y += empty_panel(p, mx, y, mw, "Aucune activité enregistrée pour l'instant.");
+    }
+    for entry in activity.into_iter().take(5) {
+        p.rrect(mx, y, mw, 52, 14, PANEL);
+        p.rrect_line(mx, y, mw, 52, 14, LINE);
+        let mut right = duration_label(entry.total_play_seconds);
+        if let Some(last) = entry.last_played_at_unix {
+            right = format!("{} · {}", ago_label(now, last), right);
+        }
+        let rw = p.width(&right, 12.0, W::Reg) as i32;
+        p.text_fit(
+            mx + 20,
+            y + 15,
+            22,
+            &entry.game_title,
+            13.5,
+            W::Semi,
+            TXT,
+            mw - rw - 60,
+        );
+        p.text(mx + mw - 20 - rw, y + 17, 18, &right, 12.0, W::Reg, MUT);
+        y += 60;
+    }
+    y += 12;
+    section_title(p, mx, y, "Succès récents", "");
+    y += 38;
+    let mut done: Vec<_> = gaming.achievements.iter().filter(|a| unlocked(a)).collect();
+    done.sort_by_key(|a| std::cmp::Reverse(a.unlocked_at_unix.unwrap_or(0)));
+    if done.is_empty() {
+        y += empty_panel(p, mx, y, mw, "Aucun succès débloqué pour l'instant.");
+    }
+    for entry in done.into_iter().take(5) {
+        p.rrect(mx, y, mw, 52, 14, PANEL);
+        p.rrect_line(mx, y, mw, 52, 14, LINE);
+        let right = entry
+            .unlocked_at_unix
+            .map(|t| ago_label(now, t))
+            .unwrap_or_default();
+        let rw = p.width(&right, 12.0, W::Reg) as i32;
+        p.text_fit(
+            mx + 20,
+            y + 15,
+            22,
+            &entry.title,
+            13.5,
+            W::Semi,
+            TXT,
+            mw - rw - 60,
+        );
+        p.text(mx + mw - 20 - rw, y + 17, 18, &right, 12.0, W::Reg, MUT);
+        y += 60;
+    }
+    y + 12
+}
+
+/// State of the other-account profile page.
+pub enum OtherProfile {
+    Loading,
+    /// Private, friends-only or unknown: the server deliberately does not say which.
+    Unavailable,
+    Visible {
+        profile: crate::account_client::SocialProfile,
+        gaming: Option<crate::account_client::ProfileGaming>,
+    },
+}
+
+pub struct OtherProfileView<'a> {
+    pub now: i64,
+    pub handle: &'a str,
+    pub state: &'a OtherProfile,
+    pub signed_in: bool,
+    pub is_friend: bool,
+}
+
+/// Another account's profile. Shows only what the server returned.
+pub fn other_profile(p: &mut Painter, lay: &Layout, view: &OtherProfileView<'_>) -> i32 {
+    backdrop(p, lay);
+    let (mx, mw) = (lay.mx, lay.mw);
+    button(
+        p,
+        mx,
+        24,
+        None,
+        "Retour à mon profil",
+        None,
+        Btn::Secondary,
+        BG,
+        Some(Action::Go(Page::Profile)),
+    );
+    let by = 24 + BTN_H + 16;
+    match view.state {
+        OtherProfile::Loading => {
+            p.text(mx, by + 20, 24, "Chargement du profil…", 15.0, W::Reg, MUT);
+            by + 80
+        }
+        OtherProfile::Unavailable => {
+            let h = if view.signed_in { 200 } else { 150 };
+            p.rrect(mx, by, mw, h, 18, PANEL);
+            p.rrect_line(mx, by, mw, h, 18, LINE);
+            p.text(
+                mx + 28,
+                by + 24,
+                26,
+                &format!("@{}", view.handle),
+                18.0,
+                W::Semi,
+                VIO_HI,
+            );
+            p.text(
+                mx + 28,
+                by + 58,
+                24,
+                "Profil indisponible",
+                16.0,
+                W::Semi,
+                TXT,
+            );
+            p.paragraph(
+                mx + 28,
+                by + 88,
+                mw - 56,
+                19,
+                "Ce profil est privé, réservé à ses amis, ou n'existe pas. Amethys ne fait pas la différence, pour protéger les comptes.",
+                12.5,
+                W::Reg,
+                MUT,
+                3,
+            );
+            if view.signed_in {
+                button(
+                    p,
+                    mx + 28,
+                    by + 140,
+                    None,
+                    "Envoyer une demande d'ami",
+                    None,
+                    Btn::Primary,
+                    PANEL,
+                    Some(Action::ProfileRequestFriend),
+                );
+            }
+            by + h + 40
+        }
+        OtherProfile::Visible { profile, gaming } => {
+            let banner_h = 130;
+            let top = p.accent_tint(90);
+            p.gradient_rrect(
+                mx,
+                by,
+                mw,
+                banner_h,
+                20,
+                135.0,
+                &[(0.0, top), (1.0, Color::rgb(0x1D, 0x19, 0x29))],
+                BG,
+            );
+            p.rrect_line(mx, by, mw, banner_h, 20, alpha(Color::WHITE, 24));
+            let ar = 40;
+            let ax = mx + 28 + ar;
+            let ay = by + banner_h;
+            p.circle(ax, ay, ar + 5, BG);
+            p.circle(ax, ay, ar, VIO_LO);
+            p.circle(ax, ay, ar - 3, ACT);
+            let name = profile
+                .display_name
+                .clone()
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(|| profile.handle.clone());
+            p.text_center(
+                ax - ar,
+                ar * 2,
+                ay - 15,
+                30,
+                &initials(&name),
+                26.0,
+                W::Semi,
+                ACT_TXT,
+            );
+            let name_x = mx + 28 + ar * 2 + 22;
+            let name_y = by + banner_h + 14;
+            let btn_w = 190;
+            p.text_fit(
+                name_x,
+                name_y,
+                30,
+                &name,
+                22.0,
+                W::Semi,
+                TXT,
+                mw - (name_x - mx) - btn_w - 12,
+            );
+            p.text_fit(
+                name_x,
+                name_y + 32,
+                20,
+                &format!("@{}", profile.handle),
+                13.0,
+                W::Reg,
+                VIO_HI,
+                mw - (name_x - mx),
+            );
+            if view.signed_in {
+                let (label, action) = if view.is_friend {
+                    ("Retirer l'ami", Action::ProfileRemoveFriend)
+                } else {
+                    ("Ajouter en ami", Action::ProfileRequestFriend)
+                };
+                button(
+                    p,
+                    mx + mw - btn_w,
+                    name_y,
+                    Some(btn_w),
+                    label,
+                    None,
+                    if view.is_friend {
+                        Btn::Secondary
+                    } else {
+                        Btn::Primary
+                    },
+                    BG,
+                    Some(action),
+                );
+            }
+            let mut y = by + banner_h + ar + 36;
+            let bio = profile.bio.trim();
+            if !bio.is_empty() {
+                let lines = p.paragraph_height(mw.min(640), 20, bio, 13.5, W::Reg, 4);
+                p.paragraph(mx, y, mw.min(640), 20, bio, 13.5, W::Reg, SOFT, 4);
+                y += lines + 12;
+            }
+            y += 10;
+            match gaming {
+                Some(g) => {
+                    let (hours, played, trophies) = gaming_figures(Some(g));
+                    let gap = 14;
+                    let cw = (mw - gap * 2) / 3;
+                    stat_card(p, mx, y, cw, &hours, "Temps de jeu", false);
+                    stat_card(
+                        p,
+                        mx + cw + gap,
+                        y,
+                        cw,
+                        &played,
+                        "Jeux joués avec Amethys",
+                        false,
+                    );
+                    stat_card(
+                        p,
+                        mx + 2 * (cw + gap),
+                        y,
+                        cw,
+                        &trophies,
+                        "Succès débloqués",
+                        false,
+                    );
+                    y += 100;
+                    y = gaming_lists(p, mx, mw, y, g, view.now);
+                }
+                None => {
+                    y += empty_panel(p, mx, y, mw, "Activité de jeu non partagée.");
+                }
+            }
+            y + 40
+        }
+    }
 }
