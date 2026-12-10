@@ -1,0 +1,25 @@
+use amethys_desktop::account_store;
+
+#[test]
+fn native_credential_vault_round_trips_and_deletes_the_persistent_session() {
+    let email = "vault-integration@example.test";
+    let refresh_token = format!("am_rt_{}", uuid::Uuid::new_v4().simple());
+
+    account_store::delete().expect("clear any previous test credential");
+    account_store::save(email, &refresh_token)
+        .expect("store refresh token in the native credential vault");
+
+    let stored = account_store::load()
+        .expect("read native credential vault")
+        .expect("saved session is present");
+    assert_eq!(stored.email, email);
+    assert_eq!(stored.refresh_token.as_str(), refresh_token);
+
+    account_store::delete().expect("delete native credential");
+    assert!(
+        account_store::load()
+            .expect("verify native credential deletion")
+            .is_none(),
+        "deleted session must not remain in the native credential vault"
+    );
+}

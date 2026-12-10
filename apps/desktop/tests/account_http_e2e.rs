@@ -1,0 +1,324 @@
+use std::{
+    net::SocketAddr,
+    sync::{mpsc, Arc, Mutex},
+    thread::{self, JoinHandle},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use amethys_account_server::{
+    auth::login_rate_limit::LoginRateLimitKeyRing,
+    http::{router, AppState},
+    mailer::{AccountMailDelivery, MailerError},
+    mfa::{
+        secret::{TotpKeyRing, TotpSecretKey},
+        totp::{generate_code, TotpAlgorithm, TotpDigits},
+    },
+};
+use amethys_desktop::account_client::AccountClient;
+use axum::serve;
+use data_encoding::BASE32_NOPAD;
+use sqlx::{postgres::PgPoolOptions, PgPool};
+use tokio::{net::TcpListener, runtime::Builder, sync::oneshot};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+#[derive(Default)]
+struct CapturingMailer {
+    messages: Mutex<Vec<(String, String)>>,
+}
+
+impl CapturingMailer {
+    fn take_verification_token(&self, expected_recipient: &str) -> String {
+        let (recipient, token) = self
+            .messages
+            .lock()
+            .expect("lock captured mail")
+            .pop()
+            .expect("registration sent a verification email");
+        assert_eq!(recipient, expected_recipient);
+        token
+    }
+}
+
+#[async_trait::async_trait]
+impl AccountMailDelivery for CapturingMailer {
+    async fn send_verification(
+        &self,
+        recipient: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError> {
+        self.messages
+            .lock()
+            .expect("lock captured mail")
+            .push((recipient.to_owned(), token.as_str().to_owned()));
+        Ok(())
+    }
+}
+
+struct TestServer {
+    address: SocketAddr,
+    shutdown: Option<oneshot::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl TestServer {
+    fn start(app: axum::Router) -> Self {
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (shutdown_tx, shutdown_rx) = oneshot::channel();
+        let thread = thread::spawn(move || {
+            let runtime = Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("build HTTP test runtime");
+            runtime.block_on(async move {
+                let listener = TcpListener::bind("127.0.0.1:0")
+                    .await
+                    .expect("bind account HTTP test server");
+                ready_tx
+                    .send(listener.local_addr().expect("read test server address"))
+                    .expect("publish test server address");
+                serve(
+                    listener,
+                    app.into_make_service_with_connect_info::<SocketAddr>(),
+                )
+                .with_graceful_shutdown(async {
+                    let _ = shutdown_rx.await;
+                })
+                .await
+                .expect("serve account HTTP test routes");
+            });
+        });
+        let address = ready_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("account HTTP test server starts");
+        Self {
+            address,
+            shutdown: Some(shutdown_tx),
+            thread: Some(thread),
+        }
+    }
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        if let Some(shutdown) = self.shutdown.take() {
+            let _ = shutdown.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn test_pool(runtime: &tokio::runtime::Runtime) -> PgPool {
+    let database_url = std::env::var("TEST_DATABASE_URL")
+        .expect("TEST_DATABASE_URL must point to a migrated PostgreSQL test database");
+    runtime.block_on(async {
+        PgPoolOptions::new()
+            .max_connections(8)
+            .connect(&database_url)
+            .await
+            .expect("connect to PostgreSQL test database")
+    })
+}
+
+fn wait_for_next_totp_step() {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock after Unix epoch")
+        .as_secs();
+    let seconds_until_next_step = 30 - (now % 30) + 1;
+    std::thread::sleep(Duration::from_secs(seconds_until_next_step));
+}
+
+fn totp_code(uri: &str, step_offset: u64) -> String {
+    let encoded_secret = uri
+        .split_once("?secret=")
+        .and_then(|(_, query)| query.split('&').next())
+        .expect("otpauth URI contains a secret");
+    let secret = BASE32_NOPAD
+        .decode(encoded_secret.as_bytes())
+        .expect("decode TOTP secret");
+    let step = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock after Unix epoch")
+        .as_secs()
+        / 30
+        + step_offset;
+    generate_code(&secret, step, TotpAlgorithm::Sha1, TotpDigits::Six)
+        .expect("generate test TOTP code")
+}
+
+#[test]
+#[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
+fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http() {
+    let runtime = Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("build database test runtime");
+    let pool = test_pool(&runtime);
+    let mut encryption_key = Zeroizing::new([0_u8; 32]);
+    getrandom::fill(&mut *encryption_key).expect("generate test encryption key");
+    let key_ring = Arc::new(
+        TotpKeyRing::new("e2e-v1", [TotpSecretKey::new("e2e-v1", *encryption_key)])
+            .expect("construct test TOTP key ring"),
+    );
+    let mailer = Arc::new(CapturingMailer::default());
+    let mail_delivery: Arc<dyn AccountMailDelivery> = mailer.clone();
+    let login_rate_limit_keyring = Arc::new(
+        LoginRateLimitKeyRing::new("e2e-rate-v1", [("e2e-rate-v1".to_owned(), [0x73; 32])])
+            .expect("construct test password-login HMAC key ring"),
+    );
+    let app = router(
+        AppState::new(pool.clone(), Some(key_ring))
+            .with_password_login_limiter(login_rate_limit_keyring, 8, 60)
+            .with_account_mail_delivery(Some(mail_delivery)),
+    );
+    let server = TestServer::start(app);
+    let client = AccountClient::new(&format!("http://{}", server.address))
+        .expect("construct desktop account API client");
+
+    let email = format!("desktop-e2e-{}@example.test", Uuid::new_v4());
+    let password = Uuid::new_v4().to_string();
+
+    let accepted = client
+        .register(&email, &password)
+        .expect("register account through desktop HTTP client");
+    assert_eq!(accepted.status, "accepted");
+    let verification_token = mailer.take_verification_token(&email);
+
+    let onboarding = client
+        .verify_email(&verification_token)
+        .expect("consume email verification token through HTTP");
+    assert!(onboarding.onboarding_token.starts_with("am_on_"));
+
+    let enrollment = client
+        .begin_initial_totp(
+            &onboarding.onboarding_token,
+            "Desktop authenticator",
+            &email,
+        )
+        .expect("begin first TOTP enrollment through HTTP");
+    assert!(enrollment
+        .otpauth_uri
+        .starts_with("otpauth://totp/Amethys:"));
+    client
+        .confirm_initial_totp(
+            &onboarding.onboarding_token,
+            &enrollment.credential_id,
+            &totp_code(&enrollment.otpauth_uri, 0),
+        )
+        .expect("activate account with first TOTP code over HTTP");
+
+    let challenge = client
+        .login(&email, &password, Some("Amethys desktop E2E"))
+        .expect("start password login over HTTP");
+    assert_eq!(challenge.factors.len(), 1);
+    let factor_id = challenge.factors[0].id.clone();
+    let session = client
+        .verify_login_totp(
+            &challenge,
+            &factor_id,
+            &totp_code(&enrollment.otpauth_uri, 1),
+            Some("Amethys desktop E2E"),
+        )
+        .expect("complete TOTP login over HTTP");
+
+    let factors = client
+        .factors(&session.access_token)
+        .expect("list authenticated TOTP factors");
+    assert_eq!(factors.len(), 1);
+    assert_eq!(factors[0].id, factor_id);
+
+    let sessions = client
+        .sessions(&session.access_token)
+        .expect("list authenticated sessions");
+    assert_eq!(sessions.len(), 1);
+    assert!(sessions[0].is_current);
+    assert_eq!(sessions[0].session_id, session.session_id);
+
+    runtime.block_on(async {
+        sqlx::query(
+            "UPDATE account_sessions SET mfa_authenticated_at = NOW() - INTERVAL '6 minutes' WHERE id = $1",
+        )
+        .bind(Uuid::parse_str(&session.session_id).expect("parse current session ID"))
+        .execute(&pool)
+        .await
+        .expect("age the current session MFA timestamp");
+    });
+    let stale_recovery_rotation = match client.regenerate_recovery_codes(&session.access_token) {
+        Err(error) => error,
+        Ok(_) => panic!("recovery-code rotation must reject stale MFA"),
+    };
+    assert_eq!(stale_recovery_rotation.status, Some(403));
+
+    wait_for_next_totp_step();
+    let step_up_code = totp_code(&enrollment.otpauth_uri, 1);
+    client
+        .reauthenticate_totp(&session.access_token, &factor_id, &step_up_code)
+        .expect("perform recent TOTP step-up over HTTP");
+    let recovery_codes = client
+        .regenerate_recovery_codes(&session.access_token)
+        .expect("regenerate one-time recovery codes over HTTP");
+    assert_eq!(recovery_codes.codes.len(), 10);
+    assert!(recovery_codes.codes.iter().all(|code| code.len() == 26));
+
+    let rotated = client
+        .refresh(&session.refresh_token)
+        .expect("rotate refresh token over HTTP");
+    assert_ne!(rotated.refresh_token, session.refresh_token);
+    assert!(
+        client.sessions(&rotated.access_token).is_ok(),
+        "the rotated access token remains authenticated"
+    );
+
+    client
+        .logout(&rotated.access_token)
+        .expect("revoke current session over HTTP");
+    let unauthorized = client
+        .sessions(&rotated.access_token)
+        .expect_err("logged-out access token must no longer work");
+    assert_eq!(unauthorized.status, Some(401));
+    let revoked_refresh = match client.refresh(&rotated.refresh_token) {
+        Err(error) => error,
+        Ok(_) => panic!("logout must revoke the current refresh token"),
+    };
+    assert_eq!(revoked_refresh.status, Some(401));
+
+    let recovery_login_challenge = client
+        .login(&email, &password, Some("Amethys recovery E2E"))
+        .expect("start a second password login for recovery");
+    let recovery_session = client
+        .verify_login_recovery(
+            &recovery_login_challenge,
+            &recovery_codes.codes[0],
+            Some("Amethys recovery E2E"),
+        )
+        .expect("complete password login with one-time recovery code");
+    assert!(
+        client.sessions(&recovery_session.access_token).is_ok(),
+        "recovery login must issue a valid authenticated session"
+    );
+    let replayed_recovery = client.verify_login_recovery(
+        &recovery_login_challenge,
+        &recovery_codes.codes[0],
+        Some("Amethys recovery replay"),
+    );
+    assert!(
+        replayed_recovery.is_err(),
+        "the consumed recovery challenge and code must not be replayable"
+    );
+    client
+        .logout(&recovery_session.access_token)
+        .expect("logout recovery-created session");
+
+    runtime.block_on(async {
+        sqlx::query("DELETE FROM accounts WHERE email_normalized = $1")
+            .bind(&email)
+            .execute(&pool)
+            .await
+            .expect("remove E2E account fixture");
+        pool.close().await;
+    });
+}

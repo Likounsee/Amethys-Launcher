@@ -1,6 +1,6 @@
 # Amethys Account Server
 
-Initial 0.4.0 backend foundation. This service is separate from the launcher's local Core and SQLite library.
+0.4.0 account backend foundation. This service is separate from the launcher's local Core and SQLite library.
 
 ## Requirements
 
@@ -39,6 +39,7 @@ Configuration:
 - `RUST_LOG` controls tracing; it defaults to `info`.
 - `MFA_TOTP_KEYS` (optional): semicolon-separated `version=64_hex_characters` entries. Each key is exactly 32 bytes.
 - `MFA_TOTP_ACTIVE_KEY_VERSION` (required when `MFA_TOTP_KEYS` is set): version used to encrypt new TOTP secrets. All previous versions still needed for decryption must remain in the key ring.
+- Account email delivery is enabled only when all of `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM`, and `ACCOUNT_PUBLIC_BASE_URL` are configured. SMTP transport requires TLS (implicit TLS on port 465, mandatory STARTTLS on other ports); public base URL must use HTTPS except localhost development. Secrets must be injected by a secret manager and never committed. Registration also requires `MFA_TOTP_KEYS` and `MFA_TOTP_ACTIVE_KEY_VERSION`; without both the email verification flow is disabled before consuming any proof. If SMTP or the TOTP key ring is not configured, public registration endpoints return service unavailable. Port 465 uses implicit TLS; other configured ports use mandatory STARTTLS.
 
 Example format (replace placeholders using a secret manager; never commit real keys):
 
@@ -47,13 +48,42 @@ $env:MFA_TOTP_ACTIVE_KEY_VERSION = "key-2026-01"
 $env:MFA_TOTP_KEYS = "key-2026-01=<64 hex characters>;key-2025-12=<64 hex characters>"
 ```
 
-The key ring is optional while the service exposes only health endpoints. If configured, it is parsed at startup and retained in memory; malformed or incomplete configuration aborts startup. Supply values through deployment secret injection, never source control or logs. Re-encryption of existing rows and external KMS/secret-manager adapters are not yet implemented.
+The TOTP key ring is optional for health checks and password-challenge creation, but required to verify a TOTP login. If configured, it is parsed at startup and retained in memory; malformed or incomplete configuration aborts startup. Supply values through deployment secret injection, never source control or logs. Re-encryption of existing rows and external KMS/secret-manager adapters are not yet implemented.
+
+## HTTP API currently exposed
+
+The complete versioned HTTP contract is maintained in [OpenAPI 3.1](../../doc/api/account-openapi.yaml). It documents request/response schemas, bearer authorization, sensitive no-store responses and stable error envelopes.
+
+All API routes are under `/api/v1`. The service currently exposes:
+
+- `POST /accounts`: creates a pending account and sends a one-time email verification message. The response is deliberately generic and does not reveal whether the address is already registered.
+- `POST /accounts/email/resend`: rotates the pending account email proof and sends a replacement message, with the same generic response for unknown, verified, or eligible addresses.
+- `POST /accounts/email/verify`: consumes the email proof and returns a short-lived, one-time onboarding token.
+- `POST /accounts/mfa/totp/bootstrap`: re-issues an expired or lost onboarding token after verifying the password of the email-verified pending account; previous bootstrap tokens are invalidated.
+- `POST /accounts/mfa/totp/begin`: creates the first pending TOTP factor using only that onboarding token and returns a sensitive `otpauth://` URI with `Cache-Control: no-store`.
+- `POST /accounts/mfa/totp/confirm`: validates the first TOTP code and atomically activates the factor and account.
+- `POST /auth/login`: verifies the password and creates five-minute TOTP and, when codes exist, recovery pre-authentication challenges.
+- `POST /auth/mfa/totp/verify`: consumes the challenge and a valid TOTP step, then creates the authenticated session.
+- `POST /auth/mfa/recovery/verify`: consumes a one-time recovery code and its matching login challenge in the same transaction that creates the session.
+- `POST /auth/mfa/recovery-codes`: replaces the ten recovery codes after a fresh MFA step-up; returns plaintext codes once with `Cache-Control: no-store`.
+- `GET /auth/mfa/factors`: lists the authenticated account's active TOTP factor metadata with `Cache-Control: no-store`.
+- `POST /auth/mfa/totp/reauthenticate`: verifies a fresh TOTP step for the current session, enabling sensitive session operations; the response uses `Cache-Control: no-store`.
+- `POST /auth/refresh`: atomically rotates a refresh token; reuse of a consumed token revokes the session.
+- `POST /auth/logout`: revokes the current bearer session, including when recent MFA has expired.
+- `GET /sessions`: lists active sessions for the authenticated account with `Cache-Control: no-store`.
+- `DELETE /sessions/{session_id}`: revokes a session after recent MFA reauthentication.
+- `POST /sessions/revoke-others`: revokes other sessions after recent MFA reauthentication and returns its result with `Cache-Control: no-store`.
+
+Bearer identity is resolved only from the access token; clients cannot provide account IDs or MFA timestamps. Responses use stable error codes and opaque request IDs. Request bodies are capped at 16 KiB. Password login uses a shared PostgreSQL rolling-window limiter (default: 8 attempts per normalized email and 60 per TCP peer IP per 15 minutes). Email and IP identifiers are stored only as versioned HMAC-SHA256 digests; raw identifiers are never persisted by the limiter. Requests are serialized by transaction-scoped advisory locks, and blocked attempts are recorded. If PostgreSQL or the HMAC key ring is unavailable, password login fails closed with `AUTH_RATE_LIMIT_UNAVAILABLE` (503), never falling back to a process-local counter. Configure `ACCOUNT_LOGIN_RATE_LIMIT_ACTIVE_KEY_ID` and `ACCOUNT_LOGIN_RATE_LIMIT_KEYS` (`key-id=64-hex-characters`, semicolon-separated); optionally override the email threshold with positive `ACCOUNT_LOGIN_EMAIL_LIMIT` and the peer-IP threshold with non-negative `ACCOUNT_LOGIN_IP_LIMIT`. Set `ACCOUNT_LOGIN_IP_LIMIT=0` behind a reverse proxy unless the application has a separately configured, trusted client-IP extraction mechanism; this disables only the app-level peer-IP dimension, so the ingress/WAF must enforce per-client IP limits. During HMAC rotation, deploy every active/previous key to every instance for at least 15 minutes before removing the previous key; mixed old/new instances continue sharing the old digest during this overlap. The key ring accepts at most three overlapping versions, and the database bounds active pseudonymous subject keys to 10,000; reaching that capacity fails closed with HTTP 503 rather than silently dropping protection. Each login transaction opportunistically deletes up to 1,000 expired attempt rows and 1,000 expired key rows. Non-sensitive debug events expose only whether the email/IP dimensions caused a block. The service uses the TCP peer address and does not trust arbitrary forwarded headers, so configure trusted-proxy IP controls at the ingress and keep edge/WAF protection enabled. Separately, TOTP login-challenge issuance is limited to 8 challenges per account in a 15-minute PostgreSQL window and is shared across instances.
+
+Password reset, authenticated MFA enrollment/revocation routes, WebAuthn, device management, and profile routes are not exposed yet. They must not be presented as supported client features. Email verification tokens and onboarding tokens are 256-bit opaque values; only SHA-256 digests are stored. Email proofs expire after 30 minutes and onboarding proofs after 15 minutes. The email proof is placed in the URL fragment so it is not sent in HTTP requests or normal access logs; the verification page must read the fragment and POST it to the API. Onboarding tokens and TOTP provisioning responses are returned with no-store caching. If the first-MFA bootstrap proof expires or is lost, the user can request a replacement using the pending account password; this invalidates prior bootstrap proofs. SMTP delivery failure is intentionally not reflected in the registration response to avoid address enumeration; users can request a resend.
 
 ## Validate the account server
 
 Run unit tests and strict Clippy checks from the repository root:
 
 ```powershell
+cargo fmt --all -- --check
 cargo test -p amethys-account-server --lib
 cargo clippy -p amethys-account-server --all-targets -- -D warnings
 ```
@@ -63,6 +93,9 @@ The PostgreSQL integration suite requires a migrated test database:
 ```powershell
 $env:TEST_DATABASE_URL = "postgres://postgres:password@localhost/amethys_test"
 cargo test -p amethys-account-server --test totp_enrollment -- --ignored
+cargo test -p amethys-account-server --test registration -- --ignored
+cargo fmt --manifest-path apps/desktop/Cargo.toml --all -- --check
+cargo test --manifest-path apps/desktop/Cargo.toml --no-default-features --test account_http_e2e -- --ignored
 ```
 
 The integration suite verifies encrypted TOTP seed persistence, five-minute expiry and cleanup, recent reauthentication, concurrent activation, active-factor replay prevention, account isolation, last-factor revocation protection, secret erasure after revocation, Argon2id recovery-code storage, concurrent one-time consumption, atomic regeneration, and security audit events. Use an isolated disposable database; the tests create and delete their own accounts.
@@ -72,4 +105,13 @@ The integration suite verifies encrypted TOTP seed persistence, five-minute expi
 - `GET /health/live`: process liveness; does not depend on PostgreSQL.
 - `GET /health/ready`: checks the PostgreSQL connection.
 
-The service currently exposes only liveness/readiness endpoints; authenticated HTTP middleware and account routes are intentionally not exposed yet. The account domain contains RFC 6238 TOTP generation/verification, operating-system CSPRNG secret generation, Base32 provisioning material, RFC-compatible otpauth URI generation with label escaping, XChaCha20-Poly1305 authenticated encryption bound to credential IDs, a versioned in-memory key ring, environment-injected key loading, and PostgreSQL operations that serialize TOTP consumption against credential revocation and prevent replay. The domain services now require a recent MFA reauthentication timestamp from trusted session state for enrollment and revocation; create encrypted pending TOTP factors; return a one-time otpauth URI; enforce a five-minute enrollment expiry; confirm the first code; activate factors atomically; verify active factors with replay prevention; and revoke factors without allowing removal of the last active MFA factor. Enrollment, activation, revocation, recovery-code regeneration, and successful recovery-code consumption are recorded in the security audit table without plaintext secrets. Recovery codes contain 128 bits of randomness, are returned once, and are stored as versioned salt-plus-Argon2id hashes. Regeneration requires recent MFA reauthentication and atomically invalidates the previous set; each code can be consumed only once. PostgreSQL integration tests cover expiry, encrypted persistence, stale reauthentication rejection, cleanup, concurrent confirmation and recovery-code consumption, TOTP replay rejection, recovery-code replacement, and last-factor protection. These operations are not exposed over HTTP because authenticated session middleware does not exist yet. QR rendering/delivery, re-encryption of existing TOTP rows, external KMS/secret-manager adapters, WebAuthn, authenticated session middleware, HTTP factor routes, and rate limiting remain unimplemented.
+The account domain also contains RFC 6238 TOTP generation/verification, operating-system CSPRNG secret generation, Base32 provisioning material, RFC-compatible otpauth URI generation with label escaping, XChaCha20-Poly1305 authenticated encryption bound to credential IDs, a versioned in-memory key ring, Argon2id password credentials, opaque rotating sessions, and PostgreSQL operations that serialize TOTP consumption against credential revocation and prevent replay. TOTP enrollment and factor revocation remain domain-only until their HTTP authorization and reauthentication contracts are completed. Recovery-code generation is exposed only behind recent session MFA; login recovery atomically consumes both the challenge and code before issuing a session.
+
+
+## Production deployment
+
+See the [Account Server production deployment runbook](../../doc/deployment/account-server-production.md) for network boundaries, PostgreSQL role separation, secret injection, TOTP key rotation, backups, monitoring and release procedures. The runbook also documents current deployment limitations that must be addressed before public production exposure.
+
+The desktop HTTP end-to-end test starts the real Axum router on loopback, injects a capture-only mail delivery adapter, and drives registration, email verification, first-factor TOTP activation, desktop-client login, factor/session listing, refresh rotation and logout against the migrated PostgreSQL test database. It does not contact a real SMTP provider or require desktop OS-vault availability.
+
+The native desktop vault round-trip test is run separately on Windows Credential Manager, macOS Keychain and Linux Secret Service by `.github/workflows/desktop-vault.yml`. It verifies save/load/delete through the same `account_store` functions used by the launcher; it does not substitute a mock backend for the operating-system store.

@@ -24,6 +24,7 @@ path = "src/bin/gen_covers.rs"
 default = ["window"]
 # Interactive window (winit + softbuffer) built on the vendored GhostEngine native-window feature.
 window = ["ghostengine/native-window"]
+native-vault-tests = []
 
 [dependencies]
 ghostengine = { path = "../../vendor/ghostengine", features = ["image-decoding"] }
@@ -31,7 +32,7 @@ amethys-config = { path = "../../crates/amethys-config" }
 amethys-ipc = { path = "../../crates/amethys-ipc" }
 amethys-discovery = { path = "../../crates/amethys-discovery" }
 amethys-media = { path = "../../crates/amethys-media" }
-tokio = { version = "1.54.1", features = ["io-util", "net", "rt", "time"] }
+tokio = { version = "1.54.1", features = ["io-util", "net", "rt", "rt-multi-thread", "sync", "time"] }
 png = "0.17"
 url = "2.5.9"
 serde = { version = "1", features = ["derive"] }
@@ -39,5 +40,22 @@ serde_json = "1"
 minisign-verify = "0.3.0"
 sha2 = "0.10"
 ureq = { version = "2.12", features = ["tls"] }
+keyring = "4.2.0"
+zeroize = { version = "1", features = ["serde"] }
+qrcode = "0.14"
+
+[dev-dependencies]
+getrandom = "0.3"
+amethys-account-server = { path = "../account-server" }
+async-trait = "0.1"
+axum = "0.8"
+data-encoding = "2.9"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid"] }
+uuid = { version = "1", features = ["v4"] }
 
 [workspace]
+
+[[test]]
+name = "account_vault_native"
+path = "tests/account_vault_native.rs"
+required-features = ["native-vault-tests"]

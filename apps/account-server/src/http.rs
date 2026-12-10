@@ -1,0 +1,1327 @@
+//! HTTP boundary for the Amethys account service.
+//!
+//! Authentication identity is always resolved from a validated bearer token.
+//! The HTTP layer never accepts an account ID or MFA timestamp from clients.
+
+use std::{
+    collections::{HashMap, VecDeque},
+    net::SocketAddr,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+use axum::{
+    Json, Router,
+    extract::{ConnectInfo, DefaultBodyLimit, Path, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{delete, get, post},
+};
+use data_encoding::BASE64URL_NOPAD;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sqlx::PgPool;
+use tracing::warn;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::{
+    auth::{
+        login_challenge::{
+            LoginTotpFactor, RecoveryLoginSubmission, TotpLoginSubmission,
+            begin_totp_login_challenge, list_login_totp_factors, verify_recovery_login_challenge,
+            verify_totp_login_challenge,
+        },
+        login_rate_limit::{LoginAttemptLimiter, LoginRateLimitKeyRing},
+        password::{PasswordError, verify_login_password},
+        session::{
+            SessionError, SessionIdentity, SessionSummary, SessionTokens,
+            authenticate_access_token, list_active_sessions, reauthenticate_session_with_totp,
+            revoke_current_session, revoke_other_sessions, revoke_session, rotate_refresh_token,
+        },
+    },
+    mfa::{
+        recovery_codes::{RecoveryCodeError, generate_recovery_codes_for_session},
+        secret::TotpKeyRing,
+    },
+};
+
+const ENDPOINT_RATE_LIMIT_WINDOW: Duration = Duration::from_secs(15 * 60);
+const ENDPOINT_RATE_LIMIT_SUBJECT: usize = 8;
+const MAX_ENDPOINT_RATE_LIMIT_BUCKETS: usize = 10_000;
+
+#[derive(Clone)]
+pub struct AppState {
+    database: PgPool,
+    mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
+    account_mailer: Option<Arc<dyn crate::mailer::AccountMailDelivery>>,
+    endpoint_limiter: LocalEndpointRateLimiter,
+    password_login_limiter: Option<LoginAttemptLimiter>,
+}
+
+impl AppState {
+    pub fn new(database: PgPool, mfa_totp_keyring: Option<Arc<TotpKeyRing>>) -> Self {
+        Self {
+            database,
+            mfa_totp_keyring,
+            account_mailer: None,
+            endpoint_limiter: LocalEndpointRateLimiter::default(),
+            password_login_limiter: None,
+        }
+    }
+
+    /// Configure the mandatory shared PostgreSQL password-login limiter.
+    pub fn with_password_login_limiter(
+        mut self,
+        key_ring: Arc<LoginRateLimitKeyRing>,
+        email_limit: u32,
+        ip_limit: u32,
+    ) -> Self {
+        self.password_login_limiter =
+            Some(LoginAttemptLimiter::new(key_ring, email_limit, ip_limit));
+        self
+    }
+
+    pub fn with_account_mailer(
+        mut self,
+        account_mailer: Option<Arc<crate::mailer::AccountMailer>>,
+    ) -> Self {
+        self.account_mailer =
+            account_mailer.map(|mailer| mailer as Arc<dyn crate::mailer::AccountMailDelivery>);
+        self
+    }
+
+    /// Inject an alternate delivery implementation (for example, a test mail sink).
+    pub fn with_account_mail_delivery(
+        mut self,
+        account_mail_delivery: Option<Arc<dyn crate::mailer::AccountMailDelivery>>,
+    ) -> Self {
+        self.account_mailer = account_mail_delivery;
+        self
+    }
+}
+
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/health/live", get(liveness))
+        .route("/health/ready", get(readiness))
+        .route("/api/v1/accounts", post(register_account))
+        .route(
+            "/api/v1/accounts/email/resend",
+            post(resend_email_verification),
+        )
+        .route("/api/v1/accounts/email/verify", post(verify_email))
+        .route(
+            "/api/v1/accounts/mfa/totp/bootstrap",
+            post(renew_initial_totp_bootstrap),
+        )
+        .route("/api/v1/accounts/mfa/totp/begin", post(begin_initial_totp))
+        .route(
+            "/api/v1/accounts/mfa/totp/confirm",
+            post(confirm_initial_totp),
+        )
+        .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/mfa/totp/verify", post(verify_totp_login))
+        .route(
+            "/api/v1/auth/mfa/recovery/verify",
+            post(verify_recovery_login),
+        )
+        .route(
+            "/api/v1/auth/mfa/recovery-codes",
+            post(regenerate_recovery_codes),
+        )
+        .route(
+            "/api/v1/auth/mfa/totp/reauthenticate",
+            post(reauthenticate_totp),
+        )
+        .route("/api/v1/auth/mfa/factors", get(mfa_factors))
+        .route("/api/v1/auth/refresh", post(refresh))
+        .route("/api/v1/auth/logout", post(logout))
+        .route("/api/v1/sessions", get(sessions))
+        .route("/api/v1/sessions/{session_id}", delete(revoke_one_session))
+        .route("/api/v1/sessions/revoke-others", post(revoke_others))
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .with_state(state)
+}
+
+#[derive(Serialize)]
+struct HealthResponse {
+    status: &'static str,
+    service: &'static str,
+}
+
+async fn liveness() -> Json<HealthResponse> {
+    Json(HealthResponse {
+        status: "alive",
+        service: "amethys-account-server",
+    })
+}
+
+async fn readiness(
+    State(state): State<AppState>,
+) -> Result<Json<HealthResponse>, (StatusCode, Json<HealthResponse>)> {
+    match sqlx::query_scalar::<_, i32>("SELECT 1")
+        .fetch_one(&state.database)
+        .await
+    {
+        Ok(1) => Ok(Json(HealthResponse {
+            status: "ready",
+            service: "amethys-account-server",
+        })),
+        Ok(_) => {
+            warn!("database readiness query returned an unexpected value");
+            Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(HealthResponse {
+                    status: "not_ready",
+                    service: "amethys-account-server",
+                }),
+            ))
+        }
+        Err(_error) => {
+            warn!("database readiness check failed");
+            Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(HealthResponse {
+                    status: "not_ready",
+                    service: "amethys-account-server",
+                }),
+            ))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RegistrationRequest {
+    email: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+struct EmailResendRequest {
+    email: String,
+}
+
+#[derive(Serialize)]
+struct RegistrationAcceptedResponse {
+    status: &'static str,
+    message_key: &'static str,
+}
+
+fn registration_accepted() -> (StatusCode, Json<RegistrationAcceptedResponse>) {
+    (
+        StatusCode::ACCEPTED,
+        Json(RegistrationAcceptedResponse {
+            status: "accepted",
+            message_key: "account.verification_if_eligible",
+        }),
+    )
+}
+
+async fn register_account(
+    State(state): State<AppState>,
+    Json(request): Json<RegistrationRequest>,
+) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
+    let mailer = state
+        .account_mailer
+        .as_ref()
+        .filter(|_| state.mfa_totp_keyring.is_some())
+        .ok_or_else(ApiError::registration_unavailable)?;
+    if request.email.len() > 254 || request.password.len() > 1024 {
+        return Err(ApiError::invalid_registration());
+    }
+    let email = request.email.trim().to_ascii_lowercase();
+    if !state.endpoint_limiter.allow(&email) {
+        return Err(ApiError::rate_limited());
+    }
+
+    let password = Zeroizing::new(request.password);
+    let registration = crate::auth::registration::register_pending_account(
+        &state.database,
+        &email,
+        password.as_str(),
+    )
+    .await
+    .map_err(map_registration_error)?;
+
+    if let Some(registration) = registration
+        && mailer
+            .send_verification(&email, &registration.verification_token)
+            .await
+            .is_err()
+    {
+        // SMTP diagnostics may contain peer-controlled details; never log them.
+        warn!("verification email delivery failed");
+    }
+
+    Ok(registration_accepted())
+}
+
+async fn resend_email_verification(
+    State(state): State<AppState>,
+    Json(request): Json<EmailResendRequest>,
+) -> Result<(StatusCode, Json<RegistrationAcceptedResponse>), ApiError> {
+    let mailer = state
+        .account_mailer
+        .as_ref()
+        .ok_or_else(ApiError::registration_unavailable)?;
+    if request.email.len() > 254 {
+        return Err(ApiError::invalid_registration());
+    }
+    let email = request.email.trim().to_ascii_lowercase();
+    if !state.endpoint_limiter.allow(&email) {
+        return Err(ApiError::rate_limited());
+    }
+
+    let registration =
+        crate::auth::registration::resend_email_verification(&state.database, &email)
+            .await
+            .map_err(map_registration_error)?;
+    if let Some(registration) = registration
+        && mailer
+            .send_verification(&email, &registration.verification_token)
+            .await
+            .is_err()
+    {
+        // Do not log transport errors or account identifiers on this path.
+        warn!("verification email resend failed");
+    }
+
+    Ok(registration_accepted())
+}
+
+#[derive(Deserialize)]
+struct EmailVerificationRequest {
+    token: String,
+}
+
+#[derive(Serialize)]
+struct EmailVerificationResponse {
+    onboarding_token: String,
+    expires_at_unix: i64,
+}
+
+async fn verify_email(
+    State(state): State<AppState>,
+    Json(request): Json<EmailVerificationRequest>,
+) -> Result<
+    (
+        StatusCode,
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<EmailVerificationResponse>,
+    ),
+    ApiError,
+> {
+    if state.mfa_totp_keyring.is_none() {
+        return Err(ApiError::registration_unavailable());
+    }
+    if request.token.len() > 64 {
+        return Err(ApiError::invalid_credentials());
+    }
+    let token = Zeroizing::new(request.token);
+    if !state.endpoint_limiter.allow(token.as_str()) {
+        return Err(ApiError::rate_limited());
+    }
+    let verification =
+        crate::auth::registration::verify_email_token(&state.database, token.as_str())
+            .await
+            .map_err(map_registration_error)?
+            .ok_or_else(ApiError::invalid_credentials)?;
+
+    Ok((
+        StatusCode::OK,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(EmailVerificationResponse {
+            onboarding_token: verification.onboarding_token.to_string(),
+            expires_at_unix: verification.expires_at_unix,
+        }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct InitialTotpBootstrapRequest {
+    email: String,
+    password: String,
+}
+
+#[derive(Serialize)]
+struct InitialTotpBootstrapResponse {
+    onboarding_token: String,
+    expires_at_unix: i64,
+}
+
+async fn renew_initial_totp_bootstrap(
+    State(state): State<AppState>,
+    Json(request): Json<InitialTotpBootstrapRequest>,
+) -> Result<
+    (
+        StatusCode,
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<InitialTotpBootstrapResponse>,
+    ),
+    ApiError,
+> {
+    if state.mfa_totp_keyring.is_none() {
+        return Err(ApiError::registration_unavailable());
+    }
+    if request.email.len() > 254 || request.password.len() > 1024 {
+        return Err(ApiError::invalid_registration());
+    }
+    let email = request.email.trim().to_ascii_lowercase();
+    if !state.endpoint_limiter.allow(&email) {
+        return Err(ApiError::rate_limited());
+    }
+    let password = Zeroizing::new(request.password);
+    let onboarding = crate::auth::registration::renew_initial_mfa_onboarding(
+        &state.database,
+        &email,
+        password.as_str(),
+    )
+    .await
+    .map_err(map_registration_error)?
+    .ok_or_else(ApiError::invalid_credentials)?;
+
+    Ok((
+        StatusCode::OK,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(InitialTotpBootstrapResponse {
+            onboarding_token: onboarding.onboarding_token.to_string(),
+            expires_at_unix: onboarding.expires_at_unix,
+        }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct InitialTotpBeginRequest {
+    onboarding_token: String,
+    display_name: String,
+    account_label: String,
+}
+
+#[derive(Serialize)]
+struct InitialTotpBeginResponse {
+    credential_id: Uuid,
+    otpauth_uri: String,
+    expires_at_unix: i64,
+}
+
+async fn begin_initial_totp(
+    State(state): State<AppState>,
+    Json(request): Json<InitialTotpBeginRequest>,
+) -> Result<
+    (
+        StatusCode,
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<InitialTotpBeginResponse>,
+    ),
+    ApiError,
+> {
+    if request.onboarding_token.len() > 64
+        || request.display_name.chars().count() > 80
+        || request.account_label.chars().count() > 254
+    {
+        return Err(ApiError::invalid_credentials());
+    }
+    let key_ring = state
+        .mfa_totp_keyring
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+    let onboarding_token = Zeroizing::new(request.onboarding_token);
+    if !state.endpoint_limiter.allow(onboarding_token.as_str()) {
+        return Err(ApiError::rate_limited());
+    }
+    let enrollment = crate::mfa::onboarding::begin_initial_totp_enrollment(
+        &state.database,
+        Some(key_ring),
+        onboarding_token.as_str(),
+        &request.display_name,
+        &request.account_label,
+    )
+    .await
+    .map_err(map_onboarding_error)?;
+
+    Ok((
+        StatusCode::OK,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(InitialTotpBeginResponse {
+            credential_id: enrollment.credential_id,
+            otpauth_uri: enrollment.otpauth_uri().to_owned(),
+            expires_at_unix: enrollment.expires_at_unix,
+        }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct InitialTotpConfirmRequest {
+    onboarding_token: String,
+    credential_id: Uuid,
+    code: String,
+}
+
+async fn confirm_initial_totp(
+    State(state): State<AppState>,
+    Json(request): Json<InitialTotpConfirmRequest>,
+) -> Result<StatusCode, ApiError> {
+    if request.onboarding_token.len() > 64 || request.code.len() > 8 {
+        return Err(ApiError::invalid_credentials());
+    }
+    let key_ring = state
+        .mfa_totp_keyring
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+    let onboarding_token = Zeroizing::new(request.onboarding_token);
+    if !state.endpoint_limiter.allow(onboarding_token.as_str()) {
+        return Err(ApiError::rate_limited());
+    }
+    let code = Zeroizing::new(request.code);
+    let confirmed = crate::mfa::onboarding::confirm_initial_totp_enrollment(
+        &state.database,
+        key_ring,
+        onboarding_token.as_str(),
+        request.credential_id,
+        code.as_str(),
+    )
+    .await
+    .map_err(map_onboarding_error)?;
+    if !confirmed {
+        return Err(ApiError::invalid_credentials());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct LoginRequest {
+    email: String,
+    password: String,
+    device_name: Option<String>,
+}
+
+#[derive(Serialize)]
+struct LoginFactorResponse {
+    id: Uuid,
+    display_name: String,
+}
+
+impl From<LoginTotpFactor> for LoginFactorResponse {
+    fn from(value: LoginTotpFactor) -> Self {
+        Self {
+            id: value.id,
+            display_name: value.display_name,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct RecoveryChallengeResponse {
+    challenge_id: Uuid,
+    pre_auth_session_id: Uuid,
+}
+
+#[derive(Serialize)]
+struct LoginChallengeResponse {
+    challenge_id: Uuid,
+    pre_auth_session_id: Uuid,
+    pre_auth_token: String,
+    expires_at_unix: i64,
+    factors: Vec<LoginFactorResponse>,
+    recovery_challenge: Option<RecoveryChallengeResponse>,
+}
+
+async fn login(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Json(request): Json<LoginRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<LoginChallengeResponse>,
+    ),
+    ApiError,
+> {
+    // Zeroize the password immediately after deserialization, including every
+    // validation, rate-limit, and storage-error early return below.
+    let password = Zeroizing::new(request.password);
+    if request.email.len() > 254
+        || password.is_empty()
+        || password.len() > 1024
+        || request
+            .device_name
+            .as_ref()
+            .is_some_and(|name| name.chars().count() > 80 || name.chars().any(char::is_control))
+    {
+        return Err(ApiError::invalid_credentials());
+    }
+
+    let email = request.email.trim().to_ascii_lowercase();
+    if !email.is_ascii() || !email.contains('@') {
+        return Err(ApiError::invalid_credentials());
+    }
+
+    let limiter = state
+        .password_login_limiter
+        .as_ref()
+        .ok_or_else(ApiError::login_rate_limit_unavailable)?;
+    let allowed = limiter
+        .check_and_record(&state.database, &email, &peer.ip().to_string())
+        .await
+        .map_err(|error| {
+            warn!(error = %error, "shared password-login rate limiter unavailable");
+            ApiError::login_rate_limit_unavailable()
+        })?;
+    if !allowed {
+        return Err(ApiError::rate_limited());
+    }
+
+    let password_authentication = verify_login_password(&state.database, &email, password.as_str())
+        .await
+        .map_err(map_password_error)?
+        .ok_or_else(ApiError::invalid_credentials)?;
+
+    let challenge = begin_totp_login_challenge(&state.database, password_authentication)
+        .await
+        .map_err(map_login_challenge_error)?;
+    let factors = list_login_totp_factors(
+        &state.database,
+        challenge.challenge_id,
+        challenge.pre_auth_session_id,
+        challenge.pre_auth_token.as_str(),
+    )
+    .await
+    .map_err(map_login_challenge_error)?;
+
+    if factors.is_empty() {
+        return Err(ApiError::invalid_credentials());
+    }
+
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(LoginChallengeResponse {
+            challenge_id: challenge.challenge_id,
+            pre_auth_session_id: challenge.pre_auth_session_id,
+            pre_auth_token: challenge.pre_auth_token.to_string(),
+            expires_at_unix: challenge.expires_at_unix,
+            factors: factors.into_iter().map(Into::into).collect(),
+            recovery_challenge: challenge.recovery_challenge.map(|recovery| {
+                RecoveryChallengeResponse {
+                    challenge_id: recovery.challenge_id,
+                    pre_auth_session_id: recovery.pre_auth_session_id,
+                }
+            }),
+        }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct TotpLoginRequest {
+    challenge_id: Uuid,
+    pre_auth_session_id: Uuid,
+    pre_auth_token: String,
+    factor_id: Uuid,
+    code: String,
+    device_name: Option<String>,
+}
+
+async fn verify_totp_login(
+    State(state): State<AppState>,
+    Json(request): Json<TotpLoginRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<TokenResponse>,
+    ),
+    ApiError,
+> {
+    let key_ring = state
+        .mfa_totp_keyring
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+
+    if request.pre_auth_token.len() > 64
+        || request.code.len() > 8
+        || request
+            .device_name
+            .as_ref()
+            .is_some_and(|name| name.chars().count() > 80 || name.chars().any(char::is_control))
+    {
+        return Err(ApiError::invalid_credentials());
+    }
+
+    let pre_auth_token = Zeroizing::new(request.pre_auth_token);
+    let tokens = verify_totp_login_challenge(
+        &state.database,
+        key_ring,
+        TotpLoginSubmission {
+            challenge_id: request.challenge_id,
+            pre_auth_session_id: request.pre_auth_session_id,
+            pre_auth_token: pre_auth_token.as_str(),
+            factor_id: request.factor_id,
+            submitted_code: request.code.as_str(),
+            device_name: request.device_name.as_deref(),
+        },
+    )
+    .await
+    .map_err(map_login_challenge_error)?
+    .ok_or_else(ApiError::invalid_credentials)?;
+
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(TokenResponse::from(tokens)),
+    ))
+}
+
+#[derive(Deserialize)]
+struct RecoveryLoginRequest {
+    challenge_id: Uuid,
+    pre_auth_session_id: Uuid,
+    pre_auth_token: String,
+    code: String,
+    device_name: Option<String>,
+}
+
+async fn verify_recovery_login(
+    State(state): State<AppState>,
+    Json(request): Json<RecoveryLoginRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<TokenResponse>,
+    ),
+    ApiError,
+> {
+    if request.pre_auth_token.len() > 64
+        || request.code.len() > 32
+        || request
+            .device_name
+            .as_ref()
+            .is_some_and(|name| name.chars().count() > 80 || name.chars().any(char::is_control))
+    {
+        return Err(ApiError::invalid_credentials());
+    }
+
+    let pre_auth_token = Zeroizing::new(request.pre_auth_token);
+    let code = Zeroizing::new(request.code);
+    if !state
+        .endpoint_limiter
+        .allow(&request.challenge_id.to_string())
+    {
+        return Err(ApiError::rate_limited());
+    }
+
+    let tokens = verify_recovery_login_challenge(
+        &state.database,
+        RecoveryLoginSubmission {
+            challenge_id: request.challenge_id,
+            pre_auth_session_id: request.pre_auth_session_id,
+            pre_auth_token: pre_auth_token.as_str(),
+            submitted_code: code.as_str(),
+            device_name: request.device_name.as_deref(),
+        },
+    )
+    .await
+    .map_err(map_login_challenge_error)?
+    .ok_or_else(ApiError::invalid_credentials)?;
+
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(TokenResponse::from(tokens)),
+    ))
+}
+
+#[derive(Serialize)]
+struct RecoveryCodesResponse {
+    codes: Vec<String>,
+}
+
+async fn regenerate_recovery_codes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<RecoveryCodesResponse>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !state
+        .endpoint_limiter
+        .allow(&identity.account_id.to_string())
+    {
+        return Err(ApiError::rate_limited());
+    }
+
+    let codes = generate_recovery_codes_for_session(
+        &state.database,
+        identity.account_id,
+        identity.session_id,
+    )
+    .await
+    .map_err(map_recovery_code_error)?;
+
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(RecoveryCodesResponse {
+            codes: codes.iter().map(|code| code.to_string()).collect(),
+        }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct RefreshRequest {
+    refresh_token: String,
+}
+
+#[derive(Serialize)]
+struct TokenResponse {
+    session_id: Uuid,
+    access_token: String,
+    refresh_token: String,
+    token_type: &'static str,
+    access_expires_at_unix: i64,
+    refresh_expires_at_unix: i64,
+}
+
+impl From<SessionTokens> for TokenResponse {
+    fn from(tokens: SessionTokens) -> Self {
+        Self {
+            session_id: tokens.session_id,
+            access_token: tokens.access_token.to_string(),
+            refresh_token: tokens.refresh_token.to_string(),
+            token_type: "Bearer",
+            access_expires_at_unix: tokens.access_expires_at_unix,
+            refresh_expires_at_unix: tokens.refresh_expires_at_unix,
+        }
+    }
+}
+
+async fn refresh(
+    State(state): State<AppState>,
+    Json(request): Json<RefreshRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<TokenResponse>,
+    ),
+    ApiError,
+> {
+    if request.refresh_token.len() > 64 {
+        return Err(ApiError::unauthorized());
+    }
+    let refresh_token = Zeroizing::new(request.refresh_token);
+    let tokens = rotate_refresh_token(&state.database, refresh_token.as_str())
+        .await
+        .map_err(map_session_error)?;
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(TokenResponse::from(tokens)),
+    ))
+}
+
+#[derive(Serialize)]
+struct MfaFactorResponse {
+    id: Uuid,
+    display_name: String,
+}
+
+async fn mfa_factors(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<Vec<MfaFactorResponse>>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let factors = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT id, display_name FROM mfa_credentials \
+         WHERE account_id = $1 AND kind = 'totp' AND status = 'active' \
+         ORDER BY created_at, id",
+    )
+    .bind(identity.account_id)
+    .fetch_all(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?;
+
+    Ok(no_store_json(
+        factors
+            .into_iter()
+            .map(|(id, display_name)| MfaFactorResponse { id, display_name })
+            .collect(),
+    ))
+}
+
+#[derive(Deserialize)]
+struct TotpReauthenticationRequest {
+    factor_id: Uuid,
+    code: String,
+}
+
+#[derive(Serialize)]
+struct TotpReauthenticationResponse {
+    mfa_authenticated_at_unix: i64,
+}
+
+async fn reauthenticate_totp(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<TotpReauthenticationRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<TotpReauthenticationResponse>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if request.code.len() > 8 {
+        return Err(ApiError::invalid_credentials());
+    }
+    if !state
+        .endpoint_limiter
+        .allow(&identity.account_id.to_string())
+    {
+        return Err(ApiError::rate_limited());
+    }
+
+    let key_ring = state
+        .mfa_totp_keyring
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+    let code = Zeroizing::new(request.code);
+    let authenticated_at = reauthenticate_session_with_totp(
+        &state.database,
+        key_ring,
+        identity.account_id,
+        identity.session_id,
+        request.factor_id,
+        code.as_str(),
+    )
+    .await
+    .map_err(map_session_error)?
+    .ok_or_else(ApiError::invalid_credentials)?;
+
+    Ok(no_store_json(TotpReauthenticationResponse {
+        mfa_authenticated_at_unix: authenticated_at,
+    }))
+}
+
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    revoke_current_session(&state.database, identity.account_id, identity.session_id)
+        .await
+        .map_err(map_session_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize)]
+struct SessionResponse {
+    session_id: Uuid,
+    device_name: Option<String>,
+    created_at_unix: i64,
+    last_seen_at_unix: i64,
+    refresh_expires_at_unix: i64,
+    is_current: bool,
+}
+
+impl From<SessionSummary> for SessionResponse {
+    fn from(value: SessionSummary) -> Self {
+        Self {
+            session_id: value.session_id,
+            device_name: value.device_name,
+            created_at_unix: value.created_at_unix,
+            last_seen_at_unix: value.last_seen_at_unix,
+            refresh_expires_at_unix: value.refresh_expires_at_unix,
+            is_current: value.is_current,
+        }
+    }
+}
+
+async fn sessions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<Vec<SessionResponse>>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let sessions = list_active_sessions(&state.database, identity.account_id, identity.session_id)
+        .await
+        .map_err(map_session_error)?;
+    Ok(no_store_json(
+        sessions.into_iter().map(Into::into).collect(),
+    ))
+}
+
+async fn revoke_one_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(session_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let revoked = revoke_session(
+        &state.database,
+        identity.account_id,
+        identity.session_id,
+        session_id,
+    )
+    .await
+    .map_err(map_session_error)?;
+    if !revoked {
+        return Err(ApiError::not_found());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn revoke_others(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<RevokedSessionsResponse>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let revoked_count =
+        revoke_other_sessions(&state.database, identity.account_id, identity.session_id)
+            .await
+            .map_err(map_session_error)?;
+    Ok(no_store_json(RevokedSessionsResponse { revoked_count }))
+}
+
+#[derive(Serialize)]
+struct RevokedSessionsResponse {
+    revoked_count: u64,
+}
+
+/// Private account metadata must never be stored by browsers or intermediaries.
+fn no_store_json<T>(body: T) -> ([(axum::http::header::HeaderName, &'static str); 1], Json<T>) {
+    (
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(body),
+    )
+}
+
+async fn authenticated_identity(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<SessionIdentity, ApiError> {
+    let token = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .filter(|value| !value.is_empty() && value.len() <= 64)
+        .ok_or_else(ApiError::unauthorized)?;
+
+    authenticate_access_token(&state.database, token)
+        .await
+        .map_err(map_session_error)?
+        .ok_or_else(ApiError::unauthorized)
+}
+
+#[derive(Serialize)]
+struct ErrorEnvelope {
+    error: ErrorDetail,
+}
+
+#[derive(Serialize)]
+struct ErrorDetail {
+    code: &'static str,
+    message_key: &'static str,
+    request_id: Uuid,
+}
+
+struct ApiError {
+    status: StatusCode,
+    code: &'static str,
+    message_key: &'static str,
+}
+
+impl ApiError {
+    fn new(status: StatusCode, code: &'static str, message_key: &'static str) -> Self {
+        Self {
+            status,
+            code,
+            message_key,
+        }
+    }
+
+    fn registration_unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ACCOUNT_REGISTRATION_UNAVAILABLE",
+            "account.registration_unavailable",
+        )
+    }
+
+    fn invalid_registration() -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "ACCOUNT_REGISTRATION_INVALID",
+            "account.registration_invalid",
+        )
+    }
+
+    fn conflict() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "ACCOUNT_ENROLLMENT_CONFLICT",
+            "account.enrollment_conflict",
+        )
+    }
+
+    fn internal() -> Self {
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "INTERNAL_ERROR",
+            "common.internal_error",
+        )
+    }
+
+    fn invalid_credentials() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "AUTH_INVALID_CREDENTIALS",
+            "auth.invalid_credentials",
+        )
+    }
+
+    fn unauthorized() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "AUTH_UNAUTHORIZED",
+            "auth.unauthorized",
+        )
+    }
+
+    fn login_rate_limit_unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "AUTH_RATE_LIMIT_UNAVAILABLE",
+            "auth.rate_limit_unavailable",
+        )
+    }
+
+    fn rate_limited() -> Self {
+        Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "AUTH_RATE_LIMITED",
+            "auth.rate_limited",
+        )
+    }
+
+    fn mfa_unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "AUTH_MFA_UNAVAILABLE",
+            "auth.mfa_unavailable",
+        )
+    }
+
+    fn not_found() -> Self {
+        Self::new(
+            StatusCode::NOT_FOUND,
+            "RESOURCE_NOT_FOUND",
+            "common.not_found",
+        )
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let body = Json(ErrorEnvelope {
+            error: ErrorDetail {
+                code: self.code,
+                message_key: self.message_key,
+                request_id: Uuid::new_v4(),
+            },
+        });
+        (self.status, body).into_response()
+    }
+}
+
+fn map_registration_error(error: crate::auth::registration::RegistrationError) -> ApiError {
+    use crate::auth::registration::RegistrationError;
+    match error {
+        RegistrationError::InvalidEmail
+        | RegistrationError::Password(PasswordError::InvalidPassword) => {
+            ApiError::invalid_registration()
+        }
+        RegistrationError::Database(_)
+        | RegistrationError::Password(_)
+        | RegistrationError::RandomFailure
+        | RegistrationError::TokenHashFailure => ApiError::internal(),
+    }
+}
+
+fn map_onboarding_error(error: crate::mfa::onboarding::OnboardingError) -> ApiError {
+    use crate::mfa::onboarding::OnboardingError;
+    match error {
+        OnboardingError::InvalidProof => ApiError::invalid_credentials(),
+        OnboardingError::KeyRingUnavailable => ApiError::mfa_unavailable(),
+        OnboardingError::InvalidDisplayName => ApiError::invalid_registration(),
+        OnboardingError::EnrollmentAlreadyPending => ApiError::conflict(),
+        OnboardingError::InvalidSystemClock
+        | OnboardingError::InvalidStoredConfiguration
+        | OnboardingError::Database(_)
+        | OnboardingError::RandomFailure
+        | OnboardingError::Secret(_)
+        | OnboardingError::Provisioning(_)
+        | OnboardingError::Verification(_) => ApiError::internal(),
+    }
+}
+
+fn map_password_error(error: PasswordError) -> ApiError {
+    match error {
+        PasswordError::Database(_)
+        | PasswordError::HashFailure
+        | PasswordError::RandomFailure
+        | PasswordError::InvalidSystemClock => ApiError::internal(),
+        _ => ApiError::invalid_credentials(),
+    }
+}
+
+fn map_login_challenge_error(error: crate::auth::login_challenge::LoginChallengeError) -> ApiError {
+    use crate::auth::login_challenge::LoginChallengeError;
+    match error {
+        LoginChallengeError::NoActiveTotpFactor
+        | LoginChallengeError::RecentPasswordAuthenticationRequired => {
+            ApiError::invalid_credentials()
+        }
+        LoginChallengeError::RateLimited => ApiError::rate_limited(),
+        LoginChallengeError::RecoveryCode(error) => map_recovery_code_error(error),
+        LoginChallengeError::Database(_) => ApiError::internal(),
+        LoginChallengeError::Session(error) => map_session_error(error),
+        LoginChallengeError::RandomFailure | LoginChallengeError::Totp(_) => ApiError::internal(),
+    }
+}
+
+fn map_recovery_code_error(error: RecoveryCodeError) -> ApiError {
+    match error {
+        RecoveryCodeError::RecentAuthenticationRequired => ApiError::new(
+            StatusCode::FORBIDDEN,
+            "AUTH_RECENT_MFA_REQUIRED",
+            "auth.recent_mfa_required",
+        ),
+        RecoveryCodeError::AccountUnavailable => ApiError::unauthorized(),
+        RecoveryCodeError::ActiveFactorRequired => ApiError::invalid_credentials(),
+        RecoveryCodeError::RandomFailure
+        | RecoveryCodeError::HashFailure
+        | RecoveryCodeError::Database(_) => ApiError::internal(),
+    }
+}
+
+fn map_session_error(error: SessionError) -> ApiError {
+    match error {
+        SessionError::SessionUnavailable | SessionError::RefreshTokenReuseDetected => {
+            ApiError::unauthorized()
+        }
+        SessionError::RecentMfaAuthenticationRequired => ApiError::new(
+            StatusCode::FORBIDDEN,
+            "AUTH_RECENT_MFA_REQUIRED",
+            "auth.recent_mfa_required",
+        ),
+        SessionError::InvalidDeviceName => ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_INVALID_DEVICE_NAME",
+            "validation.invalid_device_name",
+        ),
+        SessionError::AccountNotReady => ApiError::unauthorized(),
+        SessionError::RandomFailure | SessionError::Totp(_) | SessionError::Database(_) => {
+            ApiError::internal()
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct LocalEndpointRateLimiter {
+    buckets: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
+}
+
+impl LocalEndpointRateLimiter {
+    /// Apply a per-subject process-local guard. IP-based limits belong at the
+    /// trusted ingress: behind a reverse proxy, the TCP peer is the proxy and
+    /// an application-level peer-IP bucket would throttle every user together.
+    fn allow(&self, subject: &str) -> bool {
+        let subject_key = endpoint_rate_limit_key("subject", subject);
+        let now = Instant::now();
+        let cutoff = now - ENDPOINT_RATE_LIMIT_WINDOW;
+        let mut buckets = self
+            .buckets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        if let Some(attempts) = buckets.get_mut(&subject_key) {
+            while attempts.front().is_some_and(|attempt| *attempt <= cutoff) {
+                attempts.pop_front();
+            }
+            if attempts.len() >= ENDPOINT_RATE_LIMIT_SUBJECT {
+                return false;
+            }
+        }
+
+        if buckets.len() >= MAX_ENDPOINT_RATE_LIMIT_BUCKETS && !buckets.contains_key(&subject_key) {
+            buckets.retain(|_, attempts| {
+                while attempts.front().is_some_and(|attempt| *attempt <= cutoff) {
+                    attempts.pop_front();
+                }
+                !attempts.is_empty()
+            });
+            if buckets.len() >= MAX_ENDPOINT_RATE_LIMIT_BUCKETS
+                && !buckets.contains_key(&subject_key)
+            {
+                return false;
+            }
+        }
+
+        buckets.entry(subject_key).or_default().push_back(now);
+        true
+    }
+}
+
+fn endpoint_rate_limit_key(kind: &str, value: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"amethys-account-login-rate-limit-v1\0");
+    digest.update(kind.as_bytes());
+    digest.update(b"\0");
+    digest.update(value.as_bytes());
+    BASE64URL_NOPAD.encode(&digest.finalize())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LocalEndpointRateLimiter, map_login_challenge_error};
+    use axum::http::StatusCode;
+
+    #[test]
+    fn private_json_responses_are_marked_no_store() {
+        let (headers, _body) = super::no_store_json(vec!["private"]);
+        assert_eq!(headers[0].0, axum::http::header::CACHE_CONTROL);
+        assert_eq!(headers[0].1, "no-store");
+    }
+
+    #[test]
+    fn persistent_login_challenge_limit_maps_to_http_429() {
+        let error = map_login_challenge_error(
+            crate::auth::login_challenge::LoginChallengeError::RateLimited,
+        );
+        assert_eq!(error.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(error.code, "AUTH_RATE_LIMITED");
+    }
+
+    #[test]
+    fn endpoint_rate_limit_is_bounded_per_subject_without_cross_user_ip_throttling() {
+        let limiter = LocalEndpointRateLimiter::default();
+        for _ in 0..8 {
+            assert!(limiter.allow("player@example.test"));
+        }
+        assert!(!limiter.allow("player@example.test"));
+        assert!(limiter.allow("another@example.test"));
+    }
+}

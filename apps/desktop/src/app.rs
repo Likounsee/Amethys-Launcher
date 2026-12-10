@@ -28,8 +28,15 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs().min(i64::MAX as u64) as i64)
+        .unwrap_or_default()
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrameOutcome {
@@ -106,6 +113,122 @@ enum StoreTaskResult {
         result: Result<Vec<IpcCatalogSearchEntry>, String>,
         discovery_fallback: bool,
     },
+}
+
+enum AccountTask {
+    Register {
+        email: String,
+        password: String,
+    },
+    Login {
+        email: String,
+        password: String,
+    },
+    VerifyEmail {
+        token: String,
+    },
+    ResendVerification {
+        email: String,
+    },
+    BeginTotp {
+        onboarding_token: String,
+        email: String,
+    },
+    RecoverTotp {
+        email: String,
+        password: String,
+    },
+    ConfirmTotp {
+        onboarding_token: String,
+        credential_id: String,
+        code: String,
+    },
+    VerifyLoginTotp {
+        challenge: crate::account_client::LoginChallenge,
+        factor_id: String,
+        code: String,
+        email: String,
+        remember_me: bool,
+    },
+    Logout {
+        access_token: String,
+        clear_saved: bool,
+    },
+    ClearRememberedSession,
+    Refresh {
+        refresh_token: String,
+        email: String,
+        remember_me: bool,
+    },
+    RestoreSession,
+    LoadSessions {
+        access_token: String,
+    },
+    LoadFactors {
+        access_token: String,
+    },
+    Reauthenticate {
+        access_token: String,
+        factor_id: String,
+        code: String,
+    },
+    RevokeSession {
+        access_token: String,
+        session_id: String,
+    },
+    RevokeOthers {
+        access_token: String,
+    },
+}
+
+enum AccountTaskResult {
+    Registered(Result<crate::account_client::Accepted, crate::account_client::AccountApiError>),
+    Login(Result<crate::account_client::LoginChallenge, crate::account_client::AccountApiError>),
+    EmailVerified(
+        Result<crate::account_client::OnboardingToken, crate::account_client::AccountApiError>,
+    ),
+    VerificationResent(
+        Result<crate::account_client::Accepted, crate::account_client::AccountApiError>,
+    ),
+    TotpBegun(
+        Result<crate::account_client::TotpEnrollment, crate::account_client::AccountApiError>,
+    ),
+    TotpBootstrapRenewed(
+        Result<crate::account_client::OnboardingToken, crate::account_client::AccountApiError>,
+    ),
+    TotpConfirmed(Result<(), crate::account_client::AccountApiError>),
+    LoginVerified(
+        Result<
+            (crate::account_client::SessionTokens, Option<String>),
+            crate::account_client::AccountApiError,
+        >,
+    ),
+    LoggedOut(
+        Result<(), crate::account_client::AccountApiError>,
+        Option<String>,
+    ),
+    RememberedSessionCleared(Result<(), String>),
+    Refreshed {
+        result: Result<
+            (crate::account_client::SessionTokens, Option<String>),
+            crate::account_client::AccountApiError,
+        >,
+        rotation_attempted: bool,
+    },
+    Restored(
+        Result<Option<(crate::account_client::SessionTokens, String, Option<String>)>, String>,
+    ),
+    SessionsLoaded(
+        Result<Vec<crate::account_client::SessionSummary>, crate::account_client::AccountApiError>,
+    ),
+    FactorsLoaded(
+        Result<Vec<crate::account_client::MfaFactor>, crate::account_client::AccountApiError>,
+    ),
+    Reauthenticated(Result<i64, crate::account_client::AccountApiError>),
+    SessionRevoked(Result<(), crate::account_client::AccountApiError>),
+    OthersRevoked(
+        Result<crate::account_client::RevokedSessions, crate::account_client::AccountApiError>,
+    ),
 }
 
 enum CoreMutationResult {
@@ -1135,6 +1258,28 @@ pub struct App {
     desktop_settings: DesktopSettings,
     settings_category: usize,
     update_receiver: Option<std::sync::mpsc::Receiver<UpdateTaskResult>>,
+    account_receiver: Option<std::sync::mpsc::Receiver<AccountTaskResult>>,
+    account_stage: pages::AccountStage,
+    account_email: String,
+    account_password: String,
+    account_proof: String,
+    account_code: String,
+    account_input: Option<pages::AccountField>,
+    account_onboarding: Option<crate::account_client::OnboardingToken>,
+    account_totp: Option<crate::account_client::TotpEnrollment>,
+    account_clipboard_request: Option<String>,
+    account_challenge: Option<crate::account_client::LoginChallenge>,
+    account_tokens: Option<crate::account_client::SessionTokens>,
+    account_remember_me: bool,
+    account_persistence_warning: Option<String>,
+    account_sessions: Vec<crate::account_client::SessionSummary>,
+    account_refresh_due_unix: Option<i64>,
+    account_mfa_fresh_until_unix: i64,
+    account_factors: Vec<(String, String)>,
+    account_selected_factor: usize,
+    account_status: Option<String>,
+    account_error: Option<String>,
+    account_loading: bool,
     update_status: String,
     update_busy: bool,
     update_manifest: Option<crate::update_service::UpdateManifest>,
@@ -1393,6 +1538,28 @@ impl App {
             desktop_settings,
             settings_category: 0,
             update_receiver: None,
+            account_receiver: None,
+            account_stage: pages::AccountStage::Login,
+            account_email: String::new(),
+            account_password: String::new(),
+            account_proof: String::new(),
+            account_code: String::new(),
+            account_input: None,
+            account_onboarding: None,
+            account_totp: None,
+            account_clipboard_request: None,
+            account_challenge: None,
+            account_tokens: None,
+            account_remember_me: false,
+            account_persistence_warning: None,
+            account_sessions: Vec::new(),
+            account_refresh_due_unix: None,
+            account_mfa_fresh_until_unix: 0,
+            account_factors: Vec::new(),
+            account_selected_factor: 0,
+            account_status: None,
+            account_error: None,
+            account_loading: false,
             update_status: "Recherche automatique des mises à jour…".to_owned(),
             update_busy: false,
             update_manifest: None,
@@ -1479,6 +1646,7 @@ impl App {
             bench: None,
         };
         app.render(true);
+        app.start_account_task(AccountTask::RestoreSession);
         if app.page == Page::Store {
             app.start_store_task(false);
         }
@@ -1527,6 +1695,478 @@ impl App {
         self.update_status = format!("Préparation du téléchargement de {version}…");
         self.update_downloaded = false;
         self.update_download = None;
+    }
+
+    fn account_mfa_fresh(&self) -> bool {
+        unix_now() < self.account_mfa_fresh_until_unix
+    }
+
+    fn start_account_task(&mut self, task: AccountTask) {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            use crate::account_client::AccountClient;
+            let result = match task {
+                AccountTask::Register { email, password } => AccountTaskResult::Registered(
+                    AccountClient::from_env().and_then(|client| client.register(&email, &password)),
+                ),
+                AccountTask::Login { email, password } => {
+                    AccountTaskResult::Login(AccountClient::from_env().and_then(|client| {
+                        client.login(&email, &password, Some("Amethys Desktop"))
+                    }))
+                }
+                AccountTask::VerifyEmail { token } => AccountTaskResult::EmailVerified(
+                    AccountClient::from_env().and_then(|client| client.verify_email(&token)),
+                ),
+                AccountTask::ResendVerification { email } => AccountTaskResult::VerificationResent(
+                    AccountClient::from_env().and_then(|client| client.resend_verification(&email)),
+                ),
+                AccountTask::BeginTotp {
+                    onboarding_token,
+                    email,
+                } => AccountTaskResult::TotpBegun(AccountClient::from_env().and_then(|client| {
+                    client.begin_initial_totp(&onboarding_token, "Amethys Desktop", &email)
+                })),
+                AccountTask::RecoverTotp { email, password } => {
+                    AccountTaskResult::TotpBootstrapRenewed(
+                        AccountClient::from_env()
+                            .and_then(|client| client.renew_initial_mfa(&email, &password)),
+                    )
+                }
+                AccountTask::ConfirmTotp {
+                    onboarding_token,
+                    credential_id,
+                    code,
+                } => {
+                    AccountTaskResult::TotpConfirmed(AccountClient::from_env().and_then(|client| {
+                        client.confirm_initial_totp(&onboarding_token, &credential_id, &code)
+                    }))
+                }
+                AccountTask::VerifyLoginTotp {
+                    challenge,
+                    factor_id,
+                    code,
+                    email,
+                    remember_me,
+                } => {
+                    let result = AccountClient::from_env()
+                        .and_then(|client| {
+                            client.verify_login_totp(
+                                &challenge,
+                                &factor_id,
+                                &code,
+                                Some("Amethys Desktop"),
+                            )
+                        })
+                        .map(|tokens| {
+                            let persistence_error = if remember_me {
+                                crate::account_store::save(&email, &tokens.refresh_token).err()
+                            } else {
+                                crate::account_store::delete().err()
+                            };
+                            (tokens, persistence_error)
+                        });
+                    AccountTaskResult::LoginVerified(result)
+                }
+                AccountTask::Logout {
+                    access_token,
+                    clear_saved,
+                } => {
+                    let result =
+                        AccountClient::from_env().and_then(|client| client.logout(&access_token));
+                    let cleanup_error = if clear_saved
+                        && (result.is_ok()
+                            || result
+                                .as_ref()
+                                .err()
+                                .is_some_and(|error| error.status == Some(401)))
+                    {
+                        crate::account_store::delete().err()
+                    } else {
+                        None
+                    };
+                    AccountTaskResult::LoggedOut(result, cleanup_error)
+                }
+                AccountTask::ClearRememberedSession => {
+                    AccountTaskResult::RememberedSessionCleared(crate::account_store::delete())
+                }
+                AccountTask::Refresh {
+                    refresh_token,
+                    email,
+                    remember_me,
+                } => match AccountClient::from_env() {
+                    Err(error) => AccountTaskResult::Refreshed {
+                        result: Err(error),
+                        rotation_attempted: false,
+                    },
+                    Ok(client) => match client.refresh(&refresh_token) {
+                        Ok(tokens) => {
+                            let persistence_error = if remember_me {
+                                crate::account_store::save(&email, &tokens.refresh_token).err()
+                            } else {
+                                None
+                            };
+                            AccountTaskResult::Refreshed {
+                                result: Ok((tokens, persistence_error)),
+                                rotation_attempted: true,
+                            }
+                        }
+                        Err(mut error) => {
+                            if remember_me {
+                                if let Err(cleanup_error) = crate::account_store::delete() {
+                                    error
+                                        .message
+                                        .push_str(" Le jeton sauvegardé n'a pas pu être effacé : ");
+                                    error.message.push_str(&cleanup_error);
+                                }
+                            }
+                            AccountTaskResult::Refreshed {
+                                result: Err(error),
+                                rotation_attempted: true,
+                            }
+                        }
+                    },
+                },
+                AccountTask::RestoreSession => {
+                    let result = crate::account_store::load().and_then(|stored| {
+                        let Some(stored) = stored else { return Ok(None) };
+                        let client = AccountClient::from_env().map_err(|error| error.message)?;
+                        match client.refresh(&stored.refresh_token) {
+                            Ok(tokens) => {
+                                let persistence_error =
+                                    crate::account_store::save(&stored.email, &tokens.refresh_token).err();
+                                Ok(Some((tokens, stored.email, persistence_error)))
+                            }
+                            Err(error) if error.status == Some(401) => {
+                                crate::account_store::delete()?;
+                                Ok(None)
+                            }
+                            Err(error) => {
+                                let cleanup_error = crate::account_store::delete().err();
+                                Err(cleanup_error.map_or_else(
+                                    || error.message.clone(),
+                                    |cleanup| format!("{} Le jeton sauvegardé n'a pas pu être effacé : {cleanup}", error.message),
+                                ))
+                            }
+                        }
+                    });
+                    AccountTaskResult::Restored(result)
+                }
+                AccountTask::LoadSessions { access_token } => AccountTaskResult::SessionsLoaded(
+                    AccountClient::from_env().and_then(|client| client.sessions(&access_token)),
+                ),
+                AccountTask::LoadFactors { access_token } => AccountTaskResult::FactorsLoaded(
+                    AccountClient::from_env().and_then(|client| client.factors(&access_token)),
+                ),
+                AccountTask::Reauthenticate {
+                    access_token,
+                    factor_id,
+                    code,
+                } => AccountTaskResult::Reauthenticated(AccountClient::from_env().and_then(
+                    |client| client.reauthenticate_totp(&access_token, &factor_id, &code),
+                )),
+                AccountTask::RevokeSession {
+                    access_token,
+                    session_id,
+                } => AccountTaskResult::SessionRevoked(
+                    AccountClient::from_env()
+                        .and_then(|client| client.revoke_session(&access_token, &session_id)),
+                ),
+                AccountTask::RevokeOthers { access_token } => AccountTaskResult::OthersRevoked(
+                    AccountClient::from_env()
+                        .and_then(|client| client.revoke_other_sessions(&access_token)),
+                ),
+            };
+            let _ = sender.send(result);
+        });
+        self.account_receiver = Some(receiver);
+        self.account_loading = true;
+        self.account_error = None;
+        self.account_status = None;
+        self.render(false);
+    }
+
+    fn poll_account_task(&mut self) {
+        // Refresh rotating access/refresh tokens before the access token expires.
+        // The server remains authoritative; this local deadline is only a trigger.
+        if self.account_receiver.is_none() {
+            if let (Some(due), Some(tokens)) =
+                (self.account_refresh_due_unix, self.account_tokens.as_ref())
+            {
+                if unix_now() >= due {
+                    let refresh_token = tokens.refresh_token.clone();
+                    let email = self.account_email.clone();
+                    let remember_me = self.account_remember_me;
+                    self.start_account_task(AccountTask::Refresh {
+                        refresh_token,
+                        email,
+                        remember_me,
+                    });
+                    return;
+                }
+            }
+        }
+        let result = match self
+            .account_receiver
+            .as_ref()
+            .map(|receiver| receiver.try_recv())
+        {
+            Some(Ok(result)) => Some(result),
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+                self.account_receiver = None;
+                self.account_loading = false;
+                self.account_error =
+                    Some("La requête du service de compte s'est interrompue.".to_owned());
+                self.render(false);
+                return;
+            }
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => None,
+        };
+        let Some(result) = result else { return };
+        self.account_receiver = None;
+        self.account_loading = false;
+        match result {
+            AccountTaskResult::Registered(Ok(_)) => {
+                self.account_stage = pages::AccountStage::VerifyEmail;
+                self.account_password.clear();
+                self.account_status = Some(
+                    "Si cette adresse peut être inscrite, un e-mail de vérification va arriver."
+                        .to_owned(),
+                );
+            }
+            AccountTaskResult::Login(Ok(challenge)) => {
+                self.account_factors = challenge
+                    .factors
+                    .iter()
+                    .map(|factor| (factor.id.clone(), factor.display_name.clone()))
+                    .collect();
+                self.account_selected_factor = 0;
+                self.account_challenge = Some(challenge);
+                self.account_stage = pages::AccountStage::LoginTotp;
+                self.account_password.clear();
+                self.account_status = None;
+            }
+            AccountTaskResult::EmailVerified(Ok(onboarding)) => {
+                self.account_onboarding = Some(onboarding);
+                self.account_proof.clear();
+                self.account_stage = pages::AccountStage::SetupTotp;
+                self.account_status = Some(
+                    "Adresse vérifiée. La dernière étape est la configuration TOTP.".to_owned(),
+                );
+            }
+            AccountTaskResult::VerificationResent(Ok(_)) => {
+                self.account_status = Some(
+                    "Si cette adresse possède une inscription en attente, un nouvel e-mail a été envoyé."
+                        .to_owned(),
+                );
+            }
+            AccountTaskResult::TotpBootstrapRenewed(Ok(onboarding)) => {
+                self.account_onboarding = Some(onboarding);
+                self.account_totp = None;
+                self.account_password.clear();
+                self.account_status = Some(
+                    "Configuration récupérée. Tu peux générer un nouveau secret TOTP.".to_owned(),
+                );
+            }
+            AccountTaskResult::TotpBegun(Ok(enrollment)) => {
+                self.account_totp = Some(enrollment);
+                self.account_stage = pages::AccountStage::SetupTotp;
+                self.account_status = Some(
+                    "Ajoute l'URI dans ton application TOTP, puis saisis le code courant."
+                        .to_owned(),
+                );
+            }
+            AccountTaskResult::TotpConfirmed(Ok(())) => {
+                self.account_onboarding = None;
+                self.account_totp = None;
+                self.account_code.clear();
+                self.account_stage = pages::AccountStage::Login;
+                self.account_status = Some(
+                    "Compte activé. Tu peux maintenant te connecter avec ton mot de passe et ton TOTP."
+                        .to_owned(),
+                );
+            }
+            AccountTaskResult::Restored(Ok(Some((tokens, email, persistence_error)))) => {
+                self.account_email = email;
+                self.account_remember_me = true;
+                self.account_persistence_warning = persistence_error;
+                self.account_refresh_due_unix =
+                    Some(tokens.access_expires_at_unix.saturating_sub(60));
+                let access_token = tokens.access_token.clone();
+                self.account_tokens = Some(tokens);
+                self.account_stage = pages::AccountStage::SignedIn;
+                self.account_mfa_fresh_until_unix = 0;
+                self.start_account_task(AccountTask::LoadSessions { access_token });
+                return;
+            }
+            AccountTaskResult::Restored(Ok(None)) => {}
+            AccountTaskResult::Restored(Err(error)) => {
+                self.account_error = Some(error);
+            }
+            AccountTaskResult::LoginVerified(Ok((tokens, persistence_error))) => {
+                self.account_persistence_warning = persistence_error;
+                self.account_refresh_due_unix =
+                    Some(tokens.access_expires_at_unix.saturating_sub(60));
+                self.account_mfa_fresh_until_unix = unix_now().saturating_add(300);
+                let access_token = tokens.access_token.clone();
+                self.account_tokens = Some(tokens);
+                self.account_challenge = None;
+                self.account_code.clear();
+                self.account_stage = pages::AccountStage::SignedIn;
+                self.account_status = Some("Connexion sécurisée établie.".to_owned());
+                self.start_account_task(AccountTask::LoadSessions { access_token });
+                return;
+            }
+            AccountTaskResult::LoggedOut(Ok(()), cleanup_error) => {
+                self.account_tokens = None;
+                self.account_sessions.clear();
+                self.account_refresh_due_unix = None;
+                self.account_mfa_fresh_until_unix = 0;
+                self.account_challenge = None;
+                self.account_remember_me = false;
+                self.account_persistence_warning = None;
+                self.account_stage = pages::AccountStage::Login;
+                self.account_status = Some(cleanup_error.map_or_else(
+                    || "Session fermée.".to_owned(),
+                    |warning| format!("Session fermée, mais le jeton local n'a pas pu être effacé : {warning}"),
+                ));
+            }
+            AccountTaskResult::LoggedOut(Err(error), cleanup_error)
+                if error.status == Some(401) =>
+            {
+                self.account_tokens = None;
+                self.account_sessions.clear();
+                self.account_refresh_due_unix = None;
+                self.account_mfa_fresh_until_unix = 0;
+                self.account_remember_me = false;
+                self.account_stage = pages::AccountStage::Login;
+                self.account_status = Some(cleanup_error.map_or_else(
+                    || "La session était déjà invalide.".to_owned(),
+                    |warning| format!("Session locale invalidée, mais le coffre-fort n'a pas pu être nettoyé : {warning}"),
+                ));
+            }
+            AccountTaskResult::Refreshed {
+                result: Ok((tokens, persistence_error)),
+                ..
+            } => {
+                self.account_refresh_due_unix =
+                    Some(tokens.access_expires_at_unix.saturating_sub(60));
+                self.account_persistence_warning = persistence_error.clone();
+                self.account_tokens = Some(tokens);
+                self.account_status = persistence_error;
+            }
+            AccountTaskResult::Refreshed {
+                result: Err(error),
+                rotation_attempted,
+            } => {
+                // Refresh tokens are one-time-use. After an ambiguous network/server
+                // failure, never replay the old token: the server may already have
+                // rotated it and would correctly treat a replay as token theft.
+                self.account_tokens = None;
+                self.account_sessions.clear();
+                self.account_refresh_due_unix = None;
+                self.account_mfa_fresh_until_unix = 0;
+                if rotation_attempted {
+                    self.account_remember_me = false;
+                    self.account_persistence_warning = None;
+                }
+                self.account_stage = pages::AccountStage::Login;
+                self.account_status = Some(if rotation_attempted {
+                    format!(
+                        "Le renouvellement de session n'a pas pu être confirmé. Reconnecte-toi. {}",
+                        error.message
+                    )
+                } else {
+                    format!("Le service de compte n'est pas configuré correctement. Reconnecte-toi après correction. {}", error.message)
+                });
+            }
+            AccountTaskResult::SessionsLoaded(Ok(sessions)) => {
+                self.account_sessions = sessions;
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| tokens.access_token.clone())
+                {
+                    self.start_account_task(AccountTask::LoadFactors { access_token });
+                    return;
+                }
+                if let Some(warning) = self.account_persistence_warning.take() {
+                    self.account_status = Some(warning);
+                }
+            }
+            AccountTaskResult::SessionsLoaded(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
+            AccountTaskResult::FactorsLoaded(Ok(factors)) => {
+                self.account_factors = factors
+                    .into_iter()
+                    .map(|factor| (factor.id, factor.display_name))
+                    .collect();
+                self.account_selected_factor = self
+                    .account_selected_factor
+                    .min(self.account_factors.len().saturating_sub(1));
+                if let Some(warning) = self.account_persistence_warning.take() {
+                    self.account_status = Some(warning);
+                }
+            }
+            AccountTaskResult::FactorsLoaded(Err(error)) => {
+                self.account_error = Some(error.message);
+                if let Some(warning) = self.account_persistence_warning.take() {
+                    self.account_status = Some(warning);
+                }
+            }
+            AccountTaskResult::RememberedSessionCleared(Ok(())) => {
+                self.account_status =
+                    Some("La session enregistrée a été effacée du coffre-fort système.".to_owned());
+            }
+            AccountTaskResult::RememberedSessionCleared(Err(error)) => {
+                self.account_error = Some(error);
+            }
+            AccountTaskResult::Reauthenticated(Ok(authenticated_at)) => {
+                self.account_mfa_fresh_until_unix = authenticated_at.saturating_add(300);
+                self.account_code.clear();
+                self.account_status = Some("Authentification MFA renouvelée. Tu peux gérer tes sessions pendant cinq minutes.".to_owned());
+            }
+            AccountTaskResult::SessionRevoked(Ok(())) => {
+                self.account_status = Some("Session révoquée.".to_owned());
+                let access_token = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| tokens.access_token.clone());
+                if let Some(access_token) = access_token {
+                    self.start_account_task(AccountTask::LoadSessions { access_token });
+                    return;
+                }
+            }
+            AccountTaskResult::OthersRevoked(Ok(result)) => {
+                self.account_status = Some(format!(
+                    "{} autre(s) session(s) révoquée(s).",
+                    result.revoked_count
+                ));
+                let access_token = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| tokens.access_token.clone());
+                if let Some(access_token) = access_token {
+                    self.start_account_task(AccountTask::LoadSessions { access_token });
+                    return;
+                }
+            }
+            AccountTaskResult::Registered(Err(error))
+            | AccountTaskResult::Login(Err(error))
+            | AccountTaskResult::EmailVerified(Err(error))
+            | AccountTaskResult::VerificationResent(Err(error))
+            | AccountTaskResult::TotpBegun(Err(error))
+            | AccountTaskResult::TotpBootstrapRenewed(Err(error))
+            | AccountTaskResult::TotpConfirmed(Err(error))
+            | AccountTaskResult::LoginVerified(Err(error))
+            | AccountTaskResult::LoggedOut(Err(error), _)
+            | AccountTaskResult::Reauthenticated(Err(error))
+            | AccountTaskResult::SessionRevoked(Err(error))
+            | AccountTaskResult::OthersRevoked(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
+        }
+        self.render(false);
     }
 
     fn poll_update_task(&mut self) {
@@ -2534,6 +3174,34 @@ impl App {
                     update_busy: self.update_busy,
                     update_available: self.update_manifest.is_some(),
                     update_downloaded: self.update_downloaded,
+                    account: pages::AccountView {
+                        stage: if self.account_tokens.is_some() {
+                            pages::AccountStage::SignedIn
+                        } else {
+                            self.account_stage
+                        },
+                        email: &self.account_email,
+                        password_present: !self.account_password.is_empty(),
+                        proof_present: !self.account_proof.is_empty(),
+                        code_present: !self.account_code.is_empty(),
+                        focused: self.account_input,
+                        totp_uri: self
+                            .account_totp
+                            .as_ref()
+                            .map(|totp| totp.otpauth_uri.as_str()),
+                        onboarding_available: self
+                            .account_onboarding
+                            .as_ref()
+                            .is_some_and(|onboarding| onboarding.expires_at_unix > unix_now()),
+                        status: self.account_status.as_deref(),
+                        error: self.account_error.as_deref(),
+                        loading: self.account_loading,
+                        factors: &self.account_factors,
+                        selected_factor: self.account_selected_factor,
+                        remember_me: self.account_remember_me,
+                        sessions: &self.account_sessions,
+                        mfa_fresh: unix_now() < self.account_mfa_fresh_until_unix,
+                    },
                 },
             ),
         };
@@ -2702,6 +3370,15 @@ impl App {
     }
 
     fn apply(&mut self, action: Action) {
+        if !matches!(
+            action,
+            Action::FocusAccountEmail
+                | Action::FocusAccountPassword
+                | Action::FocusAccountProof
+                | Action::FocusAccountCode
+        ) {
+            self.account_input = None;
+        }
         if !matches!(action, Action::FocusLibrarySearch) {
             self.search_focused = false;
         }
@@ -3004,6 +3681,302 @@ impl App {
                 self.desktop_settings.startup_page = page.min(1);
                 self.persist_desktop_settings();
                 self.render(false);
+            }
+            Action::FocusAccountEmail => {
+                self.account_input = Some(pages::AccountField::Email);
+                self.render(false);
+            }
+            Action::FocusAccountPassword => {
+                self.account_input = Some(pages::AccountField::Password);
+                self.render(false);
+            }
+            Action::FocusAccountProof => {
+                self.account_input = Some(pages::AccountField::Proof);
+                self.render(false);
+            }
+            Action::FocusAccountCode => {
+                self.account_input = Some(pages::AccountField::Code);
+                self.render(false);
+            }
+            Action::AccountSwitchLogin => {
+                self.account_stage = pages::AccountStage::Login;
+                self.account_password.clear();
+                self.account_proof.clear();
+                self.account_code.clear();
+                self.account_error = None;
+                self.account_status = None;
+                self.render(true);
+            }
+            Action::AccountSwitchRegistration => {
+                self.account_stage = pages::AccountStage::Register;
+                self.account_password.clear();
+                self.account_proof.clear();
+                self.account_code.clear();
+                self.account_error = None;
+                self.account_status = None;
+                self.render(true);
+            }
+            Action::AccountToggleRemember => {
+                if self.account_stage == pages::AccountStage::Login && !self.account_loading {
+                    self.account_remember_me = !self.account_remember_me;
+                    if !self.account_remember_me {
+                        self.start_account_task(AccountTask::ClearRememberedSession);
+                    } else {
+                        self.render(false);
+                    }
+                }
+            }
+            Action::AccountSubmitLogin => {
+                if self.account_email.trim().is_empty() || self.account_password.is_empty() {
+                    self.account_error =
+                        Some("Renseigne ton adresse e-mail et ton mot de passe.".to_owned());
+                    self.render(false);
+                } else {
+                    let email = self.account_email.trim().to_owned();
+                    let password = std::mem::take(&mut self.account_password);
+                    self.start_account_task(AccountTask::Login { email, password });
+                }
+            }
+            Action::AccountSubmitRegistration => {
+                if self.account_email.trim().is_empty() || self.account_password.is_empty() {
+                    self.account_error =
+                        Some("Renseigne ton adresse e-mail et un mot de passe.".to_owned());
+                    self.render(false);
+                } else {
+                    let email = self.account_email.trim().to_owned();
+                    let password = std::mem::take(&mut self.account_password);
+                    self.start_account_task(AccountTask::Register { email, password });
+                }
+            }
+            Action::AccountVerifyEmail => {
+                let proof = self.account_proof.trim();
+                let fragment = proof
+                    .rsplit_once('#')
+                    .map_or(proof, |(_, fragment)| fragment)
+                    .trim();
+                let token = fragment.strip_prefix("token=").unwrap_or(fragment).trim();
+                if token.is_empty() {
+                    self.account_error =
+                        Some("Colle le lien ou le jeton reçu par e-mail.".to_owned());
+                    self.render(false);
+                } else {
+                    self.start_account_task(AccountTask::VerifyEmail {
+                        token: token.to_owned(),
+                    });
+                }
+            }
+            Action::AccountResendVerification => {
+                if self.account_email.trim().is_empty() {
+                    self.account_error =
+                        Some("Renseigne l'adresse utilisée lors de l'inscription.".to_owned());
+                    self.render(false);
+                } else {
+                    self.start_account_task(AccountTask::ResendVerification {
+                        email: self.account_email.trim().to_owned(),
+                    });
+                }
+            }
+            Action::AccountBeginTotp => {
+                if let Some(onboarding_token) = self
+                    .account_onboarding
+                    .as_ref()
+                    .filter(|onboarding| onboarding.expires_at_unix > unix_now())
+                    .map(|onboarding| onboarding.onboarding_token.clone())
+                {
+                    self.start_account_task(AccountTask::BeginTotp {
+                        onboarding_token,
+                        email: self.account_email.trim().to_owned(),
+                    });
+                } else {
+                    self.account_onboarding = None;
+                    self.account_totp = None;
+                    self.account_error = Some("Le jeton de configuration a expiré. Récupère l'accès avec ton mot de passe.".to_owned());
+                    self.render(false);
+                }
+            }
+            Action::AccountRecoverTotp => {
+                if self.account_email.trim().is_empty() || self.account_password.is_empty() {
+                    self.account_error = Some(
+                        "Renseigne ton mot de passe pour reprendre la configuration.".to_owned(),
+                    );
+                    self.render(false);
+                } else {
+                    let email = self.account_email.trim().to_owned();
+                    let password = std::mem::take(&mut self.account_password);
+                    self.start_account_task(AccountTask::RecoverTotp { email, password });
+                }
+            }
+            Action::AccountCopyTotpUri => {
+                if let Some(totp) = self.account_totp.as_ref() {
+                    self.account_clipboard_request = Some(totp.otpauth_uri.clone());
+                } else {
+                    self.account_error =
+                        Some("La configuration TOTP n'est plus disponible.".to_owned());
+                    self.render(false);
+                }
+            }
+            Action::AccountProceedTotpConfirm => {
+                self.account_stage = pages::AccountStage::ConfirmTotp;
+                self.account_code.clear();
+                self.render(false);
+            }
+            Action::AccountConfirmTotp => {
+                let Some(onboarding) = self.account_onboarding.as_ref() else {
+                    self.account_error =
+                        Some("Le jeton de configuration TOTP est indisponible.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                let Some(totp) = self.account_totp.as_ref() else {
+                    self.account_error = Some("Génère d'abord la configuration TOTP.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                if self.account_code.len() != 6
+                    || !self.account_code.chars().all(|c| c.is_ascii_digit())
+                {
+                    self.account_error =
+                        Some("Saisis le code à six chiffres de ton application.".to_owned());
+                    self.render(false);
+                } else {
+                    let onboarding_token = onboarding.onboarding_token.clone();
+                    let credential_id = totp.credential_id.clone();
+                    let code = std::mem::take(&mut self.account_code);
+                    self.start_account_task(AccountTask::ConfirmTotp {
+                        onboarding_token,
+                        credential_id,
+                        code,
+                    });
+                }
+            }
+            Action::AccountSelectFactor(index) => {
+                if index < self.account_factors.len() {
+                    self.account_selected_factor = index;
+                    self.render(false);
+                }
+            }
+            Action::AccountSubmitTotpLogin => {
+                let Some(challenge) = self.account_challenge.as_ref().cloned() else {
+                    self.account_error =
+                        Some("La demande de connexion a expiré. Recommence.".to_owned());
+                    self.account_stage = pages::AccountStage::Login;
+                    self.render(false);
+                    return;
+                };
+                let Some((factor_id, _)) = self.account_factors.get(self.account_selected_factor)
+                else {
+                    self.account_error = Some("Aucun authentificateur TOTP disponible.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                if self.account_code.len() != 6
+                    || !self.account_code.chars().all(|c| c.is_ascii_digit())
+                {
+                    self.account_error =
+                        Some("Saisis le code à six chiffres de ton application.".to_owned());
+                    self.render(false);
+                } else {
+                    let factor_id = factor_id.clone();
+                    let code = std::mem::take(&mut self.account_code);
+                    self.start_account_task(AccountTask::VerifyLoginTotp {
+                        challenge,
+                        factor_id,
+                        code,
+                        email: self.account_email.trim().to_owned(),
+                        remember_me: self.account_remember_me,
+                    });
+                }
+            }
+            Action::AccountReauthenticate => {
+                let Some(tokens) = self.account_tokens.as_ref() else {
+                    self.account_error = Some("Aucune session active.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                let Some((factor_id, _)) = self.account_factors.get(self.account_selected_factor)
+                else {
+                    self.account_error = Some("Aucun facteur MFA disponible.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                if self.account_code.len() != 6
+                    || !self.account_code.chars().all(|c| c.is_ascii_digit())
+                {
+                    self.account_error =
+                        Some("Saisis le code à six chiffres de ton application.".to_owned());
+                    self.render(false);
+                } else {
+                    let access_token = tokens.access_token.clone();
+                    let factor_id = factor_id.clone();
+                    let code = std::mem::take(&mut self.account_code);
+                    self.start_account_task(AccountTask::Reauthenticate {
+                        access_token,
+                        factor_id,
+                        code,
+                    });
+                }
+            }
+            Action::AccountRevokeSession(index) => {
+                if !self.account_mfa_fresh() {
+                    self.account_error =
+                        Some("Confirme d'abord ton authentificateur TOTP.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                let Some(session_id) = self
+                    .account_sessions
+                    .get(index)
+                    .filter(|session| !session.is_current)
+                    .map(|session| session.session_id.clone())
+                else {
+                    return;
+                };
+                let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| tokens.access_token.clone())
+                else {
+                    return;
+                };
+                self.start_account_task(AccountTask::RevokeSession {
+                    access_token,
+                    session_id,
+                });
+            }
+            Action::AccountRevokeOthers => {
+                if !self.account_mfa_fresh() {
+                    self.account_error =
+                        Some("Confirme d'abord ton authentificateur TOTP.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                let access_token = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| tokens.access_token.clone());
+                if let Some(access_token) = access_token {
+                    self.start_account_task(AccountTask::RevokeOthers { access_token });
+                }
+            }
+            Action::AccountLogout => {
+                // Keep the live credentials until the server confirms revocation.
+                // If the request fails (offline, timeout, etc.), the user must be
+                // able to retry instead of being stranded with an unrevoked session.
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| tokens.access_token.clone())
+                {
+                    self.account_challenge = None;
+                    self.account_code.clear();
+                    self.start_account_task(AccountTask::Logout {
+                        access_token,
+                        clear_saved: self.account_remember_me,
+                    });
+                } else {
+                    self.account_stage = pages::AccountStage::Login;
+                    self.render(false);
+                }
             }
             Action::SelectSettingsCategory(category) => {
                 self.settings_category = category.min(pages::SETTINGS_CATEGORY_COUNT - 1);
@@ -4320,6 +5293,82 @@ impl App {
 
     // -------------------------------------------------------------------- input
     fn handle_text_input(&mut self, input: &InputState) {
+        if let Some(field) = self.account_input {
+            let max_chars = match field {
+                pages::AccountField::Email => 254,
+                pages::AccountField::Password => 1024,
+                pages::AccountField::Proof => 512,
+                pages::AccountField::Code => 8,
+            };
+            let mut changed = false;
+            {
+                let target = match field {
+                    pages::AccountField::Email => &mut self.account_email,
+                    pages::AccountField::Password => &mut self.account_password,
+                    pages::AccountField::Proof => &mut self.account_proof,
+                    pages::AccountField::Code => &mut self.account_code,
+                };
+                if input.backspace_pressed {
+                    changed |= target.pop().is_some();
+                }
+                let mut insert = |value: &str| {
+                    let filtered = if field == pages::AccountField::Code {
+                        value
+                            .chars()
+                            .filter(char::is_ascii_digit)
+                            .collect::<String>()
+                    } else {
+                        value.to_owned()
+                    };
+                    changed |= append_text_bounded(target, &filtered, max_chars);
+                };
+                if input.paste_pressed {
+                    if let Some(value) = input.clipboard_text.as_deref() {
+                        insert(value);
+                    }
+                }
+                if !input.text_events.is_empty() {
+                    for event in &input.text_events {
+                        match event {
+                            ghostengine::TextInputEvent::Insert(value)
+                            | ghostengine::TextInputEvent::CompositionCommit(value) => {
+                                insert(value)
+                            }
+                            ghostengine::TextInputEvent::CompositionUpdate(_)
+                            | ghostengine::TextInputEvent::CompositionCancel => {}
+                        }
+                    }
+                } else {
+                    for character in &input.pressed_characters {
+                        insert(&character.to_string());
+                    }
+                }
+            }
+            if input.enter_pressed {
+                let next_action = match field {
+                    pages::AccountField::Email => Some(Action::FocusAccountPassword),
+                    pages::AccountField::Password => Some(match self.account_stage {
+                        pages::AccountStage::Register => Action::AccountSubmitRegistration,
+                        pages::AccountStage::SetupTotp => Action::AccountRecoverTotp,
+                        _ => Action::AccountSubmitLogin,
+                    }),
+                    pages::AccountField::Proof => Some(Action::AccountVerifyEmail),
+                    pages::AccountField::Code => Some(match self.account_stage {
+                        pages::AccountStage::LoginTotp => Action::AccountSubmitTotpLogin,
+                        pages::AccountStage::SignedIn => Action::AccountReauthenticate,
+                        _ => Action::AccountConfirmTotp,
+                    }),
+                };
+                if let Some(action) = next_action {
+                    self.apply(action);
+                    return;
+                }
+            }
+            if changed {
+                self.render(false);
+            }
+            return;
+        }
         if self.accent_hex_focused {
             let mut next = self.accent_hex_draft.clone();
             let mut changed = false;
@@ -4512,6 +5561,22 @@ impl App {
 
     /// Runs one frame: input -> state -> pixels. The result tells the window whether to
     /// close and whether another frame is needed right away (animation in progress).
+    /// Takes a one-shot sensitive value requested by the account UI for native clipboard delivery.
+    pub fn take_account_clipboard_request(&mut self) -> Option<String> {
+        self.account_clipboard_request.take()
+    }
+
+    /// Reports native clipboard delivery without exposing the provisioning secret in logs.
+    pub fn report_account_clipboard_result(&mut self, result: Result<(), String>) {
+        self.account_status = Some(match result {
+            Ok(()) => {
+                "URI TOTP copiée dans le presse-papiers. Traite-la comme un secret.".to_owned()
+            }
+            Err(_) => "Copie impossible : le presse-papiers système est indisponible.".to_owned(),
+        });
+        self.render(false);
+    }
+
     pub fn frame(&mut self, fb: &mut Framebuffer, input: &InputState) -> FrameOutcome {
         let start = Instant::now();
         let dt = self.last_frame.map_or(0.016, |last| {
@@ -4542,6 +5607,7 @@ impl App {
         self.poll_store_task();
         self.poll_scan();
         self.poll_update_task();
+        self.poll_account_task();
 
         // Core discovers missing executables asynchronously. Keep the visible
         // library synchronized so newly persisted paths become launchable
@@ -4579,6 +5645,9 @@ impl App {
             } else if self.editing_executable {
                 // Escape discards the draft and restores the executable saved by Core.
                 self.apply(Action::CancelExecutableEdit);
+            } else if self.account_input.is_some() {
+                self.account_input = None;
+                self.render(false);
             } else if self.accent_hex_focused {
                 self.accent_hex_focused = false;
                 self.accent_hex_draft = format!("{:06X}", self.desktop_settings.accent_color);
@@ -4598,8 +5667,10 @@ impl App {
             }
         }
 
-        let had_text_focus =
-            self.search_focused || self.executable_focused || self.accent_hex_focused;
+        let had_text_focus = self.search_focused
+            || self.executable_focused
+            || self.accent_hex_focused
+            || self.account_input.is_some();
         self.handle_text_input(input);
         if input.tab_pressed {
             if self.search_focused {
@@ -4622,6 +5693,10 @@ impl App {
                     self.keyboard_focus = Some(index);
                     self.ensure_visible(index);
                 }
+            } else if self.account_input.is_some() {
+                self.account_input = None;
+                self.render(false);
+                self.handle_tab(input);
             } else if self.accent_hex_focused {
                 self.accent_hex_focused = false;
                 self.accent_hex_draft = format!("{:06X}", self.desktop_settings.accent_color);

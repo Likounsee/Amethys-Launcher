@@ -5,6 +5,8 @@ The current desktop application is rendered by **GhostEngine 2D V1**. This is th
 ## Architecture
 
 - `src/app.rs` owns application state, navigation, input handling, asynchronous Core requests and frame scheduling.
+- `src/account_client.rs` implements the typed HTTPS client for account registration, MFA, rotating sessions and session management.
+- `src/account_store.rs` stores an opt-in refresh token and account email in the native OS credential vault (Windows Credential Manager, macOS Keychain, Linux Secret Service). Access tokens and passwords are never persisted.
 - `src/pages.rs` owns the page layouts and page content: Library, Store, product details and Settings.
 - `src/gfx.rs` contains Amethys visual tokens and drawing helpers built exclusively on GhostEngine's public 2D drawing API.
 - `src/window_main.rs` connects the application to GhostEngine's public `DesktopHost` API.
@@ -39,3 +41,13 @@ powershell -ExecutionPolicy Bypass -File scripts/package-desktop-windows.ps1
 ```
 
 For architecture, page compatibility and validation details, see [DESKTOP-APPLICATION.md](../../doc/technical/DESKTOP-APPLICATION.md).
+
+## Account and security
+
+The Settings > Compte screen is connected to the account service through `AMETHYS_ACCOUNT_API_URL`. HTTPS is required except for loopback development endpoints.
+
+The desktop flow supports registration, email verification, first-factor TOTP setup and recovery after an expired/lost onboarding token, password + TOTP login, TOTP step-up authentication, active-session listing, individual/other-session revocation and logout. HTTP work runs on worker threads and does not block GhostEngine's frame loop.
+
+“Rester connecté” is opt-in and disabled by default. When enabled, only the rotating refresh token and account email are stored in the operating system credential vault. The access token stays in memory; refresh rotation runs in the background before expiry. Logout removes the saved credential. If the OS vault is unavailable, normal non-persistent login remains usable and the UI reports that persistent storage could not be enabled.
+
+The desktop client does not require an external account provider of its own. A real SMTP provider account is only needed when deploying the account server to send verification emails.

@@ -1,6 +1,6 @@
 # Amethys Account System — contrat API cible
 
-> Routes indicatives de conception, non implémentées en HTTP. Le domaine serveur contient désormais le hachage/vérification Argon2id des mots de passe et les services de sessions opaques/rotation/révocation ; le contrat final devra être stabilisé dans OpenAPI avant intégration du client.
+> Contrat partiellement implémenté. Les routes explicitement marquées « active » sont exposées par le serveur Rust. Les autres restent des cibles de conception et ne doivent pas être appelées par le client.
 
 ## 1. Conventions
 
@@ -31,8 +31,8 @@ Ne jamais renvoyer stack trace, SQL, existence de compte ou secret.
 
 | Méthode | Route | Fonction |
 |---|---|---|
-| POST | /accounts | Création en attente, rate-limited |
-| POST | /accounts/email/verify | Vérification du challenge |
+| POST | /accounts | **Active** — création pending et envoi du mail de vérification |
+| POST | /accounts/email/verify | **Active** — consommer le jeton e-mail et obtenir le jeton d’amorçage MFA |
 | POST | /accounts/email/resend | Renvoyer sans révéler l'existence |
 | GET | /profiles/me | Lire le profil courant |
 | PATCH | /profiles/me | Modifier champs autorisés |
@@ -43,21 +43,26 @@ Aucun champ DOB n'est accepté dans la création de compte. La disponibilité fi
 
 ## 3. Authentification et MFA
 
+Le bootstrap initial TOTP expose également `POST /accounts/mfa/totp/bootstrap`, `POST /accounts/mfa/totp/begin` et `POST /accounts/mfa/totp/confirm` (actives). La route `bootstrap` renouvelle le jeton expiré ou perdu après vérification du mot de passe du compte pending dont l’e-mail est déjà vérifié ; les anciens jetons d’amorçage sont invalidés. Ces routes ne remplacent pas l’enrôlement MFA authentifié des comptes existants : elles exigent le jeton d’amorçage opaque, à usage unique et à durée limitée, délivré après vérification e-mail. La confirmation du premier code TOTP active atomiquement le facteur et le compte pending. Les réponses contenant le secret `otpauth://` ou le jeton d’amorçage portent `Cache-Control: no-store`.
+
+État HTTP : **actives** : `POST /auth/login`, `POST /auth/mfa/totp/verify`, `GET /auth/mfa/factors`, `POST /auth/mfa/totp/reauthenticate`, `POST /auth/refresh`, `POST /auth/logout`. L’enrôlement TOTP authentifié des comptes déjà actifs, WebAuthn, révocation des facteurs, codes de récupération et récupération de mot de passe : **non exposés**.
+
 | Méthode | Route | Fonction |
 |---|---|---|
-| POST | /auth/login | Mot de passe et début du challenge MFA |
-| POST | /auth/mfa/totp/verify | Valider TOTP |
+| POST | /auth/login | **Active** — mot de passe et début du challenge MFA |
+| POST | /auth/mfa/totp/verify | **Active** — valider TOTP et créer la session |
+| POST | /auth/mfa/totp/reauthenticate | **Active** — réauthentifier la session courante par TOTP |
 | POST | /auth/mfa/totp/enroll | Commencer un enrôlement TOTP authentifié |
 | POST | /auth/mfa/totp/confirm | Vérifier le code d'enrôlement et activer TOTP |
 | POST | /auth/mfa/webauthn/options | Créer les options d'assertion WebAuthn |
 | POST | /auth/mfa/webauthn/verify | Vérifier une assertion WebAuthn |
 | POST | /auth/mfa/webauthn/register/options | Créer les options d'enrôlement WebAuthn |
 | POST | /auth/mfa/webauthn/register/verify | Vérifier et activer la nouvelle credential |
-| GET | /auth/mfa/factors | Lister les facteurs du compte courant (métadonnées uniquement) |
+| GET | /auth/mfa/factors | **Active** — lister les facteurs TOTP actifs du compte courant |
 | DELETE | /auth/mfa/factors/{factor_id} | Révoquer un facteur après réauthentification récente |
 | POST | /auth/mfa/recovery-codes/regenerate | Régénérer les codes de secours après MFA forte |
-| POST | /auth/logout | Révoquer session courante |
-| POST | /auth/refresh | Rotation refresh token |
+| POST | /auth/logout | **Active** — révoquer la session courante |
+| POST | /auth/refresh | **Active** — rotation refresh token |
 | POST | /auth/password/change | Changement avec réauthentification |
 | POST | /auth/password/reset/request | Démarrer récupération |
 | POST | /auth/password/reset/complete | Terminer récupération |
@@ -68,16 +73,18 @@ Les routes d'enrôlement et de révocation exigent une session pleinement authen
 
 ## 4. Appareils et sessions
 
-Les services de domaine implémentés couvrent la création de session après MFA, access token opaque de dix minutes, refresh token rotatif à usage unique, échéance absolue de trente jours, détection de rejeu avec révocation de la session, liste des sessions actives, révocation individuelle et révocation des autres sessions. Les jetons ne sont stockés qu'en hash SHA-256. Ces services ne sont pas encore reliés à des handlers HTTP.
+Les services de domaine implémentés couvrent la création de session après MFA, access token opaque de dix minutes, refresh token rotatif à usage unique, échéance absolue de trente jours, détection de rejeu avec révocation de la session, liste des sessions actives, révocation individuelle et révocation des autres sessions. Les jetons ne sont stockés qu'en hash SHA-256 côté serveur. Les routes HTTP actives sont `GET /sessions`, `DELETE /sessions/{session_id}` et `POST /sessions/revoke-others`. La révocation d'une autre session et de toutes les autres sessions exige une MFA récente ; la déconnexion de la session courante reste possible sans step-up.
+
+Le client desktop implémente maintenant le listing et la révocation des sessions, la réauthentification TOTP préalable aux opérations sensibles et la rotation automatique des jetons avant expiration. L'option « Rester connecté » est désactivée par défaut ; si elle est activée, seul le refresh token rotatif et l'adresse e-mail sont enregistrés dans le coffre-fort natif du système. Le jeton d'accès reste en mémoire. La persistance utilise Windows Credential Manager, macOS Keychain ou Linux Secret Service. Si le coffre-fort est indisponible, la connexion non persistante reste possible.
 
 | Méthode | Route | Fonction |
 |---|---|---|
 | GET | /devices | Lister appareils |
 | PATCH | /devices/{id} | Renommer ou modifier confiance |
 | DELETE | /devices/{id} | Révoquer appareil |
-| GET | /sessions | Lister sessions |
-| DELETE | /sessions/{id} | Révoquer session |
-| POST | /sessions/revoke-others | Révoquer autres sessions |
+| GET | /sessions | **Active** — lister sessions |
+| DELETE | /sessions/{session_id} | **Active** — révoquer session avec MFA récente |
+| POST | /sessions/revoke-others | **Active** — révoquer autres sessions avec MFA récente |
 | POST | /account/emergency-secure | Kill switch avec MFA récente |
 | GET | /security/events | Historique paginé |
 
@@ -122,6 +129,16 @@ Routes séparées et protégées pour signalements, dossiers, sanctions, appels,
 - Révocation idempotente.
 - Retries avec backoff ; pas de rejouement aveugle d'opérations non idempotentes.
 
-## 10. OpenAPI
+## 10. Limites de l'implémentation HTTP actuelle
 
-Avant l'intégration UI : produire OpenAPI versionné, schémas complets, erreurs, événements temps réel éventuels, tests contractuels et tests négatifs d'autorisation. Ce document décrit les familles de routes, pas le fichier OpenAPI final.
+- Corps JSON limité à 16 KiB.
+- Login limité en mémoire par e-mail normalisé (8 tentatives) et IP du pair TCP (60 tentatives) sur 15 minutes.
+- Le limiteur est local au processus et se réinitialise au redémarrage ; une protection distribuée et une limite à l'ingress restent nécessaires avant exposition publique.
+- Les en-têtes `X-Forwarded-For` et similaires ne sont pas considérés comme fiables.
+- Les routes HTTP d’inscription, de renvoi et de vérification e-mail, ainsi que l’amorçage/récupération du premier facteur TOTP, sont actives. La récupération de mot de passe, le profil et la gestion HTTP des facteurs MFA des comptes déjà actifs ne sont pas encore exposés.
+- L’envoi d’e-mails requiert `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM` et `ACCOUNT_PUBLIC_BASE_URL`. Le transport SMTP impose TLS/STARTTLS ; l’URL publique doit être HTTPS hors localhost. L’inscription exige aussi `MFA_TOTP_KEYS` et `MFA_TOTP_ACTIVE_KEY_VERSION` ; sans trousseau TOTP, le serveur refuse de consommer un jeton de vérification. Sans SMTP ou trousseau TOTP, les routes d’inscription renvoient 503. Le port SMTP 465 utilise TLS implicite ; les autres ports configurés exigent STARTTLS.
+- Les jetons e-mail et d’amorçage font 256 bits et seul leur hash SHA-256 est stocké. Le premier expire après 30 minutes, le second après 15 minutes. Le jeton e-mail est placé dans le fragment URL (`#token=`) afin de ne pas être transmis dans les requêtes HTTP ni les journaux d’accès classiques ; la page de vérification doit lire ce fragment puis le transmettre en POST.
+
+## 11. OpenAPI
+
+Produire OpenAPI versionné, schémas complets, erreurs, événements temps réel éventuels, tests contractuels et tests négatifs d'autorisation reste nécessaire avant de déclarer le contrat public stabilisé. L'interface desktop utilise actuellement les routes actives documentées ci-dessus ; ce document décrit les familles de routes, pas encore le fichier OpenAPI final.

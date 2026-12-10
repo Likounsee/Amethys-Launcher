@@ -5,10 +5,15 @@
 //! it atomically in PostgreSQL.
 
 use hmac::{Hmac, Mac};
+// SHA-1 is retained only as the keyed HMAC primitive required by RFC 6238
+// interoperability. It is never used as an unkeyed digest for passwords,
+// tokens, signatures, or stored sensitive data; collision attacks against
+// plain SHA-1 do not translate into a practical HMAC-SHA1 forgery.
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
-use subtle::ConstantTimeEq;
+use subtle::{ConditionallySelectable, ConstantTimeEq};
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 const MIN_PERIOD_SECONDS: u64 = 15;
 const MAX_PERIOD_SECONDS: u64 = 120;
@@ -65,7 +70,9 @@ pub fn generate_code(
     }
 
     let counter = time_step.to_be_bytes();
-    let digest = match algorithm {
+    // The keyed digest is derived from the TOTP secret; clear its heap buffer
+    // as soon as dynamic truncation has finished.
+    let digest = Zeroizing::new(match algorithm {
         TotpAlgorithm::Sha1 => {
             let mut mac =
                 Hmac::<Sha1>::new_from_slice(secret).expect("HMAC accepts keys of every length");
@@ -84,7 +91,7 @@ pub fn generate_code(
             mac.update(&counter);
             mac.finalize().into_bytes().to_vec()
         }
-    };
+    });
 
     let offset = usize::from(digest[digest.len() - 1] & 0x0f);
     let binary = (u32::from(digest[offset] & 0x7f) << 24)
@@ -99,9 +106,10 @@ pub fn generate_code(
 
 /// Verify a submitted code and return the matched time step.
 ///
-/// The comparison is constant-time for equal-length, correctly formatted
-/// codes. A successful result must be persisted with an atomic
-/// `last_accepted_step < matched_step` condition to prevent replay.
+/// Each candidate code is compared in constant time, and the complete accepted
+/// window is evaluated before returning so the matching time-step position is
+/// not exposed by an early return. A successful result must be persisted with
+/// an atomic `last_accepted_step < matched_step` condition to prevent replay.
 pub fn verify_code(
     secret: &[u8],
     submitted_code: &str,
@@ -130,14 +138,20 @@ pub fn verify_code(
     let first_step = current_step.saturating_sub(u64::from(accepted_window));
     let last_step = current_step.saturating_add(u64::from(accepted_window));
 
+    let mut matched = subtle::Choice::from(0);
+    let mut matched_step = 0_u64;
     for step in first_step..=last_step {
         let expected = generate_code(secret, step, algorithm, digits)?;
-        if bool::from(expected.as_bytes().ct_eq(submitted_code.as_bytes())) {
-            return Ok(Some(step));
-        }
+        let is_match = expected.as_bytes().ct_eq(submitted_code.as_bytes());
+        matched_step = u64::conditional_select(&matched_step, &step, is_match);
+        matched |= is_match;
     }
 
-    Ok(None)
+    if bool::from(matched) {
+        Ok(Some(matched_step))
+    } else {
+        Ok(None)
+    }
 }
 
 #[cfg(test)]
@@ -237,6 +251,28 @@ mod tests {
             .expect("valid verification"),
             Some(100)
         );
+    }
+
+    #[test]
+    fn verifies_previous_and_next_steps_without_changing_the_returned_step() {
+        let secret = b"amethys-window-test-secret";
+        for step in [99_u64, 101_u64] {
+            let code = generate_code(secret, step, TotpAlgorithm::Sha1, TotpDigits::Six)
+                .expect("valid secret");
+            assert_eq!(
+                verify_code(
+                    secret,
+                    &code,
+                    100 * 30,
+                    30,
+                    TotpAlgorithm::Sha1,
+                    TotpDigits::Six,
+                    1,
+                )
+                .expect("valid verification"),
+                Some(step)
+            );
+        }
     }
 
     #[test]

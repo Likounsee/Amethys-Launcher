@@ -2,25 +2,12 @@ mod config;
 
 use std::{error::Error, net::SocketAddr, time::Duration};
 
-use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
+use amethys_account_server::http::{AppState, router};
 use config::Config;
-use serde::Serialize;
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
-
-#[derive(Clone)]
-struct AppState {
-    database: PgPool,
-    _mfa_totp_keyring: Option<std::sync::Arc<amethys_account_server::mfa::secret::TotpKeyRing>>,
-}
-
-#[derive(Serialize)]
-struct HealthResponse {
-    status: &'static str,
-    service: &'static str,
-}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
@@ -33,15 +20,18 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .connect(config.database_url.as_str())
         .await?;
 
-    let state = AppState {
-        database,
-        _mfa_totp_keyring: config.mfa_totp_keyring,
-    };
-    let app = Router::new()
-        .route("/health/live", get(liveness))
-        .route("/health/ready", get(readiness))
-        .with_state(state);
-
+    let login_rate_limit_keyring = config
+        .login_rate_limit_keyring
+        .ok_or("password-login HMAC key ring is required")?;
+    let app = router(
+        AppState::new(database, config.mfa_totp_keyring)
+            .with_password_login_limiter(
+                login_rate_limit_keyring,
+                config.login_email_limit,
+                config.login_ip_limit,
+            )
+            .with_account_mailer(config.account_mailer),
+    );
     run_server(app, config.bind_addr).await
 }
 
@@ -53,57 +43,19 @@ fn init_tracing() {
         .try_init();
 }
 
-async fn liveness() -> Json<HealthResponse> {
-    Json(HealthResponse {
-        status: "alive",
-        service: "amethys-account-server",
-    })
-}
-
-async fn readiness(
-    State(state): State<AppState>,
-) -> Result<Json<HealthResponse>, (StatusCode, Json<HealthResponse>)> {
-    match sqlx::query_scalar::<_, i32>("SELECT 1")
-        .fetch_one(&state.database)
-        .await
-    {
-        Ok(1) => Ok(Json(HealthResponse {
-            status: "ready",
-            service: "amethys-account-server",
-        })),
-        Ok(_) => {
-            warn!("database readiness query returned an unexpected value");
-            Err((
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(HealthResponse {
-                    status: "not_ready",
-                    service: "amethys-account-server",
-                }),
-            ))
-        }
-        Err(error) => {
-            warn!(error = %error, "database readiness check failed");
-            Err((
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(HealthResponse {
-                    status: "not_ready",
-                    service: "amethys-account-server",
-                }),
-            ))
-        }
-    }
-}
-
 async fn run_server(
-    app: Router,
+    app: axum::Router,
     bind_addr: SocketAddr,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     let listener = TcpListener::bind(bind_addr).await?;
     info!(address = %listener.local_addr()?, "Amethys account server listening");
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
 
     Ok(())
 }

@@ -3661,7 +3661,7 @@ struct SettingsCategory {
     icon: Icon,
 }
 
-const SETTINGS_CATEGORIES: [SettingsCategory; 3] = [
+const SETTINGS_CATEGORIES: [SettingsCategory; 4] = [
     SettingsCategory {
         title: "Général",
         nav_label: "Général",
@@ -3680,6 +3680,12 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 3] = [
         description: "Organisation et gestion de ta bibliothèque locale.",
         icon: Icon::Library,
     },
+    SettingsCategory {
+        title: "Compte et sécurité",
+        nav_label: "Compte",
+        description: "Inscription, authentification à deux facteurs et session Amethys.",
+        icon: Icon::Info,
+    },
 ];
 
 /// Number of settings categories, used to clamp the selected one.
@@ -3689,7 +3695,42 @@ fn settings_category_index(index: usize) -> usize {
     index.min(SETTINGS_CATEGORY_COUNT - 1)
 }
 
-pub struct SettingsView {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountStage {
+    Login,
+    Register,
+    VerifyEmail,
+    SetupTotp,
+    ConfirmTotp,
+    LoginTotp,
+    SignedIn,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountField {
+    Email,
+    Password,
+    Proof,
+    Code,
+}
+pub struct AccountView<'a> {
+    pub stage: AccountStage,
+    pub email: &'a str,
+    pub remember_me: bool,
+    pub password_present: bool,
+    pub proof_present: bool,
+    pub code_present: bool,
+    pub focused: Option<AccountField>,
+    pub totp_uri: Option<&'a str>,
+    pub onboarding_available: bool,
+    pub status: Option<&'a str>,
+    pub error: Option<&'a str>,
+    pub loading: bool,
+    pub factors: &'a [(String, String)],
+    pub selected_factor: usize,
+    pub sessions: &'a [crate::account_client::SessionSummary],
+    pub mfa_fresh: bool,
+}
+pub struct SettingsView<'a> {
     pub selected_category: usize,
     pub library_sort: usize,
     pub startup_page: usize,
@@ -3711,6 +3752,7 @@ pub struct SettingsView {
     pub update_busy: bool,
     pub update_available: bool,
     pub update_downloaded: bool,
+    pub account: AccountView<'a>,
 }
 
 /// The control shown by one working preference.
@@ -3729,7 +3771,7 @@ struct SettingRow {
 }
 
 /// Working preferences of a category. Categories without any return nothing.
-fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
+fn setting_rows(category: usize, view: &SettingsView<'_>) -> Vec<SettingRow> {
     match category {
         0 => vec![
             SettingRow {
@@ -4520,7 +4562,7 @@ fn settings_card(
 
 /// Version and update controls: identity on the left, actions on the right
 /// (stacked underneath on narrow windows). Returns the card height.
-fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView) -> i32 {
+fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView<'_>) -> i32 {
     let version = format!("Amethys Launcher {}", env!("CARGO_PKG_VERSION"));
     let mut buttons: Vec<(&str, Option<Icon>, Btn, Action)> = Vec::new();
     if !view.update_busy {
@@ -4640,6 +4682,730 @@ fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView) -> 
     h
 }
 
+#[allow(clippy::too_many_arguments)] // Explicit field geometry keeps the GhostEngine painter API simple.
+fn account_input(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    w: i32,
+    label: &str,
+    value: &str,
+    placeholder: &str,
+    focused: bool,
+    action: Action,
+) -> i32 {
+    p.text(x, y, 18, label, 11.5, W::Semi, SOFT);
+    p.rrect(x, y + 22, w, 44, 11, PANEL_HI);
+    p.rrect_line(x, y + 22, w, 44, 11, if focused { VIO } else { LINE });
+    let shown = if value.is_empty() { placeholder } else { value };
+    p.text_fit(
+        x + 14,
+        y + 34,
+        22,
+        shown,
+        13.0,
+        W::Reg,
+        if value.is_empty() { FAINT } else { TXT },
+        w - 28,
+    );
+    p.hit(x, y + 22, w, 44, 11, action, false);
+    78
+}
+
+#[allow(clippy::too_many_arguments)] // Explicit button geometry mirrors the shared painter helpers.
+fn account_button(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    w: i32,
+    label: &str,
+    action: Action,
+    primary: bool,
+    enabled: bool,
+) -> i32 {
+    let background = if primary { VIO } else { PANEL_HI };
+    let foreground = if primary { VIO_DARK } else { SOFT };
+    p.rrect(x, y, w, 42, 11, if enabled { background } else { PANEL });
+    p.rrect_line(x, y, w, 42, 11, if enabled { alpha(VIO, 90) } else { LINE });
+    p.text_center(
+        x,
+        w,
+        y + 10,
+        22,
+        label,
+        12.5,
+        W::Semi,
+        if enabled { foreground } else { FAINT },
+    );
+    if enabled {
+        p.hit(x, y, w, 42, 11, action, false);
+    }
+    54
+}
+
+fn account_settings_content(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    w: i32,
+    view: &AccountView<'_>,
+) -> i32 {
+    let card_w = w.min(620);
+    let x = x + ((w - card_w).max(0) / 2);
+    let mut cy = y;
+    let visible_sessions = view.sessions.len().min(5);
+    let panel_height = if view.stage == AccountStage::SetupTotp && view.totp_uri.is_some() {
+        600
+    } else if view.stage == AccountStage::SignedIn {
+        690 + visible_sessions as i32 * 52
+            + if view.factors.len() > 1 {
+                view.factors.len() as i32 * 42 + 24
+            } else {
+                0
+            }
+    } else {
+        520
+    };
+    panel(p, x, cy, card_w, panel_height, 18);
+    let inner_x = x + 24;
+    let inner_w = card_w - 48;
+    cy += 24;
+    let (heading, subtitle) = match view.stage {
+        AccountStage::Login => ("Connexion", "Connecte-toi à ton compte Amethys."),
+        AccountStage::Register => (
+            "Créer un compte",
+            "Ton compte sera protégé par une authentification à deux facteurs.",
+        ),
+        AccountStage::VerifyEmail => (
+            "Vérifier ton adresse e-mail",
+            "Colle le lien ou le jeton reçu par e-mail. Pour un lien, le jeton se trouve après #.",
+        ),
+        AccountStage::SetupTotp => (
+            "Configurer la double authentification",
+            "Ajoute Amethys à ton application d'authentification.",
+        ),
+        AccountStage::ConfirmTotp => (
+            "Confirmer l'authentificateur",
+            "Saisis le code à six chiffres affiché par ton application.",
+        ),
+        AccountStage::LoginTotp => (
+            "Vérification en deux étapes",
+            "Saisis le code de ton application pour terminer la connexion.",
+        ),
+        AccountStage::SignedIn => ("Compte connecté", "Ta session est active sur cet appareil."),
+    };
+    p.text_fit(inner_x, cy, 30, heading, 21.0, W::Semi, TXT, inner_w);
+    cy += 34;
+    p.paragraph(inner_x, cy, inner_w, 18, subtitle, 12.0, W::Reg, MUT, 2);
+    cy += 58;
+    match view.stage {
+        AccountStage::Login | AccountStage::Register => {
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "ADRESSE E-MAIL",
+                view.email,
+                "nom@exemple.fr",
+                view.focused == Some(AccountField::Email),
+                Action::FocusAccountEmail,
+            );
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "MOT DE PASSE",
+                if view.password_present {
+                    "••••••••••••"
+                } else {
+                    ""
+                },
+                "Ton mot de passe",
+                view.focused == Some(AccountField::Password),
+                Action::FocusAccountPassword,
+            );
+            if view.stage == AccountStage::Login {
+                p.rrect(
+                    inner_x,
+                    cy + 2,
+                    16,
+                    16,
+                    4,
+                    if view.remember_me { VIO } else { PANEL_HI },
+                );
+                p.rrect_line(inner_x, cy + 2, 16, 16, 4, LINE);
+                if view.remember_me {
+                    p.text(inner_x + 3, cy + 2, 14, "✓", 10.0, W::Semi, VIO_DARK);
+                }
+                p.text(
+                    inner_x + 26,
+                    cy + 2,
+                    18,
+                    "Rester connecté sur cet appareil",
+                    10.5,
+                    W::Med,
+                    SOFT,
+                );
+                p.text(
+                    inner_x + 26,
+                    cy + 19,
+                    16,
+                    "Jeton stocké dans le coffre-fort sécurisé du système.",
+                    9.0,
+                    W::Reg,
+                    MUT,
+                );
+                p.hit(
+                    inner_x,
+                    cy,
+                    inner_w,
+                    38,
+                    6,
+                    Action::AccountToggleRemember,
+                    false,
+                );
+                cy += 42;
+            }
+            if view.stage == AccountStage::Login {
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Se connecter",
+                    Action::AccountSubmitLogin,
+                    true,
+                    !view.loading,
+                );
+                account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Créer un compte",
+                    Action::AccountSwitchRegistration,
+                    false,
+                    !view.loading,
+                );
+            } else {
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Créer mon compte",
+                    Action::AccountSubmitRegistration,
+                    true,
+                    !view.loading,
+                );
+                account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "J'ai déjà un compte",
+                    Action::AccountSwitchLogin,
+                    false,
+                    !view.loading,
+                );
+            }
+        }
+        AccountStage::VerifyEmail => {
+            p.text_fit(
+                inner_x,
+                cy,
+                36,
+                "Vérifie ta boîte de réception.",
+                13.0,
+                W::Semi,
+                SOFT,
+                inner_w,
+            );
+            cy += 48;
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "LIEN OU JETON DE VÉRIFICATION",
+                if view.proof_present {
+                    "••••••••••••••••"
+                } else {
+                    ""
+                },
+                "Colle le lien reçu par e-mail",
+                view.focused == Some(AccountField::Proof),
+                Action::FocusAccountProof,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Vérifier mon adresse",
+                Action::AccountVerifyEmail,
+                true,
+                !view.loading,
+            );
+            account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Renvoyer l'e-mail",
+                Action::AccountResendVerification,
+                false,
+                !view.loading,
+            );
+        }
+        AccountStage::SetupTotp => {
+            if let Some(uri) = view.totp_uri.filter(|_| view.onboarding_available) {
+                p.text_fit(
+                    inner_x,
+                    cy,
+                    24,
+                    "Scanne ce QR code avec ton application TOTP :",
+                    11.5,
+                    W::Semi,
+                    SOFT,
+                    inner_w,
+                );
+                cy += 30;
+                let qr_size = 168;
+                let qr_x = inner_x + (inner_w - qr_size) / 2;
+                let qr_y = cy;
+                match qrcode::QrCode::new(uri.as_bytes()) {
+                    Ok(code) => {
+                        let width = code.width();
+                        let quiet = 4usize;
+                        let module = (qr_size as usize / (width + quiet * 2)).max(1) as i32;
+                        let rendered = module * (width as i32 + quiet as i32 * 2);
+                        let origin_x = qr_x + (qr_size - rendered) / 2;
+                        let origin_y = qr_y + (qr_size - rendered) / 2;
+                        p.fill(qr_x, qr_y, qr_size, qr_size, Color::WHITE);
+                        let colors = code.to_colors();
+                        for row in 0..width {
+                            for column in 0..width {
+                                if colors[row * width + column] == qrcode::Color::Dark {
+                                    p.fill(
+                                        origin_x + (column as i32 + quiet as i32) * module,
+                                        origin_y + (row as i32 + quiet as i32) * module,
+                                        module,
+                                        module,
+                                        Color::BLACK,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    Err(_) => {
+                        p.paragraph(inner_x, qr_y + 24, inner_w, 18, "Impossible de générer le QR code. Utilise le bouton de copie de l'URI.", 10.5, W::Reg, AMBER, 3);
+                    }
+                }
+                cy += qr_size + 8;
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Copier l'URI de configuration",
+                    Action::AccountCopyTotpUri,
+                    false,
+                    !view.loading,
+                );
+                p.text_fit(
+                    inner_x,
+                    cy + 2,
+                    36,
+                    "Garde cette clé privée. Ne la partage jamais.",
+                    10.5,
+                    W::Semi,
+                    AMBER,
+                    inner_w,
+                );
+                cy += 38;
+                account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "J'ai ajouté le compte",
+                    Action::AccountProceedTotpConfirm,
+                    true,
+                    !view.loading,
+                );
+            } else if view.onboarding_available {
+                p.paragraph(inner_x, cy, inner_w, 18, "L'adresse e-mail est vérifiée. Génère maintenant le secret TOTP pour activer ton compte.", 12.0, W::Reg, SOFT, 3);
+                cy += 76;
+                account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Générer la configuration TOTP",
+                    Action::AccountBeginTotp,
+                    true,
+                    !view.loading,
+                );
+            } else {
+                p.paragraph(inner_x, cy, inner_w, 18, "Le jeton de configuration a expiré ou a été perdu. Renseigne ton mot de passe pour reprendre l'activation.", 11.5, W::Reg, SOFT, 3);
+                cy += 72;
+                cy += account_input(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "MOT DE PASSE DU COMPTE",
+                    if view.password_present {
+                        "••••••••••••"
+                    } else {
+                        ""
+                    },
+                    "Ton mot de passe",
+                    view.focused == Some(AccountField::Password),
+                    Action::FocusAccountPassword,
+                );
+                account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Reprendre la configuration TOTP",
+                    Action::AccountRecoverTotp,
+                    true,
+                    !view.loading,
+                );
+            }
+        }
+        AccountStage::ConfirmTotp | AccountStage::LoginTotp => {
+            if view.stage == AccountStage::LoginTotp && !view.factors.is_empty() {
+                p.text(inner_x, cy, 18, "AUTHENTIFICATEUR", 11.5, W::Semi, SOFT);
+                cy += 24;
+                for (index, (_, name)) in view.factors.iter().enumerate() {
+                    let selected = index == view.selected_factor;
+                    p.rrect(
+                        inner_x,
+                        cy,
+                        inner_w,
+                        36,
+                        9,
+                        if selected { ACT } else { PANEL_HI },
+                    );
+                    p.text_fit(
+                        inner_x + 12,
+                        cy + 9,
+                        18,
+                        name,
+                        11.5,
+                        W::Semi,
+                        if selected { ACT_TXT } else { SOFT },
+                        inner_w - 24,
+                    );
+                    p.hit(
+                        inner_x,
+                        cy,
+                        inner_w,
+                        36,
+                        9,
+                        Action::AccountSelectFactor(index),
+                        false,
+                    );
+                    cy += 42;
+                }
+                cy += 8;
+            }
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "CODE À SIX CHIFFRES",
+                if view.code_present {
+                    "••••••"
+                } else {
+                    ""
+                },
+                "000000",
+                view.focused == Some(AccountField::Code),
+                Action::FocusAccountCode,
+            );
+            account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                if view.stage == AccountStage::LoginTotp {
+                    "Valider et se connecter"
+                } else {
+                    "Activer mon compte"
+                },
+                if view.stage == AccountStage::LoginTotp {
+                    Action::AccountSubmitTotpLogin
+                } else {
+                    Action::AccountConfirmTotp
+                },
+                true,
+                !view.loading,
+            );
+        }
+        AccountStage::SignedIn => {
+            p.rrect(inner_x, cy, inner_w, 64, 12, GREEN_DARK);
+            p.text(
+                inner_x + 16,
+                cy + 12,
+                18,
+                "Session authentifiée",
+                13.0,
+                W::Semi,
+                GREEN,
+            );
+            p.text_fit(
+                inner_x + 16,
+                cy + 34,
+                18,
+                view.email,
+                11.0,
+                W::Reg,
+                SOFT,
+                inner_w - 32,
+            );
+            cy += 78;
+
+            p.text(
+                inner_x,
+                cy,
+                18,
+                "CONFIRMER TON IDENTITÉ",
+                11.0,
+                W::Semi,
+                SOFT,
+            );
+            cy += 24;
+            if view.factors.len() > 1 {
+                p.text(inner_x, cy, 18, "AUTHENTIFICATEUR", 10.5, W::Semi, SOFT);
+                cy += 22;
+                for (index, (_, name)) in view.factors.iter().enumerate() {
+                    let selected = index == view.selected_factor;
+                    p.rrect(
+                        inner_x,
+                        cy,
+                        inner_w,
+                        34,
+                        8,
+                        if selected { ACT } else { PANEL_HI },
+                    );
+                    p.text_fit(
+                        inner_x + 10,
+                        cy + 8,
+                        18,
+                        name,
+                        10.5,
+                        W::Semi,
+                        if selected { ACT_TXT } else { SOFT },
+                        inner_w - 20,
+                    );
+                    p.hit(
+                        inner_x,
+                        cy,
+                        inner_w,
+                        34,
+                        8,
+                        Action::AccountSelectFactor(index),
+                        false,
+                    );
+                    cy += 40;
+                }
+                cy += 4;
+            }
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "CODE TOTP À SIX CHIFFRES",
+                if view.code_present {
+                    "••••••"
+                } else {
+                    ""
+                },
+                "000000",
+                view.focused == Some(AccountField::Code),
+                Action::FocusAccountCode,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Confirmer le code MFA",
+                Action::AccountReauthenticate,
+                false,
+                !view.loading,
+            );
+            p.text_fit(
+                inner_x,
+                cy,
+                18,
+                if view.mfa_fresh {
+                    "Authentification récente : gestion des sessions autorisée."
+                } else {
+                    "La révocation des sessions nécessite une confirmation MFA récente."
+                },
+                10.5,
+                W::Reg,
+                if view.mfa_fresh { GREEN } else { MUT },
+                inner_w,
+            );
+            cy += 28;
+
+            p.text(inner_x, cy, 20, "APPAREILS CONNECTÉS", 12.0, W::Semi, SOFT);
+            cy += 26;
+            if view.sessions.is_empty() {
+                p.text(
+                    inner_x,
+                    cy,
+                    18,
+                    "Chargement des sessions ou aucune session disponible.",
+                    10.5,
+                    W::Reg,
+                    MUT,
+                );
+                cy += 26;
+            } else {
+                for (index, session) in view.sessions.iter().take(5).enumerate() {
+                    p.rrect(inner_x, cy, inner_w, 44, 9, PANEL_HI);
+                    let device = session
+                        .device_name
+                        .as_deref()
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or(if session.is_current {
+                            "Cet appareil"
+                        } else {
+                            "Autre appareil"
+                        });
+                    p.text_fit(
+                        inner_x + 10,
+                        cy + 6,
+                        16,
+                        device,
+                        10.5,
+                        W::Semi,
+                        SOFT,
+                        inner_w - 118,
+                    );
+                    p.text(
+                        inner_x + 10,
+                        cy + 25,
+                        14,
+                        if session.is_current {
+                            "Session actuelle"
+                        } else {
+                            "Session active"
+                        },
+                        9.0,
+                        W::Reg,
+                        MUT,
+                    );
+                    if !session.is_current {
+                        let bx = inner_x + inner_w - 100;
+                        p.rrect(
+                            bx,
+                            cy + 7,
+                            90,
+                            30,
+                            7,
+                            if view.mfa_fresh { RED_DARK } else { PANEL },
+                        );
+                        p.text_center(
+                            bx,
+                            90,
+                            cy + 15,
+                            14,
+                            "Révoquer",
+                            9.0,
+                            W::Semi,
+                            if view.mfa_fresh { RED } else { MUT },
+                        );
+                        if view.mfa_fresh && !view.loading {
+                            p.hit(
+                                bx,
+                                cy + 7,
+                                90,
+                                30,
+                                7,
+                                Action::AccountRevokeSession(index),
+                                false,
+                            );
+                        }
+                    }
+                    cy += 50;
+                }
+                if view.sessions.len() > visible_sessions {
+                    p.text(
+                        inner_x,
+                        cy,
+                        18,
+                        "La liste est limitée aux cinq sessions les plus récentes.",
+                        9.5,
+                        W::Reg,
+                        MUT,
+                    );
+                    cy += 20;
+                }
+            }
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Révoquer toutes les autres sessions",
+                Action::AccountRevokeOthers,
+                false,
+                view.mfa_fresh && !view.loading,
+            );
+            account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Se déconnecter",
+                Action::AccountLogout,
+                false,
+                !view.loading,
+            );
+        }
+    }
+    let status_y = y + panel_height - 42;
+    if view.loading {
+        p.text(
+            inner_x,
+            status_y,
+            18,
+            "Communication avec le service de compte…",
+            10.5,
+            W::Reg,
+            MUT,
+        );
+    } else if let Some(error) = view.error {
+        p.paragraph(inner_x, status_y, inner_w, 16, error, 10.5, W::Reg, RED, 2);
+    } else if let Some(status) = view.status {
+        p.paragraph(
+            inner_x,
+            status_y,
+            inner_w,
+            16,
+            status,
+            10.5,
+            W::Reg,
+            GREEN,
+            2,
+        );
+    }
+    y + panel_height + 24
+}
+
 /// Title, working preferences and footer. Returns the bottom edge.
 fn settings_content(
     p: &mut Painter,
@@ -4647,7 +5413,7 @@ fn settings_content(
     y: i32,
     w: i32,
     view_h: i32,
-    view: &SettingsView,
+    view: &SettingsView<'_>,
 ) -> i32 {
     let selected = settings_category_index(view.selected_category);
     let category = &SETTINGS_CATEGORIES[selected];
@@ -4656,7 +5422,9 @@ fn settings_content(
     let mut cy = y + 76;
 
     let rows = setting_rows(selected, view);
-    if !rows.is_empty() {
+    if selected == 3 {
+        cy += account_settings_content(p, x, cy, w, &view.account);
+    } else if !rows.is_empty() {
         cy += settings_heading(p, x, cy, "PRÉFÉRENCES");
         cy += settings_card(p, x, cy, w, view_h, rows) + 20;
     }
@@ -4667,7 +5435,7 @@ fn settings_content(
     cy + 20
 }
 
-pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
+pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView<'_>) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
     let selected = settings_category_index(view.selected_category);
@@ -5138,13 +5906,14 @@ mod tests {
 
     #[test]
     fn settings_exposes_only_active_compact_categories() {
-        assert_eq!(SETTINGS_CATEGORIES.len(), 3);
+        assert_eq!(SETTINGS_CATEGORIES.len(), 4);
         assert_eq!(SETTINGS_CATEGORIES[0].title, "Général");
         assert_eq!(SETTINGS_CATEGORIES[1].title, "Apparence et langue");
         assert_eq!(SETTINGS_CATEGORIES[2].title, "Jeux & bibliothèque");
+        assert_eq!(SETTINGS_CATEGORIES[3].title, "Compte et sécurité");
         assert_eq!(settings_category_index(0), 0);
         assert_eq!(settings_category_index(1), 1);
-        assert_eq!(settings_category_index(99), 2);
+        assert_eq!(settings_category_index(99), 3);
     }
 
     #[test]

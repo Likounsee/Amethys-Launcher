@@ -1,4 +1,6 @@
 //! Amethys Launcher desktop UI rendered by GhostEngine 2D V1 and connected to Amethys Core.
+pub mod account_client;
+pub mod account_store;
 pub mod core_client;
 pub mod covers;
 pub mod file_dialog;

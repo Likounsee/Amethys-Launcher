@@ -78,10 +78,38 @@ pub(crate) async fn create_authenticated_session_in_transaction(
 ) -> Result<SessionTokens, SessionError> {
     let account_id = verified_totp.account_id;
     let verified_factor_id = verified_totp.credential_id;
-    let mfa_authenticated_at_unix = verified_totp.authenticated_at_unix;
-    if !has_recent_mfa_reauthentication(mfa_authenticated_at_unix) {
+    let authenticated_at = verified_totp.authenticated_at_unix;
+    if !has_recent_mfa_reauthentication(authenticated_at) {
         return Err(SessionError::RecentMfaAuthenticationRequired);
     }
+
+    create_session_in_transaction(
+        transaction,
+        account_id,
+        Some(verified_factor_id),
+        Some(authenticated_at),
+        device_name,
+    )
+    .await
+}
+
+/// Create a session after a one-time recovery code has been consumed in the
+/// same transaction. The recovery proof is itself a fresh MFA authentication.
+pub(crate) async fn create_recovery_authenticated_session_in_transaction(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+    device_name: Option<&str>,
+) -> Result<SessionTokens, SessionError> {
+    create_session_in_transaction(transaction, account_id, None, None, device_name).await
+}
+
+async fn create_session_in_transaction(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+    verified_factor_id: Option<Uuid>,
+    mfa_authenticated_at_unix: Option<i64>,
+    device_name: Option<&str>,
+) -> Result<SessionTokens, SessionError> {
     if device_name.is_some_and(|name| {
         name.chars().count() > 80 || name.chars().any(|character| character.is_control())
     }) {
@@ -104,16 +132,18 @@ pub(crate) async fn create_authenticated_session_in_transaction(
         return Err(SessionError::AccountNotReady);
     }
 
-    let verified_factor = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM mfa_credentials \
-         WHERE id = $1 AND account_id = $2 AND status = 'active' FOR UPDATE",
-    )
-    .bind(verified_factor_id)
-    .bind(account_id)
-    .fetch_optional(&mut **transaction)
-    .await?;
-    if verified_factor.is_none() {
-        return Err(SessionError::AccountNotReady);
+    if let Some(verified_factor_id) = verified_factor_id {
+        let verified_factor = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM mfa_credentials \
+             WHERE id = $1 AND account_id = $2 AND status = 'active' FOR UPDATE",
+        )
+        .bind(verified_factor_id)
+        .bind(account_id)
+        .fetch_optional(&mut **transaction)
+        .await?;
+        if verified_factor.is_none() {
+            return Err(SessionError::AccountNotReady);
+        }
     }
 
     let expiry_row = sqlx::query(
@@ -121,7 +151,7 @@ pub(crate) async fn create_authenticated_session_in_transaction(
          (id, account_id, device_name, access_token_hash, access_expires_at, refresh_expires_at, \
           mfa_authenticated_at) \
          VALUES ($1, $2, $3, $4, NOW() + INTERVAL '10 minutes', NOW() + INTERVAL '30 days', \
-                 to_timestamp($5::BIGINT::DOUBLE PRECISION)) \
+                 COALESCE(to_timestamp($5::BIGINT::DOUBLE PRECISION), NOW())) \
          RETURNING FLOOR(EXTRACT(EPOCH FROM access_expires_at))::BIGINT AS access_expires_at_unix, \
                    FLOOR(EXTRACT(EPOCH FROM refresh_expires_at))::BIGINT AS refresh_expires_at_unix",
     )
@@ -426,6 +456,48 @@ pub async fn list_active_sessions(
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()
         .map_err(SessionError::Database)
+}
+
+/// Revoke the authenticated session without requiring step-up MFA.
+/// Logout must remain possible even when the session's MFA freshness has elapsed.
+pub async fn revoke_current_session(
+    pool: &PgPool,
+    account_id: Uuid,
+    current_session_id: Uuid,
+) -> Result<bool, SessionError> {
+    let mut transaction = pool.begin().await?;
+    let active_account = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if active_account.is_none() {
+        transaction.rollback().await?;
+        return Ok(false);
+    }
+
+    let revoked = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE account_sessions SET revoked_at = NOW() \
+         WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL \
+         RETURNING id",
+    )
+    .bind(current_session_id)
+    .bind(account_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+
+    if revoked.is_some() {
+        insert_session_event(
+            &mut transaction,
+            account_id,
+            current_session_id,
+            "session.revoked",
+        )
+        .await?;
+    }
+    transaction.commit().await?;
+    Ok(revoked.is_some())
 }
 
 /// Revoke a session after a recent MFA reauthentication.

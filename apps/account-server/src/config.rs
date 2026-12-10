@@ -1,6 +1,10 @@
 use std::{fmt, net::SocketAddr, num::NonZeroU32, sync::Arc};
 
-use amethys_account_server::mfa::secret::{TotpKeyRing, TotpSecretKey};
+use amethys_account_server::{
+    auth::login_rate_limit::LoginRateLimitKeyRing,
+    mailer::AccountMailer,
+    mfa::secret::{TotpKeyRing, TotpSecretKey},
+};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
@@ -9,6 +13,10 @@ pub struct Config {
     pub bind_addr: SocketAddr,
     pub max_connections: NonZeroU32,
     pub mfa_totp_keyring: Option<Arc<TotpKeyRing>>,
+    pub account_mailer: Option<Arc<AccountMailer>>,
+    pub login_rate_limit_keyring: Option<Arc<LoginRateLimitKeyRing>>,
+    pub login_email_limit: u32,
+    pub login_ip_limit: u32,
 }
 
 impl fmt::Debug for Config {
@@ -18,6 +26,7 @@ impl fmt::Debug for Config {
             .field("database_url", &"[REDACTED]")
             .field("bind_addr", &self.bind_addr)
             .field("max_connections", &self.max_connections)
+            .field("account_mailer_configured", &self.account_mailer.is_some())
             .field(
                 "mfa_totp_keyring",
                 &self
@@ -41,6 +50,16 @@ pub enum ConfigError {
     InvalidMaxConnections,
     #[error("MFA_TOTP_KEYS or MFA_TOTP_ACTIVE_KEY_VERSION is invalid or incomplete")]
     InvalidTotpKeyring,
+    #[error("ACCOUNT_SMTP_* and ACCOUNT_PUBLIC_BASE_URL configuration is invalid or incomplete")]
+    InvalidAccountMailer,
+    #[error(
+        "ACCOUNT_LOGIN_RATE_LIMIT_KEYS or ACCOUNT_LOGIN_RATE_LIMIT_ACTIVE_KEY_ID is invalid or missing"
+    )]
+    InvalidLoginRateLimitKeyring,
+    #[error(
+        "ACCOUNT_LOGIN_EMAIL_LIMIT must be positive and ACCOUNT_LOGIN_IP_LIMIT must be non-negative"
+    )]
+    InvalidLoginRateLimitLimits,
 }
 
 impl Config {
@@ -55,6 +74,10 @@ impl Config {
 
         let mut config = Self::from_values(database_url.as_str(), &bind_addr, &max_connections)?;
         config.mfa_totp_keyring = load_totp_keyring()?;
+        config.account_mailer = load_account_mailer()?;
+        config.login_rate_limit_keyring = Some(Arc::new(load_login_rate_limit_keyring()?));
+        config.login_email_limit = load_positive_limit("ACCOUNT_LOGIN_EMAIL_LIMIT", 8)?;
+        config.login_ip_limit = load_non_negative_limit("ACCOUNT_LOGIN_IP_LIMIT", 60)?;
         Ok(config)
     }
 
@@ -81,8 +104,125 @@ impl Config {
             bind_addr,
             max_connections,
             mfa_totp_keyring: None,
+            account_mailer: None,
+            login_rate_limit_keyring: None,
+            login_email_limit: 8,
+            login_ip_limit: 60,
         })
     }
+}
+
+fn load_account_mailer() -> Result<Option<Arc<AccountMailer>>, ConfigError> {
+    let names = [
+        "ACCOUNT_SMTP_HOST",
+        "ACCOUNT_SMTP_PORT",
+        "ACCOUNT_SMTP_USERNAME",
+        "ACCOUNT_SMTP_PASSWORD",
+        "ACCOUNT_SMTP_FROM",
+        "ACCOUNT_PUBLIC_BASE_URL",
+    ];
+    let present = names
+        .iter()
+        .filter(|name| std::env::var_os(name).is_some())
+        .count();
+    if present == 0 {
+        return Ok(None);
+    }
+    if present != names.len() {
+        return Err(ConfigError::InvalidAccountMailer);
+    }
+
+    let host = std::env::var(names[0]).map_err(|_| ConfigError::InvalidAccountMailer)?;
+    let port = std::env::var(names[1])
+        .map_err(|_| ConfigError::InvalidAccountMailer)?
+        .parse::<u16>()
+        .ok()
+        .filter(|port| *port != 0)
+        .ok_or(ConfigError::InvalidAccountMailer)?;
+    let username = std::env::var(names[2]).map_err(|_| ConfigError::InvalidAccountMailer)?;
+    let password =
+        Zeroizing::new(std::env::var(names[3]).map_err(|_| ConfigError::InvalidAccountMailer)?);
+    let sender = std::env::var(names[4]).map_err(|_| ConfigError::InvalidAccountMailer)?;
+    let public_base_url = std::env::var(names[5]).map_err(|_| ConfigError::InvalidAccountMailer)?;
+
+    AccountMailer::from_values(
+        &host,
+        port,
+        &username,
+        password.as_str(),
+        &sender,
+        &public_base_url,
+    )
+    .map(Some)
+    .map_err(|_| ConfigError::InvalidAccountMailer)
+}
+
+fn load_positive_limit(name: &str, default: u32) -> Result<u32, ConfigError> {
+    match std::env::var(name) {
+        Ok(value) => value
+            .parse::<u32>()
+            .ok()
+            .filter(|value| *value > 0)
+            .ok_or(ConfigError::InvalidLoginRateLimitLimits),
+        Err(std::env::VarError::NotPresent) => Ok(default),
+        Err(std::env::VarError::NotUnicode(_)) => Err(ConfigError::InvalidLoginRateLimitLimits),
+    }
+}
+
+/// A zero IP threshold disables the application-level peer-IP dimension.
+/// This is required behind a reverse proxy unless trusted client-IP extraction
+/// is explicitly implemented; ingress/WAF must then enforce per-client limits.
+fn load_non_negative_limit(name: &str, default: u32) -> Result<u32, ConfigError> {
+    match std::env::var(name) {
+        Ok(value) => value
+            .parse::<u32>()
+            .map_err(|_| ConfigError::InvalidLoginRateLimitLimits),
+        Err(std::env::VarError::NotPresent) => Ok(default),
+        Err(std::env::VarError::NotUnicode(_)) => Err(ConfigError::InvalidLoginRateLimitLimits),
+    }
+}
+
+fn load_login_rate_limit_keyring() -> Result<LoginRateLimitKeyRing, ConfigError> {
+    let encoded_keys = Zeroizing::new(
+        std::env::var("ACCOUNT_LOGIN_RATE_LIMIT_KEYS")
+            .map_err(|_| ConfigError::InvalidLoginRateLimitKeyring)?,
+    );
+    let active_key_id = std::env::var("ACCOUNT_LOGIN_RATE_LIMIT_ACTIVE_KEY_ID")
+        .map_err(|_| ConfigError::InvalidLoginRateLimitKeyring)?;
+    parse_login_rate_limit_keyring(&active_key_id, &encoded_keys)
+}
+
+fn parse_login_rate_limit_keyring(
+    active_key_id: &str,
+    encoded_keys: &str,
+) -> Result<LoginRateLimitKeyRing, ConfigError> {
+    let mut keys = Vec::new();
+    for entry in encoded_keys.split(';') {
+        let (key_id, encoded_key) = entry
+            .split_once('=')
+            .ok_or(ConfigError::InvalidLoginRateLimitKeyring)?;
+        let key = decode_login_hmac_key(encoded_key)?;
+        keys.push((key_id.to_owned(), key));
+    }
+    LoginRateLimitKeyRing::new(active_key_id, keys)
+        .map_err(|_| ConfigError::InvalidLoginRateLimitKeyring)
+}
+
+fn decode_login_hmac_key(encoded: &str) -> Result<[u8; 32], ConfigError> {
+    if encoded.len() != 64 || !encoded.is_ascii() {
+        return Err(ConfigError::InvalidLoginRateLimitKeyring);
+    }
+    let mut key = [0_u8; 32];
+    let (pairs, remainder) = encoded.as_bytes().as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err(ConfigError::InvalidLoginRateLimitKeyring);
+    }
+    for (index, pair) in pairs.iter().enumerate() {
+        let high = hex_nibble(pair[0]).ok_or(ConfigError::InvalidLoginRateLimitKeyring)?;
+        let low = hex_nibble(pair[1]).ok_or(ConfigError::InvalidLoginRateLimitKeyring)?;
+        key[index] = (high << 4) | low;
+    }
+    Ok(key)
 }
 
 fn load_totp_keyring() -> Result<Option<Arc<TotpKeyRing>>, ConfigError> {
@@ -150,7 +290,9 @@ fn hex_nibble(byte: u8) -> Option<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, ConfigError, decode_hex_key, parse_totp_keyring};
+    use super::{
+        Config, ConfigError, decode_hex_key, parse_login_rate_limit_keyring, parse_totp_keyring,
+    };
 
     #[test]
     fn parses_versioned_totp_key_ring_and_rejects_bad_material() {
@@ -163,6 +305,19 @@ mod tests {
         assert!(decode_hex_key("not-hex").is_err());
         assert!(parse_totp_keyring("missing", &format!("key-v1={key_v1}")).is_err());
         assert!(parse_totp_keyring("key-v1", &format!("key-v1={key_v1};key-v1={key_v2}")).is_err());
+    }
+
+    #[test]
+    fn parses_overlapping_login_rate_limit_hmac_keys() {
+        let old_key = "11".repeat(32);
+        let new_key = "22".repeat(32);
+        let ring =
+            parse_login_rate_limit_keyring("key-v2", &format!("key-v1={old_key};key-v2={new_key}"))
+                .expect("valid overlapping login rate-limit key ring");
+        assert!(format!("{ring:?}").contains("key-v2"));
+        assert!(!format!("{ring:?}").contains(&old_key));
+        assert!(parse_login_rate_limit_keyring("missing", &format!("key-v1={old_key}")).is_err());
+        assert!(parse_login_rate_limit_keyring("key-v1", "key-v1=bad").is_err());
     }
 
     #[test]

@@ -1,0 +1,107 @@
+//! Persistent account-session storage backed by the operating system credential vault.
+//!
+//! Only the rotating refresh token and account email are stored. Access tokens,
+//! MFA proofs, passwords and provisioning secrets are never persisted here.
+use keyring::{Entry, Error as KeyringError};
+use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
+
+const SERVICE: &str = "com.amethys.launcher.account";
+const USER: &str = "primary-session";
+const MAX_REFRESH_TOKEN_BYTES: usize = 128;
+
+#[derive(Serialize, Deserialize)]
+pub struct StoredAccountSession {
+    pub email: String,
+    pub refresh_token: Zeroizing<String>,
+}
+
+fn valid_refresh_token(token: &str) -> bool {
+    token.starts_with("am_rt_")
+        && token.len() > "am_rt_".len()
+        && token.len() <= MAX_REFRESH_TOKEN_BYTES
+        && token.is_ascii()
+}
+
+fn entry() -> Result<Entry, String> {
+    Entry::new(SERVICE, USER)
+        .map_err(|_| "Le coffre-fort sécurisé du système n'est pas disponible.".to_owned())
+}
+
+fn optional_entry() -> Result<Option<Entry>, String> {
+    match Entry::new(SERVICE, USER) {
+        Ok(entry) => Ok(Some(entry)),
+        Err(KeyringError::NoDefaultStore | KeyringError::NotSupportedByStore(_)) => Ok(None),
+        Err(_) => Err("Le coffre-fort sécurisé du système est inaccessible.".to_owned()),
+    }
+}
+
+pub fn save(email: &str, refresh_token: &str) -> Result<(), String> {
+    let email = email.trim();
+    if email.is_empty() || email.len() > 254 || email.chars().any(char::is_control) {
+        return Err("L'adresse e-mail du compte est invalide.".to_owned());
+    }
+    if !valid_refresh_token(refresh_token) {
+        return Err("Le jeton de session à enregistrer est invalide.".to_owned());
+    }
+
+    let stored = StoredAccountSession {
+        email: email.to_owned(),
+        refresh_token: Zeroizing::new(refresh_token.to_owned()),
+    };
+    let serialized = Zeroizing::new(
+        serde_json::to_string(&stored)
+            .map_err(|_| "Impossible de préparer la session sécurisée.".to_owned())?,
+    );
+    entry()?
+        .set_password(&serialized)
+        .map_err(|_| "Impossible d'enregistrer la session dans le coffre-fort système.".to_owned())
+}
+
+pub fn load() -> Result<Option<StoredAccountSession>, String> {
+    let Some(entry) = optional_entry()? else {
+        return Ok(None);
+    };
+    let serialized = match entry.get_password() {
+        Ok(value) => Zeroizing::new(value),
+        Err(KeyringError::NoEntry) => return Ok(None),
+        Err(_) => {
+            return Err("Impossible de lire le coffre-fort sécurisé du système.".to_owned());
+        }
+    };
+    let stored: StoredAccountSession = serde_json::from_str(&serialized)
+        .map_err(|_| "La session enregistrée dans le coffre-fort est invalide.".to_owned())?;
+    if stored.email.trim().is_empty()
+        || stored.email.len() > 254
+        || stored.email.chars().any(char::is_control)
+        || !valid_refresh_token(&stored.refresh_token)
+    {
+        return Err("La session enregistrée dans le coffre-fort est invalide.".to_owned());
+    }
+    Ok(Some(stored))
+}
+
+pub fn delete() -> Result<(), String> {
+    let Some(entry) = optional_entry()? else {
+        return Ok(());
+    };
+    match entry.delete_credential() {
+        Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
+        Err(_) => Err("Impossible d'effacer la session du coffre-fort système.".to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stored_session_validation_rejects_non_refresh_tokens() {
+        assert!(save("user@example.test", "am_at_not-a-refresh-token").is_err());
+        assert!(save("user@example.test", "").is_err());
+        assert!(save("bad\nemail@example.test", "am_rt_0123456789").is_err());
+        assert!(!valid_refresh_token("am_rt_"));
+        assert!(!valid_refresh_token("am_at_0123456789"));
+        assert!(valid_refresh_token("am_rt_0123456789"));
+    }
+}
