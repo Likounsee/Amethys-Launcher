@@ -2,16 +2,19 @@
 /target/
 /dist/
 
-# IDE and editor state
-/.idea/
-/.vscode/
-
-# Local runtime data and logs
+# Local runtime data, environment and logs
+.env
+.env.*
+!.env.example
 .amethys/
 *.log
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+
+# IDE and editor state
+/.idea/
+/.vscode/
 
 # Python-generated files
 __pycache__/

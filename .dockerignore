@@ -1,0 +1,14 @@
+.git
+.github
+target
+dist
+.env
+.env.*
+!.env.example
+*.log
+data
+.amethys
+vendor
+apps/desktop
+website
+installer

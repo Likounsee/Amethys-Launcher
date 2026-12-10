@@ -1,0 +1,27 @@
+# Build both the HTTP service and the one-shot migration binary from the workspace.
+FROM rust:slim-bookworm AS builder
+WORKDIR /workspace
+
+COPY . .
+RUN cargo build --release --package amethys-account-server \
+    --bin amethys-account-server \
+    --bin amethys-account-migrate
+
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends ca-certificates curl libgcc-s1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 amethys \
+    && useradd --system --uid 10001 --gid amethys --home-dir /app --no-create-home amethys \
+    && install --directory --owner=amethys --group=amethys /app/data/profile-assets
+
+WORKDIR /app
+COPY --from=builder /workspace/target/release/amethys-account-server /usr/local/bin/amethys-account-server
+COPY --from=builder /workspace/target/release/amethys-account-migrate /usr/local/bin/amethys-account-migrate
+
+USER 10001:10001
+EXPOSE 8081
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD curl --fail --silent http://127.0.0.1:8081/health/ready >/dev/null || exit 1
+
+ENTRYPOINT ["/usr/local/bin/amethys-account-server"]

@@ -1,0 +1,24 @@
+{
+    email {$ACME_EMAIL}
+    admin off
+}
+
+{$AMETHYS_DOMAIN} {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
+
+    reverse_proxy account-server:8081 {
+        # The app uses the TCP peer address for its local limiter. This edge
+        # overwrites untrusted client values; distributed per-client controls
+        # still need to be enforced here or by an upstream WAF.
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Real-IP {remote_host}
+        header_up -Forwarded
+    }
+}

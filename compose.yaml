@@ -1,0 +1,129 @@
+name: amethys
+
+services:
+  postgres:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: amethys
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in .env}
+      ACCOUNT_MIGRATOR_PASSWORD: ${ACCOUNT_MIGRATOR_PASSWORD:?Set ACCOUNT_MIGRATOR_PASSWORD in .env}
+      ACCOUNT_RUNTIME_PASSWORD: ${ACCOUNT_RUNTIME_PASSWORD:?Set ACCOUNT_RUNTIME_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init-roles.sh:/docker-entrypoint-initdb.d/10-amethys-roles.sh:ro
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d amethys"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.account-server
+    image: amethys-account-server:local
+    entrypoint: ["/usr/local/bin/amethys-account-migrate"]
+    restart: "no"
+    environment:
+      MIGRATOR_DATABASE_URL: postgres://account_migrator:${ACCOUNT_MIGRATOR_PASSWORD}@postgres:5432/amethys
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+
+  account-server:
+    image: amethys-account-server:local
+    build:
+      context: .
+      dockerfile: Dockerfile.account-server
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://account_runtime:${ACCOUNT_RUNTIME_PASSWORD}@postgres:5432/amethys
+      ACCOUNT_SERVER_BIND: 0.0.0.0:8081
+      ACCOUNT_DATABASE_MAX_CONNECTIONS: ${ACCOUNT_DATABASE_MAX_CONNECTIONS:-10}
+      ACCOUNT_LOGIN_RATE_LIMIT_ACTIVE_KEY_ID: ${ACCOUNT_LOGIN_RATE_LIMIT_ACTIVE_KEY_ID:?Set ACCOUNT_LOGIN_RATE_LIMIT_ACTIVE_KEY_ID in .env}
+      ACCOUNT_LOGIN_RATE_LIMIT_KEYS: ${ACCOUNT_LOGIN_RATE_LIMIT_KEYS:?Set ACCOUNT_LOGIN_RATE_LIMIT_KEYS in .env}
+      ACCOUNT_LOGIN_EMAIL_LIMIT: ${ACCOUNT_LOGIN_EMAIL_LIMIT:-8}
+      # The TCP peer is the Caddy container. Enforce per-client IP limits at the edge.
+      ACCOUNT_LOGIN_IP_LIMIT: "0"
+      ACCOUNT_KEY_PROVIDER: environment
+      MFA_TOTP_KEYS: ${MFA_TOTP_KEYS:?Set MFA_TOTP_KEYS in .env}
+      MFA_TOTP_ACTIVE_KEY_VERSION: ${MFA_TOTP_ACTIVE_KEY_VERSION:?Set MFA_TOTP_ACTIVE_KEY_VERSION in .env}
+      ACCOUNT_MAIL_ENCRYPTION_KEYS: ${ACCOUNT_MAIL_ENCRYPTION_KEYS:?Set ACCOUNT_MAIL_ENCRYPTION_KEYS in .env}
+      ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION: ${ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION:?Set ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION in .env}
+      ACCOUNT_SMTP_HOST: ${ACCOUNT_SMTP_HOST:?Set SMTP configuration in .env}
+      ACCOUNT_SMTP_PORT: ${ACCOUNT_SMTP_PORT:-587}
+      ACCOUNT_SMTP_USERNAME: ${ACCOUNT_SMTP_USERNAME:?Set SMTP configuration in .env}
+      ACCOUNT_SMTP_PASSWORD: ${ACCOUNT_SMTP_PASSWORD:?Set SMTP configuration in .env}
+      ACCOUNT_SMTP_FROM: ${ACCOUNT_SMTP_FROM:?Set SMTP configuration in .env}
+      ACCOUNT_PUBLIC_BASE_URL: ${ACCOUNT_PUBLIC_BASE_URL:?Set ACCOUNT_PUBLIC_BASE_URL in .env}
+      ACCOUNT_PROFILE_ASSET_DIR: /app/data/profile-assets
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:?Set WEBAUTHN_RP_ID in .env}
+      WEBAUTHN_RP_ORIGIN: ${WEBAUTHN_RP_ORIGIN:?Set WEBAUTHN_RP_ORIGIN in .env}
+      WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-Amethys}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - profile-assets:/app/data/profile-assets
+    networks:
+      - backend
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      AMETHYS_DOMAIN: ${AMETHYS_DOMAIN:?Set AMETHYS_DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      account-server:
+        condition: service_healthy
+    networks:
+      - backend
+      - edge
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  backend:
+    driver: bridge
+    internal: true
+  edge:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  profile-assets:
+  caddy-data:
+  caddy-config:
