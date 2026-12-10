@@ -1594,10 +1594,18 @@ async fn get_public_profile_gaming(
     .map_err(|_| ApiError::internal())?
     .ok_or_else(ApiError::not_found)?;
     use sqlx::Row;
-    let owner: Uuid = row.try_get("account_id").map_err(|_| ApiError::internal())?;
-    let visibility: String = row.try_get("activity_visibility").map_err(|_| ApiError::internal())?;
-    let show_game_activity: bool = row.try_get("show_game_activity").map_err(|_| ApiError::internal())?;
-    let is_owner = viewer.as_ref().is_some_and(|identity| identity.account_id == owner);
+    let owner: Uuid = row
+        .try_get("account_id")
+        .map_err(|_| ApiError::internal())?;
+    let visibility: String = row
+        .try_get("activity_visibility")
+        .map_err(|_| ApiError::internal())?;
+    let show_game_activity: bool = row
+        .try_get("show_game_activity")
+        .map_err(|_| ApiError::internal())?;
+    let is_owner = viewer
+        .as_ref()
+        .is_some_and(|identity| identity.account_id == owner);
     let is_friend = if let Some(identity) = viewer.as_ref() {
         let (low, high) = if identity.account_id < owner {
             (identity.account_id, owner)
@@ -1617,7 +1625,8 @@ async fn get_public_profile_gaming(
         false
     };
     let allowed = is_owner
-        || (show_game_activity && (visibility == "public" || (visibility == "friends" && is_friend)));
+        || (show_game_activity
+            && (visibility == "public" || (visibility == "friends" && is_friend)));
     if !allowed {
         return Err(ApiError::not_found());
     }
@@ -1636,16 +1645,31 @@ async fn get_public_profile_gaming(
     .fetch_all(&state.database)
     .await
     .map_err(|_| ApiError::internal())?;
-    let game_activity = activity_rows.into_iter().map(|row| {
-        Ok(GameActivityResponse {
-            external_game_id: row.try_get("external_game_id").map_err(|_| ApiError::internal())?,
-            game_title: row.try_get("game_title_snapshot").map_err(|_| ApiError::internal())?,
-            total_play_seconds: row.try_get("total_play_seconds").map_err(|_| ApiError::internal())?,
-            first_played_at_unix: row.try_get("first_played_at_unix").map_err(|_| ApiError::internal())?,
-            last_played_at_unix: row.try_get("last_played_at_unix").map_err(|_| ApiError::internal())?,
-            updated_at_unix: row.try_get("updated_at_unix").map_err(|_| ApiError::internal())?,
+    let game_activity = activity_rows
+        .into_iter()
+        .map(|row| {
+            Ok(GameActivityResponse {
+                external_game_id: row
+                    .try_get("external_game_id")
+                    .map_err(|_| ApiError::internal())?,
+                game_title: row
+                    .try_get("game_title_snapshot")
+                    .map_err(|_| ApiError::internal())?,
+                total_play_seconds: row
+                    .try_get("total_play_seconds")
+                    .map_err(|_| ApiError::internal())?,
+                first_played_at_unix: row
+                    .try_get("first_played_at_unix")
+                    .map_err(|_| ApiError::internal())?,
+                last_played_at_unix: row
+                    .try_get("last_played_at_unix")
+                    .map_err(|_| ApiError::internal())?,
+                updated_at_unix: row
+                    .try_get("updated_at_unix")
+                    .map_err(|_| ApiError::internal())?,
+            })
         })
-    }).collect::<Result<Vec<_>, ApiError>>()?;
+        .collect::<Result<Vec<_>, ApiError>>()?;
 
     let achievement_rows = sqlx::query(
         "SELECT source, external_game_id, external_achievement_id, title_snapshot,
@@ -1660,20 +1684,42 @@ async fn get_public_profile_gaming(
     .fetch_all(&state.database)
     .await
     .map_err(|_| ApiError::internal())?;
-    let achievements = achievement_rows.into_iter().map(|row| {
-        Ok(PublicAchievementResponse {
-            source: row.try_get("source").map_err(|_| ApiError::internal())?,
-            external_game_id: row.try_get("external_game_id").map_err(|_| ApiError::internal())?,
-            achievement_id: row.try_get("external_achievement_id").map_err(|_| ApiError::internal())?,
-            title: row.try_get("title_snapshot").map_err(|_| ApiError::internal())?,
-            description: row.try_get("description_snapshot").map_err(|_| ApiError::internal())?,
-            icon_asset_key: row.try_get("icon_asset_key").map_err(|_| ApiError::internal())?,
-            progress_current: row.try_get("progress_current").map_err(|_| ApiError::internal())?,
-            progress_target: row.try_get("progress_target").map_err(|_| ApiError::internal())?,
-            unlocked_at_unix: row.try_get("unlocked_at_unix").map_err(|_| ApiError::internal())?,
+    let achievements = achievement_rows
+        .into_iter()
+        .map(|row| {
+            Ok(PublicAchievementResponse {
+                source: row.try_get("source").map_err(|_| ApiError::internal())?,
+                external_game_id: row
+                    .try_get("external_game_id")
+                    .map_err(|_| ApiError::internal())?,
+                achievement_id: row
+                    .try_get("external_achievement_id")
+                    .map_err(|_| ApiError::internal())?,
+                title: row
+                    .try_get("title_snapshot")
+                    .map_err(|_| ApiError::internal())?,
+                description: row
+                    .try_get("description_snapshot")
+                    .map_err(|_| ApiError::internal())?,
+                icon_asset_key: row
+                    .try_get("icon_asset_key")
+                    .map_err(|_| ApiError::internal())?,
+                progress_current: row
+                    .try_get("progress_current")
+                    .map_err(|_| ApiError::internal())?,
+                progress_target: row
+                    .try_get("progress_target")
+                    .map_err(|_| ApiError::internal())?,
+                unlocked_at_unix: row
+                    .try_get("unlocked_at_unix")
+                    .map_err(|_| ApiError::internal())?,
+            })
         })
-    }).collect::<Result<Vec<_>, ApiError>>()?;
-    Ok(no_store_json(PublicProfileGamingResponse { game_activity, achievements }))
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    Ok(no_store_json(PublicProfileGamingResponse {
+        game_activity,
+        achievements,
+    }))
 }
 
 async fn get_public_social_profile(
