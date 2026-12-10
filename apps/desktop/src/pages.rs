@@ -3706,6 +3706,12 @@ pub enum AccountStage {
     SetupTotp,
     ConfirmTotp,
     LoginTotp,
+    /// Sign-in with a one-time recovery code instead of the authenticator.
+    LoginRecovery,
+    /// One-time display of the freshly generated recovery codes.
+    RecoveryCodes,
+    ForgotPassword,
+    ResetPassword,
     SignedIn,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3745,6 +3751,9 @@ pub struct AccountView<'a> {
     pub show_presence: bool,
     pub show_game_activity: bool,
     pub mfa_fresh: bool,
+    /// The pending sign-in offers a recovery-code challenge.
+    pub recovery_available: bool,
+    pub recovery_codes: &'a [String],
 }
 pub struct SettingsView<'a> {
     pub selected_category: usize,
@@ -4773,12 +4782,16 @@ fn account_settings_content(
     let panel_height = if view.stage == AccountStage::SetupTotp && view.totp_uri.is_some() {
         600
     } else if view.stage == AccountStage::SignedIn {
-        990 + visible_sessions as i32 * 52
+        1050 + visible_sessions as i32 * 52
             + if view.factors.len() > 1 {
                 view.factors.len() as i32 * 42 + 24
             } else {
                 0
             }
+    } else if view.stage == AccountStage::RecoveryCodes {
+        640
+    } else if matches!(view.stage, AccountStage::Login | AccountStage::LoginTotp) {
+        600
     } else {
         520
     };
@@ -4807,6 +4820,22 @@ fn account_settings_content(
         AccountStage::LoginTotp => (
             "Vérification en deux étapes",
             "Saisis le code de ton application pour terminer la connexion.",
+        ),
+        AccountStage::LoginRecovery => (
+            "Code de secours",
+            "Saisis l'un de tes codes de secours. Il ne fonctionne qu'une seule fois.",
+        ),
+        AccountStage::RecoveryCodes => (
+            "Tes codes de secours",
+            "Enregistre-les maintenant : ils ne seront plus affichés.",
+        ),
+        AccountStage::ForgotPassword => (
+            "Mot de passe oublié",
+            "Si un compte existe pour cette adresse, un lien valable 30 minutes y sera envoyé.",
+        ),
+        AccountStage::ResetPassword => (
+            "Nouveau mot de passe",
+            "Colle le lien reçu par e-mail, puis choisis un mot de passe de 12 à 128 caractères.",
         ),
         AccountStage::SignedIn => ("Compte connecté", "Ta session est active sur cet appareil."),
     };
@@ -4895,13 +4924,23 @@ fn account_settings_content(
                     true,
                     !view.loading,
                 );
-                account_button(
+                cy += account_button(
                     p,
                     inner_x,
                     cy,
                     inner_w,
                     "Créer un compte",
                     Action::AccountSwitchRegistration,
+                    false,
+                    !view.loading,
+                );
+                account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Mot de passe oublié ?",
+                    Action::AccountForgotPassword,
                     false,
                     !view.loading,
                 );
@@ -5147,7 +5186,7 @@ fn account_settings_content(
                 view.focused == Some(AccountField::Code),
                 Action::FocusAccountCode,
             );
-            account_button(
+            cy += account_button(
                 p,
                 inner_x,
                 cy,
@@ -5163,6 +5202,190 @@ fn account_settings_content(
                     Action::AccountConfirmTotp
                 },
                 true,
+                !view.loading,
+            );
+            if view.stage == AccountStage::LoginTotp && view.recovery_available {
+                account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Utiliser un code de secours",
+                    Action::AccountUseRecoveryCode,
+                    false,
+                    !view.loading,
+                );
+            }
+        }
+        AccountStage::LoginRecovery => {
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "CODE DE SECOURS",
+                if view.code_present {
+                    "••••••••••••••••••••"
+                } else {
+                    ""
+                },
+                "Un code de secours",
+                view.focused == Some(AccountField::Code),
+                Action::FocusAccountCode,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Valider et se connecter",
+                Action::AccountSubmitRecoveryLogin,
+                true,
+                !view.loading,
+            );
+            account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Revenir au code de l'application",
+                Action::AccountBackToTotp,
+                false,
+                !view.loading,
+            );
+        }
+        AccountStage::RecoveryCodes => {
+            p.paragraph(
+                inner_x,
+                cy,
+                inner_w,
+                18,
+                "Garde-les en lieu sûr : ils te permettent de te connecter si tu perds ton application. Chaque code ne fonctionne qu'une fois.",
+                11.5,
+                W::Reg,
+                SOFT,
+                3,
+            );
+            cy += 66;
+            let col_w = inner_w / 2;
+            for (index, code) in view.recovery_codes.iter().enumerate() {
+                let column = (index % 2) as i32;
+                let row = (index / 2) as i32;
+                p.text_fit(
+                    inner_x + column * col_w,
+                    cy + row * 26,
+                    20,
+                    code,
+                    11.5,
+                    W::Med,
+                    TXT,
+                    col_w - 8,
+                );
+            }
+            cy += ((view.recovery_codes.len() as i32 + 1) / 2) * 26 + 16;
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Copier les codes",
+                Action::AccountCopyRecoveryCodes,
+                false,
+                !view.loading,
+            );
+            account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "J'ai sauvegardé mes codes",
+                Action::AccountFinishRecoveryCodes,
+                true,
+                !view.loading,
+            );
+        }
+        AccountStage::ForgotPassword => {
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "ADRESSE E-MAIL",
+                view.email,
+                "nom@exemple.fr",
+                view.focused == Some(AccountField::Email),
+                Action::FocusAccountEmail,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Envoyer le lien",
+                Action::AccountSendReset,
+                true,
+                !view.loading,
+            );
+            account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Retour à la connexion",
+                Action::AccountSwitchLogin,
+                false,
+                !view.loading,
+            );
+        }
+        AccountStage::ResetPassword => {
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "LIEN OU JETON REÇU PAR E-MAIL",
+                if view.proof_present {
+                    "••••••••••••••••"
+                } else {
+                    ""
+                },
+                "Colle le lien reçu par e-mail",
+                view.focused == Some(AccountField::Proof),
+                Action::FocusAccountProof,
+            );
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "NOUVEAU MOT DE PASSE",
+                if view.password_present {
+                    "••••••••••••"
+                } else {
+                    ""
+                },
+                "12 à 128 caractères",
+                view.focused == Some(AccountField::Password),
+                Action::FocusAccountPassword,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Changer le mot de passe",
+                Action::AccountConfirmReset,
+                true,
+                !view.loading,
+            );
+            account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Retour à la connexion",
+                Action::AccountSwitchLogin,
+                false,
                 !view.loading,
             );
         }
@@ -5407,6 +5630,16 @@ fn account_settings_content(
                 "Envoyer une demande d'ami",
                 Action::AccountRequestFriend,
                 true,
+                !view.loading,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Voir son profil",
+                Action::ViewTypedProfile,
+                false,
                 !view.loading,
             );
             p.text(
