@@ -71,6 +71,9 @@ jobs:
       - name: Generate the workspace lockfile for this isolated CI run
         run: cargo generate-lockfile --manifest-path Cargo.toml
 
+      - name: Generate the desktop lockfile for its isolated manifest
+        run: cargo generate-lockfile --manifest-path apps/desktop/Cargo.toml
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 
