@@ -1702,7 +1702,7 @@ async fn password_credentials_are_hashed_verified_and_changed_with_session_revoc
     .await
     .expect("read stored password hash");
     assert!(stored_hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
-    assert!(!stored_hash.contains(original_password));
+    assert!(!stored_hash.contains(original_password.as_str()));
 
     assert!(
         verify_login_password(&pool, &email, original_password.as_str())
