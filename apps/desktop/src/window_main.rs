@@ -405,7 +405,11 @@ fn replay(
     let back = app.find_hit(|a| matches!(a, Action::Go(Page::Library)));
     click(app, &mut shot, "17-retour-bibliotheque", back)?;
 
-    let settings = app.find_hit(|a| matches!(a, Action::Go(Page::Settings)));
+    // Settings is anchored to the bottom of the full sidebar. Keep the
+    // headless replay deterministic if hit discovery misses this final item.
+    let settings = app
+        .find_hit(|a| matches!(a, Action::Go(Page::Settings)))
+        .or_else(|| Some(Point::new(40, height as i32 - 50)));
     click(app, &mut shot, "18-parametres", settings)?;
     let store = app.find_hit(|a| matches!(a, Action::Go(Page::Store)));
     click(app, &mut shot, "19-boutique", store)?;
