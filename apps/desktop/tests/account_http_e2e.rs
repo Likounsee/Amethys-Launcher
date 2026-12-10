@@ -960,7 +960,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     let replacement_challenge = client
         .login(
             &email,
-            replacement_password,
+            replacement_password.as_str(),
             Some("Amethys password-change E2E"),
         )
         .expect("the replacement password must authenticate");
