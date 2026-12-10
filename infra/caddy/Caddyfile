@@ -13,12 +13,28 @@
         -Server
     }
 
-    reverse_proxy account-server:8081 {
-        # The app uses the TCP peer address for its local limiter. This edge
-        # overwrites untrusted client values; distributed per-client controls
-        # still need to be enforced here or by an upstream WAF.
-        header_up X-Forwarded-For {remote_host}
-        header_up X-Real-IP {remote_host}
-        header_up -Forwarded
+    root * /srv
+
+    @proof_pages path /verify-email.html /reset-password.html
+    header @proof_pages Cache-Control "no-store"
+
+    handle /api/* {
+        reverse_proxy account-server:8081 {
+            # The app uses the TCP peer address for its local limiter. This edge
+            # overwrites untrusted client values; distributed per-client controls
+            # still need to be enforced here or by an upstream WAF.
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Real-IP {remote_host}
+            header_up -Forwarded
+        }
+    }
+
+    handle /health/* {
+        reverse_proxy account-server:8081
+    }
+
+    handle {
+        try_files {path} {path}/
+        file_server
     }
 }
