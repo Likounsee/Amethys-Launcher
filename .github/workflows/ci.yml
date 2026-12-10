@@ -25,9 +25,8 @@ name: CI
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Keep a validation run alive while newer commits arrive. Cancelling every
-  # queued build made it impossible to get a trustworthy final CI result.
-  cancel-in-progress: false
+  # Only the newest commit on a branch needs validation.
+  cancel-in-progress: true
 
 permissions:
   contents: read
