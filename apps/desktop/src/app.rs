@@ -127,6 +127,14 @@ enum SocialFriendOperation {
 }
 
 enum AccountTask {
+    LoadGaming {
+        access_token: Zeroizing<String>,
+        handle: String,
+    },
+    LoadPublicProfile {
+        access_token: Option<Zeroizing<String>>,
+        handle: String,
+    },
     Register {
         email: String,
         password: Zeroizing<String>,
@@ -134,6 +142,22 @@ enum AccountTask {
     Login {
         email: String,
         password: Zeroizing<String>,
+    },
+    VerifyLoginRecovery {
+        challenge: crate::account_client::LoginChallenge,
+        code: Zeroizing<String>,
+        email: String,
+        remember_me: bool,
+    },
+    GenerateRecoveryCodes {
+        access_token: Zeroizing<String>,
+    },
+    RequestPasswordReset {
+        email: String,
+    },
+    ConfirmPasswordReset {
+        token: Zeroizing<String>,
+        new_password: Zeroizing<String>,
     },
     VerifyEmail {
         token: Zeroizing<String>,
@@ -228,6 +252,22 @@ enum AccountTask {
 }
 
 enum AccountTaskResult {
+    GamingLoaded(
+        Result<crate::account_client::ProfileGaming, crate::account_client::AccountApiError>,
+    ),
+    PublicProfileLoaded {
+        handle: String,
+        profile:
+            Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>,
+        gaming: Option<crate::account_client::ProfileGaming>,
+    },
+    RecoveryCodesGenerated(
+        Result<crate::account_client::RecoveryCodes, crate::account_client::AccountApiError>,
+    ),
+    PasswordResetRequested(
+        Result<crate::account_client::Accepted, crate::account_client::AccountApiError>,
+    ),
+    PasswordResetConfirmed(Result<(), crate::account_client::AccountApiError>),
     Registered(Result<crate::account_client::Accepted, crate::account_client::AccountApiError>),
     Login(Result<crate::account_client::LoginChallenge, crate::account_client::AccountApiError>),
     EmailVerified(
@@ -1330,6 +1370,12 @@ pub struct App {
     update_receiver: Option<std::sync::mpsc::Receiver<UpdateTaskResult>>,
     account_receiver: Option<std::sync::mpsc::Receiver<AccountTaskResult>>,
     account_stage: pages::AccountStage,
+    account_gaming: Option<crate::account_client::ProfileGaming>,
+    viewed_handle: String,
+    viewed_profile: pages::account_ui::OtherProfile,
+    account_recovery_codes: Option<crate::account_client::RecoveryCodes>,
+    /// Set once the TOTP onboarding is confirmed, so the first sign-in shows the recovery codes.
+    account_first_login: bool,
     account_email: String,
     account_password: Zeroizing<String>,
     account_proof: Zeroizing<String>,
@@ -1625,6 +1671,11 @@ impl App {
             update_receiver: None,
             account_receiver: None,
             account_stage: pages::AccountStage::Login,
+            account_gaming: None,
+            viewed_handle: String::new(),
+            viewed_profile: pages::account_ui::OtherProfile::Loading,
+            account_recovery_codes: None,
+            account_first_login: false,
             account_email: String::new(),
             account_password: Zeroizing::default(),
             account_proof: Zeroizing::default(),
@@ -1801,6 +1852,25 @@ impl App {
         unix_now() < self.account_mfa_fresh_until_unix
     }
 
+    /// Opens another account's profile; works signed out for public profiles.
+    fn open_other_profile(&mut self, handle: String) {
+        self.viewed_handle = handle.clone();
+        self.viewed_profile = pages::account_ui::OtherProfile::Loading;
+        self.account_menu_open = false;
+        self.page = Page::ProfileOther;
+        self.keyboard_focus = None;
+        let access_token = self
+            .account_tokens
+            .as_ref()
+            .map(|tokens| Zeroizing::new(tokens.access_token.clone()));
+        self.start_account_task(AccountTask::LoadPublicProfile {
+            access_token,
+            handle,
+        });
+        self.start_page_fade();
+        self.render(true);
+    }
+
     fn start_account_task(&mut self, task: AccountTask) {
         // Keep account side effects strictly serialized. Replacing the receiver
         // would detach an in-flight worker while allowing it to rotate/delete
@@ -1885,6 +1955,53 @@ impl App {
                         });
                     AccountTaskResult::LoginVerified(result)
                 }
+                AccountTask::VerifyLoginRecovery {
+                    challenge,
+                    code,
+                    email,
+                    remember_me,
+                } => {
+                    let result = AccountClient::from_env()
+                        .and_then(|client| {
+                            client.verify_login_recovery(
+                                &challenge,
+                                code.trim(),
+                                Some("Amethys Desktop"),
+                            )
+                        })
+                        .map(|tokens| {
+                            let persistence_error = if remember_me {
+                                crate::account_store::replace_session(
+                                    &email,
+                                    &tokens.refresh_token,
+                                    tokens.refresh_request_id,
+                                )
+                                .err()
+                            } else {
+                                crate::account_store::delete().err()
+                            };
+                            (tokens, persistence_error)
+                        });
+                    AccountTaskResult::LoginVerified(result)
+                }
+                AccountTask::GenerateRecoveryCodes { access_token } => {
+                    AccountTaskResult::RecoveryCodesGenerated(
+                        AccountClient::from_env()
+                            .and_then(|client| client.regenerate_recovery_codes(&access_token)),
+                    )
+                }
+                AccountTask::RequestPasswordReset { email } => {
+                    AccountTaskResult::PasswordResetRequested(
+                        AccountClient::from_env()
+                            .and_then(|client| client.request_password_reset(&email)),
+                    )
+                }
+                AccountTask::ConfirmPasswordReset {
+                    token,
+                    new_password,
+                } => AccountTaskResult::PasswordResetConfirmed(AccountClient::from_env().and_then(
+                    |client| client.confirm_password_reset(token.as_str(), new_password.as_str()),
+                )),
                 AccountTask::Logout {
                     access_token,
                     clear_saved,
@@ -2075,6 +2192,41 @@ impl App {
                         .map_err(|error| error.message);
                     AccountTaskResult::ProfileAssetChanged(result)
                 }
+                AccountTask::LoadGaming {
+                    access_token,
+                    handle,
+                } => {
+                    AccountTaskResult::GamingLoaded(AccountClient::from_env().and_then(|client| {
+                        client.public_profile_gaming(Some(access_token.as_str()), &handle)
+                    }))
+                }
+                AccountTask::LoadPublicProfile {
+                    access_token,
+                    handle,
+                } => {
+                    let token = access_token.as_ref().map(|t| t.as_str());
+                    let client = AccountClient::from_env();
+                    let (profile, gaming) = match client {
+                        Ok(client) => {
+                            let profile = match token {
+                                Some(token) => client.public_social_profile(token, &handle),
+                                None => client.public_social_profile_anonymous(&handle),
+                            };
+                            let gaming = if profile.is_ok() {
+                                client.public_profile_gaming(token, &handle).ok()
+                            } else {
+                                None
+                            };
+                            (profile, gaming)
+                        }
+                        Err(error) => (Err(error), None),
+                    };
+                    AccountTaskResult::PublicProfileLoaded {
+                        handle,
+                        profile,
+                        gaming,
+                    }
+                }
                 AccountTask::LoadFriends { access_token } => {
                     AccountTaskResult::FriendsLoaded(AccountClient::from_env().and_then(|client| {
                         let friends = client.friends(&access_token)?;
@@ -2236,6 +2388,7 @@ impl App {
                 );
             }
             AccountTaskResult::TotpConfirmed(Ok(())) => {
+                self.account_first_login = true;
                 self.account_onboarding = None;
                 self.account_totp = None;
                 self.account_code.zeroize();
@@ -2279,10 +2432,18 @@ impl App {
                 self.account_input = None;
                 self.account_stage = pages::AccountStage::SignedIn;
                 self.account_status = Some("Connexion sécurisée établie.".to_owned());
-                self.start_account_task(AccountTask::LoadSessions { access_token });
+                if self.account_first_login {
+                    // First sign-in after activation: hand out the recovery codes once.
+                    self.account_first_login = false;
+                    self.start_account_task(AccountTask::GenerateRecoveryCodes { access_token });
+                } else {
+                    self.start_account_task(AccountTask::LoadSessions { access_token });
+                }
                 return;
             }
             AccountTaskResult::LoggedOut(Ok(()), cleanup_error) => {
+                self.account_gaming = None;
+                self.account_recovery_codes = None;
                 self.account_tokens = None;
                 self.account_social_profile = None;
                 self.account_social_handle.clear();
@@ -2455,12 +2616,45 @@ impl App {
             AccountTaskResult::FriendsLoaded(Ok((friends, requests))) => {
                 self.account_friends = friends;
                 self.account_friend_requests = requests;
+                if !self.account_social_handle.is_empty() {
+                    if let Some(access_token) = self
+                        .account_tokens
+                        .as_ref()
+                        .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                    {
+                        let handle = self.account_social_handle.clone();
+                        self.start_account_task(AccountTask::LoadGaming {
+                            access_token,
+                            handle,
+                        });
+                        return;
+                    }
+                }
+            }
+            AccountTaskResult::GamingLoaded(result) => {
+                // Missing activity is not an error: the profile simply shows "—".
+                self.account_gaming = result.ok();
+            }
+            AccountTaskResult::PublicProfileLoaded {
+                handle,
+                profile,
+                gaming,
+            } => {
+                if handle == self.viewed_handle {
+                    self.viewed_profile = match profile {
+                        Ok(profile) => pages::account_ui::OtherProfile::Visible { profile, gaming },
+                        Err(_) => pages::account_ui::OtherProfile::Unavailable,
+                    };
+                }
             }
             AccountTaskResult::FriendsLoaded(Err(error)) => {
                 self.account_error = Some(error.message);
             }
             AccountTaskResult::FriendActionDone(Ok(())) => {
                 self.account_friend_handle.clear();
+                if self.page == Page::ProfileOther {
+                    self.notify(ToastKind::Success, "Liste d'amis mise à jour.");
+                }
                 self.account_status = Some("La liste sociale a été mise à jour.".to_owned());
                 if let Some(access_token) = self
                     .account_tokens
@@ -2473,6 +2667,9 @@ impl App {
             }
             AccountTaskResult::FriendActionDone(Err(error)) => {
                 self.account_error = Some(error.message);
+                if self.page == Page::ProfileOther {
+                    self.notify(ToastKind::Error, "Action impossible pour ce profil.");
+                }
             }
             AccountTaskResult::FactorsLoaded(Err(error)) => {
                 self.account_error = Some(error.message);
@@ -2524,7 +2721,42 @@ impl App {
                     return;
                 }
             }
-            AccountTaskResult::Registered(Err(error))
+            AccountTaskResult::RecoveryCodesGenerated(Ok(codes)) => {
+                self.account_recovery_codes = Some(codes);
+                self.account_stage = pages::AccountStage::RecoveryCodes;
+                self.account_status = None;
+            }
+            AccountTaskResult::RecoveryCodesGenerated(Err(error)) => {
+                self.account_error = Some(format!(
+                    "Les codes de secours n'ont pas pu être générés ({}). Tu pourras réessayer plus tard.",
+                    error.message
+                ));
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.start_account_task(AccountTask::LoadSessions { access_token });
+                    return;
+                }
+            }
+            AccountTaskResult::PasswordResetRequested(Ok(_)) => {
+                self.account_stage = pages::AccountStage::ResetPassword;
+                self.account_status = Some(
+                    "Si un compte existe, un e-mail vient d'être envoyé. Le lien est valable 30 minutes."
+                        .to_owned(),
+                );
+            }
+            AccountTaskResult::PasswordResetConfirmed(Ok(())) => {
+                self.account_proof.zeroize();
+                self.account_password.zeroize();
+                self.account_stage = pages::AccountStage::Login;
+                self.account_status =
+                    Some("Mot de passe modifié. Reconnecte-toi avec le nouveau.".to_owned());
+            }
+            AccountTaskResult::PasswordResetRequested(Err(error))
+            | AccountTaskResult::PasswordResetConfirmed(Err(error))
+            | AccountTaskResult::Registered(Err(error))
             | AccountTaskResult::Login(Err(error))
             | AccountTaskResult::EmailVerified(Err(error))
             | AccountTaskResult::VerificationResent(Err(error))
@@ -3460,16 +3692,32 @@ impl App {
             Page::Library | Page::Product => Active::Library,
             Page::StoreProduct => Active::Store,
             Page::Settings => Active::Settings,
-            Page::Profile => Active::Account,
+            Page::Profile | Page::ProfileOther => Active::Account,
         };
         pages::sidebar(&mut p, &lay, active, &info);
         let side_ms = t_side.elapsed().as_secs_f64() * 1000.0;
         let t_page = Instant::now();
         let h = match self.page {
+            Page::ProfileOther => pages::account_ui::other_profile(
+                &mut p,
+                &lay,
+                &pages::account_ui::OtherProfileView {
+                    now: unix_now(),
+                    handle: &self.viewed_handle,
+                    state: &self.viewed_profile,
+                    signed_in: self.account_tokens.is_some(),
+                    is_friend: self
+                        .account_friends
+                        .iter()
+                        .any(|f| f.handle.eq_ignore_ascii_case(&self.viewed_handle)),
+                },
+            ),
             Page::Profile => pages::account_ui::profile(
                 &mut p,
                 &lay,
                 &pages::account_ui::ProfileView {
+                    now: unix_now(),
+                    gaming: self.account_gaming.as_ref(),
                     account: self.account_summary(),
                     game_count: self.games.len(),
                     game_names: self
@@ -3597,7 +3845,9 @@ impl App {
                     update_available: self.update_manifest.is_some(),
                     update_downloaded: self.update_downloaded,
                     account: pages::AccountView {
-                        stage: if self.account_tokens.is_some() {
+                        stage: if self.account_tokens.is_some()
+                            && self.account_stage != pages::AccountStage::RecoveryCodes
+                        {
                             pages::AccountStage::SignedIn
                         } else {
                             self.account_stage
@@ -3633,6 +3883,14 @@ impl App {
                         show_presence: self.account_show_presence,
                         show_game_activity: self.account_show_game_activity,
                         mfa_fresh: unix_now() < self.account_mfa_fresh_until_unix,
+                        recovery_available: self
+                            .account_challenge
+                            .as_ref()
+                            .is_some_and(|challenge| challenge.recovery_challenge.is_some()),
+                        recovery_codes: self
+                            .account_recovery_codes
+                            .as_ref()
+                            .map_or(&[][..], |codes| codes.codes.as_slice()),
                     },
                 },
             ),
@@ -3640,7 +3898,11 @@ impl App {
         let remove_dialog_open =
             self.pending_remove.is_some() || self.pending_remove_location.is_some();
         let page_offset = (self.scroll.offset() as f32 / lay.scale).round() as i32;
-        if !remove_dialog_open && !self.login_prompt_open && self.page != Page::Profile {
+        if !remove_dialog_open
+            && !self.login_prompt_open
+            && self.page != Page::Profile
+            && self.page != Page::ProfileOther
+        {
             pages::account_ui::badge_hit(&mut p, &lay);
             if self.account_menu_open {
                 pages::account_ui::account_menu(&mut p, &lay, &self.account_summary(), page_offset);
@@ -3703,7 +3965,10 @@ impl App {
 
     /// Draws the fixed top-right account badge over the blitted frame.
     fn paint_account_badge(&self, fb: &mut Framebuffer) {
-        if self.login_prompt_open || self.pending_remove.is_some() || self.page == Page::Profile {
+        if self.login_prompt_open
+            || self.pending_remove.is_some()
+            || matches!(self.page, Page::Profile | Page::ProfileOther)
+        {
             return;
         }
         let scale = self.lay.scale;
@@ -3922,6 +4187,15 @@ impl App {
                     | Action::AccountRevokeSession(_)
                     | Action::AccountRevokeOthers
                     | Action::AccountLogout
+                    | Action::AccountUseRecoveryCode
+                    | Action::AccountSubmitRecoveryLogin
+                    | Action::AccountBackToTotp
+                    | Action::AccountForgotPassword
+                    | Action::AccountSendReset
+                    | Action::AccountConfirmReset
+                    | Action::AccountCopyRecoveryCodes
+                    | Action::AccountFinishRecoveryCodes
+                    | Action::ViewTypedProfile
             )
         {
             self.account_error = Some(
@@ -4056,6 +4330,19 @@ impl App {
                 }
                 if page == Page::Library {
                     self.selected_game = None;
+                }
+                if page == Page::Profile && !self.account_social_handle.is_empty() {
+                    if let Some(access_token) = self
+                        .account_tokens
+                        .as_ref()
+                        .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                    {
+                        let handle = self.account_social_handle.clone();
+                        self.start_account_task(AccountTask::LoadGaming {
+                            access_token,
+                            handle,
+                        });
+                    }
                 }
                 self.keyboard_focus = None;
                 self.start_page_fade();
@@ -4489,6 +4776,140 @@ impl App {
                 self.account_error = None;
                 self.account_status = None;
                 self.render(true);
+            }
+            Action::OpenFriendProfile(index) => {
+                if let Some(friend) = self.account_friends.get(index) {
+                    let handle = friend.handle.clone();
+                    self.open_other_profile(handle);
+                }
+            }
+            Action::ViewTypedProfile => {
+                let handle = self
+                    .account_friend_handle
+                    .trim()
+                    .trim_start_matches('@')
+                    .to_owned();
+                if handle.is_empty() {
+                    self.account_error =
+                        Some("Saisis le pseudonyme du profil à ouvrir.".to_owned());
+                    self.render(false);
+                } else {
+                    self.open_other_profile(handle);
+                }
+            }
+            Action::ProfileRequestFriend => {
+                let handle = self.viewed_handle.clone();
+                self.start_social_friend_action(handle, SocialFriendOperation::Request);
+            }
+            Action::ProfileRemoveFriend => {
+                let handle = self.viewed_handle.clone();
+                self.start_social_friend_action(handle, SocialFriendOperation::Remove);
+            }
+            Action::AccountUseRecoveryCode => {
+                if self
+                    .account_challenge
+                    .as_ref()
+                    .is_some_and(|challenge| challenge.recovery_challenge.is_some())
+                {
+                    self.account_stage = pages::AccountStage::LoginRecovery;
+                    self.account_code.zeroize();
+                    self.account_error = None;
+                } else {
+                    self.account_error =
+                        Some("Aucun code de secours n'est disponible pour ce compte.".to_owned());
+                }
+                self.render(false);
+            }
+            Action::AccountBackToTotp => {
+                self.account_stage = pages::AccountStage::LoginTotp;
+                self.account_code.zeroize();
+                self.account_error = None;
+                self.render(false);
+            }
+            Action::AccountSubmitRecoveryLogin => {
+                let Some(challenge) = self.account_challenge.as_ref().cloned() else {
+                    self.account_error =
+                        Some("La demande de connexion a expiré. Recommence.".to_owned());
+                    self.account_stage = pages::AccountStage::Login;
+                    self.render(false);
+                    return;
+                };
+                if self.account_code.trim().is_empty() {
+                    self.account_error = Some("Saisis un code de secours.".to_owned());
+                    self.render(false);
+                } else {
+                    let code = std::mem::take(&mut self.account_code);
+                    self.start_account_task(AccountTask::VerifyLoginRecovery {
+                        challenge,
+                        code,
+                        email: self.account_email.trim().to_owned(),
+                        remember_me: self.account_remember_me,
+                    });
+                }
+            }
+            Action::AccountForgotPassword => {
+                self.account_stage = pages::AccountStage::ForgotPassword;
+                self.account_password.zeroize();
+                self.account_proof.zeroize();
+                self.account_code.zeroize();
+                self.account_error = None;
+                self.account_status = None;
+                self.render(true);
+            }
+            Action::AccountSendReset => {
+                if self.account_email.trim().is_empty() {
+                    self.account_error = Some("Renseigne ton adresse e-mail.".to_owned());
+                    self.render(false);
+                } else {
+                    let email = self.account_email.trim().to_owned();
+                    self.start_account_task(AccountTask::RequestPasswordReset { email });
+                }
+            }
+            Action::AccountConfirmReset => {
+                let proof = self.account_proof.trim();
+                let fragment = proof
+                    .rsplit_once('#')
+                    .map_or(proof, |(_, fragment)| fragment)
+                    .trim();
+                let token = fragment.strip_prefix("token=").unwrap_or(fragment).trim();
+                let length = self.account_password.chars().count();
+                if token.is_empty() {
+                    self.account_error = Some("Colle le lien reçu par e-mail.".to_owned());
+                    self.render(false);
+                } else if !(12..=128).contains(&length) {
+                    self.account_error =
+                        Some("Le mot de passe doit faire de 12 à 128 caractères.".to_owned());
+                    self.render(false);
+                } else {
+                    let token = Zeroizing::new(token.to_owned());
+                    self.account_proof.zeroize();
+                    let new_password = std::mem::take(&mut self.account_password);
+                    self.start_account_task(AccountTask::ConfirmPasswordReset {
+                        token,
+                        new_password,
+                    });
+                }
+            }
+            Action::AccountCopyRecoveryCodes => {
+                if let Some(codes) = self.account_recovery_codes.as_ref() {
+                    self.account_clipboard_request = Some(Zeroizing::new(codes.codes.join("\n")));
+                    self.account_status = Some("Codes copiés dans le presse-papiers.".to_owned());
+                }
+                self.render(false);
+            }
+            Action::AccountFinishRecoveryCodes => {
+                self.account_recovery_codes = None;
+                self.account_stage = pages::AccountStage::SignedIn;
+                self.account_status = None;
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.start_account_task(AccountTask::LoadSessions { access_token });
+                } else {
+                    self.render(false);
+                }
             }
             Action::AccountSwitchRegistration => {
                 self.account_stage = pages::AccountStage::Register;
@@ -6116,7 +6537,13 @@ impl App {
                         512
                     }
                 }
-                pages::AccountField::Code => 8,
+                pages::AccountField::Code => {
+                    if self.account_stage == pages::AccountStage::LoginRecovery {
+                        40
+                    } else {
+                        8
+                    }
+                }
                 pages::AccountField::SocialHandle => 24,
                 pages::AccountField::SocialBio => 280,
                 pages::AccountField::FriendHandle => 24,
@@ -6136,7 +6563,9 @@ impl App {
                     changed |= target.pop().is_some();
                 }
                 let mut insert = |value: &str| {
-                    let filtered = if field == pages::AccountField::Code {
+                    let filtered = if field == pages::AccountField::Code
+                        && self.account_stage != pages::AccountStage::LoginRecovery
+                    {
                         value
                             .chars()
                             .filter(char::is_ascii_digit)
@@ -6170,23 +6599,33 @@ impl App {
             }
             if input.enter_pressed {
                 let next_action = match field {
-                    pages::AccountField::Email => Some(Action::FocusAccountPassword),
+                    pages::AccountField::Email => Some(
+                        if self.account_stage == pages::AccountStage::ForgotPassword {
+                            Action::AccountSendReset
+                        } else {
+                            Action::FocusAccountPassword
+                        },
+                    ),
                     pages::AccountField::Password => Some(if self.account_tokens.is_some() {
                         Action::FocusAccountProof
                     } else {
                         match self.account_stage {
                             pages::AccountStage::Register => Action::AccountSubmitRegistration,
                             pages::AccountStage::SetupTotp => Action::AccountRecoverTotp,
+                            pages::AccountStage::ResetPassword => Action::AccountConfirmReset,
                             _ => Action::AccountSubmitLogin,
                         }
                     }),
                     pages::AccountField::Proof => Some(if self.account_tokens.is_some() {
                         Action::AccountChangePassword
+                    } else if self.account_stage == pages::AccountStage::ResetPassword {
+                        Action::FocusAccountPassword
                     } else {
                         Action::AccountVerifyEmail
                     }),
                     pages::AccountField::Code => Some(match self.account_stage {
                         pages::AccountStage::LoginTotp => Action::AccountSubmitTotpLogin,
+                        pages::AccountStage::LoginRecovery => Action::AccountSubmitRecoveryLogin,
                         pages::AccountStage::SignedIn => Action::AccountReauthenticate,
                         _ => Action::AccountConfirmTotp,
                     }),
