@@ -511,25 +511,30 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         )
         .expect("resolve the first E2E account ID");
     let achievement_id = Uuid::new_v4();
-    runtime.block_on(sqlx::query(
-        "INSERT INTO account_game_achievements
+    runtime
+        .block_on(
+            sqlx::query(
+                "INSERT INTO account_game_achievements
          (id, account_id, source, external_game_id, external_achievement_id,
           title_snapshot, description_snapshot, progress_current, progress_target, unlocked_at)
          VALUES ($1, $2, 'amethys', 'amethys-test-game-1', 'first-win',
                  'Première victoire', 'Terminer une partie de test', 1, 1, NOW())",
-    )
-    .bind(achievement_id)
-    .bind(first_account_id)
-    .execute(&pool))
-    .expect("seed an unlocked test achievement");
+            )
+            .bind(achievement_id)
+            .bind(first_account_id)
+            .execute(&pool),
+        )
+        .expect("seed an unlocked test achievement");
     let own_gaming = client
         .public_profile_gaming(Some(&session.access_token), &social_handle)
         .expect("owner can read own activity and achievements");
     assert_eq!(own_gaming.game_activity.len(), 1);
     assert_eq!(own_gaming.achievements.len(), 1);
     assert_eq!(own_gaming.achievements[0].title, "Première victoire");
-    assert!(client.public_profile_gaming(None, &social_handle).is_err(),
-        "public profile must not expose friends-only gaming data");
+    assert!(
+        client.public_profile_gaming(None, &social_handle).is_err(),
+        "public profile must not expose friends-only gaming data"
+    );
     let unauthenticated_activity = client
         .game_activity("invalid-session-token")
         .expect_err("game activity requires authentication");
@@ -737,9 +742,12 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             .is_err(),
         "blocking must immediately revoke friends-only visibility"
     );
-    assert!(client
-        .public_profile_gaming(Some(&second_session.access_token), &social_handle)
-        .is_err(), "blocking must immediately revoke friends-only gaming visibility");
+    assert!(
+        client
+            .public_profile_gaming(Some(&second_session.access_token), &social_handle)
+            .is_err(),
+        "blocking must immediately revoke friends-only gaming visibility"
+    );
     assert!(
         client
             .request_friend(&second_session.access_token, &social_handle)

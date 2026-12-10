@@ -8,8 +8,8 @@ name: Account server integration
       - 'rust-toolchain.toml'
       - 'apps/account-server/**'
       - 'apps/desktop/Cargo.toml'
-      - 'apps/desktop/src/**'
-      - 'apps/desktop/tests/**'
+      - 'apps/desktop/src/account_client.rs'
+      - 'apps/desktop/tests/account_http_e2e.rs'
       - '.github/workflows/account-server.yml'
   pull_request:
     branches: [main, 'feat/**']
@@ -18,8 +18,8 @@ name: Account server integration
       - 'rust-toolchain.toml'
       - 'apps/account-server/**'
       - 'apps/desktop/Cargo.toml'
-      - 'apps/desktop/src/**'
-      - 'apps/desktop/tests/**'
+      - 'apps/desktop/src/account_client.rs'
+      - 'apps/desktop/tests/account_http_e2e.rs'
       - '.github/workflows/account-server.yml'
   workflow_dispatch:
 

@@ -1,10 +1,16 @@
 name: CI
 
 'on':
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+    paths:
+      - 'crates/**'
+      - 'apps/agent/**'
+      - 'apps/cli/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/ci.yml'
   workflow_dispatch:
 
 concurrency:
