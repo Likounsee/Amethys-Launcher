@@ -36,6 +36,7 @@ Configuration:
 - `DATABASE_URL` is required.
 - `ACCOUNT_SERVER_BIND` defaults to `127.0.0.1:8081`.
 - `ACCOUNT_DATABASE_MAX_CONNECTIONS` defaults to `10` and must be positive.
+- `ACCOUNT_PROFILE_ASSET_DIR` defaults to `./data/profile-assets`; it must point to persistent server storage mounted across restarts and included in backups.
 - `RUST_LOG` controls tracing; it defaults to `info`.
 - `ACCOUNT_KEY_PROVIDER` (optional): `environment` by default, or `vault-transit` to unwrap app DEKs from Vault at startup. `MFA_TOTP_KEYS` (optional): semicolon-separated `version=64_hex_characters` entries with the environment provider, or `version=vault:vN:...` wrapped keys with Vault Transit. Each unwrapped key is exactly 32 bytes.
 - `MFA_TOTP_ACTIVE_KEY_VERSION` (required when `MFA_TOTP_KEYS` is set): version used to encrypt new TOTP secrets and short-lived refresh receipts. Retain every previous key version while any TOTP ciphertext or unexpired refresh receipt still depends on it; refresh receipts remain decryptable for 24 hours.
