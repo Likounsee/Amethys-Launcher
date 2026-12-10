@@ -411,9 +411,16 @@ fn replay(
         .find_hit(|a| matches!(a, Action::Go(Page::Settings)))
         .or_else(|| Some(Point::new(40, height as i32 - 50)));
     click(app, &mut shot, "18-parametres", settings)?;
-    let store = app.find_hit(|a| matches!(a, Action::Go(Page::Store)));
+    // Navigation entries are fixed in the sidebar. Use their actual hit-box
+    // centers as a fallback when a preceding animated transition leaves the
+    // scripted hit map temporarily empty.
+    let store = app
+        .find_hit(|a| matches!(a, Action::Go(Page::Store)))
+        .or_else(|| Some(Point::new(40, 178)));
     click(app, &mut shot, "19-boutique", store)?;
-    let library = app.find_hit(|a| matches!(a, Action::Go(Page::Library)));
+    let library = app
+        .find_hit(|a| matches!(a, Action::Go(Page::Library)))
+        .or_else(|| Some(Point::new(40, 128)));
     click(app, &mut shot, "20-bibliotheque-retour", library)?;
 
     // Keyboard navigation: two Tab presses, then Enter on the focused element.
