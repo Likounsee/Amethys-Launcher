@@ -4,10 +4,12 @@ set -eu
 : "${ACCOUNT_MIGRATOR_PASSWORD:?ACCOUNT_MIGRATOR_PASSWORD is required}"
 : "${ACCOUNT_RUNTIME_PASSWORD:?ACCOUNT_RUNTIME_PASSWORD is required}"
 
-psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
-    --set ON_ERROR_STOP=1 \
-    --set migrator_password="$ACCOUNT_MIGRATOR_PASSWORD" \
-    --set runtime_password="$ACCOUNT_RUNTIME_PASSWORD" <<'SQL'
+# Read passwords from the environment inside psql instead of exposing them
+# as command-line arguments in the process list.
+psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --set ON_ERROR_STOP=1 <<'SQL'
+\getenv migrator_password ACCOUNT_MIGRATOR_PASSWORD
+\getenv runtime_password ACCOUNT_RUNTIME_PASSWORD
+
 CREATE ROLE account_migrator LOGIN PASSWORD :'migrator_password';
 CREATE ROLE account_runtime LOGIN PASSWORD :'runtime_password';
 
