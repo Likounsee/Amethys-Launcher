@@ -50,4 +50,14 @@ The desktop flow supports registration, email verification, first-factor TOTP se
 
 “Rester connecté” is opt-in and disabled by default. When enabled, only the rotating refresh token and account email are stored in the operating system credential vault. The access token stays in memory; refresh rotation runs in the background before expiry. Logout removes the saved credential. If the OS vault is unavailable, normal non-persistent login remains usable and the UI reports that persistent storage could not be enabled.
 
+The account UI also exposes the server-backed recovery and profile flows:
+
+- After TOTP activation, the next successful sign-in requests recovery codes and displays them once. The user must save them before leaving that screen.
+- A login challenge that advertises recovery support can be completed with a recovery code.
+- Password reset uses the account server's request and confirmation endpoints; reset tokens can be pasted directly into the confirmation screen.
+- The signed-in profile displays synchronized play time, games played through Amethys, unlocked achievements and recent activity.
+- Public profiles can be opened from a friend entry or by entering a handle in Settings. Only fields returned by the account server are displayed; private, friends-only and unknown profiles intentionally share the same unavailable state.
+
+The account server currently does not expose another user's friend list, mutual friends, messages, online presence or owned-game library, so the desktop UI does not fabricate those sections.
+
 The desktop client does not require an external account provider of its own. A real SMTP provider account is only needed when deploying the account server to send verification emails.
