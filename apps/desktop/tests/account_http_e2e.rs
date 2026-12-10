@@ -505,7 +505,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
 
     let first_account_id: Uuid = runtime
         .block_on(
-            sqlx::query_scalar("SELECT id FROM accounts WHERE email = $1")
+            sqlx::query_scalar("SELECT id FROM accounts WHERE email_normalized = $1")
                 .bind(&email)
                 .fetch_one(&pool),
         )
