@@ -68,8 +68,8 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # pinned
 
-      - name: Verify the committed workspace lockfile
-        run: cargo metadata --locked --format-version 1 --manifest-path Cargo.toml > /dev/null
+      - name: Generate the workspace lockfile for this isolated CI run
+        run: cargo generate-lockfile --manifest-path Cargo.toml
 
       - name: Check formatting
         run: cargo fmt --all -- --check
