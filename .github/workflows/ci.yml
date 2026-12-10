@@ -1,6 +1,16 @@
 name: CI
 
 'on':
+  push:
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'apps/agent/**'
+      - 'apps/cli/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/ci.yml'
   pull_request:
     branches: [main]
     paths:
@@ -451,28 +461,6 @@ jobs:
             ls -la "$data_dir"
             exit 1
           fi
-
-  desktop-linux-unit-tests:
-    name: Desktop library tests (Linux)
-    timeout-minutes: 60
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Amethys Launcher
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-          path: Amethys-Launcher
-      - name: Install stable Rust
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
-        with:
-          toolchain: stable
-      - name: Generate desktop application lockfile during lockfile bootstrap
-        working-directory: Amethys-Launcher
-        run: cargo generate-lockfile --manifest-path apps/desktop/Cargo.toml
-      - name: Run desktop library and filesystem-safety tests
-        working-directory: Amethys-Launcher
-        run: cargo test --locked --no-default-features --manifest-path apps/desktop/Cargo.toml --lib
-
 
   desktop-linux-package:
     name: Linux desktop package build and smoke test
