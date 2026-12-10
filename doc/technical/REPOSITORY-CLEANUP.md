@@ -61,7 +61,7 @@ L'application desktop canonique est `apps/desktop/`. Elle possède son propre `C
 - Suppression de `amethys-boutique/apps/desktop/src/` après vérification : ce dossier n'était pas un workspace Cargo, n'était pas compilé par la CI et ne faisait l'objet d'aucune référence d'exécution. Ses correctifs pertinents sont déjà présents dans l'application canonique `apps/desktop/`.
 - Suppression de `crates/amethys-orchestration/` : aucun binaire ni crate ne dépendait de ce package, aucune référence d'exécution n'existait et il n'était mentionné que dans l'audit d'architecture historique. Ses gestionnaires génériques ne participaient donc pas au produit actuel ; ils pourront être réintroduits sous forme de composant testé lorsqu'un cas d'usage réel en dépendra.
 - Suppression de la règle `.gitignore` visant l'ancien dossier `prototypes/`, désormais absent.
-- Correction des deux scripts de packaging : les fichiers `LIRE-MOI.txt` générés contenaient un `\\n` littéral au lieu d'un vrai saut de ligne. Le lanceur `apps/desktop/run.cmd` cible maintenant explicitement son propre manifeste Cargo, quel que soit le répertoire depuis lequel il est lancé. 
+- Correction des deux scripts de packaging : les fichiers `LIRE-MOI.txt` générés contenaient un `\\n` littéral au lieu d'un vrai saut de ligne. Le script `apps/desktop/run.cmd` a ensuite été supprimé : il ne faisait que déléguer à `cargo run` et doublonnait les commandes documentées dans `apps/desktop/README.md`. 
 - Suppression des documents et modèles de contribution/récompense ; `LICENSE` et `.github/SECURITY.md` sont conservés.
 
 ## Vérifications restantes
