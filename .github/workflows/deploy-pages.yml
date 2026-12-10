@@ -36,12 +36,19 @@ jobs:
           mkdir -p dist/website/doc dist/website/screenshots
           cp -R website/. dist/website/
           cp -R doc/asset dist/website/doc/
-          cp "Nouveau dossier/Library.png" dist/website/screenshots/
-          cp "Nouveau dossier/game-page.png" dist/website/screenshots/
-          cp "Nouveau dossier/store.png" dist/website/screenshots/
-          cp "Nouveau dossier/setting-general.png" dist/website/screenshots/
-          cp "Nouveau dossier/setting-appearance.png" dist/website/screenshots/
-          test "$(find dist/website/screenshots -maxdepth 1 -type f -name '*.png' | wc -l)" -eq 5
+          # Screenshots are optional source assets: older commits may not contain
+          # the legacy "Nouveau dossier" directory. Never fail the whole website
+          # deployment because those local captures are absent.
+          for screenshot in Library.png game-page.png store.png setting-general.png setting-appearance.png; do
+            source="Nouveau dossier/$screenshot"
+            if [ -f "$source" ]; then
+              cp "$source" dist/website/screenshots/
+            elif [ -f "website/screenshots/$screenshot" ]; then
+              cp "website/screenshots/$screenshot" dist/website/screenshots/
+            else
+              echo "::warning::Optional website screenshot is missing: $screenshot"
+            fi
+          done
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
