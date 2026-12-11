@@ -96,6 +96,11 @@ pub struct SidebarInfo {
     pub core_loading: bool,
     pub core_refreshing: bool,
     pub game_count: usize,
+    pub account_signed_in: bool,
+    pub account_initials: String,
+    pub account_name: String,
+    pub account_sub: String,
+    pub account_menu_open: bool,
 }
 
 // ------------------------------------------------------------- small helpers
@@ -422,6 +427,82 @@ fn compact_sidebar_nav_positions(height: i32) -> [i32; 3] {
     [top, top + item_height + gap, top + 2 * (item_height + gap)]
 }
 
+/// The account button: a full row in the wide sidebar, a round avatar in the rail.
+fn sidebar_account(p: &mut Painter, lay: &Layout, info: &SidebarInfo) {
+    let (vh, sw) = (lay.h, lay.side_w);
+    let signed_in = info.account_signed_in;
+    if sw < 100 {
+        let positions = compact_sidebar_nav_positions(vh);
+        if (vh - 16) - (positions[2] + 36) < 44 {
+            return;
+        }
+        let (cx, cy) = (sw / 2, vh - 16 - 16);
+        account_ui::avatar_circle(
+            p,
+            cx,
+            cy,
+            16,
+            signed_in,
+            &info.account_initials,
+            info.account_menu_open,
+        );
+        p.hit_with(
+            cx - 18,
+            cy - 18,
+            36,
+            36,
+            18,
+            Action::ToggleAccountMenu,
+            true,
+            Hover::Glow,
+        );
+        return;
+    }
+    let (x, w, h) = (14, SIDE_W - 28, 52);
+    let y = vh - 68 - 8 - h;
+    if y < 212 {
+        // Too short for a row: keep a small avatar next to the logo.
+        let (cx, cy) = (sw - 14 - 16, 39);
+        account_ui::avatar_circle(
+            p,
+            cx,
+            cy,
+            16,
+            signed_in,
+            &info.account_initials,
+            info.account_menu_open,
+        );
+        p.hit_with(
+            cx - 18,
+            cy - 18,
+            36,
+            36,
+            18,
+            Action::ToggleAccountMenu,
+            true,
+            Hover::Glow,
+        );
+        return;
+    }
+    let open = info.account_menu_open;
+    p.rrect(x, y, w, h, 14, if open { ACT } else { PANEL });
+    p.rrect_line(x, y, w, h, 14, if open { alpha(VIO, 120) } else { LINE });
+    account_ui::avatar_circle(
+        p,
+        x + 12 + 18,
+        y + h / 2,
+        18,
+        signed_in,
+        &info.account_initials,
+        open,
+    );
+    let tx = x + 12 + 36 + 12;
+    let tw = w - (tx - x) - 12;
+    p.text_fit(tx, y + 8, 18, &info.account_name, 13.0, W::Semi, TXT, tw);
+    p.text_fit(tx, y + 27, 16, &info.account_sub, 11.0, W::Reg, MUT, tw);
+    p.hit_with(x, y, w, h, 14, Action::ToggleAccountMenu, true, Hover::Soft);
+}
+
 pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo) {
     let vh = lay.h;
     let sw = lay.side_w;
@@ -460,6 +541,7 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
             );
             p.hit_with(x, y, w, 36, 11, Action::Go(page), true, Hover::Soft);
         }
+        sidebar_account(p, lay, info);
         return;
     }
 
@@ -485,6 +567,7 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
         None,
         Page::Store,
     );
+    sidebar_account(p, lay, info);
     nav_item(
         p,
         vh - 68,
@@ -3664,7 +3747,7 @@ struct SettingsCategory {
     icon: Icon,
 }
 
-const SETTINGS_CATEGORIES: [SettingsCategory; 4] = [
+const SETTINGS_CATEGORIES: [SettingsCategory; 3] = [
     SettingsCategory {
         title: "Général",
         nav_label: "Général",
@@ -3682,12 +3765,6 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 4] = [
         nav_label: "Jeux & biblio.",
         description: "Organisation et gestion de ta bibliothèque locale.",
         icon: Icon::Library,
-    },
-    SettingsCategory {
-        title: "Compte et sécurité",
-        nav_label: "Compte",
-        description: "Inscription, authentification à deux facteurs et session Amethys.",
-        icon: Icon::Info,
     },
 ];
 
@@ -3755,7 +3832,7 @@ pub struct AccountView<'a> {
     pub recovery_available: bool,
     pub recovery_codes: &'a [String],
 }
-pub struct SettingsView<'a> {
+pub struct SettingsView {
     pub selected_category: usize,
     pub library_sort: usize,
     pub startup_page: usize,
@@ -3777,7 +3854,6 @@ pub struct SettingsView<'a> {
     pub update_busy: bool,
     pub update_available: bool,
     pub update_downloaded: bool,
-    pub account: AccountView<'a>,
 }
 
 /// The control shown by one working preference.
@@ -3796,7 +3872,7 @@ struct SettingRow {
 }
 
 /// Working preferences of a category. Categories without any return nothing.
-fn setting_rows(category: usize, view: &SettingsView<'_>) -> Vec<SettingRow> {
+fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
     match category {
         0 => vec![
             SettingRow {
@@ -4587,7 +4663,7 @@ fn settings_card(
 
 /// Version and update controls: identity on the left, actions on the right
 /// (stacked underneath on narrow windows). Returns the card height.
-fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView<'_>) -> i32 {
+fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView) -> i32 {
     let version = format!("Amethys Launcher {}", env!("CARGO_PKG_VERSION"));
     let mut buttons: Vec<(&str, Option<Icon>, Btn, Action)> = Vec::new();
     if !view.update_busy {
@@ -4720,8 +4796,8 @@ fn account_input(
     action: Action,
 ) -> i32 {
     p.text(x, y, 18, label, 11.5, W::Semi, SOFT);
-    p.rrect(x, y + 22, w, 44, 11, PANEL_HI);
-    p.rrect_line(x, y + 22, w, 44, 11, if focused { VIO } else { LINE });
+    p.rrect(x, y + 22, w, 44, 12, PANEL_HI);
+    p.rrect_line(x, y + 22, w, 44, 12, if focused { VIO } else { LINE });
     let shown = if value.is_empty() { placeholder } else { value };
     p.text_fit(
         x + 14,
@@ -4733,7 +4809,7 @@ fn account_input(
         if value.is_empty() { FAINT } else { TXT },
         w - 28,
     );
-    p.hit(x, y + 22, w, 44, 11, action, false);
+    p.hit(x, y + 22, w, 44, 12, action, false);
     78
 }
 
@@ -4750,8 +4826,8 @@ fn account_button(
 ) -> i32 {
     let background = if primary { VIO } else { PANEL_HI };
     let foreground = if primary { VIO_DARK } else { SOFT };
-    p.rrect(x, y, w, 42, 11, if enabled { background } else { PANEL });
-    p.rrect_line(x, y, w, 42, 11, if enabled { alpha(VIO, 90) } else { LINE });
+    p.rrect(x, y, w, 42, 12, if enabled { background } else { PANEL });
+    p.rrect_line(x, y, w, 42, 12, if enabled { alpha(VIO, 90) } else { LINE });
     p.text_center(
         x,
         w,
@@ -4763,39 +4839,40 @@ fn account_button(
         if enabled { foreground } else { FAINT },
     );
     if enabled {
-        p.hit(x, y, w, 42, 11, action, false);
+        p.hit(x, y, w, 42, 12, action, false);
     }
     54
 }
 
+#[allow(unused_assignments)] // The last `cy +=` of each stage is read when measuring.
 fn account_settings_content(
     p: &mut Painter,
     x: i32,
     y: i32,
     w: i32,
     view: &AccountView<'_>,
-) -> i32 {
-    let card_w = w.min(620);
+    forced_height: Option<i32>,
+) -> (i32, i32) {
+    let card_w = w.min(match view.stage {
+        AccountStage::SignedIn => 620,
+        AccountStage::RecoveryCodes => 560,
+        AccountStage::SetupTotp => 520,
+        _ => 500,
+    });
     let x = x + ((w - card_w).max(0) / 2);
     let mut cy = y;
     let visible_sessions = view.sessions.len().min(5);
-    let panel_height = if view.stage == AccountStage::SetupTotp && view.totp_uri.is_some() {
-        600
-    } else if view.stage == AccountStage::SignedIn {
+    let panel_height = forced_height.unwrap_or(if view.stage == AccountStage::SignedIn {
         1050 + visible_sessions as i32 * 52
             + if view.factors.len() > 1 {
                 view.factors.len() as i32 * 42 + 24
             } else {
                 0
             }
-    } else if view.stage == AccountStage::RecoveryCodes {
-        640
-    } else if matches!(view.stage, AccountStage::Login | AccountStage::LoginTotp) {
-        600
     } else {
         520
-    };
-    panel(p, x, cy, card_w, panel_height, 18);
+    });
+    panel(p, x, cy, card_w, panel_height, 24);
     let inner_x = x + 24;
     let inner_w = card_w - 48;
     cy += 24;
@@ -4827,7 +4904,7 @@ fn account_settings_content(
         ),
         AccountStage::RecoveryCodes => (
             "Tes codes de secours",
-            "Enregistre-les maintenant : ils ne seront plus affichés.",
+            "Enregistre-les maintenant : ils ne seront plus affichés. Chaque code ne fonctionne qu'une seule fois.",
         ),
         AccountStage::ForgotPassword => (
             "Mot de passe oublié",
@@ -4934,7 +5011,7 @@ fn account_settings_content(
                     false,
                     !view.loading,
                 );
-                account_button(
+                cy += account_button(
                     p,
                     inner_x,
                     cy,
@@ -4955,7 +5032,7 @@ fn account_settings_content(
                     true,
                     !view.loading,
                 );
-                account_button(
+                cy += account_button(
                     p,
                     inner_x,
                     cy,
@@ -5004,7 +5081,7 @@ fn account_settings_content(
                 true,
                 !view.loading,
             );
-            account_button(
+            cy += account_button(
                 p,
                 inner_x,
                 cy,
@@ -5081,7 +5158,7 @@ fn account_settings_content(
                     inner_w,
                 );
                 cy += 38;
-                account_button(
+                cy += account_button(
                     p,
                     inner_x,
                     cy,
@@ -5094,7 +5171,7 @@ fn account_settings_content(
             } else if view.onboarding_available {
                 p.paragraph(inner_x, cy, inner_w, 18, "L'adresse e-mail est vérifiée. Génère maintenant le secret TOTP pour activer ton compte.", 12.0, W::Reg, SOFT, 3);
                 cy += 76;
-                account_button(
+                cy += account_button(
                     p,
                     inner_x,
                     cy,
@@ -5122,7 +5199,7 @@ fn account_settings_content(
                     view.focused == Some(AccountField::Password),
                     Action::FocusAccountPassword,
                 );
-                account_button(
+                cy += account_button(
                     p,
                     inner_x,
                     cy,
@@ -5205,7 +5282,7 @@ fn account_settings_content(
                 !view.loading,
             );
             if view.stage == AccountStage::LoginTotp && view.recovery_available {
-                account_button(
+                cy += account_button(
                     p,
                     inner_x,
                     cy,
@@ -5243,7 +5320,7 @@ fn account_settings_content(
                 true,
                 !view.loading,
             );
-            account_button(
+            cy += account_button(
                 p,
                 inner_x,
                 cy,
@@ -5255,18 +5332,6 @@ fn account_settings_content(
             );
         }
         AccountStage::RecoveryCodes => {
-            p.paragraph(
-                inner_x,
-                cy,
-                inner_w,
-                18,
-                "Garde-les en lieu sûr : ils te permettent de te connecter si tu perds ton application. Chaque code ne fonctionne qu'une fois.",
-                11.5,
-                W::Reg,
-                SOFT,
-                3,
-            );
-            cy += 66;
             let col_w = inner_w / 2;
             for (index, code) in view.recovery_codes.iter().enumerate() {
                 let column = (index % 2) as i32;
@@ -5293,7 +5358,7 @@ fn account_settings_content(
                 false,
                 !view.loading,
             );
-            account_button(
+            cy += account_button(
                 p,
                 inner_x,
                 cy,
@@ -5326,7 +5391,7 @@ fn account_settings_content(
                 true,
                 !view.loading,
             );
-            account_button(
+            cy += account_button(
                 p,
                 inner_x,
                 cy,
@@ -5378,7 +5443,7 @@ fn account_settings_content(
                 true,
                 !view.loading,
             );
-            account_button(
+            cy += account_button(
                 p,
                 inner_x,
                 cy,
@@ -6062,6 +6127,7 @@ fn account_settings_content(
             );
         }
     }
+    let content_end = cy;
     let status_y = y + panel_height - 42;
     if view.loading {
         p.text(
@@ -6088,7 +6154,7 @@ fn account_settings_content(
             2,
         );
     }
-    y + panel_height + 24
+    (y + panel_height + 24, content_end)
 }
 
 /// Title, working preferences and footer. Returns the bottom edge.
@@ -6098,7 +6164,7 @@ fn settings_content(
     y: i32,
     w: i32,
     view_h: i32,
-    view: &SettingsView<'_>,
+    view: &SettingsView,
 ) -> i32 {
     let selected = settings_category_index(view.selected_category);
     let category = &SETTINGS_CATEGORIES[selected];
@@ -6107,9 +6173,7 @@ fn settings_content(
     let mut cy = y + 76;
 
     let rows = setting_rows(selected, view);
-    if selected == 3 {
-        cy += account_settings_content(p, x, cy, w, &view.account);
-    } else if !rows.is_empty() {
+    if !rows.is_empty() {
         cy += settings_heading(p, x, cy, "PRÉFÉRENCES");
         cy += settings_card(p, x, cy, w, view_h, rows) + 20;
     }
@@ -6120,7 +6184,51 @@ fn settings_content(
     cy + 20
 }
 
-pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView<'_>) -> i32 {
+/// Full-window account screen: sign-in, sign-up, recovery and account management.
+/// The card is sized to its content and centred, except the (long) signed-in view.
+pub fn account_page(p: &mut Painter, lay: &Layout, view: &AccountView<'_>) -> i32 {
+    let w = lay.w;
+    let tint = p.accent_tint(42);
+    let glow = p.accent_tint(40);
+    p.gradient(
+        0,
+        0,
+        w,
+        640,
+        180.0,
+        &[(0.0, tint), (1.0, Color::rgba(11, 10, 17, 0))],
+    );
+    p.glow(w / 2, 0, 640, glow, 0, 0, w, 640);
+    button(
+        p,
+        w - 16 - 120,
+        22,
+        Some(120),
+        "Fermer",
+        Some(Icon::Close),
+        Btn::Secondary,
+        BG,
+        Some(Action::CloseAccountWindow),
+    );
+    let tall = view.stage == AccountStage::SignedIn;
+    let (forced, card_h, y) = if tall {
+        let (bottom, _) = account_settings_content(&mut p.scratch(), 0, 0, w, view, None);
+        (None, bottom - 24, 72)
+    } else {
+        let (_, end) = account_settings_content(&mut p.scratch(), 0, 0, w, view, Some(2000));
+        let message = if view.status.is_some() || view.error.is_some() {
+            44
+        } else {
+            0
+        };
+        let card_h = end + 12 + message;
+        (Some(card_h), card_h, ((lay.h - card_h) / 2).max(72))
+    };
+    account_settings_content(p, 0, y, w, view, forced);
+    (y + card_h + 40).max(lay.h)
+}
+
+pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
     let selected = settings_category_index(view.selected_category);
@@ -6591,14 +6699,13 @@ mod tests {
 
     #[test]
     fn settings_exposes_only_active_compact_categories() {
-        assert_eq!(SETTINGS_CATEGORIES.len(), 4);
+        assert_eq!(SETTINGS_CATEGORIES.len(), 3);
         assert_eq!(SETTINGS_CATEGORIES[0].title, "Général");
         assert_eq!(SETTINGS_CATEGORIES[1].title, "Apparence et langue");
         assert_eq!(SETTINGS_CATEGORIES[2].title, "Jeux & bibliothèque");
-        assert_eq!(SETTINGS_CATEGORIES[3].title, "Compte et sécurité");
         assert_eq!(settings_category_index(0), 0);
         assert_eq!(settings_category_index(1), 1);
-        assert_eq!(settings_category_index(99), 3);
+        assert_eq!(settings_category_index(99), 2);
     }
 
     #[test]
