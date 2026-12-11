@@ -7,7 +7,7 @@ The current desktop application is rendered by **GhostEngine 2D V1**. This is th
 - `src/app.rs` owns application state, navigation, input handling, asynchronous Core requests and frame scheduling.
 - `src/account_client.rs` implements the typed HTTPS client for account registration, MFA, rotating sessions and session management.
 - `src/account_store.rs` stores an opt-in refresh token and account email in the native OS credential vault (Windows Credential Manager, macOS Keychain, Linux Secret Service). Access tokens and passwords are never persisted.
-- `src/pages.rs` owns the page layouts and page content: Library, Store, product details and Settings.
+- `src/pages.rs` owns the page layouts and page content: Library, Store, product details, Settings and the full-window account flow.
 - `src/gfx.rs` contains Amethys visual tokens and drawing helpers built exclusively on GhostEngine's public 2D drawing API.
 - `src/window_main.rs` connects the application to GhostEngine's public `DesktopHost` API.
 - `../../vendor/ghostengine` is the reviewed, pinned GhostEngine source snapshot.
@@ -23,7 +23,7 @@ The application handles normalized input and lifecycle events through `ghostengi
 
 ## Build and test
 
-Rust 1.87 or newer is required by the current GhostEngine 2D V1 snapshot.
+Use the Rust toolchain required by `apps/desktop/Cargo.toml` (`rust-version = "1.100"`) and the pinned GhostEngine snapshot.
 
 From the repository root, generate the desktop workspace lockfile once, then run the checks:
 
@@ -44,7 +44,7 @@ For architecture, page compatibility and validation details, see [DESKTOP-APPLIC
 
 ## Account and security
 
-The Settings > Compte screen is connected to the account service through `AMETHYS_ACCOUNT_API_URL`. HTTPS is required except for loopback development endpoints.
+The account window is connected to the account service through `AMETHYS_ACCOUNT_API_URL`. It opens from the account entry in the sidebar, the startup sign-in prompt or profile editing; it is no longer a Settings category. The window is full-screen, can be closed with its close control or Escape, and returns to the previous page. HTTPS is required except for loopback development endpoints.
 
 The desktop flow supports registration, email verification, first-factor TOTP setup and recovery after an expired/lost onboarding token, password + TOTP login, TOTP step-up authentication, active-session listing, individual/other-session revocation and logout. HTTP work runs on worker threads and does not block GhostEngine's frame loop.
 
@@ -56,7 +56,8 @@ The account UI also exposes the server-backed recovery and profile flows:
 - A login challenge that advertises recovery support can be completed with a recovery code.
 - Password reset uses the account server's request and confirmation endpoints; reset tokens can be pasted directly into the confirmation screen.
 - The signed-in profile displays synchronized play time, games played through Amethys, unlocked achievements and recent activity.
-- Public profiles can be opened from a friend entry or by entering a handle in Settings. Only fields returned by the account server are displayed; private, friends-only and unknown profiles intentionally share the same unavailable state.
+- Public profiles can be opened from a friend entry or from the account window using the friend-handle field. Only fields returned by the account server are displayed; private, friends-only and unknown profiles intentionally share the same unavailable state.
+- The account entry is part of the sidebar (avatar, display name and handle when signed in), rather than a floating badge in the page header.
 
 The account server currently does not expose another user's friend list, mutual friends, messages, online presence or owned-game library, so the desktop UI does not fabricate those sections.
 
