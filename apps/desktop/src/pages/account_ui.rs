@@ -168,14 +168,18 @@ pub fn account_menu(p: &mut Painter, lay: &Layout, acc: &AccountSummary<'_>, off
             W::Med,
             if danger { RED } else { TXT },
         );
+        // The dropdown is visually positioned in the scrollable framebuffer
+        // using `offset`, but it is a viewport overlay anchored to the fixed
+        // sidebar. Register its hit region in screen coordinates and mark it
+        // fixed so screen_rect does not clip it to the main content column.
         p.hit_with(
             x + 6,
-            ry,
+            ry - offset,
             w - 12,
             40,
             10,
             action,
-            false,
+            true,
             if danger { Hover::Danger } else { Hover::Soft },
         );
         ry += 42;
