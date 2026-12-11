@@ -1,4 +1,4 @@
-//! Persistent account entry points: the fixed top-right badge, its dropdown,
+//! Persistent account entry points: the sidebar account button, its dropdown,
 //! the startup sign-in prompt and the own-profile page.
 //!
 //! Everything here is drawn with the same hand-painted primitives as the rest of
@@ -6,10 +6,6 @@
 
 use super::*;
 
-/// Logical size of the round badge in the top-right corner.
-pub const BADGE: i32 = 40;
-const BADGE_MARGIN: i32 = 16;
-const BADGE_TOP: i32 = 14;
 /// Choices of the "ne plus me demander pendant" selector, in days (0 = always).
 pub const SNOOZE_DAYS: [i64; 4] = [7, 14, 30, 0];
 
@@ -20,11 +16,6 @@ pub fn snooze_label(index: usize) -> &'static str {
         30 => "30 jours",
         _ => "Toujours",
     }
-}
-
-/// Logical top-left corner of the badge.
-pub fn badge_origin(lay: &Layout) -> (i32, i32) {
-    (lay.w - BADGE_MARGIN - BADGE, BADGE_TOP)
 }
 
 /// Up to two initials taken from a display name, handle or e-mail address.
@@ -46,38 +37,28 @@ pub fn initials(name: &str) -> String {
     out
 }
 
-/// Registers the fixed hit region of the badge (screen coordinates).
-pub fn badge_hit(p: &mut Painter, lay: &Layout) {
-    let (x, y) = badge_origin(lay);
-    p.hit_with(
-        x,
-        y,
-        BADGE,
-        BADGE,
-        BADGE / 2,
-        Action::ToggleAccountMenu,
-        true,
-        Hover::Glow,
-    );
-}
-
-/// Draws the badge at logical (x, y). Used on a small overlay painter every frame.
-pub fn draw_badge(p: &mut Painter, x: i32, y: i32, signed_in: bool, label: &str, open: bool) {
-    p.shadow(x, y, BADGE, BADGE, BADGE / 2, 10, 120);
-    let cx = x + BADGE / 2;
-    let cy = y + BADGE / 2;
+/// Round avatar: initials when signed in, a neutral silhouette otherwise.
+pub fn avatar_circle(
+    p: &mut Painter,
+    cx: i32,
+    cy: i32,
+    r: i32,
+    signed_in: bool,
+    label: &str,
+    open: bool,
+) {
     if signed_in {
-        p.circle(cx, cy, BADGE / 2, VIO_LO);
-        p.circle(cx, cy, BADGE / 2 - 2, ACT);
-        p.text_center(x, BADGE, y + 9, 22, label, 14.0, W::Semi, ACT_TXT);
+        p.circle(cx, cy, r, VIO_LO);
+        p.circle(cx, cy, r - 2, ACT);
+        let size = ((r as f32) * 0.75).max(11.0);
+        p.text_center(cx - r, r * 2, cy - 11, 22, label, size, W::Semi, ACT_TXT);
     } else {
-        p.circle(cx, cy, BADGE / 2, PANEL_HI);
-        // Generic silhouette: head and shoulders.
-        p.circle(cx, cy - 4, 6, SOFT);
-        p.rrect(cx - 9, cy + 4, 18, 8, 4, SOFT);
+        p.circle(cx, cy, r, PANEL_HI);
+        p.circle(cx, cy - r / 5, r * 3 / 10, SOFT);
+        p.rrect(cx - r / 2, cy + r / 5, r, r * 2 / 5, r / 5, SOFT);
     }
     let ring = if open { VIO } else { alpha(Color::WHITE, 40) };
-    p.rrect_line(x, y, BADGE, BADGE, BADGE / 2, ring);
+    p.rrect_line(cx - r, cy - r, r * 2, r * 2, r, ring);
 }
 
 /// Everything the dropdown and the profile need about the signed-in account.
@@ -99,20 +80,19 @@ impl AccountSummary<'_> {
     }
 }
 
-/// Dropdown under the badge. `offset` is the page scroll, like in `remove_dialog`.
+/// Dropdown opening above the sidebar account button. `offset` is the page scroll, like in `remove_dialog`.
 pub fn account_menu(p: &mut Painter, lay: &Layout, acc: &AccountSummary<'_>, offset: i32) {
-    let w = 260.min(lay.w - 24);
-    let x = lay.w - BADGE_MARGIN - w;
-    let y = offset + BADGE_TOP + BADGE + 10;
+    let compact = lay.side_w < 100;
+    let (x, bottom) = if compact {
+        (lay.side_w + 8, lay.h - 16)
+    } else {
+        (14, lay.h - 136)
+    };
+    let w = 260.min(lay.w - x - 12);
     let rows: Vec<(&str, Icon, Action, bool)> = if acc.signed_in {
         vec![
             ("Mon profil", Icon::Gem, Action::Go(Page::Profile), false),
-            (
-                "Compte et sécurité",
-                Icon::Gear,
-                Action::OpenAccountSettings,
-                false,
-            ),
+            ("Mon compte", Icon::Gear, Action::OpenAccountSettings, false),
             ("Se déconnecter", Icon::Close, Action::AccountLogout, true),
         ]
     } else {
@@ -128,6 +108,7 @@ pub fn account_menu(p: &mut Painter, lay: &Layout, acc: &AccountSummary<'_>, off
     };
     let head_h = if acc.signed_in { 70 } else { 56 };
     let h = head_h + 8 + rows.len() as i32 * 42 + 8;
+    let y = (offset + bottom - h).max(offset + 8);
     p.shadow(x, y, w, h, 16, 24, 150);
     p.rrect(x, y, w, h, 16, Color::rgb(0x17, 0x14, 0x21));
     p.rrect_line(x, y, w, h, 16, alpha(Color::WHITE, 30));
@@ -753,6 +734,7 @@ fn gaming_lists(
 }
 
 /// State of the other-account profile page.
+#[allow(clippy::large_enum_variant)]
 pub enum OtherProfile {
     Loading,
     /// Private, friends-only or unknown: the server deliberately does not say which.
