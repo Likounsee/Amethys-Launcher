@@ -1370,6 +1370,8 @@ pub struct App {
     update_receiver: Option<std::sync::mpsc::Receiver<UpdateTaskResult>>,
     account_receiver: Option<std::sync::mpsc::Receiver<AccountTaskResult>>,
     account_stage: pages::AccountStage,
+    /// Page to return to when the full-window account screen is closed.
+    account_return_page: Page,
     account_gaming: Option<crate::account_client::ProfileGaming>,
     viewed_handle: String,
     viewed_profile: pages::account_ui::OtherProfile,
@@ -1671,6 +1673,7 @@ impl App {
             update_receiver: None,
             account_receiver: None,
             account_stage: pages::AccountStage::Login,
+            account_return_page: Page::Library,
             account_gaming: None,
             viewed_handle: String::new(),
             viewed_profile: pages::account_ui::OtherProfile::Loading,
@@ -1850,6 +1853,19 @@ impl App {
 
     fn account_mfa_fresh(&self) -> bool {
         unix_now() < self.account_mfa_fresh_until_unix
+    }
+
+    /// Opens the full-window account screen, optionally on a given sign-in stage.
+    fn open_account_window(&mut self, stage: Option<pages::AccountStage>) {
+        if self.account_tokens.is_none() {
+            if let Some(stage) = stage {
+                self.account_stage = stage;
+            }
+        }
+        if self.page != Page::Account {
+            self.account_return_page = self.page;
+        }
+        self.apply(Action::Go(Page::Account));
     }
 
     /// Opens another account's profile; works signed out for public profiles.
@@ -3648,6 +3664,58 @@ impl App {
         }
     }
 
+    /// Everything the full-window account screen needs.
+    fn account_view(&self) -> pages::AccountView<'_> {
+        pages::AccountView {
+            stage: if self.account_tokens.is_some()
+                && self.account_stage != pages::AccountStage::RecoveryCodes
+            {
+                pages::AccountStage::SignedIn
+            } else {
+                self.account_stage
+            },
+            email: &self.account_email,
+            password_present: !self.account_password.is_empty(),
+            proof_present: !self.account_proof.is_empty(),
+            code_present: !self.account_code.is_empty(),
+            focused: self.account_input,
+            totp_uri: self
+                .account_totp
+                .as_ref()
+                .map(|totp| totp.otpauth_uri.as_str()),
+            onboarding_available: self
+                .account_onboarding
+                .as_ref()
+                .is_some_and(|onboarding| onboarding.expires_at_unix > unix_now()),
+            status: self.account_status.as_deref(),
+            error: self.account_error.as_deref(),
+            loading: self.account_loading,
+            factors: &self.account_factors,
+            selected_factor: self.account_selected_factor,
+            remember_me: self.account_remember_me,
+            sessions: &self.account_sessions,
+            social_profile: self.account_social_profile.as_ref(),
+            social_handle: &self.account_social_handle,
+            social_bio: &self.account_social_bio,
+            friend_handle: &self.account_friend_handle,
+            friends: &self.account_friends,
+            friend_requests: &self.account_friend_requests,
+            profile_visibility: &self.account_profile_visibility,
+            activity_visibility: &self.account_activity_visibility,
+            show_presence: self.account_show_presence,
+            show_game_activity: self.account_show_game_activity,
+            mfa_fresh: unix_now() < self.account_mfa_fresh_until_unix,
+            recovery_available: self
+                .account_challenge
+                .as_ref()
+                .is_some_and(|challenge| challenge.recovery_challenge.is_some()),
+            recovery_codes: self
+                .account_recovery_codes
+                .as_ref()
+                .map_or(&[][..], |codes| codes.codes.as_slice()),
+        }
+    }
+
     fn account_summary(&self) -> pages::account_ui::AccountSummary<'_> {
         pages::account_ui::AccountSummary {
             signed_in: self.account_tokens.is_some(),
@@ -3686,18 +3754,34 @@ impl App {
             core_loading: self.library_loading,
             core_refreshing: self.library_refreshing,
             game_count: self.games.len(),
+            account_signed_in: self.account_tokens.is_some(),
+            account_initials: self.account_summary().initials(),
+            account_name: if self.account_tokens.is_some() {
+                self.account_summary().name()
+            } else {
+                "Se connecter".to_owned()
+            },
+            account_sub: match (self.account_tokens.is_some(), &self.account_social_profile) {
+                (true, Some(profile)) => format!("@{}", profile.handle),
+                (true, None) => self.account_email.clone(),
+                (false, _) => "Compte Amethys".to_owned(),
+            },
+            account_menu_open: self.account_menu_open,
         };
         let active = match self.page {
             Page::Store => Active::Store,
             Page::Library | Page::Product => Active::Library,
             Page::StoreProduct => Active::Store,
             Page::Settings => Active::Settings,
-            Page::Profile | Page::ProfileOther => Active::Account,
+            Page::Profile | Page::ProfileOther | Page::Account => Active::Account,
         };
-        pages::sidebar(&mut p, &lay, active, &info);
+        if self.page != Page::Account {
+            pages::sidebar(&mut p, &lay, active, &info);
+        }
         let side_ms = t_side.elapsed().as_secs_f64() * 1000.0;
         let t_page = Instant::now();
         let h = match self.page {
+            Page::Account => pages::account_page(&mut p, &lay, &self.account_view()),
             Page::ProfileOther => pages::account_ui::other_profile(
                 &mut p,
                 &lay,
@@ -3844,54 +3928,6 @@ impl App {
                     update_busy: self.update_busy,
                     update_available: self.update_manifest.is_some(),
                     update_downloaded: self.update_downloaded,
-                    account: pages::AccountView {
-                        stage: if self.account_tokens.is_some()
-                            && self.account_stage != pages::AccountStage::RecoveryCodes
-                        {
-                            pages::AccountStage::SignedIn
-                        } else {
-                            self.account_stage
-                        },
-                        email: &self.account_email,
-                        password_present: !self.account_password.is_empty(),
-                        proof_present: !self.account_proof.is_empty(),
-                        code_present: !self.account_code.is_empty(),
-                        focused: self.account_input,
-                        totp_uri: self
-                            .account_totp
-                            .as_ref()
-                            .map(|totp| totp.otpauth_uri.as_str()),
-                        onboarding_available: self
-                            .account_onboarding
-                            .as_ref()
-                            .is_some_and(|onboarding| onboarding.expires_at_unix > unix_now()),
-                        status: self.account_status.as_deref(),
-                        error: self.account_error.as_deref(),
-                        loading: self.account_loading,
-                        factors: &self.account_factors,
-                        selected_factor: self.account_selected_factor,
-                        remember_me: self.account_remember_me,
-                        sessions: &self.account_sessions,
-                        social_profile: self.account_social_profile.as_ref(),
-                        social_handle: &self.account_social_handle,
-                        social_bio: &self.account_social_bio,
-                        friend_handle: &self.account_friend_handle,
-                        friends: &self.account_friends,
-                        friend_requests: &self.account_friend_requests,
-                        profile_visibility: &self.account_profile_visibility,
-                        activity_visibility: &self.account_activity_visibility,
-                        show_presence: self.account_show_presence,
-                        show_game_activity: self.account_show_game_activity,
-                        mfa_fresh: unix_now() < self.account_mfa_fresh_until_unix,
-                        recovery_available: self
-                            .account_challenge
-                            .as_ref()
-                            .is_some_and(|challenge| challenge.recovery_challenge.is_some()),
-                        recovery_codes: self
-                            .account_recovery_codes
-                            .as_ref()
-                            .map_or(&[][..], |codes| codes.codes.as_slice()),
-                    },
                 },
             ),
         };
@@ -3900,13 +3936,10 @@ impl App {
         let page_offset = (self.scroll.offset() as f32 / lay.scale).round() as i32;
         if !remove_dialog_open
             && !self.login_prompt_open
-            && self.page != Page::Profile
-            && self.page != Page::ProfileOther
+            && self.page != Page::Account
+            && self.account_menu_open
         {
-            pages::account_ui::badge_hit(&mut p, &lay);
-            if self.account_menu_open {
-                pages::account_ui::account_menu(&mut p, &lay, &self.account_summary(), page_offset);
-            }
+            pages::account_ui::account_menu(&mut p, &lay, &self.account_summary(), page_offset);
         }
         if self.login_prompt_open && !remove_dialog_open {
             // Real blur of what is behind the dialog: sidebar (fixed rows) and page (scrolled rows).
@@ -3961,34 +3994,6 @@ impl App {
             );
         }
         (p.hits, p.fb, h.max(lay.h))
-    }
-
-    /// Draws the fixed top-right account badge over the blitted frame.
-    fn paint_account_badge(&self, fb: &mut Framebuffer) {
-        if self.login_prompt_open
-            || self.pending_remove.is_some()
-            || matches!(self.page, Page::Profile | Page::ProfileOther)
-        {
-            return;
-        }
-        let scale = self.lay.scale;
-        let (bx, by) = pages::account_ui::badge_origin(&self.lay);
-        let px = |value: i32| (value as f32 * scale).round() as i32;
-        let signed_in = self.account_tokens.is_some();
-        let label = self.account_summary().initials();
-        let open = self.account_menu_open;
-        self.overlay_scaled(
-            fb,
-            (
-                px(bx - 12),
-                px(by - 8),
-                px(pages::account_ui::BADGE + 24),
-                px(pages::account_ui::BADGE + 24),
-            ),
-            1.0,
-            scale,
-            move |p| pages::account_ui::draw_badge(p, 12, 8, signed_in, &label, open),
-        );
     }
 
     /// Updates only the store search field; artwork/cards stay in the cached framebuffer.
@@ -4288,21 +4293,22 @@ impl App {
             }
             Action::OpenAccountSettings => {
                 self.account_menu_open = false;
-                self.settings_category = pages::SETTINGS_CATEGORY_COUNT - 1;
-                self.apply(Action::Go(Page::Settings));
+                self.open_account_window(None);
+            }
+            Action::CloseAccountWindow => {
+                self.account_input = None;
+                let back = self.account_return_page;
+                self.apply(Action::Go(back));
             }
             Action::LoginPromptSignIn | Action::LoginPromptRegister => {
                 self.dismiss_login_prompt();
                 self.account_menu_open = false;
-                if self.account_tokens.is_none() {
-                    self.account_stage = if action == Action::LoginPromptRegister {
-                        pages::AccountStage::Register
-                    } else {
-                        pages::AccountStage::Login
-                    };
-                }
-                self.settings_category = pages::SETTINGS_CATEGORY_COUNT - 1;
-                self.apply(Action::Go(Page::Settings));
+                let stage = if action == Action::LoginPromptRegister {
+                    pages::AccountStage::Register
+                } else {
+                    pages::AccountStage::Login
+                };
+                self.open_account_window(Some(stage));
             }
             Action::LoginPromptLater => {
                 self.dismiss_login_prompt();
@@ -6160,7 +6166,6 @@ impl App {
         if clicked.is_none() {
             self.paint_fades(fb, pressed);
         }
-        self.paint_account_badge(fb);
         if let Some(index) = self.keyboard_focus {
             if let Some(hit) = self.hits.get(index) {
                 if let Some(r) = self.screen_rect(hit.rect, hit.fixed) {
@@ -6915,6 +6920,8 @@ impl App {
             } else if self.login_prompt_open {
                 self.dismiss_login_prompt();
                 self.render(false);
+            } else if self.page == Page::Account && self.account_input.is_none() {
+                self.apply(Action::CloseAccountWindow);
             } else if self.account_menu_open {
                 self.account_menu_open = false;
                 self.render(false);
