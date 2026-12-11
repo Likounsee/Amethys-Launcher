@@ -1,0 +1,2139 @@
+diff --git a/apps/desktop/src/app.rs b/apps/desktop/src/app.rs
+index e7494f6..fd27b4a 100644
+--- a/apps/desktop/src/app.rs
++++ b/apps/desktop/src/app.rs
+@@ -127,6 +127,14 @@ enum SocialFriendOperation {
+ }
+ 
+ enum AccountTask {
++    LoadGaming {
++        access_token: Zeroizing<String>,
++        handle: String,
++    },
++    LoadPublicProfile {
++        access_token: Option<Zeroizing<String>>,
++        handle: String,
++    },
+     Register {
+         email: String,
+         password: Zeroizing<String>,
+@@ -135,6 +143,22 @@ enum AccountTask {
+         email: String,
+         password: Zeroizing<String>,
+     },
++    VerifyLoginRecovery {
++        challenge: crate::account_client::LoginChallenge,
++        code: Zeroizing<String>,
++        email: String,
++        remember_me: bool,
++    },
++    GenerateRecoveryCodes {
++        access_token: Zeroizing<String>,
++    },
++    RequestPasswordReset {
++        email: String,
++    },
++    ConfirmPasswordReset {
++        token: Zeroizing<String>,
++        new_password: Zeroizing<String>,
++    },
+     VerifyEmail {
+         token: Zeroizing<String>,
+     },
+@@ -228,6 +252,22 @@ enum AccountTask {
+ }
+ 
+ enum AccountTaskResult {
++    GamingLoaded(
++        Result<crate::account_client::ProfileGaming, crate::account_client::AccountApiError>,
++    ),
++    PublicProfileLoaded {
++        handle: String,
++        profile:
++            Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>,
++        gaming: Option<crate::account_client::ProfileGaming>,
++    },
++    RecoveryCodesGenerated(
++        Result<crate::account_client::RecoveryCodes, crate::account_client::AccountApiError>,
++    ),
++    PasswordResetRequested(
++        Result<crate::account_client::Accepted, crate::account_client::AccountApiError>,
++    ),
++    PasswordResetConfirmed(Result<(), crate::account_client::AccountApiError>),
+     Registered(Result<crate::account_client::Accepted, crate::account_client::AccountApiError>),
+     Login(Result<crate::account_client::LoginChallenge, crate::account_client::AccountApiError>),
+     EmailVerified(
+@@ -1330,6 +1370,14 @@ pub struct App {
+     update_receiver: Option<std::sync::mpsc::Receiver<UpdateTaskResult>>,
+     account_receiver: Option<std::sync::mpsc::Receiver<AccountTaskResult>>,
+     account_stage: pages::AccountStage,
++    /// Page to return to when the full-window account screen is closed.
++    account_return_page: Page,
++    account_gaming: Option<crate::account_client::ProfileGaming>,
++    viewed_handle: String,
++    viewed_profile: pages::account_ui::OtherProfile,
++    account_recovery_codes: Option<crate::account_client::RecoveryCodes>,
++    /// Set once the TOTP onboarding is confirmed, so the first sign-in shows the recovery codes.
++    account_first_login: bool,
+     account_email: String,
+     account_password: Zeroizing<String>,
+     account_proof: Zeroizing<String>,
+@@ -1625,6 +1673,12 @@ impl App {
+             update_receiver: None,
+             account_receiver: None,
+             account_stage: pages::AccountStage::Login,
++            account_return_page: Page::Library,
++            account_gaming: None,
++            viewed_handle: String::new(),
++            viewed_profile: pages::account_ui::OtherProfile::Loading,
++            account_recovery_codes: None,
++            account_first_login: false,
+             account_email: String::new(),
+             account_password: Zeroizing::default(),
+             account_proof: Zeroizing::default(),
+@@ -1801,6 +1855,38 @@ impl App {
+         unix_now() < self.account_mfa_fresh_until_unix
+     }
+ 
++    /// Opens the full-window account screen, optionally on a given sign-in stage.
++    fn open_account_window(&mut self, stage: Option<pages::AccountStage>) {
++        if self.account_tokens.is_none() {
++            if let Some(stage) = stage {
++                self.account_stage = stage;
++            }
++        }
++        if self.page != Page::Account {
++            self.account_return_page = self.page;
++        }
++        self.apply(Action::Go(Page::Account));
++    }
++
++    /// Opens another account's profile; works signed out for public profiles.
++    fn open_other_profile(&mut self, handle: String) {
++        self.viewed_handle = handle.clone();
++        self.viewed_profile = pages::account_ui::OtherProfile::Loading;
++        self.account_menu_open = false;
++        self.page = Page::ProfileOther;
++        self.keyboard_focus = None;
++        let access_token = self
++            .account_tokens
++            .as_ref()
++            .map(|tokens| Zeroizing::new(tokens.access_token.clone()));
++        self.start_account_task(AccountTask::LoadPublicProfile {
++            access_token,
++            handle,
++        });
++        self.start_page_fade();
++        self.render(true);
++    }
++
+     fn start_account_task(&mut self, task: AccountTask) {
+         // Keep account side effects strictly serialized. Replacing the receiver
+         // would detach an in-flight worker while allowing it to rotate/delete
+@@ -1885,6 +1971,53 @@ impl App {
+                         });
+                     AccountTaskResult::LoginVerified(result)
+                 }
++                AccountTask::VerifyLoginRecovery {
++                    challenge,
++                    code,
++                    email,
++                    remember_me,
++                } => {
++                    let result = AccountClient::from_env()
++                        .and_then(|client| {
++                            client.verify_login_recovery(
++                                &challenge,
++                                code.trim(),
++                                Some("Amethys Desktop"),
++                            )
++                        })
++                        .map(|tokens| {
++                            let persistence_error = if remember_me {
++                                crate::account_store::replace_session(
++                                    &email,
++                                    &tokens.refresh_token,
++                                    tokens.refresh_request_id,
++                                )
++                                .err()
++                            } else {
++                                crate::account_store::delete().err()
++                            };
++                            (tokens, persistence_error)
++                        });
++                    AccountTaskResult::LoginVerified(result)
++                }
++                AccountTask::GenerateRecoveryCodes { access_token } => {
++                    AccountTaskResult::RecoveryCodesGenerated(
++                        AccountClient::from_env()
++                            .and_then(|client| client.regenerate_recovery_codes(&access_token)),
++                    )
++                }
++                AccountTask::RequestPasswordReset { email } => {
++                    AccountTaskResult::PasswordResetRequested(
++                        AccountClient::from_env()
++                            .and_then(|client| client.request_password_reset(&email)),
++                    )
++                }
++                AccountTask::ConfirmPasswordReset {
++                    token,
++                    new_password,
++                } => AccountTaskResult::PasswordResetConfirmed(AccountClient::from_env().and_then(
++                    |client| client.confirm_password_reset(token.as_str(), new_password.as_str()),
++                )),
+                 AccountTask::Logout {
+                     access_token,
+                     clear_saved,
+@@ -2075,6 +2208,41 @@ impl App {
+                         .map_err(|error| error.message);
+                     AccountTaskResult::ProfileAssetChanged(result)
+                 }
++                AccountTask::LoadGaming {
++                    access_token,
++                    handle,
++                } => {
++                    AccountTaskResult::GamingLoaded(AccountClient::from_env().and_then(|client| {
++                        client.public_profile_gaming(Some(access_token.as_str()), &handle)
++                    }))
++                }
++                AccountTask::LoadPublicProfile {
++                    access_token,
++                    handle,
++                } => {
++                    let token = access_token.as_ref().map(|t| t.as_str());
++                    let client = AccountClient::from_env();
++                    let (profile, gaming) = match client {
++                        Ok(client) => {
++                            let profile = match token {
++                                Some(token) => client.public_social_profile(token, &handle),
++                                None => client.public_social_profile_anonymous(&handle),
++                            };
++                            let gaming = if profile.is_ok() {
++                                client.public_profile_gaming(token, &handle).ok()
++                            } else {
++                                None
++                            };
++                            (profile, gaming)
++                        }
++                        Err(error) => (Err(error), None),
++                    };
++                    AccountTaskResult::PublicProfileLoaded {
++                        handle,
++                        profile,
++                        gaming,
++                    }
++                }
+                 AccountTask::LoadFriends { access_token } => {
+                     AccountTaskResult::FriendsLoaded(AccountClient::from_env().and_then(|client| {
+                         let friends = client.friends(&access_token)?;
+@@ -2236,6 +2404,7 @@ impl App {
+                 );
+             }
+             AccountTaskResult::TotpConfirmed(Ok(())) => {
++                self.account_first_login = true;
+                 self.account_onboarding = None;
+                 self.account_totp = None;
+                 self.account_code.zeroize();
+@@ -2279,10 +2448,18 @@ impl App {
+                 self.account_input = None;
+                 self.account_stage = pages::AccountStage::SignedIn;
+                 self.account_status = Some("Connexion sécurisée établie.".to_owned());
+-                self.start_account_task(AccountTask::LoadSessions { access_token });
++                if self.account_first_login {
++                    // First sign-in after activation: hand out the recovery codes once.
++                    self.account_first_login = false;
++                    self.start_account_task(AccountTask::GenerateRecoveryCodes { access_token });
++                } else {
++                    self.start_account_task(AccountTask::LoadSessions { access_token });
++                }
+                 return;
+             }
+             AccountTaskResult::LoggedOut(Ok(()), cleanup_error) => {
++                self.account_gaming = None;
++                self.account_recovery_codes = None;
+                 self.account_tokens = None;
+                 self.account_social_profile = None;
+                 self.account_social_handle.clear();
+@@ -2455,12 +2632,45 @@ impl App {
+             AccountTaskResult::FriendsLoaded(Ok((friends, requests))) => {
+                 self.account_friends = friends;
+                 self.account_friend_requests = requests;
++                if !self.account_social_handle.is_empty() {
++                    if let Some(access_token) = self
++                        .account_tokens
++                        .as_ref()
++                        .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
++                    {
++                        let handle = self.account_social_handle.clone();
++                        self.start_account_task(AccountTask::LoadGaming {
++                            access_token,
++                            handle,
++                        });
++                        return;
++                    }
++                }
++            }
++            AccountTaskResult::GamingLoaded(result) => {
++                // Missing activity is not an error: the profile simply shows "—".
++                self.account_gaming = result.ok();
++            }
++            AccountTaskResult::PublicProfileLoaded {
++                handle,
++                profile,
++                gaming,
++            } => {
++                if handle == self.viewed_handle {
++                    self.viewed_profile = match profile {
++                        Ok(profile) => pages::account_ui::OtherProfile::Visible { profile, gaming },
++                        Err(_) => pages::account_ui::OtherProfile::Unavailable,
++                    };
++                }
+             }
+             AccountTaskResult::FriendsLoaded(Err(error)) => {
+                 self.account_error = Some(error.message);
+             }
+             AccountTaskResult::FriendActionDone(Ok(())) => {
+                 self.account_friend_handle.clear();
++                if self.page == Page::ProfileOther {
++                    self.notify(ToastKind::Success, "Liste d'amis mise à jour.");
++                }
+                 self.account_status = Some("La liste sociale a été mise à jour.".to_owned());
+                 if let Some(access_token) = self
+                     .account_tokens
+@@ -2473,6 +2683,9 @@ impl App {
+             }
+             AccountTaskResult::FriendActionDone(Err(error)) => {
+                 self.account_error = Some(error.message);
++                if self.page == Page::ProfileOther {
++                    self.notify(ToastKind::Error, "Action impossible pour ce profil.");
++                }
+             }
+             AccountTaskResult::FactorsLoaded(Err(error)) => {
+                 self.account_error = Some(error.message);
+@@ -2524,7 +2737,42 @@ impl App {
+                     return;
+                 }
+             }
+-            AccountTaskResult::Registered(Err(error))
++            AccountTaskResult::RecoveryCodesGenerated(Ok(codes)) => {
++                self.account_recovery_codes = Some(codes);
++                self.account_stage = pages::AccountStage::RecoveryCodes;
++                self.account_status = None;
++            }
++            AccountTaskResult::RecoveryCodesGenerated(Err(error)) => {
++                self.account_error = Some(format!(
++                    "Les codes de secours n'ont pas pu être générés ({}). Tu pourras réessayer plus tard.",
++                    error.message
++                ));
++                if let Some(access_token) = self
++                    .account_tokens
++                    .as_ref()
++                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
++                {
++                    self.start_account_task(AccountTask::LoadSessions { access_token });
++                    return;
++                }
++            }
++            AccountTaskResult::PasswordResetRequested(Ok(_)) => {
++                self.account_stage = pages::AccountStage::ResetPassword;
++                self.account_status = Some(
++                    "Si un compte existe, un e-mail vient d'être envoyé. Le lien est valable 30 minutes."
++                        .to_owned(),
++                );
++            }
++            AccountTaskResult::PasswordResetConfirmed(Ok(())) => {
++                self.account_proof.zeroize();
++                self.account_password.zeroize();
++                self.account_stage = pages::AccountStage::Login;
++                self.account_status =
++                    Some("Mot de passe modifié. Reconnecte-toi avec le nouveau.".to_owned());
++            }
++            AccountTaskResult::PasswordResetRequested(Err(error))
++            | AccountTaskResult::PasswordResetConfirmed(Err(error))
++            | AccountTaskResult::Registered(Err(error))
+             | AccountTaskResult::Login(Err(error))
+             | AccountTaskResult::EmailVerified(Err(error))
+             | AccountTaskResult::VerificationResent(Err(error))
+@@ -3416,6 +3664,58 @@ impl App {
+         }
+     }
+ 
++    /// Everything the full-window account screen needs.
++    fn account_view(&self) -> pages::AccountView<'_> {
++        pages::AccountView {
++            stage: if self.account_tokens.is_some()
++                && self.account_stage != pages::AccountStage::RecoveryCodes
++            {
++                pages::AccountStage::SignedIn
++            } else {
++                self.account_stage
++            },
++            email: &self.account_email,
++            password_present: !self.account_password.is_empty(),
++            proof_present: !self.account_proof.is_empty(),
++            code_present: !self.account_code.is_empty(),
++            focused: self.account_input,
++            totp_uri: self
++                .account_totp
++                .as_ref()
++                .map(|totp| totp.otpauth_uri.as_str()),
++            onboarding_available: self
++                .account_onboarding
++                .as_ref()
++                .is_some_and(|onboarding| onboarding.expires_at_unix > unix_now()),
++            status: self.account_status.as_deref(),
++            error: self.account_error.as_deref(),
++            loading: self.account_loading,
++            factors: &self.account_factors,
++            selected_factor: self.account_selected_factor,
++            remember_me: self.account_remember_me,
++            sessions: &self.account_sessions,
++            social_profile: self.account_social_profile.as_ref(),
++            social_handle: &self.account_social_handle,
++            social_bio: &self.account_social_bio,
++            friend_handle: &self.account_friend_handle,
++            friends: &self.account_friends,
++            friend_requests: &self.account_friend_requests,
++            profile_visibility: &self.account_profile_visibility,
++            activity_visibility: &self.account_activity_visibility,
++            show_presence: self.account_show_presence,
++            show_game_activity: self.account_show_game_activity,
++            mfa_fresh: unix_now() < self.account_mfa_fresh_until_unix,
++            recovery_available: self
++                .account_challenge
++                .as_ref()
++                .is_some_and(|challenge| challenge.recovery_challenge.is_some()),
++            recovery_codes: self
++                .account_recovery_codes
++                .as_ref()
++                .map_or(&[][..], |codes| codes.codes.as_slice()),
++        }
++    }
++
+     fn account_summary(&self) -> pages::account_ui::AccountSummary<'_> {
+         pages::account_ui::AccountSummary {
+             signed_in: self.account_tokens.is_some(),
+@@ -3454,22 +3754,54 @@ impl App {
+             core_loading: self.library_loading,
+             core_refreshing: self.library_refreshing,
+             game_count: self.games.len(),
++            account_signed_in: self.account_tokens.is_some(),
++            account_initials: self.account_summary().initials(),
++            account_name: if self.account_tokens.is_some() {
++                self.account_summary().name()
++            } else {
++                "Se connecter".to_owned()
++            },
++            account_sub: match (self.account_tokens.is_some(), &self.account_social_profile) {
++                (true, Some(profile)) => format!("@{}", profile.handle),
++                (true, None) => self.account_email.clone(),
++                (false, _) => "Compte Amethys".to_owned(),
++            },
++            account_menu_open: self.account_menu_open,
+         };
+         let active = match self.page {
+             Page::Store => Active::Store,
+             Page::Library | Page::Product => Active::Library,
+             Page::StoreProduct => Active::Store,
+             Page::Settings => Active::Settings,
+-            Page::Profile => Active::Account,
++            Page::Profile | Page::ProfileOther | Page::Account => Active::Account,
+         };
+-        pages::sidebar(&mut p, &lay, active, &info);
++        if self.page != Page::Account {
++            pages::sidebar(&mut p, &lay, active, &info);
++        }
+         let side_ms = t_side.elapsed().as_secs_f64() * 1000.0;
+         let t_page = Instant::now();
+         let h = match self.page {
++            Page::Account => pages::account_page(&mut p, &lay, &self.account_view()),
++            Page::ProfileOther => pages::account_ui::other_profile(
++                &mut p,
++                &lay,
++                &pages::account_ui::OtherProfileView {
++                    now: unix_now(),
++                    handle: &self.viewed_handle,
++                    state: &self.viewed_profile,
++                    signed_in: self.account_tokens.is_some(),
++                    is_friend: self
++                        .account_friends
++                        .iter()
++                        .any(|f| f.handle.eq_ignore_ascii_case(&self.viewed_handle)),
++                },
++            ),
+             Page::Profile => pages::account_ui::profile(
+                 &mut p,
+                 &lay,
+                 &pages::account_ui::ProfileView {
++                    now: unix_now(),
++                    gaming: self.account_gaming.as_ref(),
+                     account: self.account_summary(),
+                     game_count: self.games.len(),
+                     game_names: self
+@@ -3596,55 +3928,18 @@ impl App {
+                     update_busy: self.update_busy,
+                     update_available: self.update_manifest.is_some(),
+                     update_downloaded: self.update_downloaded,
+-                    account: pages::AccountView {
+-                        stage: if self.account_tokens.is_some() {
+-                            pages::AccountStage::SignedIn
+-                        } else {
+-                            self.account_stage
+-                        },
+-                        email: &self.account_email,
+-                        password_present: !self.account_password.is_empty(),
+-                        proof_present: !self.account_proof.is_empty(),
+-                        code_present: !self.account_code.is_empty(),
+-                        focused: self.account_input,
+-                        totp_uri: self
+-                            .account_totp
+-                            .as_ref()
+-                            .map(|totp| totp.otpauth_uri.as_str()),
+-                        onboarding_available: self
+-                            .account_onboarding
+-                            .as_ref()
+-                            .is_some_and(|onboarding| onboarding.expires_at_unix > unix_now()),
+-                        status: self.account_status.as_deref(),
+-                        error: self.account_error.as_deref(),
+-                        loading: self.account_loading,
+-                        factors: &self.account_factors,
+-                        selected_factor: self.account_selected_factor,
+-                        remember_me: self.account_remember_me,
+-                        sessions: &self.account_sessions,
+-                        social_profile: self.account_social_profile.as_ref(),
+-                        social_handle: &self.account_social_handle,
+-                        social_bio: &self.account_social_bio,
+-                        friend_handle: &self.account_friend_handle,
+-                        friends: &self.account_friends,
+-                        friend_requests: &self.account_friend_requests,
+-                        profile_visibility: &self.account_profile_visibility,
+-                        activity_visibility: &self.account_activity_visibility,
+-                        show_presence: self.account_show_presence,
+-                        show_game_activity: self.account_show_game_activity,
+-                        mfa_fresh: unix_now() < self.account_mfa_fresh_until_unix,
+-                    },
+                 },
+             ),
+         };
+         let remove_dialog_open =
+             self.pending_remove.is_some() || self.pending_remove_location.is_some();
+         let page_offset = (self.scroll.offset() as f32 / lay.scale).round() as i32;
+-        if !remove_dialog_open && !self.login_prompt_open && self.page != Page::Profile {
+-            pages::account_ui::badge_hit(&mut p, &lay);
+-            if self.account_menu_open {
+-                pages::account_ui::account_menu(&mut p, &lay, &self.account_summary(), page_offset);
+-            }
++        if !remove_dialog_open
++            && !self.login_prompt_open
++            && self.page != Page::Account
++            && self.account_menu_open
++        {
++            pages::account_ui::account_menu(&mut p, &lay, &self.account_summary(), page_offset);
+         }
+         if self.login_prompt_open && !remove_dialog_open {
+             // Real blur of what is behind the dialog: sidebar (fixed rows) and page (scrolled rows).
+@@ -3701,31 +3996,6 @@ impl App {
+         (p.hits, p.fb, h.max(lay.h))
+     }
+ 
+-    /// Draws the fixed top-right account badge over the blitted frame.
+-    fn paint_account_badge(&self, fb: &mut Framebuffer) {
+-        if self.login_prompt_open || self.pending_remove.is_some() || self.page == Page::Profile {
+-            return;
+-        }
+-        let scale = self.lay.scale;
+-        let (bx, by) = pages::account_ui::badge_origin(&self.lay);
+-        let px = |value: i32| (value as f32 * scale).round() as i32;
+-        let signed_in = self.account_tokens.is_some();
+-        let label = self.account_summary().initials();
+-        let open = self.account_menu_open;
+-        self.overlay_scaled(
+-            fb,
+-            (
+-                px(bx - 12),
+-                px(by - 8),
+-                px(pages::account_ui::BADGE + 24),
+-                px(pages::account_ui::BADGE + 24),
+-            ),
+-            1.0,
+-            scale,
+-            move |p| pages::account_ui::draw_badge(p, 12, 8, signed_in, &label, open),
+-        );
+-    }
+-
+     /// Updates only the store search field; artwork/cards stay in the cached framebuffer.
+     fn redraw_store_search_only(&mut self) {
+         let old = std::mem::replace(
+@@ -3922,6 +4192,15 @@ impl App {
+                     | Action::AccountRevokeSession(_)
+                     | Action::AccountRevokeOthers
+                     | Action::AccountLogout
++                    | Action::AccountUseRecoveryCode
++                    | Action::AccountSubmitRecoveryLogin
++                    | Action::AccountBackToTotp
++                    | Action::AccountForgotPassword
++                    | Action::AccountSendReset
++                    | Action::AccountConfirmReset
++                    | Action::AccountCopyRecoveryCodes
++                    | Action::AccountFinishRecoveryCodes
++                    | Action::ViewTypedProfile
+             )
+         {
+             self.account_error = Some(
+@@ -4014,21 +4293,22 @@ impl App {
+             }
+             Action::OpenAccountSettings => {
+                 self.account_menu_open = false;
+-                self.settings_category = pages::SETTINGS_CATEGORY_COUNT - 1;
+-                self.apply(Action::Go(Page::Settings));
++                self.open_account_window(None);
++            }
++            Action::CloseAccountWindow => {
++                self.account_input = None;
++                let back = self.account_return_page;
++                self.apply(Action::Go(back));
+             }
+             Action::LoginPromptSignIn | Action::LoginPromptRegister => {
+                 self.dismiss_login_prompt();
+                 self.account_menu_open = false;
+-                if self.account_tokens.is_none() {
+-                    self.account_stage = if action == Action::LoginPromptRegister {
+-                        pages::AccountStage::Register
+-                    } else {
+-                        pages::AccountStage::Login
+-                    };
+-                }
+-                self.settings_category = pages::SETTINGS_CATEGORY_COUNT - 1;
+-                self.apply(Action::Go(Page::Settings));
++                let stage = if action == Action::LoginPromptRegister {
++                    pages::AccountStage::Register
++                } else {
++                    pages::AccountStage::Login
++                };
++                self.open_account_window(Some(stage));
+             }
+             Action::LoginPromptLater => {
+                 self.dismiss_login_prompt();
+@@ -4057,6 +4337,19 @@ impl App {
+                 if page == Page::Library {
+                     self.selected_game = None;
+                 }
++                if page == Page::Profile && !self.account_social_handle.is_empty() {
++                    if let Some(access_token) = self
++                        .account_tokens
++                        .as_ref()
++                        .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
++                    {
++                        let handle = self.account_social_handle.clone();
++                        self.start_account_task(AccountTask::LoadGaming {
++                            access_token,
++                            handle,
++                        });
++                    }
++                }
+                 self.keyboard_focus = None;
+                 self.start_page_fade();
+                 self.render(true);
+@@ -4490,6 +4783,140 @@ impl App {
+                 self.account_status = None;
+                 self.render(true);
+             }
++            Action::OpenFriendProfile(index) => {
++                if let Some(friend) = self.account_friends.get(index) {
++                    let handle = friend.handle.clone();
++                    self.open_other_profile(handle);
++                }
++            }
++            Action::ViewTypedProfile => {
++                let handle = self
++                    .account_friend_handle
++                    .trim()
++                    .trim_start_matches('@')
++                    .to_owned();
++                if handle.is_empty() {
++                    self.account_error =
++                        Some("Saisis le pseudonyme du profil à ouvrir.".to_owned());
++                    self.render(false);
++                } else {
++                    self.open_other_profile(handle);
++                }
++            }
++            Action::ProfileRequestFriend => {
++                let handle = self.viewed_handle.clone();
++                self.start_social_friend_action(handle, SocialFriendOperation::Request);
++            }
++            Action::ProfileRemoveFriend => {
++                let handle = self.viewed_handle.clone();
++                self.start_social_friend_action(handle, SocialFriendOperation::Remove);
++            }
++            Action::AccountUseRecoveryCode => {
++                if self
++                    .account_challenge
++                    .as_ref()
++                    .is_some_and(|challenge| challenge.recovery_challenge.is_some())
++                {
++                    self.account_stage = pages::AccountStage::LoginRecovery;
++                    self.account_code.zeroize();
++                    self.account_error = None;
++                } else {
++                    self.account_error =
++                        Some("Aucun code de secours n'est disponible pour ce compte.".to_owned());
++                }
++                self.render(false);
++            }
++            Action::AccountBackToTotp => {
++                self.account_stage = pages::AccountStage::LoginTotp;
++                self.account_code.zeroize();
++                self.account_error = None;
++                self.render(false);
++            }
++            Action::AccountSubmitRecoveryLogin => {
++                let Some(challenge) = self.account_challenge.as_ref().cloned() else {
++                    self.account_error =
++                        Some("La demande de connexion a expiré. Recommence.".to_owned());
++                    self.account_stage = pages::AccountStage::Login;
++                    self.render(false);
++                    return;
++                };
++                if self.account_code.trim().is_empty() {
++                    self.account_error = Some("Saisis un code de secours.".to_owned());
++                    self.render(false);
++                } else {
++                    let code = std::mem::take(&mut self.account_code);
++                    self.start_account_task(AccountTask::VerifyLoginRecovery {
++                        challenge,
++                        code,
++                        email: self.account_email.trim().to_owned(),
++                        remember_me: self.account_remember_me,
++                    });
++                }
++            }
++            Action::AccountForgotPassword => {
++                self.account_stage = pages::AccountStage::ForgotPassword;
++                self.account_password.zeroize();
++                self.account_proof.zeroize();
++                self.account_code.zeroize();
++                self.account_error = None;
++                self.account_status = None;
++                self.render(true);
++            }
++            Action::AccountSendReset => {
++                if self.account_email.trim().is_empty() {
++                    self.account_error = Some("Renseigne ton adresse e-mail.".to_owned());
++                    self.render(false);
++                } else {
++                    let email = self.account_email.trim().to_owned();
++                    self.start_account_task(AccountTask::RequestPasswordReset { email });
++                }
++            }
++            Action::AccountConfirmReset => {
++                let proof = self.account_proof.trim();
++                let fragment = proof
++                    .rsplit_once('#')
++                    .map_or(proof, |(_, fragment)| fragment)
++                    .trim();
++                let token = fragment.strip_prefix("token=").unwrap_or(fragment).trim();
++                let length = self.account_password.chars().count();
++                if token.is_empty() {
++                    self.account_error = Some("Colle le lien reçu par e-mail.".to_owned());
++                    self.render(false);
++                } else if !(12..=128).contains(&length) {
++                    self.account_error =
++                        Some("Le mot de passe doit faire de 12 à 128 caractères.".to_owned());
++                    self.render(false);
++                } else {
++                    let token = Zeroizing::new(token.to_owned());
++                    self.account_proof.zeroize();
++                    let new_password = std::mem::take(&mut self.account_password);
++                    self.start_account_task(AccountTask::ConfirmPasswordReset {
++                        token,
++                        new_password,
++                    });
++                }
++            }
++            Action::AccountCopyRecoveryCodes => {
++                if let Some(codes) = self.account_recovery_codes.as_ref() {
++                    self.account_clipboard_request = Some(Zeroizing::new(codes.codes.join("\n")));
++                    self.account_status = Some("Codes copiés dans le presse-papiers.".to_owned());
++                }
++                self.render(false);
++            }
++            Action::AccountFinishRecoveryCodes => {
++                self.account_recovery_codes = None;
++                self.account_stage = pages::AccountStage::SignedIn;
++                self.account_status = None;
++                if let Some(access_token) = self
++                    .account_tokens
++                    .as_ref()
++                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
++                {
++                    self.start_account_task(AccountTask::LoadSessions { access_token });
++                } else {
++                    self.render(false);
++                }
++            }
+             Action::AccountSwitchRegistration => {
+                 self.account_stage = pages::AccountStage::Register;
+                 self.account_password.zeroize();
+@@ -5739,7 +6166,6 @@ impl App {
+         if clicked.is_none() {
+             self.paint_fades(fb, pressed);
+         }
+-        self.paint_account_badge(fb);
+         if let Some(index) = self.keyboard_focus {
+             if let Some(hit) = self.hits.get(index) {
+                 if let Some(r) = self.screen_rect(hit.rect, hit.fixed) {
+@@ -6116,7 +6542,13 @@ impl App {
+                         512
+                     }
+                 }
+-                pages::AccountField::Code => 8,
++                pages::AccountField::Code => {
++                    if self.account_stage == pages::AccountStage::LoginRecovery {
++                        40
++                    } else {
++                        8
++                    }
++                }
+                 pages::AccountField::SocialHandle => 24,
+                 pages::AccountField::SocialBio => 280,
+                 pages::AccountField::FriendHandle => 24,
+@@ -6136,7 +6568,9 @@ impl App {
+                     changed |= target.pop().is_some();
+                 }
+                 let mut insert = |value: &str| {
+-                    let filtered = if field == pages::AccountField::Code {
++                    let filtered = if field == pages::AccountField::Code
++                        && self.account_stage != pages::AccountStage::LoginRecovery
++                    {
+                         value
+                             .chars()
+                             .filter(char::is_ascii_digit)
+@@ -6170,23 +6604,33 @@ impl App {
+             }
+             if input.enter_pressed {
+                 let next_action = match field {
+-                    pages::AccountField::Email => Some(Action::FocusAccountPassword),
++                    pages::AccountField::Email => Some(
++                        if self.account_stage == pages::AccountStage::ForgotPassword {
++                            Action::AccountSendReset
++                        } else {
++                            Action::FocusAccountPassword
++                        },
++                    ),
+                     pages::AccountField::Password => Some(if self.account_tokens.is_some() {
+                         Action::FocusAccountProof
+                     } else {
+                         match self.account_stage {
+                             pages::AccountStage::Register => Action::AccountSubmitRegistration,
+                             pages::AccountStage::SetupTotp => Action::AccountRecoverTotp,
++                            pages::AccountStage::ResetPassword => Action::AccountConfirmReset,
+                             _ => Action::AccountSubmitLogin,
+                         }
+                     }),
+                     pages::AccountField::Proof => Some(if self.account_tokens.is_some() {
+                         Action::AccountChangePassword
++                    } else if self.account_stage == pages::AccountStage::ResetPassword {
++                        Action::FocusAccountPassword
+                     } else {
+                         Action::AccountVerifyEmail
+                     }),
+                     pages::AccountField::Code => Some(match self.account_stage {
+                         pages::AccountStage::LoginTotp => Action::AccountSubmitTotpLogin,
++                        pages::AccountStage::LoginRecovery => Action::AccountSubmitRecoveryLogin,
+                         pages::AccountStage::SignedIn => Action::AccountReauthenticate,
+                         _ => Action::AccountConfirmTotp,
+                     }),
+@@ -6476,6 +6920,8 @@ impl App {
+             } else if self.login_prompt_open {
+                 self.dismiss_login_prompt();
+                 self.render(false);
++            } else if self.page == Page::Account && self.account_input.is_none() {
++                self.apply(Action::CloseAccountWindow);
+             } else if self.account_menu_open {
+                 self.account_menu_open = false;
+                 self.render(false);
+diff --git a/apps/desktop/src/gfx.rs b/apps/desktop/src/gfx.rs
+index af3cc17..6f33076 100644
+--- a/apps/desktop/src/gfx.rs
++++ b/apps/desktop/src/gfx.rs
+@@ -54,6 +54,10 @@ pub enum Page {
+     Settings,
+     /// Own account profile, reached from the account badge menu.
+     Profile,
++    /// Full-window account screen (sign-in, sign-up, management).
++    Account,
++    /// Another account's profile, opened from a friend row or a typed handle.
++    ProfileOther,
+ }
+ 
+ #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+@@ -171,6 +175,19 @@ pub enum Action {
+     AccountRevokeSession(usize),
+     AccountRevokeOthers,
+     AccountLogout,
++    AccountUseRecoveryCode,
++    AccountSubmitRecoveryLogin,
++    AccountBackToTotp,
++    AccountForgotPassword,
++    AccountSendReset,
++    AccountConfirmReset,
++    AccountCopyRecoveryCodes,
++    AccountFinishRecoveryCodes,
++    CloseAccountWindow,
++    OpenFriendProfile(usize),
++    ViewTypedProfile,
++    ProfileRequestFriend,
++    ProfileRemoveFriend,
+ }
+ 
+ /// How a hit region reacts when the pointer (or keyboard focus) is on it.
+@@ -449,6 +466,11 @@ impl<'a> Painter<'a> {
+         }
+     }
+ 
++    /// A tiny throw-away painter sharing fonts and scale, used to measure layouts.
++    pub fn scratch(&self) -> Painter<'a> {
++        Painter::new(8, 8, self.fonts).with_scale(self.scale)
++    }
++
+     pub fn new(width: u32, height: u32, fonts: &'a Fonts) -> Self {
+         Self {
+             fb: Framebuffer::new(width.max(1), height.max(1), BG).expect("framebuffer"),
+diff --git a/apps/desktop/src/pages.rs b/apps/desktop/src/pages.rs
+index 11d1496..e787a87 100644
+--- a/apps/desktop/src/pages.rs
++++ b/apps/desktop/src/pages.rs
+@@ -96,6 +96,11 @@ pub struct SidebarInfo {
+     pub core_loading: bool,
+     pub core_refreshing: bool,
+     pub game_count: usize,
++    pub account_signed_in: bool,
++    pub account_initials: String,
++    pub account_name: String,
++    pub account_sub: String,
++    pub account_menu_open: bool,
+ }
+ 
+ // ------------------------------------------------------------- small helpers
+@@ -422,6 +427,82 @@ fn compact_sidebar_nav_positions(height: i32) -> [i32; 3] {
+     [top, top + item_height + gap, top + 2 * (item_height + gap)]
+ }
+ 
++/// The account button: a full row in the wide sidebar, a round avatar in the rail.
++fn sidebar_account(p: &mut Painter, lay: &Layout, info: &SidebarInfo) {
++    let (vh, sw) = (lay.h, lay.side_w);
++    let signed_in = info.account_signed_in;
++    if sw < 100 {
++        let positions = compact_sidebar_nav_positions(vh);
++        if (vh - 16) - (positions[2] + 36) < 44 {
++            return;
++        }
++        let (cx, cy) = (sw / 2, vh - 16 - 16);
++        account_ui::avatar_circle(
++            p,
++            cx,
++            cy,
++            16,
++            signed_in,
++            &info.account_initials,
++            info.account_menu_open,
++        );
++        p.hit_with(
++            cx - 18,
++            cy - 18,
++            36,
++            36,
++            18,
++            Action::ToggleAccountMenu,
++            true,
++            Hover::Glow,
++        );
++        return;
++    }
++    let (x, w, h) = (14, SIDE_W - 28, 52);
++    let y = vh - 68 - 8 - h;
++    if y < 212 {
++        // Too short for a row: keep a small avatar next to the logo.
++        let (cx, cy) = (sw - 14 - 16, 39);
++        account_ui::avatar_circle(
++            p,
++            cx,
++            cy,
++            16,
++            signed_in,
++            &info.account_initials,
++            info.account_menu_open,
++        );
++        p.hit_with(
++            cx - 18,
++            cy - 18,
++            36,
++            36,
++            18,
++            Action::ToggleAccountMenu,
++            true,
++            Hover::Glow,
++        );
++        return;
++    }
++    let open = info.account_menu_open;
++    p.rrect(x, y, w, h, 14, if open { ACT } else { PANEL });
++    p.rrect_line(x, y, w, h, 14, if open { alpha(VIO, 120) } else { LINE });
++    account_ui::avatar_circle(
++        p,
++        x + 12 + 18,
++        y + h / 2,
++        18,
++        signed_in,
++        &info.account_initials,
++        open,
++    );
++    let tx = x + 12 + 36 + 12;
++    let tw = w - (tx - x) - 12;
++    p.text_fit(tx, y + 8, 18, &info.account_name, 13.0, W::Semi, TXT, tw);
++    p.text_fit(tx, y + 27, 16, &info.account_sub, 11.0, W::Reg, MUT, tw);
++    p.hit_with(x, y, w, h, 14, Action::ToggleAccountMenu, true, Hover::Soft);
++}
++
+ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo) {
+     let vh = lay.h;
+     let sw = lay.side_w;
+@@ -460,6 +541,7 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
+             );
+             p.hit_with(x, y, w, 36, 11, Action::Go(page), true, Hover::Soft);
+         }
++        sidebar_account(p, lay, info);
+         return;
+     }
+ 
+@@ -485,6 +567,7 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
+         None,
+         Page::Store,
+     );
++    sidebar_account(p, lay, info);
+     nav_item(
+         p,
+         vh - 68,
+@@ -3664,7 +3747,7 @@ struct SettingsCategory {
+     icon: Icon,
+ }
+ 
+-const SETTINGS_CATEGORIES: [SettingsCategory; 4] = [
++const SETTINGS_CATEGORIES: [SettingsCategory; 3] = [
+     SettingsCategory {
+         title: "Général",
+         nav_label: "Général",
+@@ -3683,12 +3766,6 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 4] = [
+         description: "Organisation et gestion de ta bibliothèque locale.",
+         icon: Icon::Library,
+     },
+-    SettingsCategory {
+-        title: "Compte et sécurité",
+-        nav_label: "Compte",
+-        description: "Inscription, authentification à deux facteurs et session Amethys.",
+-        icon: Icon::Info,
+-    },
+ ];
+ 
+ /// Number of settings categories, used to clamp the selected one.
+@@ -3706,6 +3783,12 @@ pub enum AccountStage {
+     SetupTotp,
+     ConfirmTotp,
+     LoginTotp,
++    /// Sign-in with a one-time recovery code instead of the authenticator.
++    LoginRecovery,
++    /// One-time display of the freshly generated recovery codes.
++    RecoveryCodes,
++    ForgotPassword,
++    ResetPassword,
+     SignedIn,
+ }
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -3745,8 +3828,11 @@ pub struct AccountView<'a> {
+     pub show_presence: bool,
+     pub show_game_activity: bool,
+     pub mfa_fresh: bool,
++    /// The pending sign-in offers a recovery-code challenge.
++    pub recovery_available: bool,
++    pub recovery_codes: &'a [String],
+ }
+-pub struct SettingsView<'a> {
++pub struct SettingsView {
+     pub selected_category: usize,
+     pub library_sort: usize,
+     pub startup_page: usize,
+@@ -3768,7 +3854,6 @@ pub struct SettingsView<'a> {
+     pub update_busy: bool,
+     pub update_available: bool,
+     pub update_downloaded: bool,
+-    pub account: AccountView<'a>,
+ }
+ 
+ /// The control shown by one working preference.
+@@ -3787,7 +3872,7 @@ struct SettingRow {
+ }
+ 
+ /// Working preferences of a category. Categories without any return nothing.
+-fn setting_rows(category: usize, view: &SettingsView<'_>) -> Vec<SettingRow> {
++fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
+     match category {
+         0 => vec![
+             SettingRow {
+@@ -4578,7 +4663,7 @@ fn settings_card(
+ 
+ /// Version and update controls: identity on the left, actions on the right
+ /// (stacked underneath on narrow windows). Returns the card height.
+-fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView<'_>) -> i32 {
++fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView) -> i32 {
+     let version = format!("Amethys Launcher {}", env!("CARGO_PKG_VERSION"));
+     let mut buttons: Vec<(&str, Option<Icon>, Btn, Action)> = Vec::new();
+     if !view.update_busy {
+@@ -4711,8 +4796,8 @@ fn account_input(
+     action: Action,
+ ) -> i32 {
+     p.text(x, y, 18, label, 11.5, W::Semi, SOFT);
+-    p.rrect(x, y + 22, w, 44, 11, PANEL_HI);
+-    p.rrect_line(x, y + 22, w, 44, 11, if focused { VIO } else { LINE });
++    p.rrect(x, y + 22, w, 44, 12, PANEL_HI);
++    p.rrect_line(x, y + 22, w, 44, 12, if focused { VIO } else { LINE });
+     let shown = if value.is_empty() { placeholder } else { value };
+     p.text_fit(
+         x + 14,
+@@ -4724,7 +4809,7 @@ fn account_input(
+         if value.is_empty() { FAINT } else { TXT },
+         w - 28,
+     );
+-    p.hit(x, y + 22, w, 44, 11, action, false);
++    p.hit(x, y + 22, w, 44, 12, action, false);
+     78
+ }
+ 
+@@ -4741,8 +4826,8 @@ fn account_button(
+ ) -> i32 {
+     let background = if primary { VIO } else { PANEL_HI };
+     let foreground = if primary { VIO_DARK } else { SOFT };
+-    p.rrect(x, y, w, 42, 11, if enabled { background } else { PANEL });
+-    p.rrect_line(x, y, w, 42, 11, if enabled { alpha(VIO, 90) } else { LINE });
++    p.rrect(x, y, w, 42, 12, if enabled { background } else { PANEL });
++    p.rrect_line(x, y, w, 42, 12, if enabled { alpha(VIO, 90) } else { LINE });
+     p.text_center(
+         x,
+         w,
+@@ -4754,26 +4839,31 @@ fn account_button(
+         if enabled { foreground } else { FAINT },
+     );
+     if enabled {
+-        p.hit(x, y, w, 42, 11, action, false);
++        p.hit(x, y, w, 42, 12, action, false);
+     }
+     54
+ }
+ 
++#[allow(unused_assignments)] // The last `cy +=` of each stage is read when measuring.
+ fn account_settings_content(
+     p: &mut Painter,
+     x: i32,
+     y: i32,
+     w: i32,
+     view: &AccountView<'_>,
+-) -> i32 {
+-    let card_w = w.min(620);
++    forced_height: Option<i32>,
++) -> (i32, i32) {
++    let card_w = w.min(match view.stage {
++        AccountStage::SignedIn => 620,
++        AccountStage::RecoveryCodes => 560,
++        AccountStage::SetupTotp => 520,
++        _ => 500,
++    });
+     let x = x + ((w - card_w).max(0) / 2);
+     let mut cy = y;
+     let visible_sessions = view.sessions.len().min(5);
+-    let panel_height = if view.stage == AccountStage::SetupTotp && view.totp_uri.is_some() {
+-        600
+-    } else if view.stage == AccountStage::SignedIn {
+-        990 + visible_sessions as i32 * 52
++    let panel_height = forced_height.unwrap_or(if view.stage == AccountStage::SignedIn {
++        1050 + visible_sessions as i32 * 52
+             + if view.factors.len() > 1 {
+                 view.factors.len() as i32 * 42 + 24
+             } else {
+@@ -4781,8 +4871,8 @@ fn account_settings_content(
+             }
+     } else {
+         520
+-    };
+-    panel(p, x, cy, card_w, panel_height, 18);
++    });
++    panel(p, x, cy, card_w, panel_height, 24);
+     let inner_x = x + 24;
+     let inner_w = card_w - 48;
+     cy += 24;
+@@ -4808,6 +4898,22 @@ fn account_settings_content(
+             "Vérification en deux étapes",
+             "Saisis le code de ton application pour terminer la connexion.",
+         ),
++        AccountStage::LoginRecovery => (
++            "Code de secours",
++            "Saisis l'un de tes codes de secours. Il ne fonctionne qu'une seule fois.",
++        ),
++        AccountStage::RecoveryCodes => (
++            "Tes codes de secours",
++            "Enregistre-les maintenant : ils ne seront plus affichés. Chaque code ne fonctionne qu'une seule fois.",
++        ),
++        AccountStage::ForgotPassword => (
++            "Mot de passe oublié",
++            "Si un compte existe pour cette adresse, un lien valable 30 minutes y sera envoyé.",
++        ),
++        AccountStage::ResetPassword => (
++            "Nouveau mot de passe",
++            "Colle le lien reçu par e-mail, puis choisis un mot de passe de 12 à 128 caractères.",
++        ),
+         AccountStage::SignedIn => ("Compte connecté", "Ta session est active sur cet appareil."),
+     };
+     p.text_fit(inner_x, cy, 30, heading, 21.0, W::Semi, TXT, inner_w);
+@@ -4895,7 +5001,7 @@ fn account_settings_content(
+                     true,
+                     !view.loading,
+                 );
+-                account_button(
++                cy += account_button(
+                     p,
+                     inner_x,
+                     cy,
+@@ -4905,6 +5011,16 @@ fn account_settings_content(
+                     false,
+                     !view.loading,
+                 );
++                cy += account_button(
++                    p,
++                    inner_x,
++                    cy,
++                    inner_w,
++                    "Mot de passe oublié ?",
++                    Action::AccountForgotPassword,
++                    false,
++                    !view.loading,
++                );
+             } else {
+                 cy += account_button(
+                     p,
+@@ -4916,7 +5032,7 @@ fn account_settings_content(
+                     true,
+                     !view.loading,
+                 );
+-                account_button(
++                cy += account_button(
+                     p,
+                     inner_x,
+                     cy,
+@@ -4965,7 +5081,7 @@ fn account_settings_content(
+                 true,
+                 !view.loading,
+             );
+-            account_button(
++            cy += account_button(
+                 p,
+                 inner_x,
+                 cy,
+@@ -5042,7 +5158,7 @@ fn account_settings_content(
+                     inner_w,
+                 );
+                 cy += 38;
+-                account_button(
++                cy += account_button(
+                     p,
+                     inner_x,
+                     cy,
+@@ -5055,7 +5171,7 @@ fn account_settings_content(
+             } else if view.onboarding_available {
+                 p.paragraph(inner_x, cy, inner_w, 18, "L'adresse e-mail est vérifiée. Génère maintenant le secret TOTP pour activer ton compte.", 12.0, W::Reg, SOFT, 3);
+                 cy += 76;
+-                account_button(
++                cy += account_button(
+                     p,
+                     inner_x,
+                     cy,
+@@ -5083,7 +5199,7 @@ fn account_settings_content(
+                     view.focused == Some(AccountField::Password),
+                     Action::FocusAccountPassword,
+                 );
+-                account_button(
++                cy += account_button(
+                     p,
+                     inner_x,
+                     cy,
+@@ -5147,7 +5263,7 @@ fn account_settings_content(
+                 view.focused == Some(AccountField::Code),
+                 Action::FocusAccountCode,
+             );
+-            account_button(
++            cy += account_button(
+                 p,
+                 inner_x,
+                 cy,
+@@ -5165,6 +5281,178 @@ fn account_settings_content(
+                 true,
+                 !view.loading,
+             );
++            if view.stage == AccountStage::LoginTotp && view.recovery_available {
++                cy += account_button(
++                    p,
++                    inner_x,
++                    cy,
++                    inner_w,
++                    "Utiliser un code de secours",
++                    Action::AccountUseRecoveryCode,
++                    false,
++                    !view.loading,
++                );
++            }
++        }
++        AccountStage::LoginRecovery => {
++            cy += account_input(
++                p,
++                inner_x,
++                cy,
++                inner_w,
++                "CODE DE SECOURS",
++                if view.code_present {
++                    "••••••••••••••••••••"
++                } else {
++                    ""
++                },
++                "Un code de secours",
++                view.focused == Some(AccountField::Code),
++                Action::FocusAccountCode,
++            );
++            cy += account_button(
++                p,
++                inner_x,
++                cy,
++                inner_w,
++                "Valider et se connecter",
++                Action::AccountSubmitRecoveryLogin,
++                true,
++                !view.loading,
++            );
++            cy += account_button(
++                p,
++                inner_x,
++                cy,
++                inner_w,
++                "Revenir au code de l'application",
++                Action::AccountBackToTotp,
++                false,
++                !view.loading,
++            );
++        }
++        AccountStage::RecoveryCodes => {
++            let col_w = inner_w / 2;
++            for (index, code) in view.recovery_codes.iter().enumerate() {
++                let column = (index % 2) as i32;
++                let row = (index / 2) as i32;
++                p.text_fit(
++                    inner_x + column * col_w,
++                    cy + row * 26,
++                    20,
++                    code,
++                    11.5,
++                    W::Med,
++                    TXT,
++                    col_w - 8,
++                );
++            }
++            cy += ((view.recovery_codes.len() as i32 + 1) / 2) * 26 + 16;
++            cy += account_button(
++                p,
++                inner_x,
++                cy,
++                inner_w,
++                "Copier les codes",
++                Action::AccountCopyRecoveryCodes,
++                false,
++                !view.loading,
++            );
++            cy += account_button(
++                p,
++                inner_x,
++                cy,
++                inner_w,
++                "J'ai sauvegardé mes codes",
++                Action::AccountFinishRecoveryCodes,
++                true,
++                !view.loading,
++            );
++        }
++        AccountStage::ForgotPassword => {
++            cy += account_input(
++                p,
++                inner_x,
++                cy,
++                inner_w,
++                "ADRESSE E-MAIL",
++                view.email,
++                "nom@exemple.fr",
++                view.focused == Some(AccountField::Email),
++                Action::FocusAccountEmail,
++            );
++            cy += account_button(
++                p,
++                inner_x,
++                cy,
++                inner_w,
++                "Envoyer le lien",
++                Action::AccountSendReset,
++                true,
++                !view.loading,
++            );
++            cy += account_button(
++                p,
++                inner_x,
++                cy,
++                inner_w,
++                "Retour à la connexion",
++                Action::AccountSwitchLogin,
++                false,
++                !view.loading,
++            );
++        }
++        AccountStage::ResetPassword => {
++            cy += account_input(
++                p,
++                inner_x,
++                cy,
++                inner_w,
++                "LIEN OU JETON REÇU PAR E-MAIL",
++                if view.proof_present {
++                    "••••••••••••••••"
++                } else {
++                    ""
++                },
++                "Colle le lien reçu par e-mail",
++                view.focused == Some(AccountField::Proof),
++                Action::FocusAccountProof,
++            );
++            cy += account_input(
++                p,
++                inner_x,
++                cy,
++                inner_w,
++                "NOUVEAU MOT DE PASSE",
++                if view.password_present {
++                    "••••••••••••"
++                } else {
++                    ""
++                },
++                "12 à 128 caractères",
++                view.focused == Some(AccountField::Password),
++                Action::FocusAccountPassword,
++            );
++            cy += account_button(
++                p,
++                inner_x,
++                cy,
++                inner_w,
++                "Changer le mot de passe",
++                Action::AccountConfirmReset,
++                true,
++                !view.loading,
++            );
++            cy += account_button(
++                p,
++                inner_x,
++                cy,
++                inner_w,
++                "Retour à la connexion",
++                Action::AccountSwitchLogin,
++                false,
++                !view.loading,
++            );
+         }
+         AccountStage::SignedIn => {
+             p.rrect(inner_x, cy, inner_w, 64, 12, GREEN_DARK);
+@@ -5409,6 +5697,16 @@ fn account_settings_content(
+                 true,
+                 !view.loading,
+             );
++            cy += account_button(
++                p,
++                inner_x,
++                cy,
++                inner_w,
++                "Voir son profil",
++                Action::ViewTypedProfile,
++                false,
++                !view.loading,
++            );
+             p.text(
+                 inner_x,
+                 cy,
+@@ -5829,6 +6127,7 @@ fn account_settings_content(
+             );
+         }
+     }
++    let content_end = cy;
+     let status_y = y + panel_height - 42;
+     if view.loading {
+         p.text(
+@@ -5855,7 +6154,7 @@ fn account_settings_content(
+             2,
+         );
+     }
+-    y + panel_height + 24
++    (y + panel_height + 24, content_end)
+ }
+ 
+ /// Title, working preferences and footer. Returns the bottom edge.
+@@ -5865,7 +6164,7 @@ fn settings_content(
+     y: i32,
+     w: i32,
+     view_h: i32,
+-    view: &SettingsView<'_>,
++    view: &SettingsView,
+ ) -> i32 {
+     let selected = settings_category_index(view.selected_category);
+     let category = &SETTINGS_CATEGORIES[selected];
+@@ -5874,9 +6173,7 @@ fn settings_content(
+     let mut cy = y + 76;
+ 
+     let rows = setting_rows(selected, view);
+-    if selected == 3 {
+-        cy += account_settings_content(p, x, cy, w, &view.account);
+-    } else if !rows.is_empty() {
++    if !rows.is_empty() {
+         cy += settings_heading(p, x, cy, "PRÉFÉRENCES");
+         cy += settings_card(p, x, cy, w, view_h, rows) + 20;
+     }
+@@ -5887,7 +6184,51 @@ fn settings_content(
+     cy + 20
+ }
+ 
+-pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView<'_>) -> i32 {
++/// Full-window account screen: sign-in, sign-up, recovery and account management.
++/// The card is sized to its content and centred, except the (long) signed-in view.
++pub fn account_page(p: &mut Painter, lay: &Layout, view: &AccountView<'_>) -> i32 {
++    let w = lay.w;
++    let tint = p.accent_tint(42);
++    let glow = p.accent_tint(40);
++    p.gradient(
++        0,
++        0,
++        w,
++        640,
++        180.0,
++        &[(0.0, tint), (1.0, Color::rgba(11, 10, 17, 0))],
++    );
++    p.glow(w / 2, 0, 640, glow, 0, 0, w, 640);
++    button(
++        p,
++        w - 16 - 120,
++        22,
++        Some(120),
++        "Fermer",
++        Some(Icon::Close),
++        Btn::Secondary,
++        BG,
++        Some(Action::CloseAccountWindow),
++    );
++    let tall = view.stage == AccountStage::SignedIn;
++    let (forced, card_h, y) = if tall {
++        let (bottom, _) = account_settings_content(&mut p.scratch(), 0, 0, w, view, None);
++        (None, bottom - 24, 72)
++    } else {
++        let (_, end) = account_settings_content(&mut p.scratch(), 0, 0, w, view, Some(2000));
++        let message = if view.status.is_some() || view.error.is_some() {
++            44
++        } else {
++            0
++        };
++        let card_h = end + 12 + message;
++        (Some(card_h), card_h, ((lay.h - card_h) / 2).max(72))
++    };
++    account_settings_content(p, 0, y, w, view, forced);
++    (y + card_h + 40).max(lay.h)
++}
++
++pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
+     backdrop(p, lay);
+     let (mx, mw) = (lay.mx, lay.mw);
+     let selected = settings_category_index(view.selected_category);
+@@ -6358,14 +6699,13 @@ mod tests {
+ 
+     #[test]
+     fn settings_exposes_only_active_compact_categories() {
+-        assert_eq!(SETTINGS_CATEGORIES.len(), 4);
++        assert_eq!(SETTINGS_CATEGORIES.len(), 3);
+         assert_eq!(SETTINGS_CATEGORIES[0].title, "Général");
+         assert_eq!(SETTINGS_CATEGORIES[1].title, "Apparence et langue");
+         assert_eq!(SETTINGS_CATEGORIES[2].title, "Jeux & bibliothèque");
+-        assert_eq!(SETTINGS_CATEGORIES[3].title, "Compte et sécurité");
+         assert_eq!(settings_category_index(0), 0);
+         assert_eq!(settings_category_index(1), 1);
+-        assert_eq!(settings_category_index(99), 3);
++        assert_eq!(settings_category_index(99), 2);
+     }
+ 
+     #[test]
+diff --git a/apps/desktop/src/pages/account_ui.rs b/apps/desktop/src/pages/account_ui.rs
+index 4f8c7e8..eb7e129 100644
+--- a/apps/desktop/src/pages/account_ui.rs
++++ b/apps/desktop/src/pages/account_ui.rs
+@@ -1,4 +1,4 @@
+-//! Persistent account entry points: the fixed top-right badge, its dropdown,
++//! Persistent account entry points: the sidebar account button, its dropdown,
+ //! the startup sign-in prompt and the own-profile page.
+ //!
+ //! Everything here is drawn with the same hand-painted primitives as the rest of
+@@ -6,10 +6,6 @@
+ 
+ use super::*;
+ 
+-/// Logical size of the round badge in the top-right corner.
+-pub const BADGE: i32 = 40;
+-const BADGE_MARGIN: i32 = 16;
+-const BADGE_TOP: i32 = 14;
+ /// Choices of the "ne plus me demander pendant" selector, in days (0 = always).
+ pub const SNOOZE_DAYS: [i64; 4] = [7, 14, 30, 0];
+ 
+@@ -22,11 +18,6 @@ pub fn snooze_label(index: usize) -> &'static str {
+     }
+ }
+ 
+-/// Logical top-left corner of the badge.
+-pub fn badge_origin(lay: &Layout) -> (i32, i32) {
+-    (lay.w - BADGE_MARGIN - BADGE, BADGE_TOP)
+-}
+-
+ /// Up to two initials taken from a display name, handle or e-mail address.
+ pub fn initials(name: &str) -> String {
+     let base = name.split('@').next().unwrap_or(name);
+@@ -46,38 +37,28 @@ pub fn initials(name: &str) -> String {
+     out
+ }
+ 
+-/// Registers the fixed hit region of the badge (screen coordinates).
+-pub fn badge_hit(p: &mut Painter, lay: &Layout) {
+-    let (x, y) = badge_origin(lay);
+-    p.hit_with(
+-        x,
+-        y,
+-        BADGE,
+-        BADGE,
+-        BADGE / 2,
+-        Action::ToggleAccountMenu,
+-        true,
+-        Hover::Glow,
+-    );
+-}
+-
+-/// Draws the badge at logical (x, y). Used on a small overlay painter every frame.
+-pub fn draw_badge(p: &mut Painter, x: i32, y: i32, signed_in: bool, label: &str, open: bool) {
+-    p.shadow(x, y, BADGE, BADGE, BADGE / 2, 10, 120);
+-    let cx = x + BADGE / 2;
+-    let cy = y + BADGE / 2;
++/// Round avatar: initials when signed in, a neutral silhouette otherwise.
++pub fn avatar_circle(
++    p: &mut Painter,
++    cx: i32,
++    cy: i32,
++    r: i32,
++    signed_in: bool,
++    label: &str,
++    open: bool,
++) {
+     if signed_in {
+-        p.circle(cx, cy, BADGE / 2, VIO_LO);
+-        p.circle(cx, cy, BADGE / 2 - 2, ACT);
+-        p.text_center(x, BADGE, y + 9, 22, label, 14.0, W::Semi, ACT_TXT);
++        p.circle(cx, cy, r, VIO_LO);
++        p.circle(cx, cy, r - 2, ACT);
++        let size = ((r as f32) * 0.75).max(11.0);
++        p.text_center(cx - r, r * 2, cy - 11, 22, label, size, W::Semi, ACT_TXT);
+     } else {
+-        p.circle(cx, cy, BADGE / 2, PANEL_HI);
+-        // Generic silhouette: head and shoulders.
+-        p.circle(cx, cy - 4, 6, SOFT);
+-        p.rrect(cx - 9, cy + 4, 18, 8, 4, SOFT);
++        p.circle(cx, cy, r, PANEL_HI);
++        p.circle(cx, cy - r / 5, r * 3 / 10, SOFT);
++        p.rrect(cx - r / 2, cy + r / 5, r, r * 2 / 5, r / 5, SOFT);
+     }
+     let ring = if open { VIO } else { alpha(Color::WHITE, 40) };
+-    p.rrect_line(x, y, BADGE, BADGE, BADGE / 2, ring);
++    p.rrect_line(cx - r, cy - r, r * 2, r * 2, r, ring);
+ }
+ 
+ /// Everything the dropdown and the profile need about the signed-in account.
+@@ -99,20 +80,19 @@ impl AccountSummary<'_> {
+     }
+ }
+ 
+-/// Dropdown under the badge. `offset` is the page scroll, like in `remove_dialog`.
++/// Dropdown opening above the sidebar account button. `offset` is the page scroll, like in `remove_dialog`.
+ pub fn account_menu(p: &mut Painter, lay: &Layout, acc: &AccountSummary<'_>, offset: i32) {
+-    let w = 260.min(lay.w - 24);
+-    let x = lay.w - BADGE_MARGIN - w;
+-    let y = offset + BADGE_TOP + BADGE + 10;
++    let compact = lay.side_w < 100;
++    let (x, bottom) = if compact {
++        (lay.side_w + 8, lay.h - 16)
++    } else {
++        (14, lay.h - 136)
++    };
++    let w = 260.min(lay.w - x - 12);
+     let rows: Vec<(&str, Icon, Action, bool)> = if acc.signed_in {
+         vec![
+             ("Mon profil", Icon::Gem, Action::Go(Page::Profile), false),
+-            (
+-                "Compte et sécurité",
+-                Icon::Gear,
+-                Action::OpenAccountSettings,
+-                false,
+-            ),
++            ("Mon compte", Icon::Gear, Action::OpenAccountSettings, false),
+             ("Se déconnecter", Icon::Close, Action::AccountLogout, true),
+         ]
+     } else {
+@@ -128,6 +108,7 @@ pub fn account_menu(p: &mut Painter, lay: &Layout, acc: &AccountSummary<'_>, off
+     };
+     let head_h = if acc.signed_in { 70 } else { 56 };
+     let h = head_h + 8 + rows.len() as i32 * 42 + 8;
++    let y = (offset + bottom - h).max(offset + 8);
+     p.shadow(x, y, w, h, 16, 24, 150);
+     p.rrect(x, y, w, h, 16, Color::rgb(0x17, 0x14, 0x21));
+     p.rrect_line(x, y, w, h, 16, alpha(Color::WHITE, 30));
+@@ -332,6 +313,8 @@ pub fn login_prompt(p: &mut Painter, lay: &Layout, view: &LoginPromptView, offse
+ }
+ 
+ pub struct ProfileView<'a> {
++    pub now: i64,
++    pub gaming: Option<&'a crate::account_client::ProfileGaming>,
+     pub account: AccountSummary<'a>,
+     pub game_count: usize,
+     pub game_names: Vec<&'a str>,
+@@ -500,17 +483,17 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
+         y += BTN_H + 16;
+     }
+     y += 10;
+-    // Stats: only values that exist. Trophies and play time are not synced yet.
++    // Stats come from the synced game activity; they stay "—" until it is loaded.
+     let cols = if mw >= 640 { 4 } else { 2 };
+     let gap = 14;
+     let cw = (mw - gap * (cols - 1)) / cols;
+-    let games = view.game_count.to_string();
++    let (hours, played, trophies) = gaming_figures(view.gaming);
+     let friends = view.friends.len().to_string();
+     let cards: [(&str, &str, bool); 4] = [
+-        (&games, "Jeux dans la bibliothèque", false),
++        (&hours, "Temps de jeu", view.gaming.is_none()),
++        (&played, "Jeux joués avec Amethys", view.gaming.is_none()),
++        (&trophies, "Succès débloqués", view.gaming.is_none()),
+         (&friends, "Amis", false),
+-        ("—", "Trophées (bientôt)", true),
+-        ("—", "Temps de jeu (bientôt)", true),
+     ];
+     for (i, (value, label, muted)) in cards.iter().enumerate() {
+         let col = i as i32 % cols;
+@@ -559,31 +542,15 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
+         }
+         y += 200;
+     }
+-    // Trophies: explicit empty state until the server data is wired.
+-    section_title(p, mx, y, "Trophées", "");
+-    y += 38;
+-    p.rrect(mx, y, mw, 78, 14, PANEL);
+-    p.rrect_line(mx, y, mw, 78, 14, LINE);
+-    p.text(
+-        mx + 20,
+-        y + 18,
+-        22,
+-        "Aucun trophée affiché",
+-        13.5,
+-        W::Semi,
+-        TXT,
+-    );
+-    p.text_fit(
+-        mx + 20,
+-        y + 44,
+-        18,
+-        "Les succès de jeu apparaîtront ici dès qu'ils seront synchronisés avec ton compte.",
+-        12.0,
+-        W::Reg,
+-        MUT,
+-        mw - 40,
+-    );
+-    y += 98;
++    // Activity and achievements synced with the account.
++    match view.gaming {
++        Some(gaming) => y = gaming_lists(p, mx, mw, y, gaming, view.now),
++        None => {
++            section_title(p, mx, y, "Activité récente", "");
++            y += 38;
++            y += empty_panel(p, mx, y, mw, "Chargement de ton activité de jeu…");
++        }
++    }
+     // Friends.
+     section_title(p, mx, y, "Amis", &format!("{}", view.friends.len()));
+     y += 38;
+@@ -601,7 +568,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
+         );
+         y += 86;
+     } else {
+-        for friend in view.friends.iter().take(8) {
++        for (friend_index, friend) in view.friends.iter().enumerate().take(8) {
+             let name = friend
+                 .display_name
+                 .clone()
+@@ -631,8 +598,350 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
+                 MUT,
+                 mw - 80,
+             );
++            p.hit(
++                mx,
++                y,
++                mw,
++                56,
++                14,
++                Action::OpenFriendProfile(friend_index),
++                false,
++            );
+             y += 64;
+         }
+     }
+     y + 40
+ }
++
++/// "6 h 12" or "35 min".
++fn duration_label(seconds: i64) -> String {
++    let minutes = seconds.max(0) / 60;
++    if minutes >= 60 {
++        format!("{} h {:02}", minutes / 60, minutes % 60)
++    } else {
++        format!("{minutes} min")
++    }
++}
++
++/// Relative date in French, from two Unix timestamps.
++fn ago_label(now: i64, then: i64) -> String {
++    let days = (now - then).max(0) / 86_400;
++    match days {
++        0 => "Aujourd'hui".to_owned(),
++        1 => "Hier".to_owned(),
++        2..=6 => format!("Il y a {days} jours"),
++        7..=59 => format!("Il y a {} sem.", days / 7),
++        _ => format!("Il y a {} mois", days / 30),
++    }
++}
++
++fn unlocked(a: &crate::account_client::GameAchievementEntry) -> bool {
++    a.unlocked_at_unix.is_some()
++}
++
++/// Four figures shared by both profile pages. `None` means "not available".
++fn gaming_figures(
++    gaming: Option<&crate::account_client::ProfileGaming>,
++) -> (String, String, String) {
++    match gaming {
++        Some(g) => (
++            duration_label(g.game_activity.iter().map(|e| e.total_play_seconds).sum()),
++            g.game_activity.len().to_string(),
++            g.achievements
++                .iter()
++                .filter(|a| unlocked(a))
++                .count()
++                .to_string(),
++        ),
++        None => ("—".to_owned(), "—".to_owned(), "—".to_owned()),
++    }
++}
++
++fn empty_panel(p: &mut Painter, x: i32, y: i32, w: i32, text: &str) -> i32 {
++    p.rrect(x, y, w, 62, 14, PANEL);
++    p.rrect_line(x, y, w, 62, 14, LINE);
++    p.text_fit(x + 20, y + 20, 22, text, 13.0, W::Reg, MUT, w - 40);
++    78
++}
++
++/// "Activité récente" and "Succès récents", drawn from real synced data.
++fn gaming_lists(
++    p: &mut Painter,
++    mx: i32,
++    mw: i32,
++    mut y: i32,
++    gaming: &crate::account_client::ProfileGaming,
++    now: i64,
++) -> i32 {
++    section_title(p, mx, y, "Activité récente", "");
++    y += 38;
++    let mut activity: Vec<_> = gaming.game_activity.iter().collect();
++    activity.sort_by_key(|e| std::cmp::Reverse(e.last_played_at_unix.unwrap_or(0)));
++    if activity.is_empty() {
++        y += empty_panel(p, mx, y, mw, "Aucune activité enregistrée pour l'instant.");
++    }
++    for entry in activity.into_iter().take(5) {
++        p.rrect(mx, y, mw, 52, 14, PANEL);
++        p.rrect_line(mx, y, mw, 52, 14, LINE);
++        let mut right = duration_label(entry.total_play_seconds);
++        if let Some(last) = entry.last_played_at_unix {
++            right = format!("{} · {}", ago_label(now, last), right);
++        }
++        let rw = p.width(&right, 12.0, W::Reg) as i32;
++        p.text_fit(
++            mx + 20,
++            y + 15,
++            22,
++            &entry.game_title,
++            13.5,
++            W::Semi,
++            TXT,
++            mw - rw - 60,
++        );
++        p.text(mx + mw - 20 - rw, y + 17, 18, &right, 12.0, W::Reg, MUT);
++        y += 60;
++    }
++    y += 12;
++    section_title(p, mx, y, "Succès récents", "");
++    y += 38;
++    let mut done: Vec<_> = gaming.achievements.iter().filter(|a| unlocked(a)).collect();
++    done.sort_by_key(|a| std::cmp::Reverse(a.unlocked_at_unix.unwrap_or(0)));
++    if done.is_empty() {
++        y += empty_panel(p, mx, y, mw, "Aucun succès débloqué pour l'instant.");
++    }
++    for entry in done.into_iter().take(5) {
++        p.rrect(mx, y, mw, 52, 14, PANEL);
++        p.rrect_line(mx, y, mw, 52, 14, LINE);
++        let right = entry
++            .unlocked_at_unix
++            .map(|t| ago_label(now, t))
++            .unwrap_or_default();
++        let rw = p.width(&right, 12.0, W::Reg) as i32;
++        p.text_fit(
++            mx + 20,
++            y + 15,
++            22,
++            &entry.title,
++            13.5,
++            W::Semi,
++            TXT,
++            mw - rw - 60,
++        );
++        p.text(mx + mw - 20 - rw, y + 17, 18, &right, 12.0, W::Reg, MUT);
++        y += 60;
++    }
++    y + 12
++}
++
++/// State of the other-account profile page.
++#[allow(clippy::large_enum_variant)]
++pub enum OtherProfile {
++    Loading,
++    /// Private, friends-only or unknown: the server deliberately does not say which.
++    Unavailable,
++    Visible {
++        profile: crate::account_client::SocialProfile,
++        gaming: Option<crate::account_client::ProfileGaming>,
++    },
++}
++
++pub struct OtherProfileView<'a> {
++    pub now: i64,
++    pub handle: &'a str,
++    pub state: &'a OtherProfile,
++    pub signed_in: bool,
++    pub is_friend: bool,
++}
++
++/// Another account's profile. Shows only what the server returned.
++pub fn other_profile(p: &mut Painter, lay: &Layout, view: &OtherProfileView<'_>) -> i32 {
++    backdrop(p, lay);
++    let (mx, mw) = (lay.mx, lay.mw);
++    button(
++        p,
++        mx,
++        24,
++        None,
++        "Retour à mon profil",
++        None,
++        Btn::Secondary,
++        BG,
++        Some(Action::Go(Page::Profile)),
++    );
++    let by = 24 + BTN_H + 16;
++    match view.state {
++        OtherProfile::Loading => {
++            p.text(mx, by + 20, 24, "Chargement du profil…", 15.0, W::Reg, MUT);
++            by + 80
++        }
++        OtherProfile::Unavailable => {
++            let h = if view.signed_in { 200 } else { 150 };
++            p.rrect(mx, by, mw, h, 18, PANEL);
++            p.rrect_line(mx, by, mw, h, 18, LINE);
++            p.text(
++                mx + 28,
++                by + 24,
++                26,
++                &format!("@{}", view.handle),
++                18.0,
++                W::Semi,
++                VIO_HI,
++            );
++            p.text(
++                mx + 28,
++                by + 58,
++                24,
++                "Profil indisponible",
++                16.0,
++                W::Semi,
++                TXT,
++            );
++            p.paragraph(
++                mx + 28,
++                by + 88,
++                mw - 56,
++                19,
++                "Ce profil est privé, réservé à ses amis, ou n'existe pas. Amethys ne fait pas la différence, pour protéger les comptes.",
++                12.5,
++                W::Reg,
++                MUT,
++                3,
++            );
++            if view.signed_in {
++                button(
++                    p,
++                    mx + 28,
++                    by + 140,
++                    None,
++                    "Envoyer une demande d'ami",
++                    None,
++                    Btn::Primary,
++                    PANEL,
++                    Some(Action::ProfileRequestFriend),
++                );
++            }
++            by + h + 40
++        }
++        OtherProfile::Visible { profile, gaming } => {
++            let banner_h = 130;
++            let top = p.accent_tint(90);
++            p.gradient_rrect(
++                mx,
++                by,
++                mw,
++                banner_h,
++                20,
++                135.0,
++                &[(0.0, top), (1.0, Color::rgb(0x1D, 0x19, 0x29))],
++                BG,
++            );
++            p.rrect_line(mx, by, mw, banner_h, 20, alpha(Color::WHITE, 24));
++            let ar = 40;
++            let ax = mx + 28 + ar;
++            let ay = by + banner_h;
++            p.circle(ax, ay, ar + 5, BG);
++            p.circle(ax, ay, ar, VIO_LO);
++            p.circle(ax, ay, ar - 3, ACT);
++            let name = profile
++                .display_name
++                .clone()
++                .filter(|n| !n.trim().is_empty())
++                .unwrap_or_else(|| profile.handle.clone());
++            p.text_center(
++                ax - ar,
++                ar * 2,
++                ay - 15,
++                30,
++                &initials(&name),
++                26.0,
++                W::Semi,
++                ACT_TXT,
++            );
++            let name_x = mx + 28 + ar * 2 + 22;
++            let name_y = by + banner_h + 14;
++            let btn_w = 190;
++            p.text_fit(
++                name_x,
++                name_y,
++                30,
++                &name,
++                22.0,
++                W::Semi,
++                TXT,
++                mw - (name_x - mx) - btn_w - 12,
++            );
++            p.text_fit(
++                name_x,
++                name_y + 32,
++                20,
++                &format!("@{}", profile.handle),
++                13.0,
++                W::Reg,
++                VIO_HI,
++                mw - (name_x - mx),
++            );
++            if view.signed_in {
++                let (label, action) = if view.is_friend {
++                    ("Retirer l'ami", Action::ProfileRemoveFriend)
++                } else {
++                    ("Ajouter en ami", Action::ProfileRequestFriend)
++                };
++                button(
++                    p,
++                    mx + mw - btn_w,
++                    name_y,
++                    Some(btn_w),
++                    label,
++                    None,
++                    if view.is_friend {
++                        Btn::Secondary
++                    } else {
++                        Btn::Primary
++                    },
++                    BG,
++                    Some(action),
++                );
++            }
++            let mut y = by + banner_h + ar + 36;
++            let bio = profile.bio.trim();
++            if !bio.is_empty() {
++                let lines = p.paragraph_height(mw.min(640), 20, bio, 13.5, W::Reg, 4);
++                p.paragraph(mx, y, mw.min(640), 20, bio, 13.5, W::Reg, SOFT, 4);
++                y += lines + 12;
++            }
++            y += 10;
++            match gaming {
++                Some(g) => {
++                    let (hours, played, trophies) = gaming_figures(Some(g));
++                    let gap = 14;
++                    let cw = (mw - gap * 2) / 3;
++                    stat_card(p, mx, y, cw, &hours, "Temps de jeu", false);
++                    stat_card(
++                        p,
++                        mx + cw + gap,
++                        y,
++                        cw,
++                        &played,
++                        "Jeux joués avec Amethys",
++                        false,
++                    );
++                    stat_card(
++                        p,
++                        mx + 2 * (cw + gap),
++                        y,
++                        cw,
++                        &trophies,
++                        "Succès débloqués",
++                        false,
++                    );
++                    y += 100;
++                    y = gaming_lists(p, mx, mw, y, g, view.now);
++                }
++                None => {
++                    y += empty_panel(p, mx, y, mw, "Activité de jeu non partagée.");
++                }
++            }
++            y + 40
++        }
++    }
++}
