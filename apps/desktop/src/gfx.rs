@@ -54,6 +54,8 @@ pub enum Page {
     Settings,
     /// Own account profile, reached from the account badge menu.
     Profile,
+    /// Full-window account screen (sign-in, sign-up, management).
+    Account,
     /// Another account's profile, opened from a friend row or a typed handle.
     ProfileOther,
 }
@@ -181,6 +183,7 @@ pub enum Action {
     AccountConfirmReset,
     AccountCopyRecoveryCodes,
     AccountFinishRecoveryCodes,
+    CloseAccountWindow,
     OpenFriendProfile(usize),
     ViewTypedProfile,
     ProfileRequestFriend,
@@ -461,6 +464,11 @@ impl<'a> Painter<'a> {
             accent: 0xB59BFF,
             locale: crate::locale::DEFAULT_LOCALE,
         }
+    }
+
+    /// A tiny throw-away painter sharing fonts and scale, used to measure layouts.
+    pub fn scratch(&self) -> Painter<'a> {
+        Painter::new(8, 8, self.fonts).with_scale(self.scale)
     }
 
     pub fn new(width: u32, height: u32, fonts: &'a Fonts) -> Self {
