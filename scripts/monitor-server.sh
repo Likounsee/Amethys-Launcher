@@ -35,7 +35,7 @@ problem() {
 
 ok() { log INFO "$*"; }
 
-for required in docker df find stat date mountpoint; do
+for required in docker df find stat date mountpoint systemctl awk sort head; do
   if ! command -v "$required" >/dev/null 2>&1; then
     problem CRITICAL "Required command is missing: $required"
     exit "$status"
