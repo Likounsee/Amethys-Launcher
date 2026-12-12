@@ -2,6 +2,11 @@ name: amethys
 
 services:
   postgres:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: postgres:17-bookworm
     restart: unless-stopped
     environment:
@@ -24,6 +29,11 @@ services:
     security_opt: [no-new-privileges:true]
 
   migrate:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     build:
       context: .
       dockerfile: Dockerfile.account-server
@@ -39,6 +49,11 @@ services:
     security_opt: [no-new-privileges:true]
 
   account-server:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: amethys-account-server:local
     build:
       context: .
@@ -85,6 +100,11 @@ services:
     stop_grace_period: 30s
 
   postgres-backup:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     build:
       context: .
       dockerfile: Dockerfile.postgres-backup
@@ -108,6 +128,11 @@ services:
     cap_drop: [ALL]
 
   caddy:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: caddy:2-alpine
     restart: unless-stopped
     environment:
@@ -130,6 +155,11 @@ services:
     security_opt: [no-new-privileges:true]
 
   cloudflared:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
@@ -138,6 +168,11 @@ services:
     security_opt: [no-new-privileges:true]
 
   mailserver:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: ghcr.io/docker-mailserver/docker-mailserver:17.0.0
     hostname: ${MAIL_SERVER_FQDN:?Set MAIL_SERVER_FQDN in .env}
     restart: unless-stopped
@@ -178,6 +213,11 @@ services:
     stop_grace_period: 60s
 
   certbot-initial:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: certbot/dns-cloudflare:latest
     profiles: [certificates]
     command:
@@ -200,6 +240,11 @@ services:
       - ./docker-data/certbot/secrets/cloudflare.ini:/run/secrets/cloudflare.ini:ro
 
   certbot-renew:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: certbot/dns-cloudflare:latest
     profiles: [certificates]
     command:
