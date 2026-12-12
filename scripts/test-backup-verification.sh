@@ -34,7 +34,18 @@ run_root env AMETHYS_DATA_MOUNT=/ AMETHYS_BACKUP_DIR="$tmp/backups" \
   AMETHYS_AGE_IDENTITY="$tmp/identity.txt" \
   bash "$verifier"
 
-# Replace the valid archive with truncated ciphertext and ensure it is rejected.
+# An authenticated age payload containing invalid gzip/tar data must fail too.
+printf 'not a gzip or tar archive\\n' > "$tmp/invalid.tar.gz"
+age --encrypt --recipient "$recipient" --output "$archive" "$tmp/invalid.tar.gz"
+chmod 0600 "$archive"
+if run_root env AMETHYS_DATA_MOUNT=/ AMETHYS_BACKUP_DIR="$tmp/backups" \
+    AMETHYS_AGE_IDENTITY="$tmp/identity.txt" \
+    bash "$verifier" >/dev/null 2>&1; then
+  echo "Invalid decrypted tar archive unexpectedly passed verification" >&2
+  exit 1
+fi
+
+# Truncated ciphertext must also be rejected.
 : > "$archive"
 if run_root env AMETHYS_DATA_MOUNT=/ AMETHYS_BACKUP_DIR="$tmp/backups" \
     AMETHYS_AGE_IDENTITY="$tmp/identity.txt" \
@@ -43,4 +54,4 @@ if run_root env AMETHYS_DATA_MOUNT=/ AMETHYS_BACKUP_DIR="$tmp/backups" \
   exit 1
 fi
 
-echo "Encrypted backup verifier accepted a valid archive and rejected a corrupted archive."
+echo "Encrypted backup verifier accepted a valid archive and rejected invalid tar data and corrupted ciphertext."
