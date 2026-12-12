@@ -71,7 +71,7 @@ includes=all-postgresql-data-and-schema,profile-avatar-files,profile-banner-file
 EOF
       if tar --create --gzip --file=- --directory="$workdir" \
           --numeric-owner --acls --xattrs manifest.txt database.dump \
-          --directory="$ASSET_DIR" . \
+          --directory="$(dirname "$ASSET_DIR")" "$(basename "$ASSET_DIR")" \
           | "$AGE_BIN" --encrypt --recipient "$BACKUP_AGE_RECIPIENT" > "$temporary"; then
         if [[ ! -s "$temporary" ]]; then
           echo "Complete account backup produced an empty encrypted archive" >&2
