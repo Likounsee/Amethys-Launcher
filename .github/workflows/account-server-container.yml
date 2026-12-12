@@ -25,6 +25,7 @@ on:
       - 'crates/**'
       - 'apps/account-server/**'
       - 'Dockerfile.account-server'
+      - 'Dockerfile.account-backup'
       - 'compose.yaml'
       - '.dockerignore'
       - '.env.example'
