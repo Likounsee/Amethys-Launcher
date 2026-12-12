@@ -1,8 +1,6 @@
 [Unit]
 Description=Amethys local infrastructure health and backup monitor
-After=docker.service local-fs.target
-Requires=docker.service
-RequiresMountsFor=/ServerData
+After=local-fs.target
 
 [Service]
 Type=oneshot
