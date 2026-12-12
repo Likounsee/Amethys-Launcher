@@ -30,7 +30,7 @@ never prints environment values or secrets.
 After pulling the repository update:
 
 ```sh
-sudo apt-get install --yes smartmontools
+sudo apt-get install --yes age smartmontools
 sudo install -o root -g root -m 0750 scripts/monitor-server.sh /usr/local/sbin/amethys-monitor
 sudo install -o root -g root -m 0750 scripts/verify-account-backup.sh /usr/local/sbin/amethys-backup-verify
 sudo install -o root -g root -m 0644 infra/systemd/amethys-monitor.service /etc/systemd/system/amethys-monitor.service
