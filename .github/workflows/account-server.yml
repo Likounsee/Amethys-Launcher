@@ -10,6 +10,10 @@ name: Account server integration
       - 'apps/desktop/Cargo.toml'
       - 'apps/desktop/src/account_client.rs'
       - 'apps/desktop/tests/account_http_e2e.rs'
+      - 'Dockerfile.profile-assets-backup'
+      - 'compose.yaml'
+      - 'infra/profile-assets/**'
+      - 'scripts/test-profile-assets-backup-loop.sh'
       - '.github/workflows/account-server.yml'
       - '.github/workflows/ci.yml'
   pull_request:
@@ -56,6 +60,14 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+
+      - name: Install age for encrypted profile-assets backup test
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes age
+
+      - name: Test scheduled encrypted profile-assets backup and restore
+        run: bash scripts/test-profile-assets-backup-loop.sh
 
       - name: Install current stable Rust
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
