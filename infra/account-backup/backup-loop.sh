@@ -19,7 +19,7 @@ AGE_BIN="${AGE_BIN:-age}"
 [[ "$RETENTION_DAYS" =~ ^[0-9]+$ ]] && (( RETENTION_DAYS >= 1 )) || { echo "BACKUP_RETENTION_DAYS must be a positive integer" >&2; exit 2; }
 [[ "$BACKUP_AGE_RECIPIENT" == age1* ]] || { echo "BACKUP_AGE_RECIPIENT must be an age public recipient" >&2; exit 2; }
 [[ -d "$ASSET_DIR" && ! -L "$ASSET_DIR" && -r "$ASSET_DIR" ]] || { echo "Profile assets directory is missing, unreadable or unsafe" >&2; exit 2; }
-[[ -d "$ASSET_DIR/avatar" && -d "$ASSET_DIR/banner" ]] || { echo "Expected avatar and banner asset directories are missing" >&2; exit 2; }
+# The application creates avatar/ and banner/ lazily on the first upload.
 if find "$ASSET_DIR" -type l -print -quit | grep -q .; then
   echo "Profile assets contain a symlink; refusing an ambiguous backup" >&2
   exit 2
