@@ -26,7 +26,12 @@ chmod 700 -- "$backup_dir"
 # The Compose project name is fixed to 'amethys'; fail rather than silently
 # creating empty volumes if the production stack has not been initialized.
 docker volume inspect amethys_postgres-data >/dev/null
-docker volume inspect amethys_profile-assets >/dev/null
+
+assets_dir="${PROFILE_ASSETS_DIR:-/ServerData/amethys/user-data/profile-assets}"
+if [[ ! -d "$assets_dir" || -L "$assets_dir" ]]; then
+    echo "Profile assets directory is missing or unsafe: $assets_dir" >&2
+    exit 1
+fi
 
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 db_file="$backup_dir/amethys-postgres-$timestamp.dump.age"
@@ -44,7 +49,7 @@ docker compose --env-file .env exec -T postgres \
     | age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "$db_tmp"
 
 docker run --rm --network none \
-    --volume amethys_profile-assets:/data:ro \
+    --mount "type=bind,source=$assets_dir,target=/data,readonly" \
     busybox:1.37.0 tar -C /data -czf - . \
     | age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "$assets_tmp"
 
