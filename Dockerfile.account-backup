@@ -1,7 +1,14 @@
-FROM postgres:17-bookworm
+FROM debian:trixie-slim
 
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends age \
+    && apt-get install --yes --no-install-recommends \
+        age \
+        bash \
+        coreutils \
+        findutils \
+        gzip \
+        postgresql-client-17 \
+        tar \
     && rm -rf /var/lib/apt/lists/*
 
 COPY infra/account-backup/backup-loop.sh /usr/local/bin/amethys-account-backup
