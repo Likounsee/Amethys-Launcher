@@ -1,0 +1,12 @@
+[Unit]
+Description=Run Amethys encrypted backup integrity verification daily
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=20min
+Persistent=true
+AccuracySec=5min
+Unit=amethys-backup-verify.service
+
+[Install]
+WantedBy=timers.target
