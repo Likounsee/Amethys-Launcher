@@ -40,6 +40,9 @@ mkdir "$tmp/restore"
 tar --extract --gzip --file="$tmp/backup.tar.gz" --directory="$tmp/restore" \
   --numeric-owner --same-permissions --acls --xattrs
 
+echo "Archive members:"
+tar --list --gzip --file="$tmp/backup.tar.gz"
+
 cmp "$tmp/database.dump" "$tmp/restore/database.dump"
 cmp "$tmp/profile-assets/avatar/avatar-1.png" "$tmp/restore/profile-assets/avatar/avatar-1.png"
 cmp "$tmp/profile-assets/banner/banner-1.png" "$tmp/restore/profile-assets/banner/banner-1.png"
