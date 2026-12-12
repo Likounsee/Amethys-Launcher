@@ -14,7 +14,7 @@ age-keygen -o "$tmp/identity.txt" 2>/dev/null
 recipient="$(age-keygen -y "$tmp/identity.txt")"
 mkdir -p "$tmp/source/nested directory" "$tmp/backups"
 printf 'Amethys profile asset backup test\n' > "$tmp/source/avatar image.txt"
-printf '\\000\\001\\002\\003\\377' > "$tmp/source/nested directory/binary.dat"
+printf '\000\001\002\003\377' > "$tmp/source/nested directory/binary.dat"
 chmod 0640 "$tmp/source/avatar image.txt"
 chmod 0600 "$tmp/source/nested directory/binary.dat"
 
