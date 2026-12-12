@@ -158,7 +158,7 @@ services:
     networks: [database]
     read_only: true
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=2g,mode=0700,uid=10001,gid=10001
+      - /tmp:rw,noexec,nosuid,size=4g,mode=0700,uid=10001,gid=10001
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     stop_grace_period: 60s
