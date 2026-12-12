@@ -72,7 +72,7 @@ else
   fi
 fi
 
-ufw_status="$(ufw status verbose 2>/dev/null || true)"
+ufw_status="$(LC_ALL=C LANG=C ufw status verbose 2>/dev/null || true)"
 if ! grep -q '^Status: active$' <<<"$ufw_status"; then
   problem CRITICAL "UFW firewall is not active."
 elif ! grep -q 'Default: deny (incoming)' <<<"$ufw_status"; then
