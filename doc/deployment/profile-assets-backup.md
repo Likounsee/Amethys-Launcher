@@ -94,13 +94,22 @@ Losing historical application keys can make encrypted MFA or mail data in an
 otherwise valid database backup unusable. Never rotate or discard an old key
 until all data encrypted with it has been migrated or deliberately retired.
 
-## Off-site copies and retention
+## Initial deployment storage policy
 
-The local HDD is not a disaster-recovery copy. Copy completed encrypted
-`amethys-full-backup-*.tar.gz.age` archives to a separate encrypted off-site
-destination with restricted access and its own retention policy. The worker
-does not upload files off-host. Keep the age identity and application key
-material separately from those archives.
+For the initial Amethys deployment, completed encrypted
+`amethys-full-backup-*.tar.gz.age` archives remain on the dedicated local
+`/ServerData` HDD. No Google Drive integration, cloud-storage credentials or
+automatic remote upload is part of this setup. The worker has no external
+network access and does not upload files off-host.
+
+Keep the age private identity and application key material separately in a
+controlled offline location; do not store them beside the encrypted archives.
+The HDD remains a single failure domain, so this local setup protects against
+many application/database failures but not theft, fire or physical disk loss.
+
+Remote backup offload can be evaluated later as a separate infrastructure
+experiment, with its own threat model and restore tests. It is not a launch
+requirement.
 
 A backup is considered validated only after decryption, isolated PostgreSQL
 restore, asset-reference checks and an authenticated application-level test.
