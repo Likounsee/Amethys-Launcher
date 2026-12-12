@@ -9,6 +9,7 @@ on:
       - 'crates/**'
       - 'apps/account-server/**'
       - 'Dockerfile.account-server'
+      - 'Dockerfile.account-backup'
       - 'Dockerfile.profile-assets-backup'
       - 'compose.yaml'
       - '.dockerignore'
@@ -57,6 +58,8 @@ jobs:
           bash -n scripts/backup-account-db.sh
           bash -n infra/postgres/backup-loop.sh
           bash -n infra/profile-assets/backup-loop.sh
+          bash -n infra/account-backup/backup-loop.sh
+          bash -n scripts/test-account-backup.sh
           bash -n scripts/test-postgres-backup.sh
           bash -n scripts/test-profile-assets-backup-loop.sh
           bash -n scripts/backup-profile-assets.sh
@@ -71,6 +74,9 @@ jobs:
       - name: Test scheduled encrypted profile-assets backup and restore
         run: bash scripts/test-profile-assets-backup-loop.sh
 
+      - name: Test complete encrypted account backup and restore
+        run: bash scripts/test-account-backup.sh
+
       - name: Validate Docker Compose configuration
         run: docker compose --env-file .env.example config --quiet
 
@@ -82,3 +88,6 @@ jobs:
 
       - name: Build profile-assets backup image
         run: docker build --pull --file Dockerfile.profile-assets-backup --tag amethys-profile-assets-backup:ci .
+
+      - name: Build complete account backup image
+        run: docker build --pull --file Dockerfile.account-backup --tag amethys-account-backup:ci .
