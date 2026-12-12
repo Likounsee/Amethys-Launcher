@@ -41,8 +41,8 @@ tar --extract --gzip --file="$tmp/backup.tar.gz" --directory="$tmp/restore" \
   --numeric-owner --same-permissions --acls --xattrs
 
 cmp "$tmp/database.dump" "$tmp/restore/database.dump"
-cmp "$tmp/source/avatar/avatar-1.png" "$tmp/restore/avatar/avatar-1.png"
-cmp "$tmp/source/banner/banner-1.png" "$tmp/restore/banner/banner-1.png"
+cmp "$tmp/source/avatar/avatar-1.png" "$tmp/restore/profile-assets/avatar/avatar-1.png"
+cmp "$tmp/source/banner/banner-1.png" "$tmp/restore/profile-assets/banner/banner-1.png"
 grep -q '^format=amethys-full-account-backup-v1$' "$tmp/restore/manifest.txt"
 grep -q '^database=amethys$' "$tmp/restore/manifest.txt"
 grep -q '^profile_asset_file_count=2$' "$tmp/restore/manifest.txt"
