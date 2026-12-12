@@ -127,6 +127,42 @@ services:
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
 
+  account-backup:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    build:
+      context: .
+      dockerfile: Dockerfile.account-backup
+    image: amethys-account-backup:local
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: amethys
+      PGUSER: account_backup
+      PGPASSWORD: ${ACCOUNT_BACKUP_PASSWORD:?Set ACCOUNT_BACKUP_PASSWORD in .env}
+      PROFILE_ASSETS_SOURCE_DIR: /profile-assets
+      BACKUP_DIR: /backups
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?Set BACKUP_AGE_RECIPIENT in .env}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+    volumes:
+      - /ServerData/amethys/user-data/profile-assets:/profile-assets:ro
+      - /ServerData/amethys/backups/full:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [database]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=2g,mode=0700,uid=10001,gid=10001
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 60s
+
   profile-assets-backup:
     logging:
       driver: json-file
