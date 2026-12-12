@@ -16,7 +16,7 @@ CREATE ROLE account_migrator LOGIN PASSWORD :'migrator_password';
 CREATE ROLE account_runtime LOGIN PASSWORD :'runtime_password';
 CREATE ROLE account_backup LOGIN PASSWORD :'backup_password';
 
-GRANT CONNECT ON DATABASE amethys TO account_migrator, account_runtime;
+GRANT CONNECT ON DATABASE amethys TO account_migrator, account_runtime, account_backup;
 GRANT CREATE ON SCHEMA public TO account_migrator;
 GRANT USAGE ON SCHEMA public TO account_runtime;
 GRANT pg_read_all_data TO account_backup;
