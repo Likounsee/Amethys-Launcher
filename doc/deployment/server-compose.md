@@ -28,10 +28,16 @@ rate-limit key material and deployment configuration in a separate encrypted
 off-host secret store. Losing historical application keys can make encrypted
 MFA or mail data unusable even if the database archive itself restores.
 
-The local HDD is not an off-site backup. Copy completed full archives to a
-separate encrypted destination and periodically restore both database and
-profile-assets into an isolated environment. Check all avatar/banner references
-and perform an authenticated API test before considering a backup recoverable.
+The initial Amethys deployment intentionally keeps backups local on the dedicated
+`/ServerData` HDD. No Google Drive, cloud-storage account or automatic remote
+upload is required or configured. Remote backup offload may be explored later as
+an infrastructure experiment, but it is not part of the initial deployment.
+
+The HDD is a single local failure domain, so it is not disaster-proof. Keep the
+age identity and application keys in a separate, controlled offline location.
+Periodically restore both database and profile-assets into an isolated
+environment. Check all avatar/banner references and perform an authenticated
+API test before considering a backup recoverable.
 
 
 The Compose Caddy service also mounts the existing `website/` directory read-only and serves it as static content. It routes only `/api/*` and `/health/*` to the Rust service. This is required because verification and password-reset emails link to `verify-email.html` and `reset-password.html`, whose browser code then calls the same-origin `/api/v1/*` endpoints. The proof pages receive `Cache-Control: no-store`. Keep `ACCOUNT_PUBLIC_BASE_URL` equal to the HTTPS site origin served by Caddy.
