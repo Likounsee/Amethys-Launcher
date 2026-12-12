@@ -74,7 +74,7 @@ services:
       mailserver:
         condition: service_healthy
     volumes:
-      - profile-assets:/app/data/profile-assets
+      - /ServerData/amethys/user-data/profile-assets:/app/data/profile-assets
     networks: [database, web, smtp]
     read_only: true
     tmpfs:
@@ -82,6 +82,29 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     stop_grace_period: 30s
+
+  postgres-backup:
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres-backup
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: amethys
+      PGUSER: account_backup
+      PGPASSWORD: ${ACCOUNT_BACKUP_PASSWORD:?Set ACCOUNT_BACKUP_PASSWORD in .env}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?Set BACKUP_AGE_RECIPIENT in .env}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+    volumes:
+      - /ServerData/amethys/backups/postgresql:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [database]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
 
   caddy:
     image: caddy:2-alpine
@@ -188,6 +211,5 @@ networks:
 
 volumes:
   postgres-data:
-  profile-assets:
   caddy-data:
   caddy-config:
