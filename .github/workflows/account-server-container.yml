@@ -53,7 +53,9 @@ jobs:
 
       - name: Validate deployment shell scripts
         run: |
-          bash -n scripts/backup-account-db.sh infra/postgres/backup-loop.sh scripts/test-postgres-backup.sh
+          bash -n scripts/backup-account-db.sh
+          bash -n infra/postgres/backup-loop.sh
+          bash -n scripts/test-postgres-backup.sh
           sh -n infra/postgres/init-roles.sh
       - name: Test encrypted PostgreSQL backup
         run: |
