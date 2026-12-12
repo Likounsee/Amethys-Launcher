@@ -20,6 +20,10 @@ AGE_BIN="${AGE_BIN:-age}"
 [[ "$BACKUP_AGE_RECIPIENT" == age1* ]] || { echo "BACKUP_AGE_RECIPIENT must be an age public recipient" >&2; exit 2; }
 [[ -d "$ASSET_DIR" && ! -L "$ASSET_DIR" && -r "$ASSET_DIR" ]] || { echo "Profile assets directory is missing, unreadable or unsafe" >&2; exit 2; }
 [[ -d "$ASSET_DIR/avatar" && -d "$ASSET_DIR/banner" ]] || { echo "Expected avatar and banner asset directories are missing" >&2; exit 2; }
+if find "$ASSET_DIR" -type l -print -quit | grep -q .; then
+  echo "Profile assets contain a symlink; refusing an ambiguous backup" >&2
+  exit 2
+fi
 command -v "$PG_DUMP_BIN" >/dev/null 2>&1 || { echo "pg_dump executable not found: $PG_DUMP_BIN" >&2; exit 127; }
 command -v "$AGE_BIN" >/dev/null 2>&1 || { echo "age executable not found: $AGE_BIN" >&2; exit 127; }
 command -v tar >/dev/null 2>&1 || { echo "tar executable not found" >&2; exit 127; }
