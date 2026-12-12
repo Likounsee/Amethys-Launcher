@@ -37,7 +37,7 @@ env \
   BACKUP_AGE_RECIPIENT="$recipient" \
   BACKUP_DIR="$tmp/backups" \
   BACKUP_RUN_ONCE=1 \
-  "$backup_script"
+  bash "$backup_script"
 
 mapfile -t artifacts < <(find "$tmp/backups" -maxdepth 1 -type f -name 'amethys-postgresql-*.dump.age')
 [[ "${#artifacts[@]}" -eq 1 ]] || {
