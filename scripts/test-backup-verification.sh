@@ -22,13 +22,20 @@ chmod 0600 "$archive"
 chmod 0700 "$tmp/backups"
 chmod 0600 "$tmp/identity.txt"
 
-env AMETHYS_DATA_MOUNT=/ AMETHYS_BACKUP_DIR="$tmp/backups" \
+runner=()
+if (( EUID != 0 )); then
+  command -v sudo >/dev/null 2>&1 || { echo "sudo is required to test the root-only verifier" >&2; exit 1; }
+  runner=(sudo)
+fi
+"${runner[@]}" chown root:root "$tmp/identity.txt"
+
+"${runner[@]}" env AMETHYS_DATA_MOUNT=/ AMETHYS_BACKUP_DIR="$tmp/backups" \
   AMETHYS_AGE_IDENTITY="$tmp/identity.txt" \
   bash "$verifier"
 
 # Replace the valid archive with truncated ciphertext and ensure it is rejected.
 : > "$archive"
-if env AMETHYS_DATA_MOUNT=/ AMETHYS_BACKUP_DIR="$tmp/backups" \
+if "${runner[@]}" env AMETHYS_DATA_MOUNT=/ AMETHYS_BACKUP_DIR="$tmp/backups" \
     AMETHYS_AGE_IDENTITY="$tmp/identity.txt" \
     bash "$verifier" >/dev/null 2>&1; then
   echo "Corrupted encrypted backup unexpectedly passed verification" >&2
