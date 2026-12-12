@@ -28,7 +28,7 @@ age --decrypt --identity "$IDENTITY" "$ARCHIVE" > "$dump"
 
 # Reject absolute paths and parent traversal before extraction.
 if tar --list --file="$dump" | awk '
-    /^// { bad=1 }
+    { if (index($0, "/") == 1) bad=1 }
     {
       n=split($0, part, "/")
       for (i=1; i<=n; i++) if (part[i] == "..") bad=1
