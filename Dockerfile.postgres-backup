@@ -1,0 +1,11 @@
+FROM postgres:17-bookworm
+
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends age ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY infra/postgres/backup-loop.sh /usr/local/bin/amethys-postgres-backup
+RUN chmod 0755 /usr/local/bin/amethys-postgres-backup
+
+USER postgres
+ENTRYPOINT ["/usr/local/bin/amethys-postgres-backup"]
