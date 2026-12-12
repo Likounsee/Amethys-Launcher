@@ -92,10 +92,6 @@ check_smart_for_mount() {
   while read -r device; do
     [[ -n "$device" ]] || continue
     found=1
-    if [[ " \${smart_devices[*]} " == *" $device "* ]]; then
-      continue
-    fi
-    smart_devices+=("$device")
     if output="$(smartctl -H "$device" 2>&1)"; then
       rc=0
     else
@@ -113,7 +109,6 @@ check_smart_for_mount() {
   fi
 }
 
-smart_devices=()
 check_smart_for_mount /
 if mountpoint -q "$DATA_MOUNT"; then
   check_smart_for_mount "$DATA_MOUNT"
