@@ -1,0 +1,12 @@
+[Unit]
+Description=Run Amethys local monitoring every 15 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+Persistent=true
+AccuracySec=1min
+Unit=amethys-monitor.service
+
+[Install]
+WantedBy=timers.target
