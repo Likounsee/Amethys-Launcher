@@ -54,12 +54,41 @@ this role was added, create the role and grant `pg_read_all_data` through a
 controlled PostgreSQL administrator session; init scripts are not rerun for
 existing data directories.
 
-The backup service only backs up PostgreSQL. Profile assets need a separate
-encrypted archive/off-host copy before production use. Local backups on the
-same physical HDD are not disaster recovery: copy encrypted artifacts to an
-independent off-host destination and regularly test restore into an isolated
-database. Do not consider backups production-ready until both database and
-profile-asset restoration have been rehearsed.
+The Compose backup service backs up PostgreSQL. Profile assets are backed up
+separately from the host bind mount with `scripts/backup-profile-assets.sh`.
+Run it as root so tar can preserve numeric ownership, modes, ACLs and extended
+attributes. Export the public recipient from the protected `.env` without
+printing it:
+
+```sh
+set -a
+. ./.env
+set +a
+sudo env BACKUP_AGE_RECIPIENT="$BACKUP_AGE_RECIPIENT" ./scripts/backup-profile-assets.sh
+unset BACKUP_AGE_RECIPIENT
+```
+
+The archive is encrypted before publication, written with mode `0600` in
+`/ServerData/amethys/backups/profile-assets`, and never overwrites an existing
+archive. Restore only to a new, non-existing destination; keep the private age
+identity off-host:
+
+```sh
+sudo env AGE_IDENTITY_FILE=/secure/off-host/backup-identity.txt \
+  ./scripts/restore-profile-assets.sh \
+  /ServerData/amethys/backups/profile-assets/archive.tar.gz.age \
+  /ServerData/amethys/restore-check/profile-assets
+```
+
+The restore script refuses an existing destination and rejects absolute or
+parent-traversal archive paths. `scripts/test-profile-assets-backup.sh`
+exercises encryption, decryption, nested paths, binary content and file modes
+with generated test data. The live profile-assets directory may be empty; a
+successful empty-directory backup is not proof of recovery of real uploads.
+Local backups on the same physical HDD are not disaster recovery: copy
+encrypted artifacts to independent off-host storage and regularly rehearse
+restoration. Do not consider backups production-ready until database and real
+profile-asset restoration have both been validated.
 
 ## Activation checks
 
