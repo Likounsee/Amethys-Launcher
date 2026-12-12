@@ -2,18 +2,36 @@
 
 ## Encrypted backups
 
-Install Docker Compose and the `age` utility on the trusted operator host. Create an age recipient key pair and keep the private identity offline or in a separate secret manager. Set only the public recipient on the backup host:
+The Compose stack runs `account-backup`, which creates one age-encrypted archive
+containing a full PostgreSQL dump of the `amethys` database **and** the complete
+persistent profile-assets directory. This includes account email addresses,
+authentication/account records, profile fields and preferences, relationships,
+sessions, MFA/recovery records, and all other database-backed account data, as
+well as avatar/banner files. It is not an image-only backup.
+
+Prepare the destination as UID/GID 10001 before starting the service:
 
 ```sh
-export BACKUP_AGE_RECIPIENT='age1...'
-./scripts/backup-account-db.sh /srv/backups/amethys
+sudo install -d -o 10001 -g 10001 -m 0700 /ServerData/amethys/backups/full
 ```
 
-The script creates encrypted PostgreSQL custom-format and profile-assets archives, uses restrictive file permissions, checks that the persistent volumes exist, and refuses to silently back up missing volumes. It does not upload files off-host or delete older backups. Copy the resulting files to encrypted off-site/object storage with restricted access and a retention policy. The age private identity and historical application encryption keys must be stored separately from the backup host.
+The service runs daily by default, retains 30 days locally, reads profile assets
+read-only and has no external network access. The archive is encrypted using
+the public `BACKUP_AGE_RECIPIENT`; the private age identity must be kept
+separately. See [Complete Amethys account backups](profile-assets-backup.md)
+for archive contents, restore drills, off-site copies and required historical
+application keys.
 
-A backup is not validated until both archives have been decrypted and restored into an isolated environment, the database migrations and application-level checks pass, and profile assets are verified. Never test restore against the live database. The script does not back up Caddy certificates; Caddy can re-issue them after a host rebuild, provided DNS and ports are correct.
+A full database dump does not contain the deployment's encryption keys. Keep
+the age identity, all historical MFA TOTP keys, mail-encryption keys, login
+rate-limit key material and deployment configuration in a separate encrypted
+off-host secret store. Losing historical application keys can make encrypted
+MFA or mail data unusable even if the database archive itself restores.
 
-The Compose stack also runs a dedicated `profile-assets-backup` worker. It creates daily age-encrypted archives from the persistent `/ServerData/amethys/user-data/profile-assets` bind mount, retaining 30 days locally by default. Prepare `/ServerData/amethys/backups/profile-assets` as UID/GID 10001 before starting it. See [Profile-assets backup operations](profile-assets-backup.md) for permissions, off-host copies and restore validation. The older `scripts/backup-account-db.sh` helper now reads this bind mount directly rather than expecting a named Docker volume.
+The local HDD is not an off-site backup. Copy completed full archives to a
+separate encrypted destination and periodically restore both database and
+profile-assets into an isolated environment. Check all avatar/banner references
+and perform an authenticated API test before considering a backup recoverable.
 
 
 The Compose Caddy service also mounts the existing `website/` directory read-only and serves it as static content. It routes only `/api/*` and `/health/*` to the Rust service. This is required because verification and password-reset emails link to `verify-email.html` and `reset-password.html`, whose browser code then calls the same-origin `/api/v1/*` endpoints. The proof pages receive `Cache-Control: no-store`. Keep `ACCOUNT_PUBLIC_BASE_URL` equal to the HTTPS site origin served by Caddy.
