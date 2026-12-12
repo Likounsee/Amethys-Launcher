@@ -1,0 +1,11 @@
+FROM postgres:17-bookworm
+
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends age \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY infra/account-backup/backup-loop.sh /usr/local/bin/amethys-account-backup
+RUN chmod 0755 /usr/local/bin/amethys-account-backup
+
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/amethys-account-backup"]
