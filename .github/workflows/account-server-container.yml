@@ -53,8 +53,13 @@ jobs:
 
       - name: Validate deployment shell scripts
         run: |
-          bash -n scripts/backup-account-db.sh
+          bash -n scripts/backup-account-db.sh infra/postgres/backup-loop.sh scripts/test-postgres-backup.sh
           sh -n infra/postgres/init-roles.sh
+      - name: Test encrypted PostgreSQL backup
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes age
+          bash scripts/test-postgres-backup.sh
 
       - name: Validate Docker Compose configuration
         run: docker compose --env-file .env.example config --quiet
