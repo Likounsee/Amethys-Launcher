@@ -127,6 +127,32 @@ services:
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
 
+  profile-assets-backup:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    build:
+      context: .
+      dockerfile: Dockerfile.profile-assets-backup
+    image: amethys-profile-assets-backup:local
+    restart: unless-stopped
+    network_mode: none
+    environment:
+      PROFILE_ASSETS_SOURCE_DIR: /profile-assets
+      BACKUP_DIR: /backups
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?Set BACKUP_AGE_RECIPIENT in .env}
+      BACKUP_INTERVAL_SECONDS: ${PROFILE_ASSETS_BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_RETENTION_DAYS: ${PROFILE_ASSETS_BACKUP_RETENTION_DAYS:-30}
+    volumes:
+      - /ServerData/amethys/user-data/profile-assets:/profile-assets:ro
+      - /ServerData/amethys/backups/profile-assets:/backups
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 30s
+
   caddy:
     logging:
       driver: json-file
