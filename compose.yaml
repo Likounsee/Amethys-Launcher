@@ -110,6 +110,9 @@ services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env}
+      AMETHYS_DOMAIN: ${AMETHYS_DOMAIN:?Set AMETHYS_DOMAIN in .env}
     volumes:
       - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./website:/srv:ro
