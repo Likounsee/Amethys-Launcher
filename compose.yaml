@@ -177,7 +177,20 @@ services:
   certbot-initial:
     image: certbot/dns-cloudflare:latest
     profiles: [certificates]
-    command: [certonly, --non-interactive, --agree-tos, --keep-until-expiring, --email, ${ACME_EMAIL:?Set ACME_EMAIL in .env}, --dns-cloudflare, --dns-cloudflare-credentials, /run/secrets/cloudflare.ini, --dns-cloudflare-propagation-seconds, "30", -d, ${MAIL_SERVER_FQDN:?Set MAIL_SERVER_FQDN in .env}]
+    command:
+      - certonly
+      - --non-interactive
+      - --agree-tos
+      - --keep-until-expiring
+      - --email
+      - "${ACME_EMAIL:?Set ACME_EMAIL in .env}"
+      - --dns-cloudflare
+      - --dns-cloudflare-credentials
+      - /run/secrets/cloudflare.ini
+      - --dns-cloudflare-propagation-seconds
+      - "30"
+      - -d
+      - "${MAIL_SERVER_FQDN:?Set MAIL_SERVER_FQDN in .env}"
     volumes:
       - ./docker-data/certbot/certs:/etc/letsencrypt
       - ./docker-data/certbot/logs:/var/log/letsencrypt
@@ -186,7 +199,14 @@ services:
   certbot-renew:
     image: certbot/dns-cloudflare:latest
     profiles: [certificates]
-    command: [renew, --non-interactive, --dns-cloudflare, --dns-cloudflare-credentials, /run/secrets/cloudflare.ini, --dns-cloudflare-propagation-seconds, "30"]
+    command:
+      - renew
+      - --non-interactive
+      - --dns-cloudflare
+      - --dns-cloudflare-credentials
+      - /run/secrets/cloudflare.ini
+      - --dns-cloudflare-propagation-seconds
+      - "30"
     volumes:
       - ./docker-data/certbot/certs:/etc/letsencrypt
       - ./docker-data/certbot/logs:/var/log/letsencrypt
