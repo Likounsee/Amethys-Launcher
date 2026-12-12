@@ -8,6 +8,7 @@ service, cloud storage, Google Drive, webhook or remote upload is configured.
 `scripts/monitor-server.sh` verifies:
 
 - Docker daemon is active;
+- SMART health is checked for the physical disks backing `/` and `/ServerData` (requires `smartmontools`);
 - `/ServerData` is actually mounted before inspecting backup storage;
 - the full encrypted account-backup directory exists and has restrictive
   permissions;
@@ -18,6 +19,8 @@ service, cloud storage, Google Drive, webhook or remote upload is configured.
 - PostgreSQL is running and reports Docker health as healthy;
 - both backup workers are running.
 
+A separate daily `amethys-backup-verify.timer` decrypts the newest full account archive with the root-only age identity and streams it through gzip/tar validation. It confirms the archive contains both `manifest.txt` and `database.dump`; it does not extract data or modify the production database.
+
 Results are written to the system journal under `amethys-monitor`. A critical
 check exits non-zero, so systemd records a failed monitoring run. The monitor
 never prints environment values or secrets.
@@ -27,12 +30,16 @@ never prints environment values or secrets.
 After pulling the repository update:
 
 ```sh
+sudo apt-get install --yes smartmontools
 sudo install -o root -g root -m 0750 scripts/monitor-server.sh /usr/local/sbin/amethys-monitor
+sudo install -o root -g root -m 0750 scripts/verify-account-backup.sh /usr/local/sbin/amethys-backup-verify
 sudo install -o root -g root -m 0644 infra/systemd/amethys-monitor.service /etc/systemd/system/amethys-monitor.service
 sudo install -o root -g root -m 0644 infra/systemd/amethys-monitor.timer /etc/systemd/system/amethys-monitor.timer
+sudo install -o root -g root -m 0644 infra/systemd/amethys-backup-verify.service /etc/systemd/system/amethys-backup-verify.service
+sudo install -o root -g root -m 0644 infra/systemd/amethys-backup-verify.timer /etc/systemd/system/amethys-backup-verify.timer
 sudo systemctl daemon-reload
-sudo systemctl enable --now amethys-monitor.timer
-sudo systemctl start amethys-monitor.service
+sudo systemctl enable --now amethys-monitor.timer amethys-backup-verify.timer
+sudo systemctl start amethys-monitor.service amethys-backup-verify.service
 ```
 
 The service defaults to `/home/likounsee/Amethys-Launcher`, matching the
@@ -42,9 +49,10 @@ moved; do not put secrets in the drop-in.
 ## Inspect status
 
 ```sh
-systemctl status amethys-monitor.timer --no-pager
-systemctl list-timers amethys-monitor.timer --no-pager
+systemctl status amethys-monitor.timer amethys-backup-verify.timer --no-pager
+systemctl list-timers amethys-monitor.timer amethys-backup-verify.timer --no-pager
 sudo journalctl -u amethys-monitor.service -n 40 --no-pager
+sudo journalctl -u amethys-backup-verify.service -n 40 --no-pager
 sudo journalctl -t amethys-monitor -n 40 --no-pager
 ```
 
@@ -60,5 +68,4 @@ server. If the machine loses power, its disk fails, or the host is offline,
 local logs cannot notify an operator. Remote notification and offload remain
 future infrastructure experiments, not launch dependencies.
 
-The monitor does not replace periodic restore drills, SMART checks, OS security
-updates, secret rotation, or firewall review.
+The monitor and verifier do not replace isolated restore drills, PostgreSQL restore validation, OS security updates, secret rotation, or firewall review. SMART health checks report device health but do not replace a tested backup strategy.
