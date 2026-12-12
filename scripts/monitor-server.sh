@@ -92,7 +92,7 @@ check_smart_for_mount() {
   while read -r device; do
     [[ -n "$device" ]] || continue
     found=1
-    if [[ " ${smart_devices[*]:-} " == *" $device "* ]]; then
+    if [[ " \${smart_devices[*]} " == *" $device "* ]]; then
       continue
     fi
     smart_devices+=("$device")
@@ -101,91 +101,7 @@ check_smart_for_mount() {
     else
       rc=$?
     fi
-    if (( rc == 0 )) && grep -Eq '^SMART overall-health self-assessment test result: PASSED$|^SMART Health Status: OK
-else
-  ok "$DATA_MOUNT is mounted."
-  if [[ ! -d "$BACKUP_DIR" ]]; then
-    problem CRITICAL "Full backup directory is missing: $BACKUP_DIR"
-  else
-    dir_mode="$(stat -c '%a' "$BACKUP_DIR")"
-    if [[ "$dir_mode" != 700 ]]; then
-      problem WARNING "Backup directory permissions are $dir_mode (expected 700)."
-    fi
-    latest="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'amethys-full-backup-*.tar.gz.age' -printf '%T@ %p\n' | sort -nr | head -n1 || true)"
-    if [[ -z "$latest" ]]; then
-      problem CRITICAL "No complete encrypted account backup was found."
-    else
-      latest_epoch="${latest%% *}"
-      latest_path="${latest#* }"
-      age_seconds=$(($(date +%s) - ${latest_epoch%.*}))
-      if (( age_seconds < 0 )); then
-        problem WARNING "Latest full backup has a future modification time: $(basename "$latest_path")."
-      elif (( age_seconds > MAX_BACKUP_AGE_SECONDS )); then
-        problem CRITICAL "Latest full backup is stale ($((age_seconds / 3600))h old): $(basename "$latest_path")."
-      else
-        mode="$(stat -c '%a' "$latest_path")"
-        if [[ "$mode" != 600 ]]; then problem WARNING "Latest full backup permissions are $mode (expected 600)."; fi
-        ok "Latest full backup is fresh ($((age_seconds / 3600))h old): $(basename "$latest_path")."
-      fi
-    fi
-  fi
-fi
-
-check_disk() {
-  local path="$1" label="$2" usage
-  usage="$(df -P "$path" | awk 'NR == 2 {gsub(/%/, "", $5); print $5}')"
-  if [[ ! "$usage" =~ ^[0-9]+$ ]]; then
-    problem CRITICAL "Could not read disk usage for $label ($path)."
-  elif (( usage >= CRIT_DISK_PERCENT )); then
-    problem CRITICAL "$label disk usage is ${usage}% (critical threshold ${CRIT_DISK_PERCENT}%)."
-  elif (( usage >= WARN_DISK_PERCENT )); then
-    problem WARNING "$label disk usage is ${usage}% (warning threshold ${WARN_DISK_PERCENT}%)."
-  else
-    ok "$label disk usage is ${usage}%."
-  fi
-}
-check_disk / root
-if mountpoint -q "$DATA_MOUNT"; then check_disk "$DATA_MOUNT" ServerData; fi
-
-compose=(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE")
-check_container() {
-  local service="$1" expected_health="$2" id state health
-  if ! id="$("${compose[@]}" ps -q "$service" 2>/dev/null | head -n1)"; then
-    problem CRITICAL "Could not query Compose service $service."
-    return
-  fi
-  if [[ -z "$id" ]]; then
-    problem CRITICAL "Required Compose service $service has no container."
-    return
-  fi
-  if ! read -r state health < <(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id" 2>/dev/null); then
-    problem CRITICAL "Could not inspect container for $service."
-    return
-  fi
-  if [[ "$state" != running ]]; then
-    problem CRITICAL "Compose service $service is $state (expected running)."
-  elif [[ "$expected_health" == healthy && "$health" != healthy ]]; then
-    problem CRITICAL "Compose service $service health is $health (expected healthy)."
-  elif [[ "$health" == none ]]; then
-    ok "Compose service $service is running."
-  else
-    ok "Compose service $service is running (health: $health)."
-  fi
-}
-
-check_container postgres healthy
-check_container postgres-backup ""
-check_container account-backup ""
-
-if (( status == 0 )); then
-  ok "All local Amethys monitoring checks passed."
-elif (( status == 1 )); then
-  log WARNING "$issues monitoring issue(s) detected."
-else
-  log CRITICAL "$issues monitoring issue(s) detected."
-fi
-exit "$status"
- <<<"$output"; then
+    if (( rc == 0 )) && grep -Eq '^SMART overall-health self-assessment test result: PASSED$|^SMART Health Status: OK$' <<<"$output"; then
       ok "SMART health is PASSED for $device."
     else
       problem CRITICAL "SMART health check failed or is unsupported for $device (smartctl exit $rc)."
