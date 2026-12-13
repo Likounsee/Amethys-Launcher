@@ -2,15 +2,15 @@ use amethys_events::EventBus;
 use amethys_ipc::{
     IpcCatalogGameDetail, IpcCatalogPrice, IpcCatalogPromotion, IpcCatalogSearchEntry,
     IpcCatalogSourceIdentity, IpcCatalogStoreIdentity, IpcCommand, IpcCoreStatus, IpcEnvelope,
-    IpcGameEntry, IpcGameSessionEvent, IpcOwnedGameEntry, IpcRemoteError, IpcRequest, IpcResponse, IpcResponsePayload,
-    read_envelope, transport::IpcListener, write_message,
+    IpcGameEntry, IpcGameSessionEvent, IpcOwnedGameEntry, IpcRemoteError, IpcRequest, IpcResponse,
+    IpcResponsePayload, read_envelope, transport::IpcListener, write_message,
 };
 use amethys_runtime::{CoreRuntime, RuntimeState};
 use amethys_storage::{Database, GameEntry, GameSessionEvent, SessionOutbox};
 use std::{
+    collections::HashSet,
     error::Error,
     path::Path,
-    collections::HashSet,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU8, Ordering},
@@ -817,14 +817,19 @@ fn ipc_status(state: &AtomicU8) -> IpcCoreStatus {
 
 /// Resolves a game executable inside its selected installation directory.
 /// The Core repeats validation at the process boundary; it never trusts a desktop-supplied path.
-fn resolve_agent_game_executable(game: &GameEntry, primary_install_path: &str) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+fn resolve_agent_game_executable(
+    game: &GameEntry,
+    primary_install_path: &str,
+) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     let root = Path::new(&game.install_path)
         .canonicalize()
         .map_err(|error| format!("Game installation is unavailable: {error}"))?;
     if !root.is_dir() {
         return Err("Game installation path is not a directory.".to_owned());
     }
-    let configured = game.executable.as_deref()
+    let configured = game
+        .executable
+        .as_deref()
         .ok_or_else(|| "No executable is configured for this game.".to_owned())?;
     let configured_path = Path::new(configured);
     let candidate = if configured_path.is_absolute() {
@@ -1022,7 +1027,9 @@ where
                 let process_id = child.id().unwrap_or_default();
                 let started_at_unix = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default().as_secs().min(i64::MAX as u64) as i64;
+                    .unwrap_or_default()
+                    .as_secs()
+                    .min(i64::MAX as u64) as i64;
                 let active = active_processes.clone();
                 let shared_state = shared_state.clone();
                 let shutdown_when_idle = shutdown_when_idle.clone();
@@ -1030,17 +1037,25 @@ where
                 let game_id = game.id.clone();
                 let display_name = game.name.clone();
                 let platform = game.platform.to_ascii_lowercase();
-                let external_game_id = game.platform_id.as_deref()
+                let external_game_id = game
+                    .platform_id
+                    .as_deref()
                     .map(|platform_id| format!("{platform}:{platform_id}"))
                     .unwrap_or_else(|| format!("amethys-local:{game_id}"));
                 tokio::spawn(async move {
                     match child.wait().await {
-                        Ok(status) => tracing::info!(game_id = %game_id, game = %display_name, process_id, success = status.success(), code = ?status.code(), "Supervised game process exited"),
-                        Err(error) => tracing::warn!(game_id = %game_id, process_id, %error, "Unable to wait for supervised game process"),
+                        Ok(status) => {
+                            tracing::info!(game_id = %game_id, game = %display_name, process_id, success = status.success(), code = ?status.code(), "Supervised game process exited")
+                        }
+                        Err(error) => {
+                            tracing::warn!(game_id = %game_id, process_id, %error, "Unable to wait for supervised game process")
+                        }
                     }
                     let mut ended_at_unix = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default().as_secs().min(i64::MAX as u64) as i64;
+                        .unwrap_or_default()
+                        .as_secs()
+                        .min(i64::MAX as u64) as i64;
                     if ended_at_unix <= started_at_unix {
                         ended_at_unix = started_at_unix.saturating_add(1);
                     }
@@ -1090,7 +1105,10 @@ where
                 active_processes.lock().await.remove(&game.id);
                 let response = IpcResponse::failure(
                     request.request_id,
-                    IpcRemoteError::new("AM-GAME-0006", format!("Operating system could not start the game: {error}")),
+                    IpcRemoteError::new(
+                        "AM-GAME-0006",
+                        format!("Operating system could not start the game: {error}"),
+                    ),
                 );
                 write_message(stream, &response).await?;
             }
@@ -1103,15 +1121,18 @@ where
             Ok(events) => IpcResponse::success(
                 request.request_id,
                 IpcResponsePayload::PendingGameSessions {
-                    sessions: events.into_iter().map(|event| IpcGameSessionEvent {
-                        session_id: event.session_id,
-                        game_id: event.game_id,
-                        external_game_id: event.external_game_id,
-                        game_title: event.game_title,
-                        started_at_unix: event.started_at_unix,
-                        ended_at_unix: event.ended_at_unix,
-                        created_at_unix: event.created_at_unix,
-                    }).collect(),
+                    sessions: events
+                        .into_iter()
+                        .map(|event| IpcGameSessionEvent {
+                            session_id: event.session_id,
+                            game_id: event.game_id,
+                            external_game_id: event.external_game_id,
+                            game_title: event.game_title,
+                            started_at_unix: event.started_at_unix,
+                            ended_at_unix: event.ended_at_unix,
+                            created_at_unix: event.created_at_unix,
+                        })
+                        .collect(),
                 },
             ),
             Err(error) => IpcResponse::failure(
@@ -1122,8 +1143,15 @@ where
         write_message(stream, &response).await?;
         return Ok(());
     }
-    if let IpcCommand::AcknowledgeGameSession { session_id, delivered_at_unix } = &request.payload.command {
-        let result = session_outbox.lock().await.mark_delivered(*session_id, *delivered_at_unix);
+    if let IpcCommand::AcknowledgeGameSession {
+        session_id,
+        delivered_at_unix,
+    } = &request.payload.command
+    {
+        let result = session_outbox
+            .lock()
+            .await
+            .mark_delivered(*session_id, *delivered_at_unix);
         let response = match result {
             Ok(acknowledged) => IpcResponse::success(
                 request.request_id,
@@ -1963,7 +1991,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let catalogue_sync_notify = Arc::new(Notify::new());
     let active_processes = Arc::new(Mutex::new(HashSet::<String>::new()));
     let shutdown_when_idle = Arc::new(AtomicBool::new(false));
-    let session_outbox = Arc::new(Mutex::new(SessionOutbox::open(data_dir.join("game-sessions.sqlite"))?));
+    let session_outbox = Arc::new(Mutex::new(SessionOutbox::open(
+        data_dir.join("game-sessions.sqlite"),
+    )?));
     tokio::spawn(run_game_executable_discovery(
         Arc::clone(&database),
         Arc::clone(&discovery_notify),
@@ -2101,7 +2131,10 @@ mod tests {
 
         let mut absolute_escape = game;
         absolute_escape.executable = Some(outside.to_string_lossy().into_owned());
-        assert!(super::resolve_agent_game_executable(&absolute_escape, &absolute_escape.install_path).is_err());
+        assert!(
+            super::resolve_agent_game_executable(&absolute_escape, &absolute_escape.install_path)
+                .is_err()
+        );
 
         std::fs::remove_file(outside).expect("remove outside fixture");
         std::fs::remove_dir_all(root).expect("remove installation fixture");
