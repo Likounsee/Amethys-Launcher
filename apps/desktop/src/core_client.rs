@@ -418,10 +418,10 @@ pub fn launch_game(game: &IpcGameEntry) -> Result<LaunchOutcome, String> {
     // Core owns the Child handle and waits for process exit. This keeps
     // supervision alive when the desktop window closes but Core remains running.
     let _ = resolve_launch_executable(game)?;
-    launch_game_via_core(&game.id)
+    launch_game_via_core(&game.id, &game.install_path)
 }
 
-fn launch_game_via_core(game_id: &str) -> Result<LaunchOutcome, String> {
+fn launch_game_via_core(game_id: &str, install_path: &str) -> Result<LaunchOutcome, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -453,6 +453,7 @@ fn launch_game_via_core(game_id: &str) -> Result<LaunchOutcome, String> {
             std::time::Duration::from_secs(15),
             send_request(&mut stream, IpcRequest::new(IpcCommand::StartGame {
                 id: game_id.to_owned(),
+                install_path: install_path.to_owned(),
             })),
         )
         .await
