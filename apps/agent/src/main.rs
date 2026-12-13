@@ -954,6 +954,14 @@ where
         };
         {
             let mut active = active_processes.lock().await;
+            if ipc_status(shared_state) != IpcCoreStatus::Running {
+                let response = IpcResponse::failure(
+                    request.request_id,
+                    IpcRemoteError::new("AM-GAME-0001", "Core is stopping; game launch is unavailable."),
+                );
+                write_message(stream, &response).await?;
+                return Ok(());
+            }
             if !active.insert(game.id.clone()) {
                 let response = IpcResponse::failure(
                     request.request_id,
@@ -985,10 +993,9 @@ where
                         Ok(status) => tracing::info!(game_id = %game_id, game = %display_name, process_id, success = status.success(), code = ?status.code(), "Supervised game process exited"),
                         Err(error) => tracing::warn!(game_id = %game_id, process_id, %error, "Unable to wait for supervised game process"),
                     }
-                    active.lock().await.remove(&game_id);
-                    if active.lock().await.is_empty()
-                        && shutdown_when_idle.swap(false, Ordering::AcqRel)
-                    {
+                    let mut active = active.lock().await;
+                    active.remove(&game_id);
+                    if active.is_empty() && shutdown_when_idle.swap(false, Ordering::AcqRel) {
                         shared_state.store(STATE_STOPPING, Ordering::Release);
                         shutdown_notify().notify_one();
                     }
