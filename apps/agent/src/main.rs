@@ -1915,6 +1915,47 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn supervised_executable_must_resolve_inside_install_root() {
+        use std::{os::unix::fs::PermissionsExt, path::PathBuf};
+        let root = std::env::temp_dir().join(format!(
+            "amethys-agent-launch-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let outside = root.with_extension("outside");
+        std::fs::create_dir_all(&root).expect("create installation");
+        let executable = root.join("game.sh");
+        std::fs::write(&executable, "#!/bin/sh\nexit 0\n").expect("write fixture");
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700))
+            .expect("make executable");
+        std::fs::write(&outside, "#!/bin/sh\nexit 0\n").expect("write outside fixture");
+        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o700))
+            .expect("make outside executable");
+
+        let game = amethys_storage::GameEntry {
+            id: "test-game".to_owned(),
+            name: "Test game".to_owned(),
+            platform: "local".to_owned(),
+            platform_id: None,
+            install_path: root.to_string_lossy().into_owned(),
+            executable: Some("game.sh".to_owned()),
+            added_at: String::new(),
+        };
+        assert!(super::resolve_agent_game_executable(&game).is_ok());
+
+        let mut traversal = game.clone();
+        traversal.executable = Some("../outside".to_owned());
+        assert!(super::resolve_agent_game_executable(&traversal).is_err());
+
+        let mut absolute_escape = game;
+        absolute_escape.executable = Some(outside.to_string_lossy().into_owned());
+        assert!(super::resolve_agent_game_executable(&absolute_escape).is_err());
+
+        std::fs::remove_file(outside).expect("remove outside fixture");
+        std::fs::remove_dir_all(root).expect("remove installation fixture");
+    }
     #[test]
     fn catalogue_fallback_only_uses_a_distinct_verified_generation() {
         let manifest = |version: &str, generated_at: &str| {
