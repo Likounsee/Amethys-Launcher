@@ -946,9 +946,17 @@ where
             write_message(stream, &response).await?;
             return Ok(());
         };
-        let requested_install = Path::new(install_path)
-            .canonicalize()
-            .map_err(|error| format!("Selected game installation is unavailable: {error}"))?;
+        let requested_install = match Path::new(install_path).canonicalize() {
+            Ok(path) if path.is_dir() => path,
+            _ => {
+                let response = IpcResponse::failure(
+                    request.request_id,
+                    IpcRemoteError::new("AM-GAME-0007", "Selected game installation is unavailable."),
+                );
+                write_message(stream, &response).await?;
+                return Ok(());
+            }
+        };
         let is_registered_install = known_locations.iter().any(|known| {
             Path::new(known)
                 .canonicalize()
