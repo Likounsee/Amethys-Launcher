@@ -61,6 +61,9 @@ jobs:
           bash -n scripts/test-account-backup.sh
           bash -n scripts/test-postgres-backup.sh
           bash -n scripts/monitor-server.sh
+          bash -n scripts/monitor-state.sh
+          bash -n scripts/test-monitor-state.sh
+          bash scripts/test-monitor-state.sh
           bash -n scripts/verify-account-backup.sh
           bash -n scripts/test-backup-verification.sh
           sh -n infra/postgres/init-roles.sh
