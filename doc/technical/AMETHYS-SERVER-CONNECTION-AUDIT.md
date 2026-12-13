@@ -100,31 +100,39 @@ partagées.
 
 Le code actuel ne ferme pas encore la boucle de temps de jeu :
 
-- Pour un exécutable direct, `core_client::launch_game` démarre un
-  `std::process::Child`, renvoie son PID, puis abandonne le handle. Aucun
-  `wait()` ou `try_wait()` n'est conservé pour détecter la fin du jeu.
-- Pour Steam, Amethys transmet une URI au client officiel et ne reçoit pas le
-  PID du processus du jeu.
-- `AccountClient::record_game_session` et la route serveur de persistance
-  existent, mais le code d'action `LaunchGame` du desktop ne les appelle pas.
-- Aucun outbox local durable n'assure encore la remise d'un événement si le
-  launcher est fermé ou si le réseau est indisponible au moment de la fin du jeu.
+- Pour les jeux non-Steam, le desktop envoie maintenant `StartGame` via IPC ;
+  le Core Agent récupère le jeu depuis SQLite, vérifie que l'installation
+  sélectionnée est enregistrée, canonicalise le chemin et refuse tout exécutable
+  situé hors du dossier d'installation.
+- Le Core Agent conserve désormais le handle `tokio::process::Child`, attend
+  sa terminaison sans bloquer la boucle IPC et journalise le code de sortie.
+  Un même jeu ne peut pas être lancé deux fois simultanément sous cette
+  supervision.
+- Si le launcher demande l'arrêt du Core alors qu'un jeu est supervisé, le Core
+  diffère sa fermeture jusqu'à la fin des jeux suivis. Cela évite de perdre le
+  superviseur lorsque la fenêtre se ferme.
+- Steam reste un cas distinct : Amethys transmet une URI au client officiel et
+  ne reçoit toujours pas le PID du processus réel du jeu.
+- `AccountClient::record_game_session` et la route serveur existent, mais
+  l'événement de fin de processus n'est pas encore stocké ni envoyé au compte.
+- Aucun outbox SQLite durable ne garantit encore la remise après fermeture du
+  Core, redémarrage ou perte réseau. La supervision actuelle est en mémoire
+  pendant la vie du Core et n'est pas encore une synchronisation complète.
 
-### Implémentation à réaliser
+### Travail restant
 
-1. Déplacer la supervision dans le Core Agent (ou un worker persistant dédié)
-   via des commandes IPC versionnées. L'agent conserve les handles `Child`,
-   surveille les terminaisons sans bloquer GhostEngine et reste actif tant qu'un
-   jeu suivi tourne, même si la fenêtre du launcher se ferme.
-2. Définir une stratégie explicite pour les jeux lancés via Steam et les autres
-   launchers : ne pas assimiler la fin du processus du client Steam à la fin du jeu.
-3. Créer un événement de session idempotent avec UUID, identifiant de jeu stable,
+1. Ajouter des tests d'intégration au lancement supervisé IPC sur Windows et
+   Linux : exécutable valide, chemin hors installation, installation secondaire,
+   lancement double, échec de spawn et sortie du processus.
+2. Créer un événement de session idempotent avec UUID, identifiant de jeu stable,
    titre et horodatages validés côté client et serveur.
-4. Persister les événements dans une outbox SQLite locale avant l'envoi, puis
+3. Persister les événements dans une outbox SQLite locale avant l'envoi, puis
    les rejouer avec backoff après reconnexion. L'agent doit pouvoir terminer
    l'enregistrement même si la fenêtre desktop est fermée ou redémarrée.
-5. Envoyer les événements via le client authentifié, en tenant compte du
+4. Envoyer les événements via le client authentifié, en tenant compte du
    renouvellement de session et de la déconnexion.
+5. Définir une stratégie explicite pour les jeux lancés via Steam et les autres
+   launchers : ne pas assimiler la fin du processus du client Steam à la fin du jeu.
 6. Tester les sorties normales, crashs, lancement refusé, doublons, perte réseau,
    fermeture du launcher, arrêt/redémarrage de l'agent et les différences Windows/Linux.
 7. Afficher les temps de jeu uniquement à partir des sessions effectivement
@@ -138,7 +146,7 @@ Le code actuel ne ferme pas encore la boucle de temps de jeu :
 | API comptes | Contrat HTTP, authentification, PostgreSQL, migrations | Implémenté, CI validée |
 | Ingress distant | Domaine, DNS, tunnel, TLS, WAF et test externe | Bloqué par configuration réelle |
 | Configuration desktop | URL persistante, validation, diagnostic de connexion | À implémenter |
-| Cycle de vie des jeux | Gestionnaire de processus direct + stratégie Steam | À implémenter |
+| Cycle de vie des jeux | Supervision Core pour exécutable direct ; tests et stratégie Steam restants | En cours |
 | Synchronisation des sessions | Outbox locale durable et remise idempotente | À implémenter |
 | Validation complète | Parcours PC client → HTTPS → API → PostgreSQL → retour UI | À exécuter après ingress |
 
