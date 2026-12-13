@@ -46,7 +46,7 @@ loopback. Cette sonde ne remplace pas un test depuis le PC qui exécute le launc
 
 ### A. Adresse réseau et ingress
 
-1. Choisir le domaine réel du service de compte.
+1. Vérifier la délégation DNS de `likounsee.com` et l'accès à sa zone Cloudflare, puis créer le hostname `amethys-launcher.likounsee.com` sur le tunnel.
 2. Configurer DNS et Cloudflare Tunnel avec un jeton stocké uniquement dans le
    fichier de secrets du serveur.
 3. Activer Caddy derrière le tunnel et vérifier le certificat TLS.
@@ -62,8 +62,9 @@ de connexion partagé PostgreSQL est une protection applicative, pas un WAF.
 ### B. Configuration du launcher
 
 Le client appelle `AccountClient::from_env()` pour les opérations de compte.
-Il faut donc fournir `AMETHYS_ACCOUNT_API_URL=https://<domaine-réel>` dans
-l'environnement du processus desktop sur Windows ou Linux.
+Il faudra fournir `AMETHYS_ACCOUNT_API_URL=https://amethys-launcher.likounsee.com`
+dans l'environnement du processus desktop sur Windows ou Linux, après validation
+externe du DNS, du tunnel, du TLS et des routes `/health/ready` et `/api/v1`.
 
 À ce stade, le launcher ne découvre pas automatiquement l'adresse du serveur et
 ne dispose pas d'un écran utilisateur pour la configurer. Une prochaine évolution
@@ -79,8 +80,9 @@ paramètres WebAuthn cohérents avec le domaine public.
 
 Avant d'activer les comptes réels :
 - configurer SMTP avec TLS/STARTTLS ;
-- vérifier `ACCOUNT_PUBLIC_BASE_URL`, `WEBAUTHN_RP_ID` et
-  `WEBAUTHN_RP_ORIGIN` pour le domaine réel ;
+- vérifier `ACCOUNT_PUBLIC_BASE_URL=https://amethys-launcher.likounsee.com`,
+  `WEBAUTHN_RP_ID=amethys-launcher.likounsee.com` et
+  `WEBAUTHN_RP_ORIGIN=https://amethys-launcher.likounsee.com` ;
 - terminer la rotation contrôlée des secrets qui ont été exposés dans une
   sortie de configuration partagée précédemment, en conservant les anciennes
   versions de clés tant que des données chiffrées en dépendent ;
