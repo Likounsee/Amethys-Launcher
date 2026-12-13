@@ -30,7 +30,7 @@ never prints environment values or secrets.
 After pulling the repository update:
 
 ```sh
-sudo apt-get install --yes age smartmontools
+sudo apt-get install --yes age smartmontools curl
 sudo install -o root -g root -m 0750 scripts/monitor-server.sh /usr/local/sbin/amethys-monitor
 sudo install -o root -g root -m 0750 scripts/verify-account-backup.sh /usr/local/sbin/amethys-backup-verify
 sudo install -o root -g root -m 0644 infra/systemd/amethys-monitor.service /etc/systemd/system/amethys-monitor.service
@@ -55,6 +55,11 @@ sudo journalctl -u amethys-monitor.service -n 40 --no-pager
 sudo journalctl -u amethys-backup-verify.service -n 40 --no-pager
 sudo journalctl -t amethys-monitor -n 40 --no-pager
 ```
+
+The account API health probe is restricted to the loopback HTTP endpoint and
+uses a five-second timeout. It confirms the service and PostgreSQL readiness
+from the server host; it does not prove that the API is reachable from another
+computer or from the public internet.
 
 Thresholds can be overridden with systemd service environment variables:
 `AMETHYS_MAX_BACKUP_AGE_SECONDS`, `AMETHYS_WARN_DISK_PERCENT`, and

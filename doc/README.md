@@ -28,6 +28,7 @@ This directory contains the project's documentation. Start with the root [README
 The account backend is implemented in Rust/Axum with PostgreSQL migrations, authentication, MFA/TOTP, recovery codes, WebAuthn passkeys, sessions, profiles, friendships and durable encrypted email delivery. Remaining work includes deployment and production operations, not rebuilding the service skeleton.
 
 - [Account system overview](technical/ACCOUNT-SYSTEM-OVERVIEW.md)
+- [Desktop ↔ server connection audit and remaining work](technical/AMETHYS-SERVER-CONNECTION-AUDIT.md)
 - [Account server](../apps/account-server/README.md)
 - [Account data model](technical/ACCOUNT-DATA-MODEL.md)
 - [Account API contract](technical/ACCOUNT-API.md)

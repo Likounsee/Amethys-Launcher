@@ -1,163 +1,115 @@
 # Amethys Account System — architecture serveur
 
-> Statut : première fondation du backend présente dans `apps/account-server` : serveur Axum, configuration validée, pool PostgreSQL, health/readiness et migration initiale MFA. Les endpoints métier d'identité, de connexion et de MFA restent à implémenter.
+> **État au 13 décembre 2026 :** le backend de comptes 0.4.0 est implémenté dans
+> `apps/account-server`. L'API Axum, PostgreSQL, les migrations, les flux
+> d'authentification/MFA, les sessions, les profils et les workers sont présents.
+> Le déploiement distant et l'exploitation publique restent à valider.
 
 ## 1. Rôle
 
-Le serveur fournit identité, authentification, sessions, appareils, récupération, politiques d'âge, famille, notifications, modération et administration. Le launcher reste client du service et conserve son Core local et sa bibliothèque SQLite.
+Le serveur fournit l'identité Amethys, l'authentification, les sessions,
+la récupération, les profils sociaux, les relations d'amitié et les données
+d'activité de jeu. Le launcher conserve son Core local, son IPC et sa bibliothèque
+SQLite. Le service de compte ne remplace jamais les licences, DRM, anti-cheat,
+authentification ou politiques des boutiques externes.
 
-Le service de compte ne remplace pas les systèmes de licence, DRM, anti-cheat, authentification ou remboursement des boutiques.
-
-## 2. Architecture cible
+## 2. Architecture déployable
 
 ~~~mermaid
 flowchart TB
-  Desktop["Desktop / GhostEngine"] --> Local["Core local + IPC"]
-  Desktop -->|"HTTPS /api/v1"| Edge["TLS ingress"]
-  Mobile["Future mobile"] -.-> Edge
-  Admin["Console admin"] --> Edge
+  Desktop["Amethys Desktop / GhostEngine"] --> Core["Core local + IPC + SQLite"]
+  Desktop -->|"HTTPS /api/v1"| Edge["Ingress TLS + WAF"]
   Edge --> API["Account API Rust / Axum"]
-  API --> Modules["Modules métier"]
-  Modules --> PG[("PostgreSQL")]
-  Modules --> Outbox[("Transactional outbox")]
-  Worker["Worker Tokio"] --> Outbox
-  Worker --> Mail["E-mail transactionnel"]
-  API --> Audit[("Audit records")]
-  Backup["Backup / monitoring"] --> PG
+  API --> PG[("PostgreSQL")]
+  API --> Assets[("Profile assets")]
+  API --> Outbox[("Encrypted mail outbox")]
+  Worker["Tokio workers"] --> Outbox
+  Worker --> SMTP["SMTP TLS"]
+  Backup["Encrypted backup worker"] --> PG
+  Backup --> Assets
+  Monitor["Local monitoring + restore verification"] --> Host["Docker host"]
 ~~~
 
-Ce diagramme décrit une cible, pas des composants déjà déployés.
+Le schéma représente l'architecture cible. L'ingress TLS/WAF public n'est pas
+considéré comme déployé tant que DNS, tunnel, TLS, limites et tests externes
+n'ont pas été vérifiés.
 
-## 3. Architecture logicielle
+## 3. Implémentation actuelle
 
-Commencer par un **monolithe modulaire** : un seul service Rust avec modules de domaine explicites. Cela réduit le coût d'exploitation, les secrets et les frontières réseau tout en gardant la possibilité d'extraire un module si une mesure réelle le justifie.
-
-| Couche | Responsabilité |
+| Couche | État |
 |---|---|
-| HTTP handlers | Routes, parsing, statut HTTP, DTO |
-| Middleware | Authentification, request ID, limites, tracing |
-| Domain services | Règles métier et autorisations |
-| Repositories | Accès SQLx et transactions |
-| Workers | Outbox, e-mails, nettoyage et tâches différées |
-| Adapters | E-mail, KMS, stockage, fournisseurs externes |
+| HTTP | Axum, routes versionnées `/api/v1`, erreurs stables, limites de corps |
+| Persistance | PostgreSQL + SQLx + migrations versionnées |
+| Identifiants | Argon2id, jetons opaques, rotation refresh idempotente |
+| MFA | TOTP, codes de récupération et WebAuthn/passkeys |
+| Sessions | Création, refresh, révocation, réauthentification MFA |
+| Profils | Profil de compte, profil social, visibilité et relations d'amitié |
+| Activité | Persistance des sessions de jeu et agrégats de temps joué |
+| E-mail | Outbox chiffrée, leases, retries bornés, SMTP TLS/STARTTLS |
+| Clés | Trousseaux versionnés, rotation en ligne, option Vault Transit |
+| Sauvegardes | Archive PostgreSQL + assets chiffrée avec age |
+| Surveillance | Docker, SMART, montage HDD, sauvegardes et readiness locale |
 
-Les handlers ne portent pas les règles métier. Les modules ne doivent pas accéder directement aux tables d'un autre domaine sans interface définie.
+Voir `apps/account-server/README.md` et
+`doc/api/account-openapi.yaml` pour le contrat et les détails opérationnels.
 
-## 4. Stack cible
+## 4. Frontière de sécurité
 
-| Élément | Proposition |
-|---|---|
-| Langage | Rust, édition 2024 |
-| Runtime | Tokio |
-| HTTP | Axum |
-| Sérialisation | Serde |
-| Base distante | PostgreSQL managé Neon Free (région UE à confirmer) |
-| DB access | SQLx + migrations |
-| Mot de passe | Argon2id |
-| MFA | WebAuthn/FIDO2 et TOTP via bibliothèques maintenues |
-| Identifiants | UUID |
-| E-mail | Fournisseur transactionnel derrière un adapter |
-| Tâches différées | PostgreSQL outbox + worker Tokio |
-| Observabilité | tracing, métriques, health/readiness |
-| Déploiement | Render Free Web Service (Rust/Axum natif ou conteneur) |
+- Le rôle PostgreSQL runtime n'a pas de privilèges DDL ; les migrations utilisent
+  une identité distincte.
+- L'identité de compte provient uniquement d'un bearer token validé.
+- Les secrets MFA, mots de passe, preuves et jetons ne sont pas journalisés.
+- Les jetons refresh sont conservés côté desktop dans le coffre-fort natif du
+  système d'exploitation lorsque l'utilisateur active « Rester connecté ».
+- Les en-têtes de forwarding fournis par le client ne sont pas considérés comme
+  fiables par le service.
+- Le limiteur de connexion partagé PostgreSQL ne remplace pas les limites
+  distribuées IP/route à l'ingress.
+- Le port applicatif brut doit rester privé derrière l'ingress.
 
-Les crates exactes seront sélectionnées lors de l'implémentation après vérification de leur maintenance, compatibilité, advisories et licence.
+## 5. Déploiement actuel et limites
 
-## 5. Modules métier
+Le chemin de déploiement choisi est le Docker Compose auto-hébergé. PostgreSQL,
+le serveur et les workers tournent sur le même hôte. Les sauvegardes restent
+locales sur `/ServerData`, conformément à la décision actuelle du projet.
 
-- identity : compte, e-mail, pseudo et profil ;
-- authentication : mot de passe, passkeys, TOTP et MFA ;
-- sessions : émission, rotation et révocation ;
-- devices : enregistrement, confiance et révocation ;
-- recovery : dossiers et preuves ;
-- age_policy : catégories déclarées et règles pays ;
-- family : liens parent/enfant et permissions ;
-- purchases : protections des paiements initiés par Amethys ;
-- notifications : e-mail et événements de sécurité ;
-- moderation : signalements, sanctions et appels ;
-- administration : RBAC et opérations admin ;
-- audit : événements sensibles.
+L'API est publiée localement sur `127.0.0.1:18081` pour les tests depuis l'hôte.
+Cela ne la rend pas accessible depuis un autre ordinateur. Le domaine, DNS,
+Cloudflare Tunnel, Caddy public, WAF distribué et SMTP doivent encore être
+configurés et testés avant l'ouverture des comptes réels.
 
-Le module modération ne lit pas les secrets MFA. Le support ne peut pas impersonner un utilisateur. Le module achats ne prétend pas contrôler les paiements des boutiques externes.
+Le statut détaillé et les critères de validation sont dans
+[ l'audit de connexion desktop ↔ serveur ](AMETHYS-SERVER-CONNECTION-AUDIT.md)
+et le [runbook de production](../deployment/account-server-production.md).
 
-## 6. Structure de code indicative
+## 6. Disponibilité et comportement dégradé
 
-~~~text
-apps/
-  account-server/
-    Cargo.toml
-    src/
-      main.rs
-      config.rs
-      http/
-        routes.rs
-        middleware/
-        error.rs
-      modules/
-        identity/
-        authentication/
-        sessions/
-        devices/
-        recovery/
-        age_policy/
-        family/
-        purchases/
-        notifications/
-        moderation/
-        administration/
-        audit/
-      workers/
-        outbox.rs
-        cleanup.rs
-      telemetry.rs
-crates/
-  amethys-account-contracts/   # si partage client/serveur réellement utile
-  amethys-account-testkit/     # fixtures et helpers de test
-~~~
+PostgreSQL est requis pour les opérations de compte. Si le service distant est
+indisponible, la bibliothèque locale doit rester utilisable et les fonctions
+distantes doivent signaler explicitement l'indisponibilité. Aucun compte local
+fictif ni session expirée ne doit masquer une panne.
 
-Ne pas créer une crate par table ou endpoint. Commencer avec des modules privés dans le binaire et extraire uniquement des frontières utiles. Le choix de workspace Cargo devra tenir compte des workflows et du workspace desktop séparé existant.
+Redis, broker et microservices ne sont pas requis à ce stade.
 
-## 7. Flux d'une requête
+## 7. Périmètre non implémenté
 
-1. Reverse proxy termine TLS et limite taille/connexion.
-2. Axum valide route, version, contenu et limites.
-3. Middleware authentifie et construit le contexte minimal.
-4. Le service vérifie l'autorisation côté serveur.
-5. Le domaine exécute une transaction SQLx.
-6. Les événements différés sont écrits dans l'outbox dans la même transaction.
-7. Le worker les traite de façon idempotente.
-8. La réponse ne contient que les champs autorisés.
+Les fonctions suivantes ne doivent pas être présentées comme disponibles tant
+qu'elles ne sont pas conçues, implémentées et testées : console d'administration,
+politiques familiales complètes, modération, paiements Amethys, synchronisation
+cloud de sauvegardes de jeux et intégrations partenaires officielles.
 
-Toutes les entrées client et réponses de fournisseurs externes sont non fiables.
+Le suivi automatique du cycle de vie des processus de jeu et la remise durable
+des événements de session côté desktop restent à raccorder. L'API de persistance
+de sessions existe déjà, mais le launcher ne déclenche pas encore ces événements
+à la fin réelle d'une partie.
 
-## 8. Workers
+## 8. SQL et tests
 
-Premiers travaux : vérification e-mail, récupération, alertes configurées, propagation de changements d'appareils, nettoyage de challenges/sessions, export/suppression et alertes de bots.
+Les requêtes SQL utilisent SQLx et des paramètres liés ; les identifiants
+dynamiques doivent provenir de listes blanches statiques. Les migrations sont
+exécutées avec le rôle migrator, distinct du rôle runtime.
 
-Chaque événement possède un identifiant idempotent, un nombre d'essais borné, un backoff et un état d'échec. Les payloads outbox ne contiennent aucun secret.
-
-## 9. Disponibilité
-
-PostgreSQL est requis pour les opérations de compte. Si le service est indisponible, la bibliothèque locale reste utilisable ; les fonctions distantes sont signalées indisponibles. Aucun compte local fictif ni session expirée n'est créé pour masquer la panne.
-
-Redis, broker, moteur de recherche et microservices ne sont pas requis au départ.
-
-## 10. État constaté
-
-- Core local, SQLite et IPC versionné : présents dans le projet.
-- Backend de comptes distant : à créer.
-- PostgreSQL comptes : à créer.
-- API comptes et MFA serveur : à créer.
-- Gestion distante appareils/sessions : à implémenter.
-- Worker/outbox : à implémenter.
-- Console d'administration : à implémenter.
-- Hébergement de démarrage choisi : Render Free + Neon Free ; aucun environnement n'est encore créé ni déployé. Ce palier gratuit est destiné au développement/bêta limitée et ne garantit pas la disponibilité de production.
-
-
-## 11. Politique SQL anti-injection
-
-L'accès PostgreSQL est exclusivement réalisé par repositories SQLx. Les valeurs sont toujours liées comme paramètres (`.bind`) ; aucune entrée utilisateur n'est intégrée à une chaîne SQL. Les identifiants SQL non paramétrables (tri, colonne, table) sont sélectionnés par correspondance avec une liste blanche constante.
-
-Les macros SQLx vérifiables à la compilation sont privilégiées lorsque cela reste maintenable. Pour les requêtes dynamiques, seuls des fragments statiques contrôlés sont autorisés. Les migrations sont exécutées avec un rôle séparé ; le rôle runtime n'a que les permissions nécessaires aux opérations métier. Il n'est ni propriétaire des tables, ni superuser, ni autorisé à créer des rôles/bases ou à contourner RLS.
-
-La CI doit utiliser PostgreSQL réel pour tester les repositories, les frontières inter-comptes, les injections SQL classiques et les tentatives de contournement des filtres. La validation métier, les requêtes paramétrées, l'autorisation par ressource et le moindre privilège se complètent : aucun de ces contrôles ne suffit seul. La politique détaillée et ses critères bloquants sont définis dans [l'architecture de sécurité des comptes](../security/ACCOUNT-SECURITY-ARCHITECTURE.md).
+La CI couvre les tests Rust, les migrations, les flux HTTP, les privilèges SQL,
+les sauvegardes chiffrées et les builds conteneurs. Les tests de production
+doivent encore inclure un parcours synthétique via l'ingress réel et un test
+depuis le PC desktop.

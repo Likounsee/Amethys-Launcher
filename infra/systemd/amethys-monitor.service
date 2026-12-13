@@ -6,6 +6,7 @@ After=local-fs.target
 Type=oneshot
 User=root
 Environment=AMETHYS_DIR=/home/likounsee/Amethys-Launcher
+Environment=AMETHYS_ACCOUNT_HEALTH_URL=http://127.0.0.1:18081/health/ready
 ExecStart=/usr/local/sbin/amethys-monitor
 TimeoutStartSec=60
 UMask=0077

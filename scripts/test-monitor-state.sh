@@ -41,4 +41,27 @@ if amethys_record_restart_state "$tmp" postgres abc123 invalid >/dev/null 2>&1; 
   exit 1
 fi
 
-echo "SMART parsing and restart-history tests passed."
+
+# The monitor must probe only its loopback account API endpoint and treat
+# non-2xx responses/timeouts as failures. Mock curl so the test is offline.
+mock_bin="$tmp/mock-bin"
+mkdir -m 0700 "$mock_bin"
+cat > "$mock_bin/curl" <<'CURL'
+#!/usr/bin/env bash
+exit "${AMETHYS_TEST_CURL_EXIT:-0}"
+CURL
+chmod 0700 "$mock_bin/curl"
+PATH="$mock_bin:$PATH" AMETHYS_TEST_CURL_EXIT=0 \
+  amethys_check_local_http_ready "http://127.0.0.1:18081/health/ready"
+if PATH="$mock_bin:$PATH" AMETHYS_TEST_CURL_EXIT=22 \
+  amethys_check_local_http_ready "http://127.0.0.1:18081/health/ready"; then
+  echo "Unhealthy account API endpoint was accepted" >&2
+  exit 1
+fi
+if PATH="$mock_bin:$PATH" \
+  amethys_check_local_http_ready "https://example.com/health/ready" >/dev/null 2>&1; then
+  echo "Remote account health URL was accepted by the local monitor" >&2
+  exit 1
+fi
+
+echo "SMART parsing, restart-history and local account API health tests passed."
