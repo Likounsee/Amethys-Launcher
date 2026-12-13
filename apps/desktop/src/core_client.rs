@@ -415,16 +415,57 @@ pub fn launch_game(game: &IpcGameEntry) -> Result<LaunchOutcome, String> {
         return Ok(LaunchOutcome::Steam);
     }
 
-    let (root, executable) = resolve_launch_executable(game)?;
-    // Command receives the validated executable path directly. No shell is
-    // involved and no user-controlled text is interpolated into a command line.
-    std::process::Command::new(executable.as_os_str())
-        .current_dir(&root)
-        .spawn()
-        .map(|child| LaunchOutcome::Executable {
-            process_id: child.id(),
-        })
-        .map_err(|error| format!("Le système n'a pas pu démarrer le jeu : {error}"))
+    // Core owns the Child handle and waits for process exit. This keeps
+    // supervision alive when the desktop window closes but Core remains running.
+    let _ = resolve_launch_executable(game)?;
+    launch_game_via_core(&game.id)
+}
+
+fn launch_game_via_core(game_id: &str) -> Result<LaunchOutcome, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| format!("Impossible de démarrer le client IPC : {error}"))?;
+    runtime.block_on(async {
+        #[cfg(windows)]
+        let mut stream = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            transport::connect(r"\\.\pipe\amethys-core"),
+        )
+        .await
+        .map_err(|_| "Amethys Core ne répond pas à la demande de lancement.".to_owned())?
+        .map_err(|error| error.to_string())?;
+
+        #[cfg(unix)]
+        let mut stream = {
+            let directory = amethys_config::data_directory()
+                .map_err(|error| format!("Dossier de données Amethys indisponible : {error}"))?;
+            tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                transport::connect(directory.join("amethys.sock")),
+            )
+            .await
+            .map_err(|_| "Amethys Core ne répond pas à la demande de lancement.".to_owned())?
+            .map_err(|error| error.to_string())?
+        };
+
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            send_request(&mut stream, IpcRequest::new(IpcCommand::StartGame {
+                id: game_id.to_owned(),
+            })),
+        )
+        .await
+        .map_err(|_| "Amethys Core n'a pas répondu au démarrage du jeu.".to_owned())?
+        .map_err(|error| error.to_string())?;
+        match response.result {
+            Ok(IpcResponsePayload::GameProcessStarted { process_id, .. }) => {
+                Ok(LaunchOutcome::Executable { process_id })
+            }
+            Ok(other) => Err(format!("Réponse IPC de lancement inattendue : {other:?}")),
+            Err(error) => Err(format!("{} : {}", error.code, error.message)),
+        }
+    })
 }
 
 /// Checks the IPC transport without touching SQLite. This distinguishes a
