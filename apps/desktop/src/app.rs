@@ -2731,7 +2731,9 @@ impl App {
             AccountTaskResult::GamingLoaded(result) => {
                 // Missing activity is not an error: the profile simply shows "—".
                 self.account_gaming = result.ok();
-                if let Some(access_token) = self.account_tokens.as_ref()
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
                     .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 {
                     self.start_account_task(AccountTask::SyncGameSessions { access_token });
@@ -2752,7 +2754,9 @@ impl App {
             }
             AccountTaskResult::FriendsLoaded(Err(error)) => {
                 self.account_error = Some(error.message);
-                if let Some(access_token) = self.account_tokens.as_ref()
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
                     .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 {
                     self.start_account_task(AccountTask::SyncGameSessions { access_token });
