@@ -21,6 +21,8 @@ pub enum IpcCommand {
     GetStatus,
     /// Lists games saved in the local library.
     ListGames,
+    /// Starts a locally installed game under Core supervision.
+    StartGame { id: String },
     /// Lists games the user owns, regardless of installation state.
     ListOwnedGames,
     AddOwnedGame {
@@ -129,6 +131,11 @@ pub enum IpcResponsePayload {
     },
     Games {
         games: Vec<IpcGameEntry>,
+    },
+    GameProcessStarted {
+        game_id: String,
+        process_id: u32,
+        started_at_unix: i64,
     },
     OwnedGames {
         games: Vec<IpcOwnedGameEntry>,
@@ -398,6 +405,15 @@ pub fn dispatch_request_with_games(
         IpcCommand::ListGames => IpcResponsePayload::Games {
             games: games.to_vec(),
         },
+        IpcCommand::StartGame { .. } => {
+            return IpcResponse::failure(
+                request.request_id,
+                IpcRemoteError::new(
+                    "AM-IPC-0010",
+                    "Game launch must be handled by the process-supervising Core service.",
+                ),
+            );
+        }
         IpcCommand::AddGame { .. }
         | IpcCommand::AddDetectedGame { .. }
         | IpcCommand::SetGameExecutable { .. }
