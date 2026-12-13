@@ -3,7 +3,7 @@
 
 use amethys_ipc::{
     send_request, transport, IpcCatalogGameDetail, IpcCatalogSearchEntry, IpcCommand, IpcGameEntry,
-    IpcRequest, IpcResponsePayload,
+    IpcGameSessionEvent, IpcRequest, IpcResponse, IpcResponsePayload,
 };
 
 const MAX_DEBUG_LOG_MESSAGE_CHARS: usize = 4096;
@@ -421,7 +421,7 @@ pub fn launch_game(game: &IpcGameEntry) -> Result<LaunchOutcome, String> {
     launch_game_via_core(&game.id, &game.install_path)
 }
 
-fn launch_game_via_core(game_id: &str, install_path: &str) -> Result<LaunchOutcome, String> {
+fn core_request(request: IpcRequest, request_timeout: std::time::Duration) -> Result<IpcResponse, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -433,7 +433,7 @@ fn launch_game_via_core(game_id: &str, install_path: &str) -> Result<LaunchOutco
             transport::connect(r"\\.\pipe\amethys-core"),
         )
         .await
-        .map_err(|_| "Amethys Core ne répond pas à la demande de lancement.".to_owned())?
+        .map_err(|_| "Amethys Core ne répond pas.".to_owned())?
         .map_err(|error| error.to_string())?;
 
         #[cfg(unix)]
@@ -445,28 +445,64 @@ fn launch_game_via_core(game_id: &str, install_path: &str) -> Result<LaunchOutco
                 transport::connect(directory.join("amethys.sock")),
             )
             .await
-            .map_err(|_| "Amethys Core ne répond pas à la demande de lancement.".to_owned())?
+            .map_err(|_| "Amethys Core ne répond pas.".to_owned())?
             .map_err(|error| error.to_string())?
         };
 
-        let response = tokio::time::timeout(
-            std::time::Duration::from_secs(15),
-            send_request(&mut stream, IpcRequest::new(IpcCommand::StartGame {
-                id: game_id.to_owned(),
-                install_path: install_path.to_owned(),
-            })),
-        )
-        .await
-        .map_err(|_| "Amethys Core n'a pas répondu au démarrage du jeu.".to_owned())?
-        .map_err(|error| error.to_string())?;
-        match response.result {
-            Ok(IpcResponsePayload::GameProcessStarted { process_id, .. }) => {
-                Ok(LaunchOutcome::Executable { process_id })
-            }
-            Ok(other) => Err(format!("Réponse IPC de lancement inattendue : {other:?}")),
-            Err(error) => Err(format!("{} : {}", error.code, error.message)),
-        }
+        tokio::time::timeout(request_timeout, send_request(&mut stream, request))
+            .await
+            .map_err(|_| "Amethys Core n'a pas répondu dans le délai imparti.".to_owned())?
+            .map_err(|error| error.to_string())
     })
+}
+
+fn launch_game_via_core(game_id: &str, install_path: &str) -> Result<LaunchOutcome, String> {
+    let response = core_request(
+        IpcRequest::new(IpcCommand::StartGame {
+            id: game_id.to_owned(),
+            install_path: install_path.to_owned(),
+        }),
+        std::time::Duration::from_secs(15),
+    )?;
+    match response.result {
+        Ok(IpcResponsePayload::GameProcessStarted { process_id, .. }) => {
+            Ok(LaunchOutcome::Executable { process_id })
+        }
+        Ok(other) => Err(format!("Réponse IPC de lancement inattendue : {other:?}")),
+        Err(error) => Err(format!("{} : {}", error.code, error.message)),
+    }
+}
+
+/// Reads completed local sessions that still need account-server acknowledgement.
+pub fn list_pending_game_sessions(limit: usize) -> Result<Vec<IpcGameSessionEvent>, String> {
+    let response = core_request(
+        IpcRequest::new(IpcCommand::ListPendingGameSessions { limit }),
+        std::time::Duration::from_secs(10),
+    )?;
+    match response.result {
+        Ok(IpcResponsePayload::PendingGameSessions { sessions }) => Ok(sessions),
+        Ok(other) => Err(format!("Réponse IPC de sessions inattendue : {other:?}")),
+        Err(error) => Err(format!("{} : {}", error.code, error.message)),
+    }
+}
+
+/// Acknowledges an outbox entry only after the remote account API accepted it.
+pub fn acknowledge_game_session(
+    session_id: uuid::Uuid,
+    delivered_at_unix: i64,
+) -> Result<bool, String> {
+    let response = core_request(
+        IpcRequest::new(IpcCommand::AcknowledgeGameSession {
+            session_id,
+            delivered_at_unix,
+        }),
+        std::time::Duration::from_secs(10),
+    )?;
+    match response.result {
+        Ok(IpcResponsePayload::GameSessionAcknowledged { acknowledged }) => Ok(acknowledged),
+        Ok(other) => Err(format!("Réponse IPC d'accusé de session inattendue : {other:?}")),
+        Err(error) => Err(format!("{} : {}", error.code, error.message)),
+    }
 }
 
 /// Checks the IPC transport without touching SQLite. This distinguishes a
