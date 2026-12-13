@@ -6,10 +6,11 @@ use amethys_ipc::{
     read_envelope, transport::IpcListener, write_message,
 };
 use amethys_runtime::{CoreRuntime, RuntimeState};
-use amethys_storage::Database;
+use amethys_storage::{Database, GameEntry};
 use std::{
     error::Error,
     path::Path,
+    collections::HashSet,
     sync::{
         Arc,
         atomic::{AtomicU8, Ordering},
@@ -814,12 +815,62 @@ fn ipc_status(state: &AtomicU8) -> IpcCoreStatus {
     }
 }
 
+/// Resolves a game executable inside its selected installation directory.
+/// The Core repeats validation at the process boundary; it never trusts a desktop-supplied path.
+fn resolve_agent_game_executable(game: &GameEntry) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+    let root = Path::new(&game.install_path)
+        .canonicalize()
+        .map_err(|error| format!("Game installation is unavailable: {error}"))?;
+    if !root.is_dir() {
+        return Err("Game installation path is not a directory.".to_owned());
+    }
+    let configured = game.executable.as_deref()
+        .ok_or_else(|| "No executable is configured for this game.".to_owned())?;
+    let configured_path = Path::new(configured);
+    let candidate = if configured_path.is_absolute() {
+        configured_path.to_path_buf()
+    } else {
+        let trimmed = configured.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with('/')
+            || trimmed.starts_with('\\\\')
+            || trimmed.split(['/', '\\\\']).any(|part| part.is_empty() || part == "." || part == ".." || part.contains(':'))
+        {
+            return Err("Unsafe relative executable path.".to_owned());
+        }
+        root.join(trimmed)
+    };
+    let executable = candidate.canonicalize()
+        .map_err(|error| format!("Game executable is unavailable: {error}"))?;
+    if !executable.starts_with(&root) {
+        return Err("Game executable resolves outside its installation; launch refused.".to_owned());
+    }
+    let metadata = std::fs::metadata(&executable)
+        .map_err(|error| format!("Unable to inspect game executable: {error}"))?;
+    if !metadata.is_file() {
+        return Err("Configured game executable is not a regular file.".to_owned());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o111 == 0 {
+            return Err("Configured game executable is not executable.".to_owned());
+        }
+    }
+    #[cfg(windows)]
+    if !executable.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("exe") || ext.eq_ignore_ascii_case("com")) {
+        return Err("Configured Windows game executable must be an .exe or .com file.".to_owned());
+    }
+    Ok((root, executable))
+}
+
 async fn serve_database_connection<S>(
     stream: &mut S,
     shared_state: &AtomicU8,
     database: &Mutex<Database>,
     discovery_notify: &Notify,
     catalogue_sync_notify: &Notify,
+    active_processes: &Mutex<HashSet<String>>,
 ) -> Result<(), Box<dyn Error + Send + Sync>>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -854,6 +905,96 @@ where
             // Notify the accept loop only after the client has received its acknowledgement.
             shared_state.store(STATE_STOPPING, Ordering::Release);
             shutdown_notify().notify_one();
+        }
+        return Ok(());
+    }
+    if let IpcCommand::StartGame { id } = &request.payload.command {
+        if state != IpcCoreStatus::Running {
+            let response = IpcResponse::failure(
+                request.request_id,
+                IpcRemoteError::new("AM-GAME-0001", "Core is not running; game launch is unavailable."),
+            );
+            write_message(stream, &response).await?;
+            return Ok(());
+        }
+        let game = database.lock().await.get_game(id)?;
+        let Some(game) = game else {
+            let response = IpcResponse::failure(
+                request.request_id,
+                IpcRemoteError::new("AM-GAME-0002", "Game was not found in the local library."),
+            );
+            write_message(stream, &response).await?;
+            return Ok(());
+        };
+        if game.platform.eq_ignore_ascii_case("steam") {
+            let response = IpcResponse::failure(
+                request.request_id,
+                IpcRemoteError::new("AM-GAME-0003", "Steam games must be dispatched through the official Steam client."),
+            );
+            write_message(stream, &response).await?;
+            return Ok(());
+        }
+        let (root, executable) = match resolve_agent_game_executable(&game) {
+            Ok(paths) => paths,
+            Err(message) => {
+                let response = IpcResponse::failure(
+                    request.request_id,
+                    IpcRemoteError::new("AM-GAME-0004", message),
+                );
+                write_message(stream, &response).await?;
+                return Ok(());
+            }
+        };
+        {
+            let mut active = active_processes.lock().await;
+            if !active.insert(game.id.clone()) {
+                let response = IpcResponse::failure(
+                    request.request_id,
+                    IpcRemoteError::new("AM-GAME-0005", "This game is already running under Core supervision."),
+                );
+                write_message(stream, &response).await?;
+                return Ok(());
+            }
+        }
+        let mut command = tokio::process::Command::new(&executable);
+        command.current_dir(&root)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        match command.spawn() {
+            Ok(mut child) => {
+                let process_id = child.id().unwrap_or_default();
+                let started_at_unix = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default().as_secs().min(i64::MAX as u64) as i64;
+                let active = active_processes.clone();
+                let game_id = game.id.clone();
+                let display_name = game.name.clone();
+                tokio::spawn(async move {
+                    match child.wait().await {
+                        Ok(status) => tracing::info!(game_id = %game_id, game = %display_name, process_id, success = status.success(), code = ?status.code(), "Supervised game process exited"),
+                        Err(error) => tracing::warn!(game_id = %game_id, process_id, %error, "Unable to wait for supervised game process"),
+                    }
+                    active.lock().await.remove(&game_id);
+                });
+                let response = IpcResponse::success(
+                    request.request_id,
+                    IpcResponsePayload::GameProcessStarted {
+                        game_id: game.id,
+                        process_id,
+                        started_at_unix,
+                    },
+                );
+                write_message(stream, &response).await?;
+            }
+            Err(error) => {
+                active_processes.lock().await.remove(&game.id);
+                let response = IpcResponse::failure(
+                    request.request_id,
+                    IpcRemoteError::new("AM-GAME-0006", format!("Operating system could not start the game: {error}")),
+                );
+                write_message(stream, &response).await?;
+            }
         }
         return Ok(());
     }
@@ -1678,6 +1819,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // immediately, then reacts to imports and retries periodically.
     let discovery_notify = Arc::new(Notify::new());
     let catalogue_sync_notify = Arc::new(Notify::new());
+    let active_processes = Arc::new(Mutex::new(HashSet::<String>::new()));
     tokio::spawn(run_game_executable_discovery(
         Arc::clone(&database),
         Arc::clone(&discovery_notify),
@@ -1725,6 +1867,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         let database = Arc::clone(&database);
                         let discovery_notify = Arc::clone(&discovery_notify);
                         let catalogue_sync_notify = Arc::clone(&catalogue_sync_notify);
+                        let active_processes = Arc::clone(&active_processes);
                         connections.spawn(async move {
                             let _permit = permit;
                             match tokio::time::timeout(
@@ -1735,6 +1878,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                                     &database,
                                     &discovery_notify,
                                     &catalogue_sync_notify,
+                                    &active_processes,
                                 ),
                             ).await {
                                 Ok(Ok(())) => {}
