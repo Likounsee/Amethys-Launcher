@@ -22,11 +22,19 @@ pub enum IpcCommand {
     /// Lists games saved in the local library.
     ListGames,
     /// Starts a locally installed game under Core supervision.
-    StartGame { id: String, install_path: String },
+    StartGame {
+        id: String,
+        install_path: String,
+    },
     /// Reads completed sessions that have not yet been acknowledged by the account API.
-    ListPendingGameSessions { limit: usize },
+    ListPendingGameSessions {
+        limit: usize,
+    },
     /// Acknowledges a completed session after the account API accepts it.
-    AcknowledgeGameSession { session_id: Uuid, delivered_at_unix: i64 },
+    AcknowledgeGameSession {
+        session_id: Uuid,
+        delivered_at_unix: i64,
+    },
     /// Lists games the user owns, regardless of installation state.
     ListOwnedGames,
     AddOwnedGame {
@@ -173,7 +181,6 @@ pub enum IpcResponsePayload {
         game: Box<IpcCatalogGameDetail>,
     },
 }
-
 
 /// A completed game session waiting for account-server synchronization.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
