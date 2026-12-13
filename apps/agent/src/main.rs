@@ -7,7 +7,6 @@ use amethys_ipc::{
 };
 use amethys_runtime::{CoreRuntime, RuntimeState};
 use amethys_storage::{ActiveGameSession, Database, GameEntry, SessionOutbox};
-use sysinfo::{Pid, ProcessesToUpdate, System};
 use std::{
     collections::HashSet,
     error::Error,
@@ -17,6 +16,7 @@ use std::{
         atomic::{AtomicBool, AtomicU8, Ordering},
     },
 };
+use sysinfo::{Pid, ProcessesToUpdate, System};
 use tokio::{
     sync::{Mutex, Notify, Semaphore},
     task::JoinSet,
@@ -1058,8 +1058,8 @@ where
             Ok(mut child) => {
                 let process_id = child.id().unwrap_or_default();
                 let started_at_unix = unix_now();
-                let process_started_at_unix = process_start_time_unix(process_id)
-                    .unwrap_or(started_at_unix);
+                let process_started_at_unix =
+                    process_start_time_unix(process_id).unwrap_or(started_at_unix);
                 let session_id = uuid::Uuid::new_v4();
                 let game_id = game.id.clone();
                 let display_name = game.name.clone();
@@ -2052,17 +2052,23 @@ fn unix_now() -> i64 {
 
 /// Returns the OS process creation time for a PID, not the current Core time.
 fn process_start_time_unix(process_id: u32) -> Option<i64> {
-    if process_id == 0 { return None; }
+    if process_id == 0 {
+        return None;
+    }
     let mut system = System::new().ok()?;
     let pid = Pid::from_u32(process_id);
     system.refresh_processes(ProcessesToUpdate::Some(&[pid]), false);
-    system.process(pid).map(|process| process.start_time().min(i64::MAX as u64) as i64)
+    system
+        .process(pid)
+        .map(|process| process.start_time().min(i64::MAX as u64) as i64)
 }
 
 /// An unavailable process inspector is not proof that a game exited. Comparing
 /// creation time protects recovery from accidentally attaching to a reused PID.
 fn process_identity_is_alive(process_id: u32, expected_start_time_unix: i64) -> Option<bool> {
-    if process_id == 0 || expected_start_time_unix <= 0 { return Some(false); }
+    if process_id == 0 || expected_start_time_unix <= 0 {
+        return Some(false);
+    }
     let mut system = System::new().ok()?;
     let pid = Pid::from_u32(process_id);
     system.refresh_processes(ProcessesToUpdate::Some(&[pid]), false);
@@ -2088,7 +2094,8 @@ async fn monitor_recovered_game_session(
         let expected_start = session.process_started_at_unix;
         let identity = tokio::task::spawn_blocking(move || {
             process_identity_is_alive(process_id, expected_start)
-        }).await;
+        })
+        .await;
         match identity {
             Ok(Some(true)) => {
                 let observed_at = unix_now();
@@ -2112,7 +2119,8 @@ async fn monitor_recovered_game_session(
                 loop {
                     let completion = {
                         let mut outbox = session_outbox.lock().await;
-                        outbox.complete_active_session(session.session_id, session.last_seen_at_unix)
+                        outbox
+                            .complete_active_session(session.session_id, session.last_seen_at_unix)
                     };
                     match completion {
                         Ok(true) => {
@@ -2132,7 +2140,8 @@ async fn monitor_recovered_game_session(
                                 retry_seconds = retry_delay.as_secs(),
                                 "Unable to persist recovered game session completion; retrying");
                             tokio::time::sleep(retry_delay).await;
-                            retry_delay = retry_delay.saturating_mul(2)
+                            retry_delay = retry_delay
+                                .saturating_mul(2)
                                 .min(std::time::Duration::from_secs(30));
                         }
                     }
@@ -2219,7 +2228,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // only when the OS-reported process start time still matches the persisted identity.
     let recovered_sessions = session_outbox.lock().await.active_sessions()?;
     for session in recovered_sessions {
-        let inserted = active_processes.lock().await.insert(session.game_id.clone());
+        let inserted = active_processes
+            .lock()
+            .await
+            .insert(session.game_id.clone());
         if !inserted {
             tracing::error!(game_id = %session.game_id, "Duplicate active game session found during recovery");
             continue;
@@ -2227,8 +2239,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         tracing::info!(game_id = %session.game_id, process_id = session.process_id,
             "Recovering supervision for a game process from the previous Core instance");
         tokio::spawn(monitor_recovered_game_session(
-            session, Arc::clone(&active_processes), Arc::clone(&shared_state),
-            Arc::clone(&shutdown_when_idle), Arc::clone(&session_outbox),
+            session,
+            Arc::clone(&active_processes),
+            Arc::clone(&shared_state),
+            Arc::clone(&shutdown_when_idle),
+            Arc::clone(&session_outbox),
         ));
     }
     tokio::spawn(run_game_executable_discovery(
@@ -2335,8 +2350,14 @@ mod tests {
         let process_id = std::process::id();
         let started_at = super::process_start_time_unix(process_id)
             .expect("current process start time must be readable");
-        assert_eq!(super::process_identity_is_alive(process_id, started_at), Some(true));
-        assert_eq!(super::process_identity_is_alive(process_id, started_at - 60), Some(false));
+        assert_eq!(
+            super::process_identity_is_alive(process_id, started_at),
+            Some(true)
+        );
+        assert_eq!(
+            super::process_identity_is_alive(process_id, started_at - 60),
+            Some(false)
+        );
     }
 
     #[cfg(unix)]
