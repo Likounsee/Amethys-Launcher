@@ -126,10 +126,14 @@ Le code actuel ne ferme pas encore la boucle de temps de jeu :
   remise. Lorsque l'utilisateur est connecté, le desktop envoie les événements
   via `AccountClient::record_game_session`, puis accuse réception dans l'outbox
   uniquement après le succès de l'API.
-- La synchronisation est relancée périodiquement (60 secondes) tant qu'une
-  session de compte est active. En cas d'indisponibilité réseau, les événements
-  restent en attente dans SQLite ; ils seront retentés après reconnexion ou
-  après la prochaine connexion au compte.
+- La synchronisation périodique utilise un backoff exponentiel après échec :
+  60 secondes au départ, puis doublement jusqu'à 15 minutes. Le délai repart à
+  60 secondes après succès ou expiration du jeton (le renouvellement est prioritaire).
+- Le délai de nouvelle tentative est calculé à partir de la fin de la tentative
+  précédente, y compris pour la première synchronisation déclenchée au chargement
+  du profil ; cela évite une boucle de requêtes immédiates après un échec.
+- En cas d'indisponibilité réseau, les événements restent en attente dans SQLite
+  et ne sont accusés qu'après acceptation par l'API.
 - Les événements terminés survivent à la fermeture ou au redémarrage du Core.
   En revanche, si le Core plante pendant qu'un jeu tourne, le handle en mémoire
   et la session non terminée ne sont pas encore récupérés au redémarrage.
@@ -142,8 +146,8 @@ Le code actuel ne ferme pas encore la boucle de temps de jeu :
    lancement double, échec de spawn et sortie du processus.
 2. Créer un événement de session idempotent avec UUID, identifiant de jeu stable,
    titre et horodatages validés côté client et serveur.
-3. Ajouter un backoff exponentiel pour les échecs répétés de synchronisation et
-   vérifier le comportement lors du renouvellement/expiration du jeton.
+3. Ajouter des tests ciblés du backoff exponentiel et vérifier le comportement
+   lors du renouvellement/expiration du jeton.
 4. Récupérer ou clôturer proprement les sessions actives après un crash du Core.
 5. Définir une stratégie explicite pour les jeux lancés via Steam et les autres
    launchers : ne pas assimiler la fin du processus du client Steam à la fin du jeu.
