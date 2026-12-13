@@ -373,7 +373,7 @@ fn storage_error(message: String) -> AmethysError {
 
 #[cfg(test)]
 mod tests {
-    use super::{GameSessionEvent, SessionOutbox};
+    use super::{ActiveGameSession, GameSessionEvent, SessionOutbox};
     use uuid::Uuid;
 
     fn event() -> GameSessionEvent {
