@@ -2,6 +2,25 @@
 
 Status: operational guidance for the current 0.4.0 account API. This is not a claim that a production deployment has been provisioned or independently audited.
 
+## Likounsee domain assignment
+
+The planned public hostname for this Amethys instance is
+`amethys-launcher.likounsee.com`. The root `likounsee.com` remains separate for
+the main website and payment flows. After DNS delegation and Cloudflare Tunnel
+routing are verified, set the following values in the server's protected `.env`:
+
+```dotenv
+AMETHYS_DOMAIN=amethys-launcher.likounsee.com
+ACCOUNT_PUBLIC_BASE_URL=https://amethys-launcher.likounsee.com
+WEBAUTHN_RP_ID=amethys-launcher.likounsee.com
+WEBAUTHN_RP_ORIGIN=https://amethys-launcher.likounsee.com
+```
+
+Keep the account API and payment application origins separate. Do not change
+existing secrets while setting these non-secret hostname values. Configure the
+WebAuthn RP ID before the first passkey enrollment; changing it later requires a
+planned credential migration.
+
 ## Deployment boundary
 
 - Put the service behind a maintained HTTPS ingress/reverse proxy. Terminate public TLS there and restrict the application listener to loopback or a private network; never expose the raw service port to the public internet.

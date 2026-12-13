@@ -74,7 +74,9 @@ le serveur et les workers tournent sur le même hôte. Les sauvegardes restent
 locales sur `/ServerData`, conformément à la décision actuelle du projet.
 
 L'API est publiée localement sur `127.0.0.1:18081` pour les tests depuis l'hôte.
-Cela ne la rend pas accessible depuis un autre ordinateur. Le domaine, DNS,
+Cela ne la rend pas accessible depuis un autre ordinateur. Le nom de domaine retenu pour cette instance est
+`amethys-launcher.likounsee.com` (site + API de comptes). Le domaine racine
+`likounsee.com` reste séparé pour le site principal et les paiements. DNS,
 Cloudflare Tunnel, Caddy public, WAF distribué et SMTP doivent encore être
 configurés et testés avant l'ouverture des comptes réels.
 
