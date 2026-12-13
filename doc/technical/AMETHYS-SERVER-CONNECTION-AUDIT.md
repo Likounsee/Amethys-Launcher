@@ -1,6 +1,6 @@
 # Amethys Launcher ↔ serveur — audit de connexion
 
-**État vérifié : 13 décembre 2026 — branche `main`, révision `32d86b36`.**
+**État vérifié : 13 décembre 2026 — branche `main`, mise à jour après le raccordement du contrôle de disponibilité desktop.**
 
 Ce document sépare les fonctions réellement présentes, les limites du déploiement
 actuel et les travaux nécessaires pour obtenir une connexion distante utilisable.
@@ -10,7 +10,8 @@ Il ne certifie pas une exposition publique qui n'a pas été configurée ni test
 
 - Le launcher desktop garde son Core local, son IPC versionné et sa base SQLite.
 - Le client desktop `apps/desktop/src/account_client.rs` implémente les appels HTTP
-  typés vers l'API de comptes.
+  typés vers l'API de comptes et une sonde `check_connection()` qui appelle
+  `/health/ready` sans envoyer de jeton, puis vérifie l'identité du service.
 - Le client lit exclusivement `AMETHYS_ACCOUNT_API_URL` depuis l'environnement.
   Il n'existe pas de nom de domaine de production implicite. HTTPS est obligatoire,
   sauf pour les adresses loopback de développement.
@@ -46,7 +47,7 @@ loopback. Cette sonde ne remplace pas un test depuis le PC qui exécute le launc
 
 ### A. Adresse réseau et ingress
 
-1. Vérifier la délégation DNS de `likounsee.com` et l'accès à sa zone Cloudflare, puis créer le hostname `amethys-launcher.likounsee.com` sur le tunnel.
+1. Vérifier la délégation DNS de `likounsee.com` et l'accès à sa zone Cloudflare. Le hostname `amethys-launcher.likounsee.com` est réservé au site vitrine ; le hostname API reste à choisir (par exemple `api.likounsee.com`, proposition non validée).
 2. Configurer DNS et Cloudflare Tunnel avec un jeton stocké uniquement dans le
    fichier de secrets du serveur.
 3. Activer Caddy derrière le tunnel et vérifier le certificat TLS.
@@ -61,16 +62,18 @@ de connexion partagé PostgreSQL est une protection applicative, pas un WAF.
 
 ### B. Configuration du launcher
 
-Le client appelle `AccountClient::from_env()` pour les opérations de compte.
-Il faudra fournir `AMETHYS_ACCOUNT_API_URL=https://amethys-launcher.likounsee.com`
-dans l'environnement du processus desktop sur Windows ou Linux, après validation
-externe du DNS, du tunnel, du TLS et des routes `/health/ready` et `/api/v1`.
+Le client appelle `AccountClient::from_env()` pour les opérations de compte. Il ne
+faut pas utiliser le domaine du site vitrine comme adresse API par défaut.
+`AMETHYS_ACCOUNT_API_URL` devra pointer vers le futur hostname API HTTPS, qui reste
+à choisir et à configurer après validation du DNS, du tunnel, du TLS et des routes
+`/health/ready` et `/api/v1`. Le client expose désormais `check_connection()` pour
+vérifier la readiness et l'identité `amethys-account-server` sans authentification.
 
 À ce stade, le launcher ne découvre pas automatiquement l'adresse du serveur et
 ne dispose pas d'un écran utilisateur pour la configurer. Une prochaine évolution
 devra remplacer cette configuration manuelle par un paramètre persistant et
 visible, avec validation stricte de l'URL et un test de connexion. Aucun domaine
-ne doit être inventé ou codé en dur.
+API ne doit être inventé ou codé en dur.
 
 ### C. Inscription et authentification
 
