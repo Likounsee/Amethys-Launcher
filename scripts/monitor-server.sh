@@ -102,7 +102,7 @@ check_smart_for_mount() {
     else
       problem CRITICAL "SMART health check failed or is unsupported for $device (smartctl exit $rc)."
     fi
-  done < <(lsblk --inverse --noheadings --paths --output NAME,TYPE "$source" 2>/dev/null | awk '$2 == "disk" {print $1}')
+  done < <(lsblk --inverse --list --noheadings --paths --output NAME,TYPE "$source" 2>/dev/null | awk '$2 == "disk" {print $1}')
 
   if (( found == 0 )); then
     problem CRITICAL "No physical disk could be identified behind $mount_path ($source)."
