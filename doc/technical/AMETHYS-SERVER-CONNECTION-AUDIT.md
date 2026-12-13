@@ -119,8 +119,13 @@ Le code actuel ne ferme pas encore la boucle de temps de jeu :
   par un outbox SQLite en WAL avec synchronisation FULL, UUID idempotent,
   détection des collisions de payload et accusé de remise.
 - Le Core expose par IPC la lecture des sessions en attente et leur accusé de
-  remise. Le client desktop n'effectue pas encore la remise authentifiée vers
-  `AccountClient::record_game_session`.
+  remise. Lorsque l'utilisateur est connecté, le desktop envoie les événements
+  via `AccountClient::record_game_session`, puis accuse réception dans l'outbox
+  uniquement après le succès de l'API.
+- La synchronisation est relancée périodiquement (60 secondes) tant qu'une
+  session de compte est active. En cas d'indisponibilité réseau, les événements
+  restent en attente dans SQLite ; ils seront retentés après reconnexion ou
+  après la prochaine connexion au compte.
 - Les événements terminés survivent à la fermeture ou au redémarrage du Core.
   En revanche, si le Core plante pendant qu'un jeu tourne, le handle en mémoire
   et la session non terminée ne sont pas encore récupérés au redémarrage.
@@ -133,9 +138,8 @@ Le code actuel ne ferme pas encore la boucle de temps de jeu :
    lancement double, échec de spawn et sortie du processus.
 2. Créer un événement de session idempotent avec UUID, identifiant de jeu stable,
    titre et horodatages validés côté client et serveur.
-3. Raccorder le client desktop à la lecture IPC de l'outbox et envoyer les
-   événements avec le jeton d'accès du coffre-fort, puis accuser réception
-   uniquement après succès de l'API. Ajouter backoff et renouvellement de session.
+3. Ajouter un backoff exponentiel pour les échecs répétés de synchronisation et
+   vérifier le comportement lors du renouvellement/expiration du jeton.
 4. Récupérer ou clôturer proprement les sessions actives après un crash du Core.
 5. Définir une stratégie explicite pour les jeux lancés via Steam et les autres
    launchers : ne pas assimiler la fin du processus du client Steam à la fin du jeu.
@@ -153,7 +157,7 @@ Le code actuel ne ferme pas encore la boucle de temps de jeu :
 | Ingress distant | Domaine, DNS, tunnel, TLS, WAF et test externe | Bloqué par configuration réelle |
 | Configuration desktop | URL persistante, validation, diagnostic de connexion | À implémenter |
 | Cycle de vie des jeux | Supervision Core pour exécutable direct ; tests et stratégie Steam restants | En cours |
-| Outbox de sessions | SQLite durable, UUID idempotent, lecture/accusé IPC | En place, tests CI à valider |
+| Outbox de sessions | SQLite durable, UUID idempotent, sync authentifiée et accusé IPC | Implémenté, tests CI à valider |
 | Validation complète | Parcours PC client → HTTPS → API → PostgreSQL → retour UI | À exécuter après ingress |
 
 ## 6. Critères de connexion considérée comme fonctionnelle
