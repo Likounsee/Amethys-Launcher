@@ -13,7 +13,7 @@ use std::{
     collections::HashSet,
     sync::{
         Arc,
-        atomic::{AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
     },
 };
 use tokio::{
@@ -866,11 +866,12 @@ fn resolve_agent_game_executable(game: &GameEntry) -> Result<(std::path::PathBuf
 
 async fn serve_database_connection<S>(
     stream: &mut S,
-    shared_state: &AtomicU8,
+    shared_state: &Arc<AtomicU8>,
     database: &Mutex<Database>,
     discovery_notify: &Notify,
     catalogue_sync_notify: &Notify,
     active_processes: &Arc<Mutex<HashSet<String>>>,
+    shutdown_when_idle: &Arc<AtomicBool>,
 ) -> Result<(), Box<dyn Error + Send + Sync>>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -893,9 +894,10 @@ where
                 "Core is already stopping or stopped.",
             ))
         } else if !active_processes.lock().await.is_empty() {
+            shutdown_when_idle.store(true, Ordering::Release);
             Err(IpcRemoteError::new(
                 "AM-CORE-0005",
-                "Core cannot shut down while it is supervising running games.",
+                "Core will shut down automatically after the supervised games exit.",
             ))
         } else {
             Ok(IpcResponsePayload::Pong)
@@ -961,6 +963,7 @@ where
                 return Ok(());
             }
         }
+        shutdown_when_idle.store(false, Ordering::Release);
         let mut command = tokio::process::Command::new(&executable);
         command.current_dir(&root)
             .stdin(std::process::Stdio::null())
@@ -973,6 +976,8 @@ where
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default().as_secs().min(i64::MAX as u64) as i64;
                 let active = active_processes.clone();
+                let shared_state = shared_state.clone();
+                let shutdown_when_idle = shutdown_when_idle.clone();
                 let game_id = game.id.clone();
                 let display_name = game.name.clone();
                 tokio::spawn(async move {
@@ -981,6 +986,12 @@ where
                         Err(error) => tracing::warn!(game_id = %game_id, process_id, %error, "Unable to wait for supervised game process"),
                     }
                     active.lock().await.remove(&game_id);
+                    if active.lock().await.is_empty()
+                        && shutdown_when_idle.swap(false, Ordering::AcqRel)
+                    {
+                        shared_state.store(STATE_STOPPING, Ordering::Release);
+                        shutdown_notify().notify_one();
+                    }
                 });
                 let response = IpcResponse::success(
                     request.request_id,
@@ -1826,6 +1837,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let discovery_notify = Arc::new(Notify::new());
     let catalogue_sync_notify = Arc::new(Notify::new());
     let active_processes = Arc::new(Mutex::new(HashSet::<String>::new()));
+    let shutdown_when_idle = Arc::new(AtomicBool::new(false));
     tokio::spawn(run_game_executable_discovery(
         Arc::clone(&database),
         Arc::clone(&discovery_notify),
@@ -1874,6 +1886,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         let discovery_notify = Arc::clone(&discovery_notify);
                         let catalogue_sync_notify = Arc::clone(&catalogue_sync_notify);
                         let active_processes = Arc::clone(&active_processes);
+                        let shutdown_when_idle = Arc::clone(&shutdown_when_idle);
                         connections.spawn(async move {
                             let _permit = permit;
                             match tokio::time::timeout(
@@ -1885,6 +1898,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                                     &discovery_notify,
                                     &catalogue_sync_notify,
                                     &active_processes,
+                                    &shutdown_when_idle,
                                 ),
                             ).await {
                                 Ok(Ok(())) => {}
