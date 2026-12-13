@@ -47,7 +47,7 @@ amethys_record_restart_state() {
 # endpoint. Refuse remote hosts, HTTPS redirects and arbitrary paths here.
 amethys_check_local_http_ready() {
   local url="$1" port
-  if [[ ! "$url" =~ ^http://127\\.0\\.0\\.1:([0-9]{1,5})/health/ready$ ]]; then
+  if [[ ! "$url" =~ ^http://127\.0\.0\.1:([0-9]{1,5})/health/ready$ ]]; then
     return 2
   fi
   port="${BASH_REMATCH[1]}"
