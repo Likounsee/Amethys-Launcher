@@ -126,11 +126,16 @@ check_smart_for_mount() {
         case "$attribute" in
           Reallocated_Sector_Ct|Current_Pending_Sector|Offline_Uncorrectable)
             if (( raw_value > 0 )); then problem CRITICAL "SMART $attribute is $raw_value on $device; investigate the disk and verify backups."; fi ;;
+          Current_Pending_ECC_Cnt)
+            if (( raw_value > 0 )); then problem WARNING "SMART $attribute is $raw_value on $device; monitor the SSD and verify backups."; fi ;;
+          Reallocate_NAND_Blk_Cnt)
+            if (( raw_value > 0 )); then problem WARNING "SMART $attribute is $raw_value on $device; review the SSD vendor health data."; fi ;;
           Temperature_Celsius|Airflow_Temperature_Cel)
+            ok "SMART temperature is ${raw_value}C on $device (${attribute})."
             if (( raw_value >= 65 )); then problem CRITICAL "SMART temperature is ${raw_value}C on $device."
             elif (( raw_value >= 55 )); then problem WARNING "SMART temperature is elevated (${raw_value}C) on $device."; fi ;;
         esac
-      done < <(awk '$2 ~ /^(Reallocated_Sector_Ct|Current_Pending_Sector|Offline_Uncorrectable|Temperature_Celsius|Airflow_Temperature_Cel)$/ { value=$NF; sub(/\[.*/, "", value); if (value ~ /^[0-9]+$/) print $2, value }' <<<"$attributes")
+      done < <(awk '$2 ~ /^(Reallocated_Sector_Ct|Current_Pending_Sector|Offline_Uncorrectable|Current_Pending_ECC_Cnt|Reallocate_NAND_Blk_Cnt|Temperature_Celsius|Airflow_Temperature_Cel)$/ { value=$10; if (value ~ /^[0-9]+$/) print $2, value }' <<<"$attributes")
       if (( metric_found == 0 )); then log WARNING "SMART detailed ATA attributes are unavailable for $device; overall health was still checked."; fi
     else
       problem CRITICAL "SMART health check failed or is unsupported for $device (smartctl exit $rc)."
