@@ -2,7 +2,7 @@ use amethys_events::EventBus;
 use amethys_ipc::{
     IpcCatalogGameDetail, IpcCatalogPrice, IpcCatalogPromotion, IpcCatalogSearchEntry,
     IpcCatalogSourceIdentity, IpcCatalogStoreIdentity, IpcCommand, IpcCoreStatus, IpcEnvelope,
-    IpcGameEntry, IpcOwnedGameEntry, IpcRemoteError, IpcRequest, IpcResponse, IpcResponsePayload,
+    IpcGameEntry, IpcGameSessionEvent, IpcOwnedGameEntry, IpcRemoteError, IpcRequest, IpcResponse, IpcResponsePayload,
     read_envelope, transport::IpcListener, write_message,
 };
 use amethys_runtime::{CoreRuntime, RuntimeState};
@@ -1093,6 +1093,46 @@ where
         }
         return Ok(());
     }
+    if let IpcCommand::ListPendingGameSessions { limit } = &request.payload.command {
+        let result = session_outbox.lock().await.pending(*limit);
+        let response = match result {
+            Ok(events) => IpcResponse::success(
+                request.request_id,
+                IpcResponsePayload::PendingGameSessions {
+                    sessions: events.into_iter().map(|event| IpcGameSessionEvent {
+                        session_id: event.session_id,
+                        game_id: event.game_id,
+                        external_game_id: event.external_game_id,
+                        game_title: event.game_title,
+                        started_at_unix: event.started_at_unix,
+                        ended_at_unix: event.ended_at_unix,
+                        created_at_unix: event.created_at_unix,
+                    }).collect(),
+                },
+            ),
+            Err(error) => IpcResponse::failure(
+                request.request_id,
+                IpcRemoteError::new(error.code().to_string(), error.message()),
+            ),
+        };
+        write_message(stream, &response).await?;
+        return Ok(());
+    }
+    if let IpcCommand::AcknowledgeGameSession { session_id, delivered_at_unix } = &request.payload.command {
+        let result = session_outbox.lock().await.mark_delivered(*session_id, *delivered_at_unix);
+        let response = match result {
+            Ok(acknowledged) => IpcResponse::success(
+                request.request_id,
+                IpcResponsePayload::GameSessionAcknowledged { acknowledged },
+            ),
+            Err(error) => IpcResponse::failure(
+                request.request_id,
+                IpcRemoteError::new(error.code().to_string(), error.message()),
+            ),
+        };
+        write_message(stream, &response).await?;
+        return Ok(());
+    }
     match &request.payload.command {
         IpcCommand::SyncMasterCatalog => {
             let result = if mutation_allowed(state) {
@@ -1507,6 +1547,8 @@ where
                 IpcCommand::Ping
                 | IpcCommand::Shutdown
                 | IpcCommand::StartGame { .. }
+                | IpcCommand::ListPendingGameSessions { .. }
+                | IpcCommand::AcknowledgeGameSession { .. }
                 | IpcCommand::GetStatus
                 | IpcCommand::SyncMasterCatalog
                 | IpcCommand::SearchMasterCatalog { .. }
