@@ -1397,6 +1397,7 @@ pub struct App {
     account_persistence_warning: Option<String>,
     account_sessions: Vec<crate::account_client::SessionSummary>,
     account_refresh_due_unix: Option<i64>,
+    last_game_session_sync: Instant,
     account_mfa_fresh_until_unix: i64,
     account_factors: Vec<(String, String)>,
     account_social_profile: Option<crate::account_client::SocialProfile>,
@@ -1698,6 +1699,7 @@ impl App {
             account_persistence_warning: None,
             account_sessions: Vec::new(),
             account_refresh_due_unix: None,
+            last_game_session_sync: Instant::now() - std::time::Duration::from_secs(60),
             account_mfa_fresh_until_unix: 0,
             account_factors: Vec::new(),
             account_social_profile: None,
@@ -2344,6 +2346,17 @@ impl App {
         // Refresh rotating access/refresh tokens before the access token expires.
         // The server remains authoritative; this local deadline is only a trigger.
         if self.account_receiver.is_none() {
+            if self.account_tokens.is_some()
+                && self.last_game_session_sync.elapsed() >= std::time::Duration::from_secs(60)
+            {
+                if let Some(access_token) = self.account_tokens.as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.last_game_session_sync = Instant::now();
+                    self.start_account_task(AccountTask::SyncGameSessions { access_token });
+                    return;
+                }
+            }
             if let (Some(due), Some(tokens)) =
                 (self.account_refresh_due_unix, self.account_tokens.as_ref())
             {
