@@ -117,8 +117,6 @@ Le code actuel ne ferme pas encore la boucle de temps de jeu :
   superviseur lorsque la fenêtre se ferme.
 - Steam reste un cas distinct : Amethys transmet une URI au client officiel et
   ne reçoit toujours pas le PID du processus réel du jeu.
-- `AccountClient::record_game_session` et la route serveur existent, mais
-  l'événement de fin de processus n'est pas encore stocké ni envoyé au compte.
 - Les sessions terminées sont désormais écrites dans `game-sessions.sqlite`
   par un outbox SQLite en WAL avec synchronisation FULL, UUID idempotent,
   détection des collisions de payload et accusé de remise.
@@ -147,24 +145,25 @@ Le code actuel ne ferme pas encore la boucle de temps de jeu :
   l'événement et la suppression de l'état actif sont validés ensemble.
 - La récupération d'un processus actif après redémarrage est implémentée ; les
   tests de lancement/crash multiplateformes et le test réel restent à exécuter.
-- Steam n'est toujours pas suivi comme processus de jeu réel.
 
 ### Travail restant
 
 1. Ajouter des tests d'intégration au lancement supervisé IPC sur Windows et
    Linux : exécutable valide, chemin hors installation, installation secondaire,
    lancement double, échec de spawn et sortie du processus.
-2. Créer un événement de session idempotent avec UUID, identifiant de jeu stable,
-   titre et horodatages validés côté client et serveur.
+2. Ajouter des tests de bout en bout de l'idempotence client/serveur et des
+   collisions d'UUID, y compris les reprises après perte réseau.
 3. Ajouter des tests ciblés du backoff exponentiel et vérifier le comportement
    lors du renouvellement/expiration du jeton.
 4. Ajouter des tests de récupération après crash du Core, notamment PID absent,
    PID réutilisé et processus de jeu toujours actif au redémarrage.
-5. Définir une stratégie explicite pour les jeux lancés via Steam et les autres
+5. Ajouter un test de bout en bout PC → API → PostgreSQL lorsque l'API distante
+   sera exposée derrière son propre domaine HTTPS.
+6. Définir une stratégie explicite pour les jeux lancés via Steam et les autres
    launchers : ne pas assimiler la fin du processus du client Steam à la fin du jeu.
-6. Tester les sorties normales, crashs, lancement refusé, doublons, perte réseau,
+7. Tester les sorties normales, crashs, lancement refusé, doublons, perte réseau,
    fermeture du launcher, arrêt/redémarrage de l'agent et les différences Windows/Linux.
-7. Afficher les temps de jeu uniquement à partir des sessions effectivement
+8. Afficher les temps de jeu uniquement à partir des sessions effectivement
    enregistrées côté serveur.
 
 ## 5. Ordre de réalisation
