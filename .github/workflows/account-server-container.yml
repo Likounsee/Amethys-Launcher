@@ -80,6 +80,10 @@ jobs:
       - name: Validate Docker Compose configuration
         run: docker compose --env-file .env.example config --quiet
 
+      - name: Validate Caddy Cloudflare Tunnel origin mode
+        run: |
+          grep -Fq 'http://{$AMETHYS_DOMAIN} {' infra/caddy/Caddyfile
+          ! grep -Eq '^[[:space:]]*\{\$AMETHYS_DOMAIN\}[[:space:]]*\{' infra/caddy/Caddyfile
       - name: Validate Caddy configuration
         run: docker compose --env-file .env.example run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 

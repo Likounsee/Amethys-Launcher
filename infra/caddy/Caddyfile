@@ -1,9 +1,10 @@
 {
-    email {$ACME_EMAIL}
     admin off
 }
 
-{$AMETHYS_DOMAIN} {
+# Cloudflare terminates public HTTPS. The tunnel forwards privately over HTTP
+# to this container, so Caddy must not attempt automatic HTTPS or redirects.
+http://{$AMETHYS_DOMAIN} {
     encode zstd gzip
 
     header {

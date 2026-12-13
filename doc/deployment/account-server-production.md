@@ -6,8 +6,13 @@ Status: operational guidance for the current 0.4.0 account API. This is not a cl
 
 The planned public hostname for this Amethys instance is
 `amethys-launcher.likounsee.com`. The root `likounsee.com` remains separate for
-the main website and payment flows. After DNS delegation and Cloudflare Tunnel
-routing are verified, set the following values in the server's protected `.env`:
+the main website and payment flows. The intended request path is browser/desktop
+HTTPS → Cloudflare edge/WAF → Cloudflare Tunnel → `http://caddy:80` on the private
+Docker tunnel network → account API. TLS terminates at Cloudflare; the origin
+hop from `cloudflared` to Caddy is private HTTP. Caddy's site address must stay
+explicitly `http://...` so it does not trigger automatic HTTPS or HTTP redirects.
+After DNS delegation and Cloudflare Tunnel routing are verified, set the
+following values in the server's protected `.env`:
 
 ```dotenv
 AMETHYS_DOMAIN=amethys-launcher.likounsee.com
