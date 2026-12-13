@@ -22,7 +22,7 @@ pub enum IpcCommand {
     /// Lists games saved in the local library.
     ListGames,
     /// Starts a locally installed game under Core supervision.
-    StartGame { id: String },
+    StartGame { id: String, install_path: String },
     /// Lists games the user owns, regardless of installation state.
     ListOwnedGames,
     AddOwnedGame {
