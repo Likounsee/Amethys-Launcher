@@ -5,7 +5,7 @@ service, cloud storage, Google Drive, webhook or remote upload is configured.
 
 ## Checks performed
 
-`scripts/monitor-server.sh` verifies:
+`scripts/monitor-server.sh` verifies and sources the tested helper library `scripts/monitor-state.sh`:
 
 - Docker daemon is active;
 - SMART overall health and available ATA attributes are checked for physical disks backing `/` and `/ServerData` (reallocated, pending and uncorrectable sectors; temperature warnings/critical thresholds; requires `smartmontools`);
