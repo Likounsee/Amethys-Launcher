@@ -131,6 +131,9 @@ enum AccountTask {
         access_token: Zeroizing<String>,
         handle: String,
     },
+    SyncGameSessions {
+        access_token: Zeroizing<String>,
+    },
     LoadPublicProfile {
         access_token: Option<Zeroizing<String>>,
         handle: String,
@@ -252,6 +255,7 @@ enum AccountTask {
 }
 
 enum AccountTaskResult {
+    GameSessionsSynced(Result<usize, String>),
     GamingLoaded(
         Result<crate::account_client::ProfileGaming, crate::account_client::AccountApiError>,
     ),
@@ -1904,6 +1908,30 @@ impl App {
         std::thread::spawn(move || {
             use crate::account_client::AccountClient;
             let result = match task {
+                AccountTask::SyncGameSessions { access_token } => {
+                    let result = (|| {
+                        let client = AccountClient::from_env().map_err(|error| error.message)?;
+                        let pending = crate::core_client::list_pending_game_sessions(100)?;
+                        let mut synchronized = 0usize;
+                        for session in pending {
+                            client.record_game_session(
+                                access_token.as_str(),
+                                session.session_id,
+                                &session.external_game_id,
+                                &session.game_title,
+                                session.started_at_unix,
+                                session.ended_at_unix,
+                            ).map_err(|error| error.message)?;
+                            crate::core_client::acknowledge_game_session(
+                                session.session_id,
+                                unix_now(),
+                            )?;
+                            synchronized += 1;
+                        }
+                        Ok(synchronized)
+                    })();
+                    AccountTaskResult::GameSessionsSynced(result)
+                }
                 AccountTask::Register { email, password } => AccountTaskResult::Registered(
                     AccountClient::from_env()
                         .and_then(|client| client.register(&email, password.as_str())),
@@ -2353,6 +2381,18 @@ impl App {
         self.account_receiver = None;
         self.account_loading = false;
         match result {
+            AccountTaskResult::GameSessionsSynced(Ok(count)) => {
+                if count > 0 {
+                    self.account_status = Some(format!(
+                        "{count} session(s) de jeu synchronisée(s) avec le compte Amethys."
+                    ));
+                }
+            }
+            AccountTaskResult::GameSessionsSynced(Err(error)) => {
+                self.account_status = Some(format!(
+                    "Les sessions de jeu restent en attente de synchronisation : {error}"
+                ));
+            }
             AccountTaskResult::Registered(Ok(_)) => {
                 self.account_stage = pages::AccountStage::VerifyEmail;
                 self.account_password.zeroize();
