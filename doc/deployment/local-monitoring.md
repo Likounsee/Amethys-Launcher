@@ -8,7 +8,7 @@ service, cloud storage, Google Drive, webhook or remote upload is configured.
 `scripts/monitor-server.sh` verifies:
 
 - Docker daemon is active;
-- SMART health is checked for the physical disks backing `/` and `/ServerData` (requires `smartmontools`);
+- SMART overall health and available ATA attributes are checked for physical disks backing `/` and `/ServerData` (reallocated, pending and uncorrectable sectors; temperature warnings/critical thresholds; requires `smartmontools`);
 - `/ServerData` is actually mounted before inspecting backup storage;
 - the full encrypted account-backup directory exists and has restrictive
   permissions;
@@ -17,7 +17,7 @@ service, cloud storage, Google Drive, webhook or remote upload is configured.
 - root and `/ServerData` filesystem usage stay below warning/critical
   thresholds (85% / 90% by default);
 - PostgreSQL is running and reports Docker health as healthy;
-- both backup workers are running.
+- both backup workers are running and their restart policies are configured for automatic recovery;\n- unexpected host reboots are detected by comparing the kernel boot ID between runs;\n- non-zero container restart counts are surfaced as warnings.
 
 A separate daily `amethys-backup-verify.timer` decrypts the newest full account archive with the root-only age identity and streams it through gzip/tar validation. It confirms the archive contains both `manifest.txt` and `database.dump`; it does not extract data or modify the production database.
 
