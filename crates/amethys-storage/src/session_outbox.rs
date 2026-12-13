@@ -484,6 +484,19 @@ mod tests {
         }
     }
 
+    fn active_session(id: u128, process_id: u32) -> ActiveGameSession {
+        ActiveGameSession {
+            session_id: Uuid::from_u128(id),
+            process_id,
+            process_started_at_unix: 1_000,
+            game_id: format!("local-game-{id}"),
+            external_game_id: format!("amethys-local:{id}"),
+            game_title: "Example game".to_owned(),
+            started_at_unix: 1_000,
+            last_seen_at_unix: 1_000,
+        }
+    }
+
     #[test]
     fn enqueue_is_idempotent_and_conflicting_reuse_is_rejected() {
         let mut outbox = SessionOutbox::open(":memory:").expect("open outbox");
@@ -516,26 +529,24 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "amethys-session-outbox-{}-{}.sqlite",
             std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-                .expect("clock").as_nanos(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos(),
         ));
-        let active = ActiveGameSession {
-            session_id: Uuid::from_u128(76),
-            process_id: 4241,
-            process_started_at_unix: 1_000,
-            game_id: "local-game-durable".to_owned(),
-            external_game_id: "amethys-local:durable".to_owned(),
-            game_title: "Durable game".to_owned(),
-            started_at_unix: 1_000,
-            last_seen_at_unix: 1_005,
-        };
+        let active = active_session(76, 4241);
         {
             let mut outbox = SessionOutbox::open(&path).expect("open durable outbox");
-            outbox.start_active_session(&active).expect("persist active process");
+            outbox
+                .start_active_session(&active)
+                .expect("persist active process");
         }
         {
             let outbox = SessionOutbox::open(&path).expect("reopen durable outbox");
-            assert_eq!(outbox.active_sessions().expect("recover active process"), vec![active]);
+            assert_eq!(
+                outbox.active_sessions().expect("recover active process"),
+                vec![active]
+            );
         }
         std::fs::remove_file(&path).expect("remove test database");
     }
@@ -543,48 +554,55 @@ mod tests {
     #[test]
     fn active_session_survives_recovery_and_completes_into_outbox() {
         let mut outbox = SessionOutbox::open(":memory:").expect("open outbox");
-        let active = ActiveGameSession {
-            session_id: Uuid::from_u128(77),
-            process_id: 4242,
-            process_started_at_unix: 1_000,
-            game_id: "local-game-1".to_owned(),
-            external_game_id: "steam:570".to_owned(),
-            game_title: "Example game".to_owned(),
-            started_at_unix: 1_000,
-            last_seen_at_unix: 1_000,
-        };
-        outbox.start_active_session(&active).expect("persist active session");
-        assert_eq!(outbox.active_sessions().expect("load active sessions"), vec![active.clone()]);
-        assert!(outbox.touch_active_session(active.session_id, 1_005).expect("heartbeat"));
-        assert!(outbox.complete_active_session(active.session_id, 1_010).expect("complete"));
-        assert!(outbox.active_sessions().expect("no active sessions").is_empty());
+        let active = active_session(77, 4242);
+        outbox
+            .start_active_session(&active)
+            .expect("persist active session");
+        assert_eq!(
+            outbox.active_sessions().expect("load active sessions"),
+            vec![active.clone()]
+        );
+        assert!(
+            outbox
+                .touch_active_session(active.session_id, 1_005)
+                .expect("heartbeat")
+        );
+        assert!(
+            outbox
+                .complete_active_session(active.session_id, 1_010)
+                .expect("complete")
+        );
+        assert!(outbox
+            .active_sessions()
+            .expect("no active sessions")
+            .is_empty());
         let pending = outbox.pending(10).expect("completed event in outbox");
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].session_id, active.session_id);
         assert_eq!(pending[0].started_at_unix, 1_000);
         assert_eq!(pending[0].ended_at_unix, 1_010);
-        assert!(!outbox.complete_active_session(active.session_id, 1_020).expect("idempotent completion"));
+        assert!(
+            !outbox
+                .complete_active_session(active.session_id, 1_020)
+                .expect("idempotent completion")
+        );
     }
 
     #[test]
     fn active_session_completion_splits_long_sessions_into_api_safe_segments() {
         let mut outbox = SessionOutbox::open(":memory:").expect("open outbox");
-        let active = ActiveGameSession {
-            session_id: Uuid::from_u128(78),
-            process_id: 4243,
-            process_started_at_unix: 1_000,
-            game_id: "local-game-2".to_owned(),
-            external_game_id: "amethys-local:game-2".to_owned(),
-            game_title: "Long game".to_owned(),
-            started_at_unix: 1_000,
-            last_seen_at_unix: 1_000,
-        };
-        outbox.start_active_session(&active).expect("persist active session");
-        outbox.complete_active_session(active.session_id, 1_000 + 172_801)
+        let active = active_session(78, 4243);
+        outbox
+            .start_active_session(&active)
+            .expect("persist active session");
+        outbox
+            .complete_active_session(active.session_id, 1_000 + 172_801)
             .expect("complete long session");
         let pending = outbox.pending(10).expect("read segments");
         assert_eq!(pending.len(), 3);
-        assert!(pending.iter().all(|event| event.ended_at_unix - event.started_at_unix <= 86_400));
+        assert!(pending
+            .iter()
+            .all(|event| event.ended_at_unix - event.started_at_unix <= 86_400));
         assert_eq!(pending.first().expect("first").started_at_unix, 1_000);
         assert_eq!(pending.last().expect("last").ended_at_unix, 173_801);
     }
@@ -592,21 +610,15 @@ mod tests {
     #[test]
     fn invalid_active_process_identity_is_rejected() {
         let mut outbox = SessionOutbox::open(":memory:").expect("open outbox");
-        let mut active = ActiveGameSession {
-            session_id: Uuid::from_u128(79),
-            process_id: 0,
-            process_started_at_unix: 1_000,
-            game_id: "local-game-3".to_owned(),
-            external_game_id: "amethys-local:game-3".to_owned(),
-            game_title: "Invalid process".to_owned(),
-            started_at_unix: 1_000,
-            last_seen_at_unix: 1_000,
-        };
+        let mut active = active_session(79, 0);
         assert!(outbox.start_active_session(&active).is_err());
         active.process_id = 4244;
         active.last_seen_at_unix = 999;
         assert!(outbox.start_active_session(&active).is_err());
-        assert!(outbox.active_sessions().expect("no invalid sessions").is_empty());
+        assert!(outbox
+            .active_sessions()
+            .expect("no invalid sessions")
+            .is_empty());
     }
 
     #[test]
