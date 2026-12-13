@@ -1056,7 +1056,11 @@ where
                             ended_at_unix: segment_end,
                             created_at_unix: ended_at_unix,
                         };
-                        match session_outbox.lock().await.enqueue(&event) {
+                        let enqueue_result = {
+                            let mut outbox = session_outbox.lock().await;
+                            outbox.enqueue(&event)
+                        };
+                        match enqueue_result {
                             Ok(_) => {}
                             Err(error) => {
                                 tracing::error!(game_id = %game_id, %error, "Unable to persist completed game session in local outbox");
