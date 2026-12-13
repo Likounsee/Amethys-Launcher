@@ -1563,6 +1563,60 @@ mod tests {
     }
 
     #[test]
+    fn record_game_session_uses_authenticated_idempotent_http_contract() {
+        let (client, server) = fake_api("204 No Content", String::new());
+        let session_id = Uuid::parse_str("00000000-0000-4000-8000-000000000123")
+            .expect("valid session UUID");
+
+        client
+            .record_game_session(
+                "am_at_test_access",
+                session_id,
+                "steam:570",
+                "Dota 2",
+                1_700_000_000,
+                1_700_000_600,
+            )
+            .expect("record game session");
+
+        let request = server.join().expect("fake API thread");
+        assert!(request.starts_with(
+            "POST /api/v1/account/game-activity/sessions HTTP/1.1\\r\\n"
+        ));
+        assert!(request
+            .to_ascii_lowercase()
+            .contains("authorization: bearer am_at_test_access"));
+        assert_eq!(
+            json_body(&request),
+            serde_json::json!({
+                "session_id": session_id,
+                "external_game_id": "steam:570",
+                "game_title": "Dota 2",
+                "started_at_unix": 1_700_000_000,
+                "ended_at_unix": 1_700_000_600
+            })
+        );
+    }
+
+    #[test]
+    fn record_game_session_rejects_invalid_duration_before_network_access() {
+        let client = AccountClient::new("https://accounts.example.test")
+            .expect("valid API origin");
+        let error = client
+            .record_game_session(
+                "am_at_test_access",
+                Uuid::new_v4(),
+                "steam:570",
+                "Dota 2",
+                1_700_000_600,
+                1_700_000_000,
+            )
+            .expect_err("reversed timestamps must be rejected");
+        assert_eq!(error.status, None);
+        assert_eq!(error.message, "La session de jeu est invalide.");
+    }
+
+    #[test]
     fn structured_api_errors_keep_machine_codes_but_not_server_messages() {
         let (client, server) = fake_api(
             "401 Unauthorized",
