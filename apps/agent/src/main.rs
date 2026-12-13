@@ -849,16 +849,21 @@ fn resolve_agent_game_executable(
         if trimmed.is_empty()
             || trimmed.starts_with('/')
             || trimmed.starts_with('\\')
-            || trimmed.split(['/', '\\']).any(|part| part.is_empty() || part == "." || part == ".." || part.contains(':'))
+            || trimmed
+                .split(['/', '\\'])
+                .any(|part| part.is_empty() || part == "." || part == ".." || part.contains(':'))
         {
             return Err("Unsafe relative executable path.".to_owned());
         }
         root.join(trimmed)
     };
-    let executable = candidate.canonicalize()
+    let executable = candidate
+        .canonicalize()
         .map_err(|error| format!("Game executable is unavailable: {error}"))?;
     if !executable.starts_with(&root) {
-        return Err("Game executable resolves outside its installation; launch refused.".to_owned());
+        return Err(
+            "Game executable resolves outside its installation; launch refused.".to_owned(),
+        );
     }
     let metadata = std::fs::metadata(&executable)
         .map_err(|error| format!("Unable to inspect game executable: {error}"))?;
@@ -873,7 +878,11 @@ fn resolve_agent_game_executable(
         }
     }
     #[cfg(windows)]
-    if !executable.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("exe") || ext.eq_ignore_ascii_case("com")) {
+    if !executable
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe") || ext.eq_ignore_ascii_case("com"))
+    {
         return Err("Configured Windows game executable must be an .exe or .com file.".to_owned());
     }
     Ok((root, executable))
@@ -935,7 +944,10 @@ where
         if state != IpcCoreStatus::Running {
             let response = IpcResponse::failure(
                 request.request_id,
-                IpcRemoteError::new("AM-GAME-0001", "Core is not running; game launch is unavailable."),
+                IpcRemoteError::new(
+                    "AM-GAME-0001",
+                    "Core is not running; game launch is unavailable.",
+                ),
             );
             write_message(stream, &response).await?;
             return Ok(());
@@ -957,7 +969,10 @@ where
             _ => {
                 let response = IpcResponse::failure(
                     request.request_id,
-                    IpcRemoteError::new("AM-GAME-0007", "Selected game installation is unavailable."),
+                    IpcRemoteError::new(
+                        "AM-GAME-0007",
+                        "Selected game installation is unavailable.",
+                    ),
                 );
                 write_message(stream, &response).await?;
                 return Ok(());
@@ -971,7 +986,10 @@ where
         if !is_registered_install {
             let response = IpcResponse::failure(
                 request.request_id,
-                IpcRemoteError::new("AM-GAME-0007", "Selected installation is not registered for this game."),
+                IpcRemoteError::new(
+                    "AM-GAME-0007",
+                    "Selected installation is not registered for this game.",
+                ),
             );
             write_message(stream, &response).await?;
             return Ok(());
@@ -981,7 +999,10 @@ where
         if game.platform.eq_ignore_ascii_case("steam") {
             let response = IpcResponse::failure(
                 request.request_id,
-                IpcRemoteError::new("AM-GAME-0003", "Steam games must be dispatched through the official Steam client."),
+                IpcRemoteError::new(
+                    "AM-GAME-0003",
+                    "Steam games must be dispatched through the official Steam client.",
+                ),
             );
             write_message(stream, &response).await?;
             return Ok(());
@@ -1002,7 +1023,10 @@ where
             if ipc_status(shared_state) != IpcCoreStatus::Running {
                 let response = IpcResponse::failure(
                     request.request_id,
-                    IpcRemoteError::new("AM-GAME-0001", "Core is stopping; game launch is unavailable."),
+                    IpcRemoteError::new(
+                        "AM-GAME-0001",
+                        "Core is stopping; game launch is unavailable.",
+                    ),
                 );
                 write_message(stream, &response).await?;
                 return Ok(());
@@ -1010,7 +1034,10 @@ where
             if !active.insert(game.id.clone()) {
                 let response = IpcResponse::failure(
                     request.request_id,
-                    IpcRemoteError::new("AM-GAME-0005", "This game is already running under Core supervision."),
+                    IpcRemoteError::new(
+                        "AM-GAME-0005",
+                        "This game is already running under Core supervision.",
+                    ),
                 );
                 write_message(stream, &response).await?;
                 return Ok(());
@@ -1018,7 +1045,8 @@ where
         }
         shutdown_when_idle.store(false, Ordering::Release);
         let mut command = tokio::process::Command::new(&executable);
-        command.current_dir(&root)
+        command
+            .current_dir(&root)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
