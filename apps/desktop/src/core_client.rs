@@ -421,7 +421,10 @@ pub fn launch_game(game: &IpcGameEntry) -> Result<LaunchOutcome, String> {
     launch_game_via_core(&game.id, &game.install_path)
 }
 
-fn core_request(request: IpcRequest, request_timeout: std::time::Duration) -> Result<IpcResponse, String> {
+fn core_request(
+    request: IpcRequest,
+    request_timeout: std::time::Duration,
+) -> Result<IpcResponse, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -500,7 +503,9 @@ pub fn acknowledge_game_session(
     )?;
     match response.result {
         Ok(IpcResponsePayload::GameSessionAcknowledged { acknowledged }) => Ok(acknowledged),
-        Ok(other) => Err(format!("Réponse IPC d'accusé de session inattendue : {other:?}")),
+        Ok(other) => Err(format!(
+            "Réponse IPC d'accusé de session inattendue : {other:?}"
+        )),
         Err(error) => Err(format!("{} : {}", error.code, error.message)),
     }
 }
