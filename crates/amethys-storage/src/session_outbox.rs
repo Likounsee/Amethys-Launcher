@@ -149,7 +149,7 @@ impl SessionOutbox {
                     started_at_unix, ended_at_unix, created_at_unix
              FROM game_session_outbox
              WHERE delivered_at_unix IS NULL
-             ORDER BY created_at_unix, session_id
+             ORDER BY started_at_unix, created_at_unix, session_id
              LIMIT ?1",
             )
             .map_err(|error| {
