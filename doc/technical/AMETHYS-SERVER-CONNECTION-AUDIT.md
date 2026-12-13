@@ -134,9 +134,19 @@ Le code actuel ne ferme pas encore la boucle de temps de jeu :
   du profil ; cela évite une boucle de requêtes immédiates après un échec.
 - En cas d'indisponibilité réseau, les événements restent en attente dans SQLite
   et ne sont accusés qu'après acceptation par l'API.
-- Les événements terminés survivent à la fermeture ou au redémarrage du Core.
-  En revanche, si le Core plante pendant qu'un jeu tourne, le handle en mémoire
-  et la session non terminée ne sont pas encore récupérés au redémarrage.
+- Le Core persiste désormais chaque session active (UUID, PID, heure de création
+  réelle du processus, jeu et dernier heartbeat) avant de confirmer le lancement.
+- Au redémarrage, il vérifie le PID et l'heure de création via l'API système
+  multiplateforme `sysinfo`. Il reprend la surveillance si l'identité correspond,
+  ce qui évite de s'attacher à un PID réutilisé.
+- Un heartbeat SQLite est écrit toutes les 5 secondes. Si le jeu s'est terminé
+  pendant l'arrêt du Core, la session est clôturée au dernier heartbeat connu :
+  cela peut sous-estimer légèrement la durée, mais ne compte pas le temps pendant
+  lequel le Core était indisponible comme du temps de jeu.
+- Le passage d'une session active vers l'outbox terminée est transactionnel :
+  l'événement et la suppression de l'état actif sont validés ensemble.
+- La récupération d'un processus actif après redémarrage est implémentée ; les
+  tests de lancement/crash multiplateformes et le test réel restent à exécuter.
 - Steam n'est toujours pas suivi comme processus de jeu réel.
 
 ### Travail restant
@@ -148,7 +158,8 @@ Le code actuel ne ferme pas encore la boucle de temps de jeu :
    titre et horodatages validés côté client et serveur.
 3. Ajouter des tests ciblés du backoff exponentiel et vérifier le comportement
    lors du renouvellement/expiration du jeton.
-4. Récupérer ou clôturer proprement les sessions actives après un crash du Core.
+4. Ajouter des tests de récupération après crash du Core, notamment PID absent,
+   PID réutilisé et processus de jeu toujours actif au redémarrage.
 5. Définir une stratégie explicite pour les jeux lancés via Steam et les autres
    launchers : ne pas assimiler la fin du processus du client Steam à la fin du jeu.
 6. Tester les sorties normales, crashs, lancement refusé, doublons, perte réseau,
