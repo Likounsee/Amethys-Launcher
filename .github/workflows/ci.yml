@@ -7,6 +7,7 @@ name: CI
       - 'crates/**'
       - 'apps/agent/**'
       - 'apps/cli/**'
+      - 'apps/desktop/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
