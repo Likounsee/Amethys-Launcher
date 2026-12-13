@@ -2,6 +2,9 @@
 set -Eeuo pipefail
 umask 077
 
+# Shared, independently tested parsers and state transitions.
+source "${AMETHYS_MONITOR_HELPER:-/home/likounsee/Amethys-Launcher/scripts/monitor-state.sh}"
+
 AMETHYS_DIR="${AMETHYS_DIR:-/home/likounsee/Amethys-Launcher}"
 ENV_FILE="${AMETHYS_ENV_FILE:-$AMETHYS_DIR/.env}"
 COMPOSE_FILE="${AMETHYS_COMPOSE_FILE:-$AMETHYS_DIR/compose.yaml}"
@@ -135,7 +138,7 @@ check_smart_for_mount() {
             if (( raw_value >= 65 )); then problem CRITICAL "SMART temperature is ${raw_value}C on $device."
             elif (( raw_value >= 55 )); then problem WARNING "SMART temperature is elevated (${raw_value}C) on $device."; fi ;;
         esac
-      done < <(awk '$2 ~ /^(Reallocated_Sector_Ct|Current_Pending_Sector|Offline_Uncorrectable|Current_Pending_ECC_Cnt|Reallocate_NAND_Blk_Cnt|Temperature_Celsius|Airflow_Temperature_Cel)$/ { value=$10; if (value ~ /^[0-9]+$/) print $2, value }' <<<"$attributes")
+      done < <(amethys_parse_smart_attributes <<<"$attributes")
       if (( metric_found == 0 )); then log WARNING "SMART detailed ATA attributes are unavailable for $device; overall health was still checked."; fi
     else
       problem CRITICAL "SMART health check failed or is unsupported for $device (smartctl exit $rc)."
@@ -219,8 +222,16 @@ check_container() {
   fi
   if [[ ! "$restart_count" =~ ^[0-9]+$ ]]; then
     problem WARNING "Could not read restart count for Compose service $service."
-  elif (( restart_count > 0 )); then
-    problem WARNING "Compose service $service has restarted $restart_count time(s) since its container was created."
+  else
+    restart_result="$(amethys_record_restart_state "$STATE_DIR" "$service" "$id" "$restart_count")" || {
+      problem WARNING "Could not persist restart history for Compose service $service."
+      restart_result=""
+    }
+    case "$restart_result" in
+      increased) problem WARNING "Compose service $service restarted again (count: $restart_count).";;
+      baseline) ok "Compose service $service restart counter baseline recorded ($restart_count).";;
+      unchanged|"") :;;
+    esac
   fi
   if [[ "$state" != running ]]; then
     problem CRITICAL "Compose service $service is $state (expected running)."
