@@ -888,6 +888,9 @@ fn resolve_agent_game_executable(
     Ok((root, executable))
 }
 
+// These references represent distinct Core services and are passed explicitly so
+// the handler cannot accidentally construct alternate database or process state.
+#[allow(clippy::too_many_arguments)]
 async fn serve_database_connection<S>(
     stream: &mut S,
     shared_state: &Arc<AtomicU8>,
@@ -2123,7 +2126,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn supervised_executable_must_resolve_inside_install_root() {
-        use std::{os::unix::fs::PermissionsExt, path::PathBuf};
+        use std::os::unix::fs::PermissionsExt;
         let root = std::env::temp_dir().join(format!(
             "amethys-agent-launch-{}-{}",
             std::process::id(),
