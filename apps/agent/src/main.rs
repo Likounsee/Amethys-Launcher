@@ -2338,6 +2338,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn recovered_process_identity_rejects_pid_reuse() {
+        let process_id = std::process::id();
+        let started_at = super::process_start_time_unix(process_id)
+            .expect("current process start time must be readable");
+        assert_eq!(super::process_identity_is_alive(process_id, started_at), Some(true));
+        assert_eq!(super::process_identity_is_alive(process_id, started_at - 60), Some(false));
+    }
+
     #[cfg(unix)]
     #[test]
     fn supervised_executable_must_resolve_inside_install_root() {
