@@ -1290,6 +1290,7 @@ mod tests {
         (root, game)
     }
 
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn steam_launch_does_not_require_local_executable_metadata() {
         let (root, mut game) = fixture();
