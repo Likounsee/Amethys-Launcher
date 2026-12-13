@@ -3,7 +3,7 @@ set -Eeuo pipefail
 umask 077
 
 # Shared, independently tested parsers and state transitions.
-source "${AMETHYS_MONITOR_HELPER:-/home/likounsee/Amethys-Launcher/scripts/monitor-state.sh}"
+source "${AMETHYS_MONITOR_HELPER:-$AMETHYS_DIR/scripts/monitor-state.sh}"
 
 AMETHYS_DIR="${AMETHYS_DIR:-/home/likounsee/Amethys-Launcher}"
 ENV_FILE="${AMETHYS_ENV_FILE:-$AMETHYS_DIR/.env}"
