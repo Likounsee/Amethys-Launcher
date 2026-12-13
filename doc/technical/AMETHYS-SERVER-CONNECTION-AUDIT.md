@@ -105,20 +105,21 @@ Le code actuel ne ferme pas encore la boucle de temps de jeu :
 
 ### Implémentation à réaliser
 
-1. Introduire un gestionnaire de processus côté desktop qui conserve les handles
-   des exécutables lancés directement et détecte leur terminaison sans bloquer
-   la boucle GhostEngine.
+1. Déplacer la supervision dans le Core Agent (ou un worker persistant dédié)
+   via des commandes IPC versionnées. L'agent conserve les handles `Child`,
+   surveille les terminaisons sans bloquer GhostEngine et reste actif tant qu'un
+   jeu suivi tourne, même si la fenêtre du launcher se ferme.
 2. Définir une stratégie explicite pour les jeux lancés via Steam et les autres
    launchers : ne pas assimiler la fin du processus du client Steam à la fin du jeu.
 3. Créer un événement de session idempotent avec UUID, identifiant de jeu stable,
    titre et horodatages validés côté client et serveur.
-4. Persister les événements localement avant l'envoi, puis les rejouer avec
-   backoff après reconnexion. Ne jamais perdre une session parce que le launcher
-   a été fermé brutalement.
+4. Persister les événements dans une outbox SQLite locale avant l'envoi, puis
+   les rejouer avec backoff après reconnexion. L'agent doit pouvoir terminer
+   l'enregistrement même si la fenêtre desktop est fermée ou redémarrée.
 5. Envoyer les événements via le client authentifié, en tenant compte du
    renouvellement de session et de la déconnexion.
 6. Tester les sorties normales, crashs, lancement refusé, doublons, perte réseau,
-   fermeture du launcher et les différences Windows/Linux.
+   fermeture du launcher, arrêt/redémarrage de l'agent et les différences Windows/Linux.
 7. Afficher les temps de jeu uniquement à partir des sessions effectivement
    enregistrées côté serveur.
 
