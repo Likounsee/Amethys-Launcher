@@ -85,9 +85,13 @@ paramètres WebAuthn cohérents avec le domaine public.
 
 Avant d'activer les comptes réels :
 - configurer SMTP avec TLS/STARTTLS ;
-- vérifier `ACCOUNT_PUBLIC_BASE_URL=https://amethys-launcher.likounsee.com`,
-  `WEBAUTHN_RP_ID=amethys-launcher.likounsee.com` et
-  `WEBAUTHN_RP_ORIGIN=https://amethys-launcher.likounsee.com` ;
+- choisir l'origine du parcours web de compte avant de renseigner
+  `ACCOUNT_PUBLIC_BASE_URL` (liens de vérification et de récupération).
+  Elle peut utiliser le site vitrine uniquement si celui-ci héberge réellement
+  ces pages et routes ;
+- configurer `WEBAUTHN_RP_ID` et `WEBAUTHN_RP_ORIGIN` selon l'origine réelle
+  de l'interface qui effectue les cérémonies WebAuthn. Ils ne doivent pas être
+  déduits du hostname API ni du site vitrine par défaut ;
 - terminer la rotation contrôlée des secrets qui ont été exposés dans une
   sortie de configuration partagée précédemment, en conservant les anciennes
   versions de clés tant que des données chiffrées en dépendent ;
