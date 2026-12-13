@@ -817,7 +817,7 @@ fn ipc_status(state: &AtomicU8) -> IpcCoreStatus {
 
 /// Resolves a game executable inside its selected installation directory.
 /// The Core repeats validation at the process boundary; it never trusts a desktop-supplied path.
-fn resolve_agent_game_executable(game: &GameEntry) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+fn resolve_agent_game_executable(game: &GameEntry, primary_install_path: &str) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     let root = Path::new(&game.install_path)
         .canonicalize()
         .map_err(|error| format!("Game installation is unavailable: {error}"))?;
@@ -828,7 +828,17 @@ fn resolve_agent_game_executable(game: &GameEntry) -> Result<(std::path::PathBuf
         .ok_or_else(|| "No executable is configured for this game.".to_owned())?;
     let configured_path = Path::new(configured);
     let candidate = if configured_path.is_absolute() {
-        configured_path.to_path_buf()
+        if configured_path.starts_with(&root) {
+            configured_path.to_path_buf()
+        } else {
+            let primary_root = Path::new(primary_install_path)
+                .canonicalize()
+                .map_err(|error| format!("Primary game installation is unavailable: {error}"))?;
+            match configured_path.strip_prefix(&primary_root) {
+                Ok(relative) => root.join(relative),
+                Err(_) => configured_path.to_path_buf(),
+            }
+        }
     } else {
         let trimmed = configured.trim();
         if trimmed.is_empty()
@@ -915,7 +925,7 @@ where
         }
         return Ok(());
     }
-    if let IpcCommand::StartGame { id } = &request.payload.command {
+    if let IpcCommand::StartGame { id, install_path } = &request.payload.command {
         if state != IpcCoreStatus::Running {
             let response = IpcResponse::failure(
                 request.request_id,
@@ -924,8 +934,11 @@ where
             write_message(stream, &response).await?;
             return Ok(());
         }
-        let game = database.lock().await.get_game(id)?;
-        let Some(game) = game else {
+        let (game, known_locations) = {
+            let database = database.lock().await;
+            (database.get_game(id)?, database.list_game_locations(id)?)
+        };
+        let Some(mut game) = game else {
             let response = IpcResponse::failure(
                 request.request_id,
                 IpcRemoteError::new("AM-GAME-0002", "Game was not found in the local library."),
@@ -933,6 +946,24 @@ where
             write_message(stream, &response).await?;
             return Ok(());
         };
+        let requested_install = Path::new(install_path)
+            .canonicalize()
+            .map_err(|error| format!("Selected game installation is unavailable: {error}"))?;
+        let is_registered_install = known_locations.iter().any(|known| {
+            Path::new(known)
+                .canonicalize()
+                .is_ok_and(|candidate| candidate == requested_install)
+        });
+        if !is_registered_install {
+            let response = IpcResponse::failure(
+                request.request_id,
+                IpcRemoteError::new("AM-GAME-0007", "Selected installation is not registered for this game."),
+            );
+            write_message(stream, &response).await?;
+            return Ok(());
+        }
+        let primary_install_path = game.install_path.clone();
+        game.install_path = requested_install.to_string_lossy().into_owned();
         if game.platform.eq_ignore_ascii_case("steam") {
             let response = IpcResponse::failure(
                 request.request_id,
@@ -941,7 +972,7 @@ where
             write_message(stream, &response).await?;
             return Ok(());
         }
-        let (root, executable) = match resolve_agent_game_executable(&game) {
+        let (root, executable) = match resolve_agent_game_executable(&game, &primary_install_path) {
             Ok(paths) => paths,
             Err(message) => {
                 let response = IpcResponse::failure(
@@ -1972,15 +2003,15 @@ mod tests {
             executable: Some("game.sh".to_owned()),
             added_at: String::new(),
         };
-        assert!(super::resolve_agent_game_executable(&game).is_ok());
+        assert!(super::resolve_agent_game_executable(&game, &game.install_path).is_ok());
 
         let mut traversal = game.clone();
         traversal.executable = Some("../outside".to_owned());
-        assert!(super::resolve_agent_game_executable(&traversal).is_err());
+        assert!(super::resolve_agent_game_executable(&traversal, &traversal.install_path).is_err());
 
         let mut absolute_escape = game;
         absolute_escape.executable = Some(outside.to_string_lossy().into_owned());
-        assert!(super::resolve_agent_game_executable(&absolute_escape).is_err());
+        assert!(super::resolve_agent_game_executable(&absolute_escape, &absolute_escape.install_path).is_err());
 
         std::fs::remove_file(outside).expect("remove outside fixture");
         std::fs::remove_dir_all(root).expect("remove installation fixture");
