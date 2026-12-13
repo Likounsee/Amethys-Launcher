@@ -23,17 +23,28 @@ pub struct SessionOutbox {
 impl SessionOutbox {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, AmethysError> {
         let path = path.as_ref();
-        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
             std::fs::create_dir_all(parent).map_err(|error| {
-                storage_error(format!("Could not create session outbox directory: {error}"))
+                storage_error(format!(
+                    "Could not create session outbox directory: {error}"
+                ))
             })?;
         }
         let connection = Connection::open(path)
             .map_err(|error| storage_error(format!("Could not open session outbox: {error}")))?;
-        connection.busy_timeout(std::time::Duration::from_secs(5))
-            .map_err(|error| storage_error(format!("Could not configure session outbox timeout: {error}")))?;
-        connection.execute_batch(
-            "PRAGMA journal_mode = WAL;
+        connection
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(|error| {
+                storage_error(format!(
+                    "Could not configure session outbox timeout: {error}"
+                ))
+            })?;
+        connection
+            .execute_batch(
+                "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = FULL;
              CREATE TABLE IF NOT EXISTS game_session_outbox (
                  session_id TEXT PRIMARY KEY NOT NULL,
@@ -49,8 +60,11 @@ impl SessionOutbox {
                  CHECK (created_at_unix > 0)
              );
              CREATE INDEX IF NOT EXISTS idx_game_session_outbox_pending
-                 ON game_session_outbox(delivered_at_unix, created_at_unix);"
-        ).map_err(|error| storage_error(format!("Could not initialize session outbox: {error}")))?;
+                 ON game_session_outbox(delivered_at_unix, created_at_unix);",
+            )
+            .map_err(|error| {
+                storage_error(format!("Could not initialize session outbox: {error}"))
+            })?;
         Ok(Self { connection })
     }
 
@@ -96,21 +110,29 @@ impl SessionOutbox {
         if existing.as_ref() == Some(&expected) {
             Ok(false)
         } else {
-            Err(storage_error("A game session UUID already exists with different data.".to_owned()))
+            Err(storage_error(
+                "A game session UUID already exists with different data.".to_owned(),
+            ))
         }
     }
 
     pub fn pending(&self, limit: usize) -> Result<Vec<GameSessionEvent>, AmethysError> {
         let limit = limit.clamp(1, 1000) as i64;
-        let mut statement = self.connection.prepare(
-            "SELECT session_id, game_id, external_game_id, game_title,
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT session_id, game_id, external_game_id, game_title,
                     started_at_unix, ended_at_unix, created_at_unix
              FROM game_session_outbox
              WHERE delivered_at_unix IS NULL
              ORDER BY created_at_unix, session_id
-             LIMIT ?1"
-        ).map_err(|error| storage_error(format!("Could not prepare pending session query: {error}")))?;
-        let rows = statement.query_map([limit], |row| {
+             LIMIT ?1",
+            )
+            .map_err(|error| {
+                storage_error(format!("Could not prepare pending session query: {error}"))
+            })?;
+        let rows = statement
+            .query_map([limit], |row| {
             let id: String = row.get(0)?;
             Ok((
                 id,
@@ -121,14 +143,25 @@ impl SessionOutbox {
                 row.get::<_, i64>(5)?,
                 row.get::<_, i64>(6)?,
             ))
-        }).map_err(|error| storage_error(format!("Could not query pending sessions: {error}")))?;
+            })
+            .map_err(|error| storage_error(format!("Could not query pending sessions: {error}")))?;
 
         let mut events = Vec::new();
         for row in rows {
-            let (id, game_id, external_game_id, game_title, started_at_unix, ended_at_unix, created_at_unix) =
-                row.map_err(|error| storage_error(format!("Could not read pending session: {error}")))?;
-            let session_id = Uuid::parse_str(&id)
-                .map_err(|error| storage_error(format!("Invalid session UUID in outbox: {error}")))?;
+            let (
+                id,
+                game_id,
+                external_game_id,
+                game_title,
+                started_at_unix,
+                ended_at_unix,
+                created_at_unix,
+            ) = row.map_err(|error| {
+                storage_error(format!("Could not read pending session: {error}"))
+            })?;
+            let session_id = Uuid::parse_str(&id).map_err(|error| {
+                storage_error(format!("Invalid session UUID in outbox: {error}"))
+            })?;
             events.push(GameSessionEvent {
                 session_id,
                 game_id,
@@ -143,24 +176,34 @@ impl SessionOutbox {
     }
 
     /// Marks a session delivered only after the remote API has acknowledged it.
-    pub fn mark_delivered(&mut self, session_id: Uuid, delivered_at_unix: i64) -> Result<bool, AmethysError> {
+    pub fn mark_delivered(
+        &mut self,
+        session_id: Uuid,
+        delivered_at_unix: i64,
+    ) -> Result<bool, AmethysError> {
         if session_id.is_nil() || delivered_at_unix <= 0 {
-            return Err(storage_error("Invalid session delivery acknowledgement.".to_owned()));
+            return Err(storage_error(
+                "Invalid session delivery acknowledgement.".to_owned(),
+            ));
         }
-        self.connection.execute(
-            "UPDATE game_session_outbox SET delivered_at_unix = ?2
+        self.connection
+            .execute(
+                "UPDATE game_session_outbox SET delivered_at_unix = ?2
              WHERE session_id = ?1 AND delivered_at_unix IS NULL",
-            params![session_id.to_string(), delivered_at_unix],
-        ).map(|changed| changed == 1)
+                params![session_id.to_string(), delivered_at_unix],
+            )
+            .map(|changed| changed == 1)
             .map_err(|error| storage_error(format!("Could not acknowledge game session: {error}")))
     }
 
     pub fn pending_count(&self) -> Result<u64, AmethysError> {
-        self.connection.query_row(
-            "SELECT COUNT(*) FROM game_session_outbox WHERE delivered_at_unix IS NULL",
-            [],
-            |row| row.get::<_, i64>(0),
-        ).map(|count| count.max(0) as u64)
+        self.connection
+            .query_row(
+                "SELECT COUNT(*) FROM game_session_outbox WHERE delivered_at_unix IS NULL",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|count| count.max(0) as u64)
             .map_err(|error| storage_error(format!("Could not count pending sessions: {error}")))
     }
 }
@@ -181,7 +224,9 @@ fn validate_event(event: &GameSessionEvent) -> Result<(), AmethysError> {
         || event.ended_at_unix.saturating_sub(event.started_at_unix) > 86_400
         || event.created_at_unix <= 0
     {
-        return Err(storage_error("Invalid completed game session event.".to_owned()));
+        return Err(storage_error(
+            "Invalid completed game session event.".to_owned(),
+        ));
     }
     Ok(())
 }
@@ -226,7 +271,11 @@ mod tests {
         outbox.enqueue(&event).expect("enqueue");
         assert_eq!(outbox.pending(10).expect("pending").len(), 1);
         assert!(outbox.mark_delivered(event.session_id, 1_700).expect("ack"));
-        assert!(!outbox.mark_delivered(event.session_id, 1_701).expect("duplicate ack"));
+        assert!(
+            !outbox
+                .mark_delivered(event.session_id, 1_701)
+                .expect("duplicate ack")
+        );
         assert!(outbox.pending(10).expect("pending after ack").is_empty());
     }
 
