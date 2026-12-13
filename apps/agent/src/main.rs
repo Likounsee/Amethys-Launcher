@@ -870,7 +870,7 @@ async fn serve_database_connection<S>(
     database: &Mutex<Database>,
     discovery_notify: &Notify,
     catalogue_sync_notify: &Notify,
-    active_processes: &Mutex<HashSet<String>>,
+    active_processes: &Arc<Mutex<HashSet<String>>>,
 ) -> Result<(), Box<dyn Error + Send + Sync>>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -1411,6 +1411,7 @@ where
                     .map(|removed| IpcResponsePayload::GameRemoved { removed }),
                 IpcCommand::Ping
                 | IpcCommand::Shutdown
+                | IpcCommand::StartGame { .. }
                 | IpcCommand::GetStatus
                 | IpcCommand::SyncMasterCatalog
                 | IpcCommand::SearchMasterCatalog { .. }
