@@ -1398,6 +1398,8 @@ pub struct App {
     account_sessions: Vec<crate::account_client::SessionSummary>,
     account_refresh_due_unix: Option<i64>,
     last_game_session_sync: Instant,
+    /// Exponential retry delay for failed game-session uploads, capped at 15 minutes.
+    game_session_sync_retry_delay: std::time::Duration,
     account_mfa_fresh_until_unix: i64,
     account_factors: Vec<(String, String)>,
     account_social_profile: Option<crate::account_client::SocialProfile>,
@@ -1700,6 +1702,7 @@ impl App {
             account_sessions: Vec::new(),
             account_refresh_due_unix: None,
             last_game_session_sync: Instant::now() - std::time::Duration::from_secs(60),
+            game_session_sync_retry_delay: std::time::Duration::from_secs(60),
             account_mfa_fresh_until_unix: 0,
             account_factors: Vec::new(),
             account_social_profile: None,
@@ -2365,7 +2368,7 @@ impl App {
                 && self
                     .account_refresh_due_unix
                     .is_none_or(|due| unix_now() < due)
-                && self.last_game_session_sync.elapsed() >= std::time::Duration::from_secs(60)
+                && self.last_game_session_sync.elapsed() >= self.game_session_sync_retry_delay
             {
                 if let Some(access_token) = self
                     .account_tokens
@@ -2415,6 +2418,8 @@ impl App {
         self.account_loading = false;
         match result {
             AccountTaskResult::GameSessionsSynced(Ok(count)) => {
+                self.last_game_session_sync = Instant::now();
+                self.game_session_sync_retry_delay = std::time::Duration::from_secs(60);
                 if count > 0 {
                     self.account_status = Some(format!(
                         "{count} session(s) de jeu synchronisée(s) avec le compte Amethys."
@@ -2422,6 +2427,8 @@ impl App {
                 }
             }
             AccountTaskResult::GameSessionsSynced(Err(error)) if error.status == Some(401) => {
+                self.last_game_session_sync = Instant::now();
+                self.game_session_sync_retry_delay = std::time::Duration::from_secs(60);
                 self.account_refresh_due_unix = Some(unix_now());
                 self.account_status = Some(format!(
                     "Le jeton d'accès doit être renouvelé avant la synchronisation des sessions. {}",
@@ -2429,6 +2436,11 @@ impl App {
                 ));
             }
             AccountTaskResult::GameSessionsSynced(Err(error)) => {
+                self.last_game_session_sync = Instant::now();
+                self.game_session_sync_retry_delay = self
+                    .game_session_sync_retry_delay
+                    .saturating_mul(2)
+                    .min(std::time::Duration::from_secs(15 * 60));
                 self.account_status = Some(format!(
                     "Les sessions de jeu restent en attente de synchronisation : {}",
                     error.message
