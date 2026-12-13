@@ -864,10 +864,13 @@ pub fn finish_desktop_session(keep_agent_running: bool) {
         .take();
     let shutdown_requested = request_managed_agent_shutdown().is_ok();
     if let Some(mut child) = child {
-        if !shutdown_requested && matches!(child.try_wait(), Ok(None) | Err(_)) {
-            let _ = child.kill();
+        if shutdown_requested {
+            let _ = child.wait();
+        } else {
+            // Core may refuse shutdown while it supervises active games. Detach
+            // rather than killing the supervisor and losing process lifecycle data.
+            drop(child);
         }
-        let _ = child.wait();
     }
 }
 
