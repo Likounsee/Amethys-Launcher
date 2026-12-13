@@ -133,16 +133,16 @@ impl SessionOutbox {
             })?;
         let rows = statement
             .query_map([limit], |row| {
-            let id: String = row.get(0)?;
-            Ok((
-                id,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, i64>(4)?,
-                row.get::<_, i64>(5)?,
-                row.get::<_, i64>(6)?,
-            ))
+                let id: String = row.get(0)?;
+                Ok((
+                    id,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, i64>(5)?,
+                    row.get::<_, i64>(6)?,
+                ))
             })
             .map_err(|error| storage_error(format!("Could not query pending sessions: {error}")))?;
 
