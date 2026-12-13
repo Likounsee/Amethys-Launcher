@@ -416,6 +416,35 @@ mod tests {
     }
 
     #[test]
+    fn active_session_is_durable_across_outbox_reopen() {
+        let path = std::env::temp_dir().join(format!(
+            "amethys-session-outbox-{}-{}.sqlite",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .expect("clock").as_nanos(),
+        ));
+        let active = ActiveGameSession {
+            session_id: Uuid::from_u128(76),
+            process_id: 4241,
+            process_started_at_unix: 1_000,
+            game_id: "local-game-durable".to_owned(),
+            external_game_id: "amethys-local:durable".to_owned(),
+            game_title: "Durable game".to_owned(),
+            started_at_unix: 1_000,
+            last_seen_at_unix: 1_005,
+        };
+        {
+            let mut outbox = SessionOutbox::open(&path).expect("open durable outbox");
+            outbox.start_active_session(&active).expect("persist active process");
+        }
+        {
+            let outbox = SessionOutbox::open(&path).expect("reopen durable outbox");
+            assert_eq!(outbox.active_sessions().expect("recover active process"), vec![active]);
+        }
+        std::fs::remove_file(&path).expect("remove test database");
+    }
+
+    #[test]
     fn active_session_survives_recovery_and_completes_into_outbox() {
         let mut outbox = SessionOutbox::open(":memory:").expect("open outbox");
         let active = ActiveGameSession {
