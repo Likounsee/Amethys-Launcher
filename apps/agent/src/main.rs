@@ -1154,7 +1154,12 @@ where
                     };
                     if let Err(error) = completion {
                         tracing::error!(game_id = %game_id, %error,
-                            "Unable to move completed game session into the durable outbox");
+                            "Unable to move completed game session into the durable outbox; retrying from persisted state");
+                        monitor_recovered_game_session(
+                            active_session, Arc::clone(&active), Arc::clone(&shared_state),
+                            Arc::clone(&shutdown_when_idle), Arc::clone(&session_outbox),
+                        ).await;
+                        return;
                     }
                     let mut active = active.lock().await;
                     active.remove(&game_id);
@@ -2132,19 +2137,34 @@ async fn monitor_recovered_game_session(
                 }
             }
             Ok(Some(false)) => {
-                let completion = {
-                    let mut outbox = session_outbox.lock().await;
-                    outbox.complete_active_session(session.session_id, session.last_seen_at_unix)
-                };
-                match completion {
-                    Ok(true) => tracing::info!(game_id = %session.game_id,
-                        process_id = session.process_id,
-                        ended_at_unix = session.last_seen_at_unix,
-                        "Recovered game process has exited; session queued conservatively"),
-                    Ok(false) => tracing::debug!(game_id = %session.game_id,
-                        "Recovered session was already completed"),
-                    Err(error) => tracing::error!(game_id = %session.game_id, %error,
-                        "Unable to persist recovered game session completion"),
+                let mut retry_delay = std::time::Duration::from_secs(1);
+                loop {
+                    let completion = {
+                        let mut outbox = session_outbox.lock().await;
+                        outbox.complete_active_session(session.session_id, session.last_seen_at_unix)
+                    };
+                    match completion {
+                        Ok(true) => {
+                            tracing::info!(game_id = %session.game_id,
+                                process_id = session.process_id,
+                                ended_at_unix = session.last_seen_at_unix,
+                                "Recovered game process has exited; session queued conservatively");
+                            break;
+                        }
+                        Ok(false) => {
+                            tracing::debug!(game_id = %session.game_id,
+                                "Recovered session was already completed");
+                            break;
+                        }
+                        Err(error) => {
+                            tracing::error!(game_id = %session.game_id, %error,
+                                retry_seconds = retry_delay.as_secs(),
+                                "Unable to persist recovered game session completion; retrying");
+                            tokio::time::sleep(retry_delay).await;
+                            retry_delay = retry_delay.saturating_mul(2)
+                                .min(std::time::Duration::from_secs(30));
+                        }
+                    }
                 }
                 break;
             }
