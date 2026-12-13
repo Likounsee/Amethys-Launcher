@@ -1070,9 +1070,13 @@ where
                     .map(|platform_id| format!("{platform}:{platform_id}"))
                     .unwrap_or_else(|| format!("amethys-local:{game_id}"));
                 let active_session = ActiveGameSession {
-                    session_id, process_id, process_started_at_unix,
-                    game_id: game_id.clone(), external_game_id,
-                    game_title: display_name.clone(), started_at_unix,
+                    session_id,
+                    process_id,
+                    process_started_at_unix,
+                    game_id: game_id.clone(),
+                    external_game_id,
+                    game_title: display_name.clone(),
+                    started_at_unix,
                     last_seen_at_unix: started_at_unix,
                 };
                 let persist_result = {
@@ -1100,6 +1104,126 @@ where
                     );
                     write_message(stream, &response).await?;
                     return Ok(());
+                }
+
+                let active = active_processes.clone();
+                let shared_state = shared_state.clone();
+                let shutdown_when_idle = shutdown_when_idle.clone();
+                let session_outbox = session_outbox.clone();
+                tokio::spawn(async move {
+                    let mut heartbeat = tokio::time::interval(std::time::Duration::from_secs(5));
+                    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                    let mut wait_failed = false;
+                    loop {
+                        tokio::select! {
+                            result = child.wait() => {
+                                match result {
+                                    Ok(status) => tracing::info!(
+                                        game_id = %game_id,
+                                        game = %display_name,
+                                        process_id,
+                                        success = status.success(),
+                                        code = ?status.code(),
+                                        "Supervised game process exited"
+                                    ),
+                                    Err(error) => {
+                                        wait_failed = true;
+                                        tracing::warn!(
+                                            game_id = %game_id,
+                                            process_id,
+                                            %error,
+                                            "Unable to wait for supervised game process; switching to PID recovery"
+                                        );
+                                    }
+                                }
+                                break;
+                            }
+                            _ = heartbeat.tick() => {
+                                let observed_at = unix_now();
+                                let result = {
+                                    let mut outbox = session_outbox.lock().await;
+                                    outbox.touch_active_session(session_id, observed_at)
+                                };
+                                if let Err(error) = result {
+                                    tracing::warn!(
+                                        game_id = %game_id,
+                                        %error,
+                                        "Unable to persist game process heartbeat"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    if wait_failed {
+                        monitor_recovered_game_session(
+                            active_session,
+                            Arc::clone(&active),
+                            Arc::clone(&shared_state),
+                            Arc::clone(&shutdown_when_idle),
+                            Arc::clone(&session_outbox),
+                        )
+                        .await;
+                        return;
+                    }
+                    let ended_at_unix = unix_now().max(started_at_unix.saturating_add(1));
+                    let completion = {
+                        let mut outbox = session_outbox.lock().await;
+                        outbox.complete_active_session(session_id, ended_at_unix)
+                    };
+                    if let Err(error) = completion {
+                        tracing::error!(
+                            game_id = %game_id,
+                            %error,
+                            "Unable to move completed game session into the durable outbox; retrying from persisted state"
+                        );
+                        monitor_recovered_game_session(
+                            active_session,
+                            Arc::clone(&active),
+                            Arc::clone(&shared_state),
+                            Arc::clone(&shutdown_when_idle),
+                            Arc::clone(&session_outbox),
+                        )
+                        .await;
+                        return;
+                    }
+                    let mut active = active.lock().await;
+                    active.remove(&game_id);
+                    if active.is_empty() && shutdown_when_idle.swap(false, Ordering::AcqRel) {
+                        shared_state.store(STATE_STOPPING, Ordering::Release);
+                        shutdown_notify().notify_one();
+                    }
+                });
+                let response = IpcResponse::success(
+                    request.request_id,
+                    IpcResponsePayload::GameProcessStarted {
+                        game_id: game.id,
+                        process_id,
+                        started_at_unix,
+                    },
+                );
+                write_message(stream, &response).await?;
+            }
+            Err(error) => {
+                let should_shutdown = {
+                    let mut active = active_processes.lock().await;
+                    active.remove(&game.id);
+                    active.is_empty() && shutdown_when_idle.swap(false, Ordering::AcqRel)
+                };
+                if should_shutdown {
+                    shared_state.store(STATE_STOPPING, Ordering::Release);
+                    shutdown_notify().notify_one();
+                }
+                let response = IpcResponse::failure(
+                    request.request_id,
+                    IpcRemoteError::new(
+                        "AM-GAME-0006",
+                        format!("Operating system could not start the game: {error}"),
+                    ),
+                );
+                write_message(stream, &response).await?;
+            }
+        }
+        return Ok(());
                 }
 
                 let active = active_processes.clone();
