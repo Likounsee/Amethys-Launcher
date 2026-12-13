@@ -6,7 +6,7 @@ use amethys_ipc::{
     read_envelope, transport::IpcListener, write_message,
 };
 use amethys_runtime::{CoreRuntime, RuntimeState};
-use amethys_storage::{Database, GameEntry};
+use amethys_storage::{Database, GameEntry, GameSessionEvent, SessionOutbox};
 use std::{
     error::Error,
     path::Path,
@@ -882,6 +882,7 @@ async fn serve_database_connection<S>(
     catalogue_sync_notify: &Notify,
     active_processes: &Arc<Mutex<HashSet<String>>>,
     shutdown_when_idle: &Arc<AtomicBool>,
+    session_outbox: &Arc<Mutex<SessionOutbox>>,
 ) -> Result<(), Box<dyn Error + Send + Sync>>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -1025,12 +1026,44 @@ where
                 let active = active_processes.clone();
                 let shared_state = shared_state.clone();
                 let shutdown_when_idle = shutdown_when_idle.clone();
+                let session_outbox = session_outbox.clone();
                 let game_id = game.id.clone();
                 let display_name = game.name.clone();
+                let platform = game.platform.to_ascii_lowercase();
+                let external_game_id = game.platform_id.as_deref()
+                    .map(|platform_id| format!("{platform}:{platform_id}"))
+                    .unwrap_or_else(|| format!("amethys-local:{game_id}"));
                 tokio::spawn(async move {
                     match child.wait().await {
                         Ok(status) => tracing::info!(game_id = %game_id, game = %display_name, process_id, success = status.success(), code = ?status.code(), "Supervised game process exited"),
                         Err(error) => tracing::warn!(game_id = %game_id, process_id, %error, "Unable to wait for supervised game process"),
+                    }
+                    let mut ended_at_unix = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default().as_secs().min(i64::MAX as u64) as i64;
+                    if ended_at_unix <= started_at_unix {
+                        ended_at_unix = started_at_unix.saturating_add(1);
+                    }
+                    let mut cursor = started_at_unix;
+                    while cursor < ended_at_unix {
+                        let segment_end = ended_at_unix.min(cursor.saturating_add(86_400));
+                        let event = GameSessionEvent {
+                            session_id: uuid::Uuid::new_v4(),
+                            game_id: game_id.clone(),
+                            external_game_id: external_game_id.clone(),
+                            game_title: display_name.clone(),
+                            started_at_unix: cursor,
+                            ended_at_unix: segment_end,
+                            created_at_unix: ended_at_unix,
+                        };
+                        match session_outbox.lock().await.enqueue(&event) {
+                            Ok(_) => {}
+                            Err(error) => {
+                                tracing::error!(game_id = %game_id, %error, "Unable to persist completed game session in local outbox");
+                                break;
+                            }
+                        }
+                        cursor = segment_end;
                     }
                     let mut active = active.lock().await;
                     active.remove(&game_id);
@@ -1884,6 +1917,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let catalogue_sync_notify = Arc::new(Notify::new());
     let active_processes = Arc::new(Mutex::new(HashSet::<String>::new()));
     let shutdown_when_idle = Arc::new(AtomicBool::new(false));
+    let session_outbox = Arc::new(Mutex::new(SessionOutbox::open(data_dir.join("game-sessions.sqlite"))?));
     tokio::spawn(run_game_executable_discovery(
         Arc::clone(&database),
         Arc::clone(&discovery_notify),
@@ -1933,6 +1967,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         let catalogue_sync_notify = Arc::clone(&catalogue_sync_notify);
                         let active_processes = Arc::clone(&active_processes);
                         let shutdown_when_idle = Arc::clone(&shutdown_when_idle);
+                        let session_outbox = Arc::clone(&session_outbox);
                         connections.spawn(async move {
                             let _permit = permit;
                             match tokio::time::timeout(
@@ -1945,6 +1980,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                                     &catalogue_sync_notify,
                                     &active_processes,
                                     &shutdown_when_idle,
+                                    &session_outbox,
                                 ),
                             ).await {
                                 Ok(Ok(())) => {}
