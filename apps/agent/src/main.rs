@@ -843,8 +843,8 @@ fn resolve_agent_game_executable(game: &GameEntry, primary_install_path: &str) -
         let trimmed = configured.trim();
         if trimmed.is_empty()
             || trimmed.starts_with('/')
-            || trimmed.starts_with('\\\\')
-            || trimmed.split(['/', '\\\\']).any(|part| part.is_empty() || part == "." || part == ".." || part.contains(':'))
+            || trimmed.starts_with('\\')
+            || trimmed.split(['/', '\\']).any(|part| part.is_empty() || part == "." || part == ".." || part.contains(':'))
         {
             return Err("Unsafe relative executable path.".to_owned());
         }
