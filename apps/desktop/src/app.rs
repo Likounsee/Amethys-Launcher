@@ -2347,6 +2347,7 @@ impl App {
         // The server remains authoritative; this local deadline is only a trigger.
         if self.account_receiver.is_none() {
             if self.account_tokens.is_some()
+                && self.account_refresh_due_unix.map_or(true, |due| unix_now() < due)
                 && self.last_game_session_sync.elapsed() >= std::time::Duration::from_secs(60)
             {
                 if let Some(access_token) = self.account_tokens.as_ref()
