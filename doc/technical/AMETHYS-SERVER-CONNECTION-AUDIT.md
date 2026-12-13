@@ -1,0 +1,152 @@
+# Amethys Launcher ↔ serveur — audit de connexion
+
+**État vérifié : 13 décembre 2026 — branche `main`, révision `32d86b36`.**
+
+Ce document sépare les fonctions réellement présentes, les limites du déploiement
+actuel et les travaux nécessaires pour obtenir une connexion distante utilisable.
+Il ne certifie pas une exposition publique qui n'a pas été configurée ni testée.
+
+## 1. Architecture déjà présente
+
+- Le launcher desktop garde son Core local, son IPC versionné et sa base SQLite.
+- Le client desktop `apps/desktop/src/account_client.rs` implémente les appels HTTP
+  typés vers l'API de comptes.
+- Le client lit exclusivement `AMETHYS_ACCOUNT_API_URL` depuis l'environnement.
+  Il n'existe pas de nom de domaine de production implicite. HTTPS est obligatoire,
+  sauf pour les adresses loopback de développement.
+- Le backend Rust/Axum est dans `apps/account-server`, avec PostgreSQL,
+  migrations, authentification, TOTP/MFA, récupération, passkeys WebAuthn,
+  sessions, profils sociaux, relations d'amitié et sessions de jeu.
+- Le service fournit `/health/live` et `/health/ready`.
+- Le client desktop possède des tests HTTP de bout en bout contre le serveur,
+  notamment inscription, MFA, connexion, renouvellement et déconnexion.
+- L'API et le client ont déjà une opération d'enregistrement de session de jeu,
+  mais son déclenchement automatique par le cycle de vie d'un processus n'est pas
+  raccordé (voir section 4).
+
+## 2. Situation opérationnelle du serveur
+
+Sur le serveur auto-hébergé actuellement configuré :
+
+- PostgreSQL et les workers de sauvegarde tournent dans Docker.
+- L'API locale est publiée sur `127.0.0.1:18081` côté hôte.
+- Le serveur dans son conteneur écoute sur le réseau Docker privé.
+- Le port applicatif brut ne doit jamais être publié directement sur Internet.
+- Caddy et Cloudflare Tunnel ne sont pas encore activés comme ingress public.
+- Le domaine, les enregistrements DNS, le tunnel et le fournisseur SMTP doivent
+  être configurés avant l'ouverture de l'inscription publique.
+- Les contrôles SMART, la sauvegarde chiffrée, les tests de restauration et les
+  timers de surveillance ont été vérifiés localement. Cela ne démontre pas une
+  connectivité depuis le PC client.
+
+Le moniteur local vérifie désormais également la readiness HTTP de l'API sur
+loopback. Cette sonde ne remplace pas un test depuis le PC qui exécute le launcher.
+
+## 3. Ce qui empêche encore la connexion distante
+
+### A. Adresse réseau et ingress
+
+1. Choisir le domaine réel du service de compte.
+2. Configurer DNS et Cloudflare Tunnel avec un jeton stocké uniquement dans le
+   fichier de secrets du serveur.
+3. Activer Caddy derrière le tunnel et vérifier le certificat TLS.
+4. Garder l'API accessible uniquement depuis le réseau privé du proxy.
+5. Ajouter des limites distribuées par IP et par route à l'ingress/WAF pour
+   l'inscription, les vérifications, MFA, refresh et gestion des sessions.
+6. Tester `/health/live`, `/health/ready` et les routes API depuis un réseau
+   extérieur, sans exposer le port Docker 8081.
+
+L'issue GitHub #18 suit explicitement ces exigences opérationnelles. Le limiteur
+de connexion partagé PostgreSQL est une protection applicative, pas un WAF.
+
+### B. Configuration du launcher
+
+Le client appelle `AccountClient::from_env()` pour les opérations de compte.
+Il faut donc fournir `AMETHYS_ACCOUNT_API_URL=https://<domaine-réel>` dans
+l'environnement du processus desktop sur Windows ou Linux.
+
+À ce stade, le launcher ne découvre pas automatiquement l'adresse du serveur et
+ne dispose pas d'un écran utilisateur pour la configurer. Une prochaine évolution
+devra remplacer cette configuration manuelle par un paramètre persistant et
+visible, avec validation stricte de l'URL et un test de connexion. Aucun domaine
+ne doit être inventé ou codé en dur.
+
+### C. Inscription et authentification
+
+L'API est déjà implémentée, mais l'inscription et la vérification initiale
+dépendent de la configuration SMTP, des trousseaux cryptographiques et des
+paramètres WebAuthn cohérents avec le domaine public.
+
+Avant d'activer les comptes réels :
+- configurer SMTP avec TLS/STARTTLS ;
+- vérifier `ACCOUNT_PUBLIC_BASE_URL`, `WEBAUTHN_RP_ID` et
+  `WEBAUTHN_RP_ORIGIN` pour le domaine réel ;
+- terminer la rotation contrôlée des secrets qui ont été exposés dans une
+  sortie de configuration partagée précédemment, en conservant les anciennes
+  versions de clés tant que des données chiffrées en dépendent ;
+- exécuter un parcours synthétique de compte dans un environnement de test.
+
+Ne jamais afficher ni transmettre les secrets dans les journaux ou les commandes
+partagées.
+
+## 4. Suivi réel des processus de jeu
+
+Le code actuel ne ferme pas encore la boucle de temps de jeu :
+
+- Pour un exécutable direct, `core_client::launch_game` démarre un
+  `std::process::Child`, renvoie son PID, puis abandonne le handle. Aucun
+  `wait()` ou `try_wait()` n'est conservé pour détecter la fin du jeu.
+- Pour Steam, Amethys transmet une URI au client officiel et ne reçoit pas le
+  PID du processus du jeu.
+- `AccountClient::record_game_session` et la route serveur de persistance
+  existent, mais le code d'action `LaunchGame` du desktop ne les appelle pas.
+- Aucun outbox local durable n'assure encore la remise d'un événement si le
+  launcher est fermé ou si le réseau est indisponible au moment de la fin du jeu.
+
+### Implémentation à réaliser
+
+1. Introduire un gestionnaire de processus côté desktop qui conserve les handles
+   des exécutables lancés directement et détecte leur terminaison sans bloquer
+   la boucle GhostEngine.
+2. Définir une stratégie explicite pour les jeux lancés via Steam et les autres
+   launchers : ne pas assimiler la fin du processus du client Steam à la fin du jeu.
+3. Créer un événement de session idempotent avec UUID, identifiant de jeu stable,
+   titre et horodatages validés côté client et serveur.
+4. Persister les événements localement avant l'envoi, puis les rejouer avec
+   backoff après reconnexion. Ne jamais perdre une session parce que le launcher
+   a été fermé brutalement.
+5. Envoyer les événements via le client authentifié, en tenant compte du
+   renouvellement de session et de la déconnexion.
+6. Tester les sorties normales, crashs, lancement refusé, doublons, perte réseau,
+   fermeture du launcher et les différences Windows/Linux.
+7. Afficher les temps de jeu uniquement à partir des sessions effectivement
+   enregistrées côté serveur.
+
+## 5. Ordre de réalisation
+
+| Lot | Résultat attendu | État |
+|---|---|---|
+| Surveillance serveur | Docker, disques, sauvegardes, compteurs, readiness locale | En place, tests locaux réussis |
+| API comptes | Contrat HTTP, authentification, PostgreSQL, migrations | Implémenté, CI validée |
+| Ingress distant | Domaine, DNS, tunnel, TLS, WAF et test externe | Bloqué par configuration réelle |
+| Configuration desktop | URL persistante, validation, diagnostic de connexion | À implémenter |
+| Cycle de vie des jeux | Gestionnaire de processus direct + stratégie Steam | À implémenter |
+| Synchronisation des sessions | Outbox locale durable et remise idempotente | À implémenter |
+| Validation complète | Parcours PC client → HTTPS → API → PostgreSQL → retour UI | À exécuter après ingress |
+
+## 6. Critères de connexion considérée comme fonctionnelle
+
+La connexion ne sera déclarée terminée que lorsque :
+
+- le launcher lancé sur un autre PC atteint l'API en HTTPS ;
+- l'état de connexion est visible et les erreurs réseau sont compréhensibles ;
+- un parcours d'authentification de test réussit de bout en bout ;
+- les jetons persistants restent dans le coffre-fort du système d'exploitation ;
+- un jeu lancé directement produit une session à sa terminaison ;
+- les événements survivent à une coupure réseau et sont envoyés une seule fois
+  grâce à l'idempotence ;
+- les jeux lancés via Steam sont suivis sans faux temps de jeu ;
+- le serveur, PostgreSQL et les sauvegardes restent surveillés.
+
+**Important :** une API locale healthy, une compilation réussie ou des tests
+d'intégration ne suffisent pas à prouver la connexion depuis un autre PC.
