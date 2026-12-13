@@ -2414,15 +2414,11 @@ impl App {
                 }
             }
             AccountTaskResult::GameSessionsSynced(Err(error)) if error.status == Some(401) => {
-                self.account_tokens = None;
-                self.account_sessions.clear();
-                self.account_refresh_due_unix = None;
-                self.account_mfa_fresh_until_unix = 0;
-                self.account_stage = pages::AccountStage::Login;
-                self.account_status = Some(
-                    "La session a expiré. Reconnecte-toi pour synchroniser les sessions de jeu en attente."
-                        .to_owned(),
-                );
+                self.account_refresh_due_unix = Some(unix_now());
+                self.account_status = Some(format!(
+                    "Le jeton d'accès doit être renouvelé avant la synchronisation des sessions. {}",
+                    error.message
+                ));
             }
             AccountTaskResult::GameSessionsSynced(Err(error)) => {
                 self.account_status = Some(format!(
