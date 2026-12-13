@@ -1922,7 +1922,10 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "amethys-agent-launch-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
         ));
         let outside = root.with_extension("outside");
         std::fs::create_dir_all(&root).expect("create installation");
