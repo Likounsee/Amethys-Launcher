@@ -133,6 +133,8 @@ check_smart_for_mount() {
             if (( raw_value > 0 )); then problem WARNING "SMART $attribute is $raw_value on $device; monitor the SSD and verify backups."; fi ;;
           Reallocate_NAND_Blk_Cnt)
             if (( raw_value > 0 )); then problem WARNING "SMART $attribute is $raw_value on $device; review the SSD vendor health data."; fi ;;
+          Unexpect_Power_Loss_Ct|Power_On_Hours|Percent_Lifetime_Remain|Reallocated_Event_Count)
+            ok "SMART telemetry on $device: $attribute raw value $raw_value (vendor-specific interpretation; not treated as a sector count)." ;;
           Temperature_Celsius|Airflow_Temperature_Cel)
             ok "SMART temperature is ${raw_value}C on $device (${attribute})."
             if (( raw_value >= 65 )); then problem CRITICAL "SMART temperature is ${raw_value}C on $device."
