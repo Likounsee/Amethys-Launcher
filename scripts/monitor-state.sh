@@ -42,3 +42,16 @@ amethys_record_restart_state() {
   chmod 0600 "$temporary"
   mv -f -- "$temporary" "$state_file"
 }
+
+# The host monitor probes only the explicitly published loopback readiness
+# endpoint. Refuse remote hosts, HTTPS redirects and arbitrary paths here.
+amethys_check_local_http_ready() {
+  local url="$1" port
+  if [[ ! "$url" =~ ^http://127\\.0\\.0\\.1:([0-9]{1,5})/health/ready$ ]]; then
+    return 2
+  fi
+  port="${BASH_REMATCH[1]}"
+  (( 10#$port >= 1 && 10#$port <= 65535 )) || return 2
+  curl --noproxy '*' --proto '=http' --fail --silent --show-error \
+    --max-time 5 --output /dev/null -- "$url"
+}

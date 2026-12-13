@@ -2,10 +2,10 @@
 set -Eeuo pipefail
 umask 077
 
+AMETHYS_DIR="${AMETHYS_DIR:-/home/likounsee/Amethys-Launcher}"
+
 # Shared, independently tested parsers and state transitions.
 source "${AMETHYS_MONITOR_HELPER:-$AMETHYS_DIR/scripts/monitor-state.sh}"
-
-AMETHYS_DIR="${AMETHYS_DIR:-/home/likounsee/Amethys-Launcher}"
 ENV_FILE="${AMETHYS_ENV_FILE:-$AMETHYS_DIR/.env}"
 COMPOSE_FILE="${AMETHYS_COMPOSE_FILE:-$AMETHYS_DIR/compose.yaml}"
 DATA_MOUNT="${AMETHYS_DATA_MOUNT:-/ServerData}"
@@ -15,6 +15,7 @@ MAX_BACKUP_AGE_SECONDS="${AMETHYS_MAX_BACKUP_AGE_SECONDS:-108000}"
 WARN_DISK_PERCENT="${AMETHYS_WARN_DISK_PERCENT:-85}"
 CRIT_DISK_PERCENT="${AMETHYS_CRIT_DISK_PERCENT:-90}"
 STATE_DIR="${AMETHYS_MONITOR_STATE_DIR:-/var/lib/amethys-monitor}"
+ACCOUNT_HEALTH_URL="${AMETHYS_ACCOUNT_HEALTH_URL:-http://127.0.0.1:18081/health/ready}"
 ALERT_FILE="$STATE_DIR/active-alerts.txt"
 BOOT_ID_FILE="$STATE_DIR/last-boot-id"
 
@@ -59,7 +60,7 @@ if [[ -n "$current_boot_id" ]]; then
   printf "%s\\n" "$current_boot_id" > "$BOOT_ID_FILE"
 fi
 
-for required in docker df find stat date mountpoint systemctl awk sort head ufw grep lsblk findmnt smartctl; do
+for required in docker df find stat date mountpoint systemctl awk sort head ufw grep lsblk findmnt smartctl curl; do
   if ! command -v "$required" >/dev/null 2>&1; then
     problem CRITICAL "Required command is missing: $required"
     exit "$status"
@@ -249,6 +250,12 @@ check_container() {
 check_container postgres healthy
 check_container postgres-backup ""
 check_container account-backup ""
+
+if amethys_check_local_http_ready "$ACCOUNT_HEALTH_URL"; then
+  ok "Account API readiness endpoint is responding."
+else
+  problem CRITICAL "Account API readiness endpoint is unavailable or not ready on the local server port."
+fi
 
 if (( status == 0 )); then
   rm -f -- "$ALERT_FILE"
