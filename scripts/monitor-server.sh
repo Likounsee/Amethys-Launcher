@@ -11,6 +11,9 @@ BACKUP_DIR="${AMETHYS_BACKUP_DIR:-$DATA_MOUNT/amethys/backups/full}"
 MAX_BACKUP_AGE_SECONDS="${AMETHYS_MAX_BACKUP_AGE_SECONDS:-108000}"
 WARN_DISK_PERCENT="${AMETHYS_WARN_DISK_PERCENT:-85}"
 CRIT_DISK_PERCENT="${AMETHYS_CRIT_DISK_PERCENT:-90}"
+STATE_DIR="${AMETHYS_MONITOR_STATE_DIR:-/var/lib/amethys-monitor}"
+ALERT_FILE="$STATE_DIR/active-alerts.txt"
+BOOT_ID_FILE="$STATE_DIR/last-boot-id"
 
 status=0
 issues=0
@@ -36,6 +39,22 @@ problem() {
   log "$level" "$*"
 }
 ok() { log INFO "$*"; }
+
+if ! mkdir -p "$STATE_DIR"; then
+  printf "CRITICAL amethys-monitor: cannot create state directory %s\\n" "$STATE_DIR" >&2
+  exit 2
+fi
+chmod 0700 "$STATE_DIR"
+current_boot_id="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+if [[ -n "$current_boot_id" ]]; then
+  previous_boot_id="$(cat "$BOOT_ID_FILE" 2>/dev/null || true)"
+  if [[ -n "$previous_boot_id" && "$previous_boot_id" != "$current_boot_id" ]]; then
+    log WARNING "Host reboot detected since the previous monitoring run."
+  elif [[ -z "$previous_boot_id" ]]; then
+    ok "Host boot identity recorded; reboot detection initialized."
+  fi
+  printf "%s\\n" "$current_boot_id" > "$BOOT_ID_FILE"
+fi
 
 for required in docker df find stat date mountpoint systemctl awk sort head ufw grep lsblk findmnt smartctl; do
   if ! command -v "$required" >/dev/null 2>&1; then
@@ -99,6 +118,20 @@ check_smart_for_mount() {
     fi
     if (( rc == 0 )) && grep -Eq '^SMART overall-health self-assessment test result: PASSED$|^SMART Health Status: OK$' <<<"$output"; then
       ok "SMART health is PASSED for $device."
+      attributes="$(smartctl -A "$device" 2>/dev/null || true)"
+      metric_found=0
+      while read -r attribute raw_value; do
+        [[ -n "$attribute" && "$raw_value" =~ ^[0-9]+$ ]] || continue
+        metric_found=1
+        case "$attribute" in
+          Reallocated_Sector_Ct|Current_Pending_Sector|Offline_Uncorrectable)
+            if (( raw_value > 0 )); then problem CRITICAL "SMART $attribute is $raw_value on $device; investigate the disk and verify backups."; fi ;;
+          Temperature_Celsius|Airflow_Temperature_Cel)
+            if (( raw_value >= 65 )); then problem CRITICAL "SMART temperature is ${raw_value}C on $device."
+            elif (( raw_value >= 55 )); then problem WARNING "SMART temperature is elevated (${raw_value}C) on $device."; fi ;;
+        esac
+      done < <(awk '$2 ~ /^(Reallocated_Sector_Ct|Current_Pending_Sector|Offline_Uncorrectable|Temperature_Celsius|Airflow_Temperature_Cel)$/ { value=$NF; sub(/\\[.*/, "", value); if (value ~ /^[0-9]+$/) print $2, value }' <<<"$attributes")
+      if (( metric_found == 0 )); then log WARNING "SMART detailed ATA attributes are unavailable for $device; overall health was still checked."; fi
     else
       problem CRITICAL "SMART health check failed or is unsupported for $device (smartctl exit $rc)."
     fi
@@ -163,7 +196,7 @@ if mountpoint -q "$DATA_MOUNT"; then check_disk "$DATA_MOUNT" ServerData; fi
 
 compose=(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE")
 check_container() {
-  local service="$1" expected_health="$2" id state health
+  local service="$1" expected_health="$2" id state health restart_count restart_policy
   if ! id="$("${compose[@]}" ps -q "$service" 2>/dev/null | head -n1)"; then
     problem CRITICAL "Could not query Compose service $service."
     return
@@ -172,9 +205,17 @@ check_container() {
     problem CRITICAL "Required Compose service $service has no container."
     return
   fi
-  if ! read -r state health < <(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id" 2>/dev/null); then
+  if ! read -r state health restart_count restart_policy < <(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}} {{.HostConfig.RestartPolicy.Name}}' "$id" 2>/dev/null); then
     problem CRITICAL "Could not inspect container for $service."
     return
+  fi
+  if [[ "$restart_policy" != unless-stopped && "$restart_policy" != always ]]; then
+    problem CRITICAL "Compose service $service has restart policy $restart_policy (expected unless-stopped or always)."
+  fi
+  if [[ ! "$restart_count" =~ ^[0-9]+$ ]]; then
+    problem WARNING "Could not read restart count for Compose service $service."
+  elif (( restart_count > 0 )); then
+    problem WARNING "Compose service $service has restarted $restart_count time(s) since its container was created."
   fi
   if [[ "$state" != running ]]; then
     problem CRITICAL "Compose service $service is $state (expected running)."
@@ -192,10 +233,15 @@ check_container postgres-backup ""
 check_container account-backup ""
 
 if (( status == 0 )); then
+  rm -f -- "$ALERT_FILE"
   ok "All local Amethys monitoring checks passed."
 elif (( status == 1 )); then
-  log WARNING "$issues monitoring issue(s) detected."
+  printf "WARNING: %s monitoring issue(s) detected\\n" "$issues" > "$ALERT_FILE"
+  chmod 0600 "$ALERT_FILE"
+  log WARNING "$issues monitoring issue(s) detected; persistent alert marker: $ALERT_FILE."
 else
-  log CRITICAL "$issues monitoring issue(s) detected."
+  printf "CRITICAL: %s monitoring issue(s) detected\\n" "$issues" > "$ALERT_FILE"
+  chmod 0600 "$ALERT_FILE"
+  log CRITICAL "$issues monitoring issue(s) detected; persistent alert marker: $ALERT_FILE."
 fi
 exit "$status"
