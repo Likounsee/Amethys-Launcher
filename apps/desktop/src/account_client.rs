@@ -482,11 +482,20 @@ impl AccountClient {
             service: String,
         }
 
-        let url = self.base_url.join("health/ready")
-            .map_err(|_| error(None, "Impossible de construire l'adresse du service de compte."))?;
-        let response = match self.agent.get(url.as_str())
+        let url = self.base_url.join("health/ready").map_err(|_| {
+            error(
+                None,
+                "Impossible de construire l'adresse du service de compte.",
+            )
+        })?;
+        let response = match self
+            .agent
+            .get(url.as_str())
             .set("Accept", "application/json")
-            .set("User-Agent", concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")))
+            .set(
+                "User-Agent",
+                concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")),
+            )
             .call()
         {
             Ok(response) => response,
@@ -514,12 +523,18 @@ impl AccountClient {
             ));
         }
         let mut body = Vec::new();
-        response.into_reader().take(1024).read_to_end(&mut body)
+        response
+            .into_reader()
+            .take(1024)
+            .read_to_end(&mut body)
             .map_err(|_| error(None, "Impossible de lire l'état du serveur de comptes."))?;
         let readiness: Readiness = serde_json::from_slice(&body)
             .map_err(|_| error(None, "La réponse de disponibilité du serveur est invalide."))?;
         if readiness.status != "ready" || readiness.service != "amethys-account-server" {
-            return Err(error(None, "Le serveur de comptes n'a pas confirmé son état prêt."));
+            return Err(error(
+                None,
+                "Le serveur de comptes n'a pas confirmé son état prêt.",
+            ));
         }
         Ok(())
     }
@@ -1717,7 +1732,9 @@ mod tests {
             "503 Service Unavailable",
             r#"{"status":"not_ready","service":"amethys-account-server"}"#.to_owned(),
         );
-        let error = client.check_connection().expect_err("unready API is rejected");
+        let error = client
+            .check_connection()
+            .expect_err("unready API is rejected");
         assert_eq!(error.status, Some(503));
         assert!(error.message.contains("dépendances"));
         let _ = server.join().expect("fake API server exits");
@@ -1732,5 +1749,4 @@ mod tests {
         assert!(client.check_connection().is_err());
         let _ = server.join().expect("fake API server exits");
     }
-
 }
