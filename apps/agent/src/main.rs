@@ -2384,8 +2384,14 @@ mod tests {
         IpcCommand, IpcCoreStatus, IpcEnvelope, IpcRequest, IpcResponse, read_message,
         write_message,
     };
-    use amethys_storage::Database;
-    use std::sync::{Arc, atomic::AtomicU8};
+    use amethys_storage::{Database, SessionOutbox};
+    use std::{
+        collections::HashSet,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, AtomicU8},
+        },
+    };
     use tokio::{io::duplex, sync::Mutex};
 
     #[cfg(unix)]
@@ -2434,6 +2440,14 @@ mod tests {
         let server_database = Arc::clone(&database);
         let server_state = Arc::clone(&state);
         let server_notify = Arc::clone(&notify);
+        let active_processes = Arc::new(Mutex::new(HashSet::new()));
+        let shutdown_when_idle = Arc::new(AtomicBool::new(false));
+        let session_outbox = Arc::new(Mutex::new(
+            SessionOutbox::open(":memory:").expect("session outbox opens"),
+        ));
+        let server_active_processes = Arc::clone(&active_processes);
+        let server_shutdown_when_idle = Arc::clone(&shutdown_when_idle);
+        let server_session_outbox = Arc::clone(&session_outbox);
         let server_task = tokio::spawn(async move {
             serve_database_connection(
                 &mut server,
@@ -2441,6 +2455,9 @@ mod tests {
                 &server_database,
                 &server_notify,
                 &server_notify,
+                &server_active_processes,
+                &server_shutdown_when_idle,
+                &server_session_outbox,
             )
             .await
             .expect("serve game import");
@@ -2650,6 +2667,14 @@ mod tests {
         let server_database = Arc::clone(&database);
         let server_state = Arc::clone(&state);
         let notify = Notify::new();
+        let active_processes = Arc::new(Mutex::new(HashSet::new()));
+        let shutdown_when_idle = Arc::new(AtomicBool::new(false));
+        let session_outbox = Arc::new(Mutex::new(
+            SessionOutbox::open(":memory:").expect("session outbox opens"),
+        ));
+        let server_active_processes = Arc::clone(&active_processes);
+        let server_shutdown_when_idle = Arc::clone(&shutdown_when_idle);
+        let server_session_outbox = Arc::clone(&session_outbox);
         let server_task = tokio::spawn(async move {
             serve_database_connection(
                 &mut server,
@@ -2657,6 +2682,9 @@ mod tests {
                 &server_database,
                 &notify,
                 &notify,
+                &server_active_processes,
+                &server_shutdown_when_idle,
+                &server_session_outbox,
             )
             .await
             .expect("serve rejected request");
@@ -2692,6 +2720,14 @@ mod tests {
         let server_database = Arc::clone(database);
         let server_state = Arc::clone(state);
         let notify = Notify::new();
+        let active_processes = Arc::new(Mutex::new(HashSet::new()));
+        let shutdown_when_idle = Arc::new(AtomicBool::new(false));
+        let session_outbox = Arc::new(Mutex::new(
+            SessionOutbox::open(":memory:").expect("session outbox opens"),
+        ));
+        let server_active_processes = Arc::clone(&active_processes);
+        let server_shutdown_when_idle = Arc::clone(&shutdown_when_idle);
+        let server_session_outbox = Arc::clone(&session_outbox);
         let server_task = tokio::spawn(async move {
             serve_database_connection(
                 &mut server,
@@ -2699,6 +2735,9 @@ mod tests {
                 &server_database,
                 &notify,
                 &notify,
+                &server_active_processes,
+                &server_shutdown_when_idle,
+                &server_session_outbox,
             )
             .await
             .expect("serve IPC request");
