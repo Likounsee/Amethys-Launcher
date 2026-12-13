@@ -7,6 +7,7 @@ name: Native desktop credential vault
       - 'apps/desktop/Cargo.toml'
       - 'apps/desktop/src/account_store.rs'
       - 'apps/desktop/src/account_client.rs'
+      - 'apps/desktop/src/core_client.rs'
       - 'apps/desktop/tests/account_vault_native.rs'
       - '.github/workflows/desktop-vault.yml'
   pull_request:
