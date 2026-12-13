@@ -57,8 +57,10 @@ loopback. Cette sonde ne remplace pas un test depuis le PC qui exécute le launc
 6. Tester `/health/live`, `/health/ready` et les routes API depuis un réseau
    extérieur, sans exposer le port Docker 8081.
 
-L'issue GitHub #18 suit explicitement ces exigences opérationnelles. Le limiteur
-de connexion partagé PostgreSQL est une protection applicative, pas un WAF.
+Le limiteur de tentatives de connexion partagé PostgreSQL est déjà suivi dans
+l'issue GitHub #18 et protège la couche applicative. Il ne remplace pas un WAF
+ni les règles réseau de l'ingress : ces deux couches restent à configurer et à
+valider séparément.
 
 ### B. Configuration du launcher
 
