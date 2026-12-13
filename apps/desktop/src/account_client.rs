@@ -1581,7 +1581,7 @@ mod tests {
 
         let request = server.join().expect("fake API thread");
         assert!(request.starts_with(
-            "POST /api/v1/account/game-activity/sessions HTTP/1.1\\r\\n"
+            "POST /api/v1/account/game-activity/sessions HTTP/1.1\r\n"
         ));
         assert!(request
             .to_ascii_lowercase()
