@@ -1,3 +1,6 @@
+mod session_outbox;
+pub use session_outbox::{GameSessionEvent, SessionOutbox};
+
 use amethys_errors::{AmethysError, ErrorCode};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
