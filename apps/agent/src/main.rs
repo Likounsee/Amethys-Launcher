@@ -6,7 +6,8 @@ use amethys_ipc::{
     IpcResponsePayload, read_envelope, transport::IpcListener, write_message,
 };
 use amethys_runtime::{CoreRuntime, RuntimeState};
-use amethys_storage::{Database, GameEntry, GameSessionEvent, SessionOutbox};
+use amethys_storage::{ActiveGameSession, Database, GameEntry, SessionOutbox};
+use sysinfo::{Pid, ProcessesToUpdate, System};
 use std::{
     collections::HashSet,
     error::Error,
@@ -1056,15 +1057,10 @@ where
         match command.spawn() {
             Ok(mut child) => {
                 let process_id = child.id().unwrap_or_default();
-                let started_at_unix = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs()
-                    .min(i64::MAX as u64) as i64;
-                let active = active_processes.clone();
-                let shared_state = shared_state.clone();
-                let shutdown_when_idle = shutdown_when_idle.clone();
-                let session_outbox = session_outbox.clone();
+                let started_at_unix = unix_now();
+                let process_started_at_unix = process_start_time_unix(process_id)
+                    .unwrap_or(started_at_unix);
+                let session_id = uuid::Uuid::new_v4();
                 let game_id = game.id.clone();
                 let display_name = game.name.clone();
                 let platform = game.platform.to_ascii_lowercase();
@@ -1073,12 +1069,111 @@ where
                     .as_deref()
                     .map(|platform_id| format!("{platform}:{platform_id}"))
                     .unwrap_or_else(|| format!("amethys-local:{game_id}"));
+                let active_session = ActiveGameSession {
+                    session_id, process_id, process_started_at_unix,
+                    game_id: game_id.clone(), external_game_id,
+                    game_title: display_name.clone(), started_at_unix,
+                    last_seen_at_unix: started_at_unix,
+                };
+                let persist_result = {
+                    let mut outbox = session_outbox.lock().await;
+                    outbox.start_active_session(&active_session)
+                };
+                if let Err(error) = persist_result {
+                    let _ = child.start_kill();
+                    let _ = child.wait().await;
+                    let should_shutdown = {
+                        let mut active = active_processes.lock().await;
+                        active.remove(&game_id);
+                        active.is_empty() && shutdown_when_idle.swap(false, Ordering::AcqRel)
+                    };
+                    if should_shutdown {
+                        shared_state.store(STATE_STOPPING, Ordering::Release);
+                        shutdown_notify().notify_one();
+                    }
+                    let response = IpcResponse::failure(
+                        request.request_id,
+                        IpcRemoteError::new(
+                            "AM-GAME-0007",
+                            format!("Unable to persist game process supervision: {error}"),
+                        ),
+                    );
+                    write_message(stream, &response).await?;
+                    return Ok(());
+                }
+
+                let active = active_processes.clone();
+                let shared_state = shared_state.clone();
+                let shutdown_when_idle = shutdown_when_idle.clone();
+                let session_outbox = session_outbox.clone();
                 tokio::spawn(async move {
-                    match child.wait().await {
-                        Ok(status) => {
-                            tracing::info!(game_id = %game_id, game = %display_name, process_id, success = status.success(), code = ?status.code(), "Supervised game process exited")
+                    let mut heartbeat = tokio::time::interval(std::time::Duration::from_secs(5));
+                    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                    let mut wait_failed = false;
+                    loop {
+                        tokio::select! {
+                            result = child.wait() => {
+                                match result {
+                                    Ok(status) => tracing::info!(
+                                        game_id = %game_id, game = %display_name, process_id,
+                                        success = status.success(), code = ?status.code(),
+                                        "Supervised game process exited"
+                                    ),
+                                    Err(error) => {
+                                        wait_failed = true;
+                                        tracing::warn!(game_id = %game_id, process_id, %error,
+                                            "Unable to wait for supervised game process; switching to PID recovery");
+                                    }
+                                }
+                                break;
+                            }
+                            _ = heartbeat.tick() => {
+                                let observed_at = unix_now();
+                                let result = {
+                                    let mut outbox = session_outbox.lock().await;
+                                    outbox.touch_active_session(session_id, observed_at)
+                                };
+                                if let Err(error) = result {
+                                    tracing::warn!(game_id = %game_id, %error,
+                                        "Unable to persist game process heartbeat");
+                                }
+                            }
                         }
-                        Err(error) => {
+                    }
+                    if wait_failed {
+                        monitor_recovered_game_session(
+                            active_session, Arc::clone(&active), Arc::clone(&shared_state),
+                            Arc::clone(&shutdown_when_idle), Arc::clone(&session_outbox),
+                        ).await;
+                        return;
+                    }
+                    let ended_at_unix = unix_now().max(started_at_unix.saturating_add(1));
+                    let completion = {
+                        let mut outbox = session_outbox.lock().await;
+                        outbox.complete_active_session(session_id, ended_at_unix)
+                    };
+                    if let Err(error) = completion {
+                        tracing::error!(game_id = %game_id, %error,
+                            "Unable to move completed game session into the durable outbox");
+                    }
+                    let mut active = active.lock().await;
+                    active.remove(&game_id);
+                    if active.is_empty() && shutdown_when_idle.swap(false, Ordering::AcqRel) {
+                        shared_state.store(STATE_STOPPING, Ordering::Release);
+                        shutdown_notify().notify_one();
+                    }
+                });
+                let response = IpcResponse::success(
+                    request.request_id,
+                    IpcResponsePayload::GameProcessStarted {
+                        game_id: game.id,
+                        process_id,
+                        started_at_unix,
+                    },
+                );
+                write_message(stream, &response).await?;
+            }
+            Err(error) => {
                             tracing::warn!(game_id = %game_id, process_id, %error, "Unable to wait for supervised game process")
                         }
                     }
@@ -1971,6 +2066,102 @@ fn ipc_game_entry(
     })
 }
 
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+        .min(i64::MAX as u64) as i64
+}
+
+/// Returns the OS process creation time for a PID, not the current Core time.
+fn process_start_time_unix(process_id: u32) -> Option<i64> {
+    if process_id == 0 { return None; }
+    let mut system = System::new().ok()?;
+    let pid = Pid::from_u32(process_id);
+    system.refresh_processes(ProcessesToUpdate::Some(&[pid]), false);
+    system.process(pid).map(|process| process.start_time().min(i64::MAX as u64) as i64)
+}
+
+/// An unavailable process inspector is not proof that a game exited. Comparing
+/// creation time protects recovery from accidentally attaching to a reused PID.
+fn process_identity_is_alive(process_id: u32, expected_start_time_unix: i64) -> Option<bool> {
+    if process_id == 0 || expected_start_time_unix <= 0 { return Some(false); }
+    let mut system = System::new().ok()?;
+    let pid = Pid::from_u32(process_id);
+    system.refresh_processes(ProcessesToUpdate::Some(&[pid]), false);
+    Some(system.process(pid).is_some_and(|process| {
+        (process.start_time() as i64).abs_diff(expected_start_time_unix) <= 1
+    }))
+}
+
+/// Resumes supervision for a process that outlived its Core agent. If it exited
+/// while Core was offline, its session ends at the last durable heartbeat.
+async fn monitor_recovered_game_session(
+    mut session: ActiveGameSession,
+    active_processes: Arc<Mutex<HashSet<String>>>,
+    shared_state: Arc<AtomicU8>,
+    shutdown_when_idle: Arc<AtomicBool>,
+    session_outbox: Arc<Mutex<SessionOutbox>>,
+) {
+    let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        interval.tick().await;
+        let process_id = session.process_id;
+        let expected_start = session.process_started_at_unix;
+        let identity = tokio::task::spawn_blocking(move || {
+            process_identity_is_alive(process_id, expected_start)
+        }).await;
+        match identity {
+            Ok(Some(true)) => {
+                let observed_at = unix_now();
+                let result = {
+                    let mut outbox = session_outbox.lock().await;
+                    outbox.touch_active_session(session.session_id, observed_at)
+                };
+                match result {
+                    Ok(true) => session.last_seen_at_unix = observed_at,
+                    Ok(false) => {
+                        tracing::warn!(game_id = %session.game_id,
+                            "Recovered session disappeared from durable storage");
+                        break;
+                    }
+                    Err(error) => tracing::error!(game_id = %session.game_id, %error,
+                        "Unable to update recovered game session heartbeat"),
+                }
+            }
+            Ok(Some(false)) => {
+                let completion = {
+                    let mut outbox = session_outbox.lock().await;
+                    outbox.complete_active_session(session.session_id, session.last_seen_at_unix)
+                };
+                match completion {
+                    Ok(true) => tracing::info!(game_id = %session.game_id,
+                        process_id = session.process_id,
+                        ended_at_unix = session.last_seen_at_unix,
+                        "Recovered game process has exited; session queued conservatively"),
+                    Ok(false) => tracing::debug!(game_id = %session.game_id,
+                        "Recovered session was already completed"),
+                    Err(error) => tracing::error!(game_id = %session.game_id, %error,
+                        "Unable to persist recovered game session completion"),
+                }
+                break;
+            }
+            Ok(None) => tracing::warn!(game_id = %session.game_id,
+                "Process inspection is unavailable; recovered session remains active"),
+            Err(error) => tracing::warn!(game_id = %session.game_id, %error,
+                "Process inspection task failed; recovered session remains active"),
+        }
+    }
+    let mut active = active_processes.lock().await;
+    active.remove(&session.game_id);
+    if active.is_empty() && shutdown_when_idle.swap(false, Ordering::AcqRel) {
+        shared_state.store(STATE_STOPPING, Ordering::Release);
+        shutdown_notify().notify_one();
+    }
+}
+
 fn same_install_path(left: &str, right: &str) -> bool {
     let left = std::fs::canonicalize(left).unwrap_or_else(|_| std::path::PathBuf::from(left));
     let right = std::fs::canonicalize(right).unwrap_or_else(|_| std::path::PathBuf::from(right));
@@ -2033,6 +2224,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let session_outbox = Arc::new(Mutex::new(SessionOutbox::open(
         data_dir.join("game-sessions.sqlite"),
     )?));
+    // Recover process supervision after a Core crash/restart. A PID is accepted
+    // only when the OS-reported process start time still matches the persisted identity.
+    let recovered_sessions = session_outbox.lock().await.active_sessions()?;
+    for session in recovered_sessions {
+        let inserted = active_processes.lock().await.insert(session.game_id.clone());
+        if !inserted {
+            tracing::error!(game_id = %session.game_id, "Duplicate active game session found during recovery");
+            continue;
+        }
+        tracing::info!(game_id = %session.game_id, process_id = session.process_id,
+            "Recovering supervision for a game process from the previous Core instance");
+        tokio::spawn(monitor_recovered_game_session(
+            session, Arc::clone(&active_processes), Arc::clone(&shared_state),
+            Arc::clone(&shutdown_when_idle), Arc::clone(&session_outbox),
+        ));
+    }
     tokio::spawn(run_game_executable_discovery(
         Arc::clone(&database),
         Arc::clone(&discovery_notify),
