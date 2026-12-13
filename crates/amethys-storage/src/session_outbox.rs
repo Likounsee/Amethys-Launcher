@@ -221,76 +221,145 @@ impl SessionOutbox {
     }
 
     /// Persists process identity before the launch acknowledgement is sent to Desktop.
-    pub fn start_active_session(&mut self, session: &ActiveGameSession) -> Result<(), AmethysError> {
+    pub fn start_active_session(
+        &mut self,
+        session: &ActiveGameSession,
+    ) -> Result<(), AmethysError> {
         validate_active_session(session)?;
-        self.connection.execute(
-            "INSERT INTO active_game_sessions
-             (session_id, process_id, process_started_at_unix, game_id, external_game_id,
-              game_title, started_at_unix, last_seen_at_unix)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![session.session_id.to_string(), session.process_id,
-                session.process_started_at_unix, session.game_id, session.external_game_id,
-                session.game_title, session.started_at_unix, session.last_seen_at_unix],
-        ).map_err(|error| storage_error(format!("Could not persist active game session: {error}")))?;
+        self.connection
+            .execute(
+                "INSERT INTO active_game_sessions
+                 (session_id, process_id, process_started_at_unix, game_id, external_game_id,
+                  game_title, started_at_unix, last_seen_at_unix)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    session.session_id.to_string(),
+                    session.process_id,
+                    session.process_started_at_unix,
+                    session.game_id,
+                    session.external_game_id,
+                    session.game_title,
+                    session.started_at_unix,
+                    session.last_seen_at_unix,
+                ],
+            )
+            .map_err(|error| {
+                storage_error(format!("Could not persist active game session: {error}"))
+            })?;
         Ok(())
     }
 
     /// Returns active sessions left by a previous Core process.
     pub fn active_sessions(&self) -> Result<Vec<ActiveGameSession>, AmethysError> {
-        let mut statement = self.connection.prepare(
-            "SELECT session_id, process_id, process_started_at_unix, game_id,
-                    external_game_id, game_title, started_at_unix, last_seen_at_unix
-             FROM active_game_sessions ORDER BY started_at_unix, session_id",
-        ).map_err(|error| storage_error(format!("Could not prepare active session query: {error}")))?;
-        let rows = statement.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?, row.get::<_, i64>(2)?,
-                row.get::<_, String>(3)?, row.get::<_, String>(4)?, row.get::<_, String>(5)?,
-                row.get::<_, i64>(6)?, row.get::<_, i64>(7)?))
-        }).map_err(|error| storage_error(format!("Could not query active game sessions: {error}")))?;
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT session_id, process_id, process_started_at_unix, game_id,
+                        external_game_id, game_title, started_at_unix, last_seen_at_unix
+                 FROM active_game_sessions ORDER BY started_at_unix, session_id",
+            )
+            .map_err(|error| {
+                storage_error(format!("Could not prepare active session query: {error}"))
+            })?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, u32>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, i64>(6)?,
+                    row.get::<_, i64>(7)?,
+                ))
+            })
+            .map_err(|error| {
+                storage_error(format!("Could not query active game sessions: {error}"))
+            })?;
         let mut sessions = Vec::new();
         for row in rows {
-            let (id, process_id, process_started_at_unix, game_id, external_game_id,
-                game_title, started_at_unix, last_seen_at_unix) = row
-                .map_err(|error| storage_error(format!("Could not read active game session: {error}")))?;
+            let (
+                id,
+                process_id,
+                process_started_at_unix,
+                game_id,
+                external_game_id,
+                game_title,
+                started_at_unix,
+                last_seen_at_unix,
+            ) = row.map_err(|error| {
+                storage_error(format!("Could not read active game session: {error}"))
+            })?;
             sessions.push(ActiveGameSession {
-                session_id: Uuid::parse_str(&id).map_err(|error| storage_error(format!("Invalid active session UUID: {error}")))?,
-                process_id, process_started_at_unix, game_id, external_game_id,
-                game_title, started_at_unix, last_seen_at_unix,
+                session_id: Uuid::parse_str(&id).map_err(|error| {
+                    storage_error(format!("Invalid active session UUID: {error}"))
+                })?,
+                process_id,
+                process_started_at_unix,
+                game_id,
+                external_game_id,
+                game_title,
+                started_at_unix,
+                last_seen_at_unix,
             });
         }
         Ok(sessions)
     }
 
     /// Refreshes the durable liveness checkpoint while the game process is alive.
-    pub fn touch_active_session(&mut self, session_id: Uuid, observed_at_unix: i64) -> Result<bool, AmethysError> {
+    pub fn touch_active_session(
+        &mut self,
+        session_id: Uuid,
+        observed_at_unix: i64,
+    ) -> Result<bool, AmethysError> {
         if session_id.is_nil() || observed_at_unix <= 0 {
             return Err(storage_error("Invalid active session heartbeat.".to_owned()));
         }
-        self.connection.execute(
-            "UPDATE active_game_sessions SET last_seen_at_unix = MAX(last_seen_at_unix, ?2)
-             WHERE session_id = ?1",
-            params![session_id.to_string(), observed_at_unix],
-        ).map(|changed| changed == 1)
-            .map_err(|error| storage_error(format!("Could not update active session heartbeat: {error}")))
+        self.connection
+            .execute(
+                "UPDATE active_game_sessions SET last_seen_at_unix = MAX(last_seen_at_unix, ?2)
+                 WHERE session_id = ?1",
+                params![session_id.to_string(), observed_at_unix],
+            )
+            .map(|changed| changed == 1)
+            .map_err(|error| {
+                storage_error(format!("Could not update active session heartbeat: {error}"))
+            })
     }
 
     /// Atomically moves an active process into the completed-session outbox.
     /// A recovered process that exited while Core was unavailable is closed at
     /// its last durable heartbeat, avoiding fabricated playtime during downtime.
-    pub fn complete_active_session(&mut self, session_id: Uuid, ended_at_unix: i64) -> Result<bool, AmethysError> {
+    pub fn complete_active_session(
+        &mut self,
+        session_id: Uuid,
+        ended_at_unix: i64,
+    ) -> Result<bool, AmethysError> {
         if session_id.is_nil() || ended_at_unix <= 0 {
             return Err(storage_error("Invalid active session completion.".to_owned()));
         }
-        let transaction = self.connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|error| storage_error(format!("Could not begin active session completion: {error}")))?;
-        let active: Option<(String, String, String, i64)> = transaction.query_row(
-            "SELECT game_id, external_game_id, game_title, started_at_unix
-             FROM active_game_sessions WHERE session_id = ?1",
-            [session_id.to_string()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        ).optional().map_err(|error| storage_error(format!("Could not load active session for completion: {error}")))?;
+        let transaction = self
+            .connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|error| {
+                storage_error(format!("Could not begin active session completion: {error}"))
+            })?;
+        let active: Option<(String, String, String, i64)> = transaction
+            .query_row(
+                "SELECT game_id, external_game_id, game_title, started_at_unix
+                 FROM active_game_sessions WHERE session_id = ?1",
+                [session_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()
+            .map_err(|error| {
+                storage_error(format!("Could not load active session for completion: {error}"))
+            })?;
         let Some((game_id, external_game_id, game_title, started_at_unix)) = active else {
-            transaction.commit().map_err(|error| storage_error(format!("Could not finish empty session transaction: {error}")))?;
+            transaction.commit().map_err(|error| {
+                storage_error(format!("Could not finish empty session transaction: {error}"))
+            })?;
             return Ok(false);
         };
         let ended_at_unix = ended_at_unix.max(started_at_unix.saturating_add(1));
@@ -298,21 +367,43 @@ impl SessionOutbox {
         let mut first_segment = true;
         while cursor < ended_at_unix {
             let segment_end = ended_at_unix.min(cursor.saturating_add(86_400));
-            let segment_id = if first_segment { session_id } else { Uuid::new_v4() };
-            transaction.execute(
-                "INSERT INTO game_session_outbox
-                 (session_id, game_id, external_game_id, game_title, started_at_unix,
-                  ended_at_unix, created_at_unix) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![segment_id.to_string(), game_id, external_game_id, game_title,
-                    cursor, segment_end, ended_at_unix],
-            ).map_err(|error| storage_error(format!("Could not enqueue completed game session: {error}")))?;
+            let segment_id = if first_segment {
+                session_id
+            } else {
+                Uuid::new_v4()
+            };
+            transaction
+                .execute(
+                    "INSERT INTO game_session_outbox
+                     (session_id, game_id, external_game_id, game_title, started_at_unix,
+                      ended_at_unix, created_at_unix) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![
+                        segment_id.to_string(),
+                        game_id,
+                        external_game_id,
+                        game_title,
+                        cursor,
+                        segment_end,
+                        ended_at_unix,
+                    ],
+                )
+                .map_err(|error| {
+                    storage_error(format!("Could not enqueue completed game session: {error}"))
+                })?;
             cursor = segment_end;
             first_segment = false;
         }
-        transaction.execute("DELETE FROM active_game_sessions WHERE session_id = ?1",
-            [session_id.to_string()])
-            .map_err(|error| storage_error(format!("Could not remove completed active session: {error}")))?;
-        transaction.commit().map_err(|error| storage_error(format!("Could not commit completed game session: {error}")))?;
+        transaction
+            .execute(
+                "DELETE FROM active_game_sessions WHERE session_id = ?1",
+                [session_id.to_string()],
+            )
+            .map_err(|error| {
+                storage_error(format!("Could not remove completed active session: {error}"))
+            })?;
+        transaction.commit().map_err(|error| {
+            storage_error(format!("Could not commit completed game session: {error}"))
+        })?;
         Ok(true)
     }
 
@@ -329,15 +420,20 @@ impl SessionOutbox {
 }
 
 fn validate_active_session(session: &ActiveGameSession) -> Result<(), AmethysError> {
-    if session.session_id.is_nil() || session.process_id == 0
+    if session.session_id.is_nil()
+        || session.process_id == 0
         || session.process_started_at_unix <= 0
-        || session.game_id.trim().is_empty() || session.game_id.len() > 128
+        || session.game_id.trim().is_empty()
+        || session.game_id.len() > 128
         || session.game_id.chars().any(char::is_control)
-        || session.external_game_id.trim().is_empty() || session.external_game_id.len() > 256
+        || session.external_game_id.trim().is_empty()
+        || session.external_game_id.len() > 256
         || session.external_game_id.chars().any(char::is_control)
-        || session.game_title.trim().is_empty() || session.game_title.chars().count() > 200
+        || session.game_title.trim().is_empty()
+        || session.game_title.chars().count() > 200
         || session.game_title.chars().any(char::is_control)
-        || session.started_at_unix <= 0 || session.last_seen_at_unix < session.started_at_unix
+        || session.started_at_unix <= 0
+        || session.last_seen_at_unix < session.started_at_unix
     {
         return Err(storage_error("Invalid active game session.".to_owned()));
     }
