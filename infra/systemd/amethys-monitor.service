@@ -13,6 +13,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=read-only
 ProtectSystem=strict
+ReadWritePaths=/var/lib/amethys-monitor
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
