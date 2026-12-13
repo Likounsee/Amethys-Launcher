@@ -255,7 +255,7 @@ enum AccountTask {
 }
 
 enum AccountTaskResult {
-    GameSessionsSynced(Result<usize, String>),
+    GameSessionsSynced(Result<usize, crate::account_client::AccountApiError>),
     GamingLoaded(
         Result<crate::account_client::ProfileGaming, crate::account_client::AccountApiError>,
     ),
@@ -1912,8 +1912,14 @@ impl App {
             let result = match task {
                 AccountTask::SyncGameSessions { access_token } => {
                     let result = (|| {
-                        let client = AccountClient::from_env().map_err(|error| error.message)?;
-                        let pending = crate::core_client::list_pending_game_sessions(100)?;
+                        let client = AccountClient::from_env()?;
+                        let pending = crate::core_client::list_pending_game_sessions(100)
+                            .map_err(|message| crate::account_client::AccountApiError {
+                                status: None,
+                                code: None,
+                                message_key: None,
+                                message,
+                            })?;
                         let mut synchronized = 0usize;
                         for session in pending {
                             client.record_game_session(
@@ -1923,11 +1929,16 @@ impl App {
                                 &session.game_title,
                                 session.started_at_unix,
                                 session.ended_at_unix,
-                            ).map_err(|error| error.message)?;
+                            )?;
                             crate::core_client::acknowledge_game_session(
                                 session.session_id,
                                 unix_now(),
-                            )?;
+                            ).map_err(|message| crate::account_client::AccountApiError {
+                                status: None,
+                                code: None,
+                                message_key: None,
+                                message,
+                            })?;
                             synchronized += 1;
                         }
                         Ok(synchronized)
@@ -2402,9 +2413,21 @@ impl App {
                     ));
                 }
             }
+            AccountTaskResult::GameSessionsSynced(Err(error)) if error.status == Some(401) => {
+                self.account_tokens = None;
+                self.account_sessions.clear();
+                self.account_refresh_due_unix = None;
+                self.account_mfa_fresh_until_unix = 0;
+                self.account_stage = pages::AccountStage::Login;
+                self.account_status = Some(
+                    "La session a expiré. Reconnecte-toi pour synchroniser les sessions de jeu en attente."
+                        .to_owned(),
+                );
+            }
             AccountTaskResult::GameSessionsSynced(Err(error)) => {
                 self.account_status = Some(format!(
-                    "Les sessions de jeu restent en attente de synchronisation : {error}"
+                    "Les sessions de jeu restent en attente de synchronisation : {}",
+                    error.message
                 ));
             }
             AccountTaskResult::Registered(Ok(_)) => {
