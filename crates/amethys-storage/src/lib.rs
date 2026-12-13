@@ -1,5 +1,5 @@
 mod session_outbox;
-pub use session_outbox::{GameSessionEvent, SessionOutbox};
+pub use session_outbox::{ActiveGameSession, GameSessionEvent, SessionOutbox};
 
 use amethys_errors::{AmethysError, ErrorCode};
 use rusqlite::{Connection, OptionalExtension, params};
