@@ -23,6 +23,10 @@ pub enum IpcCommand {
     ListGames,
     /// Starts a locally installed game under Core supervision.
     StartGame { id: String, install_path: String },
+    /// Reads completed sessions that have not yet been acknowledged by the account API.
+    ListPendingGameSessions { limit: usize },
+    /// Acknowledges a completed session after the account API accepts it.
+    AcknowledgeGameSession { session_id: Uuid, delivered_at_unix: i64 },
     /// Lists games the user owns, regardless of installation state.
     ListOwnedGames,
     AddOwnedGame {
@@ -137,6 +141,12 @@ pub enum IpcResponsePayload {
         process_id: u32,
         started_at_unix: i64,
     },
+    PendingGameSessions {
+        sessions: Vec<IpcGameSessionEvent>,
+    },
+    GameSessionAcknowledged {
+        acknowledged: bool,
+    },
     OwnedGames {
         games: Vec<IpcOwnedGameEntry>,
     },
@@ -162,6 +172,19 @@ pub enum IpcResponsePayload {
     CatalogGameDetails {
         game: Box<IpcCatalogGameDetail>,
     },
+}
+
+
+/// A completed game session waiting for account-server synchronization.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IpcGameSessionEvent {
+    pub session_id: Uuid,
+    pub game_id: String,
+    pub external_game_id: String,
+    pub game_title: String,
+    pub started_at_unix: i64,
+    pub ended_at_unix: i64,
+    pub created_at_unix: i64,
 }
 
 /// Canonical metadata shared by all local installations of one Amethys game.
@@ -405,7 +428,9 @@ pub fn dispatch_request_with_games(
         IpcCommand::ListGames => IpcResponsePayload::Games {
             games: games.to_vec(),
         },
-        IpcCommand::StartGame { .. } => {
+        IpcCommand::StartGame { .. }
+        | IpcCommand::ListPendingGameSessions { .. }
+        | IpcCommand::AcknowledgeGameSession { .. } => {
             return IpcResponse::failure(
                 request.request_id,
                 IpcRemoteError::new(
