@@ -16,6 +16,9 @@ name: Native desktop credential vault
     paths:
       - 'apps/desktop/Cargo.toml'
       - 'apps/desktop/src/account_store.rs'
+      - 'apps/desktop/src/account_client.rs'
+      - 'apps/desktop/src/core_client.rs'
+      - 'apps/desktop/src/app.rs'
       - 'apps/desktop/tests/account_vault_native.rs'
       - '.github/workflows/desktop-vault.yml'
   workflow_dispatch:
@@ -45,6 +48,10 @@ jobs:
       - name: Install Linux Secret Service test backend
         if: runner.os == 'Linux'
         run: |
+          # This job only needs Ubuntu packages; ignore optional Microsoft feeds
+          # that can intermittently return 403 on hosted runners.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f \\
+            \\( -iname '*microsoft*' -o -iname '*packages-microsoft*' \\) -delete
           sudo apt-get update
           sudo apt-get install --yes dbus-x11 gnome-keyring
 
