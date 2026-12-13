@@ -473,6 +473,57 @@ impl AccountClient {
         Ok(Self { base_url, agent })
     }
 
+    /// Checks the public readiness endpoint without sending credentials.
+    /// A successful result means the API and its PostgreSQL dependency are ready.
+    pub fn check_connection(&self) -> Result<(), AccountApiError> {
+        #[derive(Deserialize)]
+        struct Readiness {
+            status: String,
+            service: String,
+        }
+
+        let url = self.base_url.join("health/ready")
+            .map_err(|_| error(None, "Impossible de construire l'adresse du service de compte."))?;
+        let response = match self.agent.get(url.as_str())
+            .set("Accept", "application/json")
+            .set("User-Agent", concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")))
+            .call()
+        {
+            Ok(response) => response,
+            Err(ureq::Error::Status(status, _)) => {
+                return Err(AccountApiError {
+                    status: Some(status),
+                    code: None,
+                    message_key: None,
+                    message: if status == 503 {
+                        "Le serveur de comptes est joignable, mais ses dépendances ne sont pas prêtes.".to_owned()
+                    } else {
+                        message_for_status(status)
+                    },
+                });
+            }
+            Err(_) => return Err(error(
+                None,
+                "Impossible de joindre le serveur de comptes. Vérifie l'adresse et ta connexion.",
+            )),
+        };
+        if response.status() != 200 {
+            return Err(error(
+                Some(response.status()),
+                "Le serveur de comptes a renvoyé un état inattendu.",
+            ));
+        }
+        let mut body = Vec::new();
+        response.into_reader().take(1024).read_to_end(&mut body)
+            .map_err(|_| error(None, "Impossible de lire l'état du serveur de comptes."))?;
+        let readiness: Readiness = serde_json::from_slice(&body)
+            .map_err(|_| error(None, "La réponse de disponibilité du serveur est invalide."))?;
+        if readiness.status != "ready" || readiness.service != "amethys-account-server" {
+            return Err(error(None, "Le serveur de comptes n'a pas confirmé son état prêt."));
+        }
+        Ok(())
+    }
+
     pub fn register(&self, email: &str, password: &str) -> Result<Accepted, AccountApiError> {
         self.post("accounts", &Credentials { email, password }, None)
     }
@@ -1648,4 +1699,38 @@ mod tests {
         }
         assert!(super::validate_social_handle(&"a".repeat(25)).is_err());
     }
+    #[test]
+    fn readiness_check_accepts_only_the_expected_ready_service() {
+        let (client, server) = fake_api(
+            "200 OK",
+            r#"{"status":"ready","service":"amethys-account-server"}"#.to_owned(),
+        );
+        client.check_connection().expect("ready API is accepted");
+        let request = server.join().expect("fake API server exits");
+        assert!(request.starts_with("GET /health/ready HTTP/"));
+        assert!(!request.to_ascii_lowercase().contains("authorization:"));
+    }
+
+    #[test]
+    fn readiness_check_rejects_an_unavailable_database() {
+        let (client, server) = fake_api(
+            "503 Service Unavailable",
+            r#"{"status":"not_ready","service":"amethys-account-server"}"#.to_owned(),
+        );
+        let error = client.check_connection().expect_err("unready API is rejected");
+        assert_eq!(error.status, Some(503));
+        assert!(error.message.contains("dépendances"));
+        let _ = server.join().expect("fake API server exits");
+    }
+
+    #[test]
+    fn readiness_check_rejects_a_wrong_service_identity() {
+        let (client, server) = fake_api(
+            "200 OK",
+            r#"{"status":"ready","service":"another-service"}"#.to_owned(),
+        );
+        assert!(client.check_connection().is_err());
+        let _ = server.join().expect("fake API server exits");
+    }
+
 }
