@@ -314,7 +314,9 @@ impl SessionOutbox {
         observed_at_unix: i64,
     ) -> Result<bool, AmethysError> {
         if session_id.is_nil() || observed_at_unix <= 0 {
-            return Err(storage_error("Invalid active session heartbeat.".to_owned()));
+            return Err(storage_error(
+                "Invalid active session heartbeat.".to_owned(),
+            ));
         }
         self.connection
             .execute(
@@ -324,7 +326,9 @@ impl SessionOutbox {
             )
             .map(|changed| changed == 1)
             .map_err(|error| {
-                storage_error(format!("Could not update active session heartbeat: {error}"))
+                storage_error(format!(
+                    "Could not update active session heartbeat: {error}"
+                ))
             })
     }
 
@@ -337,13 +341,17 @@ impl SessionOutbox {
         ended_at_unix: i64,
     ) -> Result<bool, AmethysError> {
         if session_id.is_nil() || ended_at_unix <= 0 {
-            return Err(storage_error("Invalid active session completion.".to_owned()));
+            return Err(storage_error(
+                "Invalid active session completion.".to_owned(),
+            ));
         }
         let transaction = self
             .connection
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|error| {
-                storage_error(format!("Could not begin active session completion: {error}"))
+                storage_error(format!(
+                    "Could not begin active session completion: {error}"
+                ))
             })?;
         let active: Option<(String, String, String, i64)> = transaction
             .query_row(
@@ -354,11 +362,15 @@ impl SessionOutbox {
             )
             .optional()
             .map_err(|error| {
-                storage_error(format!("Could not load active session for completion: {error}"))
+                storage_error(format!(
+                    "Could not load active session for completion: {error}"
+                ))
             })?;
         let Some((game_id, external_game_id, game_title, started_at_unix)) = active else {
             transaction.commit().map_err(|error| {
-                storage_error(format!("Could not finish empty session transaction: {error}"))
+                storage_error(format!(
+                    "Could not finish empty session transaction: {error}"
+                ))
             })?;
             return Ok(false);
         };
@@ -399,7 +411,9 @@ impl SessionOutbox {
                 [session_id.to_string()],
             )
             .map_err(|error| {
-                storage_error(format!("Could not remove completed active session: {error}"))
+                storage_error(format!(
+                    "Could not remove completed active session: {error}"
+                ))
             })?;
         transaction.commit().map_err(|error| {
             storage_error(format!("Could not commit completed game session: {error}"))
@@ -572,10 +586,12 @@ mod tests {
                 .complete_active_session(active.session_id, 1_010)
                 .expect("complete")
         );
-        assert!(outbox
-            .active_sessions()
-            .expect("no active sessions")
-            .is_empty());
+        assert!(
+            outbox
+                .active_sessions()
+                .expect("no active sessions")
+                .is_empty()
+        );
         let pending = outbox.pending(10).expect("completed event in outbox");
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].session_id, active.session_id);
@@ -600,9 +616,11 @@ mod tests {
             .expect("complete long session");
         let pending = outbox.pending(10).expect("read segments");
         assert_eq!(pending.len(), 3);
-        assert!(pending
-            .iter()
-            .all(|event| event.ended_at_unix - event.started_at_unix <= 86_400));
+        assert!(
+            pending
+                .iter()
+                .all(|event| event.ended_at_unix - event.started_at_unix <= 86_400)
+        );
         assert_eq!(pending.first().expect("first").started_at_unix, 1_000);
         assert_eq!(pending.last().expect("last").ended_at_unix, 173_801);
     }
@@ -615,10 +633,12 @@ mod tests {
         active.process_id = 4244;
         active.last_seen_at_unix = 999;
         assert!(outbox.start_active_session(&active).is_err());
-        assert!(outbox
-            .active_sessions()
-            .expect("no invalid sessions")
-            .is_empty());
+        assert!(
+            outbox
+                .active_sessions()
+                .expect("no invalid sessions")
+                .is_empty()
+        );
     }
 
     #[test]
