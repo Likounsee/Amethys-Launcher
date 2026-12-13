@@ -1913,13 +1913,14 @@ impl App {
                 AccountTask::SyncGameSessions { access_token } => {
                     let result = (|| {
                         let client = AccountClient::from_env()?;
-                        let pending = crate::core_client::list_pending_game_sessions(100)
-                            .map_err(|message| crate::account_client::AccountApiError {
+                        let pending = crate::core_client::list_pending_game_sessions(100).map_err(
+                            |message| crate::account_client::AccountApiError {
                                 status: None,
                                 code: None,
                                 message_key: None,
                                 message,
-                            })?;
+                            },
+                        )?;
                         let mut synchronized = 0usize;
                         for session in pending {
                             client.record_game_session(
@@ -1933,11 +1934,14 @@ impl App {
                             crate::core_client::acknowledge_game_session(
                                 session.session_id,
                                 unix_now(),
-                            ).map_err(|message| crate::account_client::AccountApiError {
-                                status: None,
-                                code: None,
-                                message_key: None,
-                                message,
+                            )
+                            .map_err(|message| {
+                                crate::account_client::AccountApiError {
+                                    status: None,
+                                    code: None,
+                                    message_key: None,
+                                    message,
+                                }
                             })?;
                             synchronized += 1;
                         }
@@ -2358,10 +2362,14 @@ impl App {
         // The server remains authoritative; this local deadline is only a trigger.
         if self.account_receiver.is_none() {
             if self.account_tokens.is_some()
-                && self.account_refresh_due_unix.is_none_or(|due| unix_now() < due)
+                && self
+                    .account_refresh_due_unix
+                    .is_none_or(|due| unix_now() < due)
                 && self.last_game_session_sync.elapsed() >= std::time::Duration::from_secs(60)
             {
-                if let Some(access_token) = self.account_tokens.as_ref()
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
                     .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 {
                     self.last_game_session_sync = Instant::now();
