@@ -115,9 +115,16 @@ Le code actuel ne ferme pas encore la boucle de temps de jeu :
   ne reçoit toujours pas le PID du processus réel du jeu.
 - `AccountClient::record_game_session` et la route serveur existent, mais
   l'événement de fin de processus n'est pas encore stocké ni envoyé au compte.
-- Aucun outbox SQLite durable ne garantit encore la remise après fermeture du
-  Core, redémarrage ou perte réseau. La supervision actuelle est en mémoire
-  pendant la vie du Core et n'est pas encore une synchronisation complète.
+- Les sessions terminées sont désormais écrites dans `game-sessions.sqlite`
+  par un outbox SQLite en WAL avec synchronisation FULL, UUID idempotent,
+  détection des collisions de payload et accusé de remise.
+- Le Core expose par IPC la lecture des sessions en attente et leur accusé de
+  remise. Le client desktop n'effectue pas encore la remise authentifiée vers
+  `AccountClient::record_game_session`.
+- Les événements terminés survivent à la fermeture ou au redémarrage du Core.
+  En revanche, si le Core plante pendant qu'un jeu tourne, le handle en mémoire
+  et la session non terminée ne sont pas encore récupérés au redémarrage.
+- Steam n'est toujours pas suivi comme processus de jeu réel.
 
 ### Travail restant
 
@@ -126,11 +133,10 @@ Le code actuel ne ferme pas encore la boucle de temps de jeu :
    lancement double, échec de spawn et sortie du processus.
 2. Créer un événement de session idempotent avec UUID, identifiant de jeu stable,
    titre et horodatages validés côté client et serveur.
-3. Persister les événements dans une outbox SQLite locale avant l'envoi, puis
-   les rejouer avec backoff après reconnexion. L'agent doit pouvoir terminer
-   l'enregistrement même si la fenêtre desktop est fermée ou redémarrée.
-4. Envoyer les événements via le client authentifié, en tenant compte du
-   renouvellement de session et de la déconnexion.
+3. Raccorder le client desktop à la lecture IPC de l'outbox et envoyer les
+   événements avec le jeton d'accès du coffre-fort, puis accuser réception
+   uniquement après succès de l'API. Ajouter backoff et renouvellement de session.
+4. Récupérer ou clôturer proprement les sessions actives après un crash du Core.
 5. Définir une stratégie explicite pour les jeux lancés via Steam et les autres
    launchers : ne pas assimiler la fin du processus du client Steam à la fin du jeu.
 6. Tester les sorties normales, crashs, lancement refusé, doublons, perte réseau,
@@ -147,7 +153,7 @@ Le code actuel ne ferme pas encore la boucle de temps de jeu :
 | Ingress distant | Domaine, DNS, tunnel, TLS, WAF et test externe | Bloqué par configuration réelle |
 | Configuration desktop | URL persistante, validation, diagnostic de connexion | À implémenter |
 | Cycle de vie des jeux | Supervision Core pour exécutable direct ; tests et stratégie Steam restants | En cours |
-| Synchronisation des sessions | Outbox locale durable et remise idempotente | À implémenter |
+| Outbox de sessions | SQLite durable, UUID idempotent, lecture/accusé IPC | En place, tests CI à valider |
 | Validation complète | Parcours PC client → HTTPS → API → PostgreSQL → retour UI | À exécuter après ingress |
 
 ## 6. Critères de connexion considérée comme fonctionnelle
