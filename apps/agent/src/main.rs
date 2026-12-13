@@ -1133,7 +1133,15 @@ where
                 write_message(stream, &response).await?;
             }
             Err(error) => {
-                active_processes.lock().await.remove(&game.id);
+                let should_shutdown = {
+                    let mut active = active_processes.lock().await;
+                    active.remove(&game.id);
+                    active.is_empty() && shutdown_when_idle.swap(false, Ordering::AcqRel)
+                };
+                if should_shutdown {
+                    shared_state.store(STATE_STOPPING, Ordering::Release);
+                    shutdown_notify().notify_one();
+                }
                 let response = IpcResponse::failure(
                     request.request_id,
                     IpcRemoteError::new(
