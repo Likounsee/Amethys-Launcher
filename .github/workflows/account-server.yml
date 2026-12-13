@@ -13,7 +13,7 @@ name: Account server integration
       - 'Dockerfile.profile-assets-backup'
       - 'compose.yaml'
       - 'infra/profile-assets/**'
-      - 'scripts/test-profile-assets-backup-loop.sh'
+      - 'scripts/test-profile-assets-backup.sh'
       - '.github/workflows/account-server.yml'
       - '.github/workflows/ci.yml'
   pull_request:
@@ -67,7 +67,7 @@ jobs:
           sudo apt-get install --yes age
 
       - name: Test scheduled encrypted profile-assets backup and restore
-        run: bash scripts/test-profile-assets-backup-loop.sh
+        run: bash scripts/test-profile-assets-backup.sh
 
       - name: Install current stable Rust
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
