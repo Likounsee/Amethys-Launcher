@@ -892,6 +892,11 @@ where
                 "AM-CORE-0004",
                 "Core is already stopping or stopped.",
             ))
+        } else if !active_processes.lock().await.is_empty() {
+            Err(IpcRemoteError::new(
+                "AM-CORE-0005",
+                "Core cannot shut down while it is supervising running games.",
+            ))
         } else {
             Ok(IpcResponsePayload::Pong)
         };
