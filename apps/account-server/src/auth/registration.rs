@@ -55,12 +55,17 @@ pub struct EmailVerification {
 /// Create a pending account and its first password credential atomically.
 /// Returns None when the normalized address is already registered; callers
 /// should return the same public response for both outcomes.
+/// Legacy entry point retained for source compatibility. Registration must
+/// use the durable encrypted outbox and a configured proof key; fail before
+/// hashing the password or touching the database when that configuration is
+/// absent.
+#[deprecated(note = "use register_pending_account_with_outbox with a configured key ring")]
 pub async fn register_pending_account(
-    pool: &PgPool,
-    email: &str,
-    password: &str,
+    _pool: &PgPool,
+    _email: &str,
+    _password: &str,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
-    register_pending_account_inner(pool, email, password, None).await
+    Err(RegistrationError::MissingProofKey)
 }
 
 pub async fn register_pending_account_with_outbox(
@@ -152,11 +157,14 @@ async fn register_pending_account_inner(
 
 /// Issue a fresh verification proof for an existing, still-pending account.
 /// Previous unconsumed proofs are invalidated in the same transaction.
+/// Legacy entry point retained for source compatibility. Resends require
+/// durable encrypted outbox delivery and a configured proof key.
+#[deprecated(note = "use resend_email_verification_with_outbox with a configured key ring")]
 pub async fn resend_email_verification(
-    pool: &PgPool,
-    email: &str,
+    _pool: &PgPool,
+    _email: &str,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
-    resend_email_verification_inner(pool, email, None).await
+    Err(RegistrationError::MissingProofKey)
 }
 
 pub async fn resend_email_verification_with_outbox(
