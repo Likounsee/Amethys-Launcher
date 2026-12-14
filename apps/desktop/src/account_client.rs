@@ -290,6 +290,14 @@ struct Credentials<'a> {
 }
 
 #[derive(Serialize)]
+struct Registration<'a> {
+    email: &'a str,
+    password: &'a str,
+    display_name: &'a str,
+    handle: &'a str,
+}
+
+#[derive(Serialize)]
 struct Email<'a> {
     email: &'a str,
 }
@@ -542,6 +550,25 @@ impl AccountClient {
 
     pub fn register(&self, email: &str, password: &str) -> Result<Accepted, AccountApiError> {
         self.post("accounts", &Credentials { email, password }, None)
+    }
+
+    pub fn register_with_profile(
+        &self,
+        email: &str,
+        password: &str,
+        display_name: &str,
+        handle: &str,
+    ) -> Result<Accepted, AccountApiError> {
+        self.post(
+            "accounts",
+            &Registration {
+                email,
+                password,
+                display_name,
+                handle,
+            },
+            None,
+        )
     }
 
     pub fn resend_verification(&self, email: &str) -> Result<Accepted, AccountApiError> {
