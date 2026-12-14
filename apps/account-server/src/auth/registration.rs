@@ -161,13 +161,22 @@ async fn register_pending_account_inner(
         .bind(display_name.trim())
         .execute(&mut *transaction)
         .await?;
-        sqlx::query(
+        let handle_update = sqlx::query(
             "UPDATE account_profiles SET handle = $2 WHERE account_id = $1",
         )
         .bind(account_id)
         .bind(handle.trim())
         .execute(&mut *transaction)
-        .await?;
+        .await;
+        if let Err(error) = handle_update {
+            transaction.rollback().await?;
+            if let sqlx::Error::Database(database_error) = &error
+                && database_error.code().as_deref() == Some("23505")
+            {
+                return Err(RegistrationError::HandleTaken);
+            }
+            return Err(RegistrationError::Database(error));
+        }
     }
 
     sqlx::query("INSERT INTO password_credentials (account_id, password_hash) VALUES ($1, $2)")
