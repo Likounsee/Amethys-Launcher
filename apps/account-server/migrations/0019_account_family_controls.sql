@@ -95,3 +95,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE
 GRANT SELECT, INSERT
     ON account_family_events
     TO account_runtime;
+
+-- Migration 0004 grants broad default DML privileges to newly created tables.
+-- Explicitly revoke mutation rights here so this table remains append-only.
+REVOKE UPDATE, DELETE
+    ON account_family_events
+    FROM account_runtime;
