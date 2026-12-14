@@ -233,7 +233,7 @@ impl TotpKeyRing {
             .keys
             .get(&self.active_version)
             .ok_or(SecretError::MissingActiveKey)?;
-        let mut mac = Hmac::<Sha256>::new_from_slice(key.key.as_slice())
+        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key.key.as_slice())
             .map_err(|_| SecretError::Authentication)?;
         mac.update(context);
         mac.update(&[0]);
