@@ -407,7 +407,10 @@ async fn check_account_handle(
         return Err(ApiError::invalid_registration());
     }
     let normalized = handle.to_ascii_lowercase();
-    if !state.endpoint_limiter.allow(&format!("handle-check:{normalized}")) {
+    if !state
+        .endpoint_limiter
+        .allow(&format!("handle-check:{normalized}"))
+    {
         return Err(ApiError::rate_limited());
     }
     let available = !sqlx::query_scalar::<_, bool>(
