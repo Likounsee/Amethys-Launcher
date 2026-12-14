@@ -4878,6 +4878,8 @@ fn account_settings_content(
             } else {
                 0
             }
+    } else if view.stage == AccountStage::Register && view.registration_step == 2 {
+        620 + view.handle_suggestions.len() as i32 * 48
     } else {
         520
     });
@@ -4889,7 +4891,7 @@ fn account_settings_content(
         AccountStage::Login => ("Connexion", "Connecte-toi à ton compte Amethys."),
         AccountStage::Register => (
             "Créer un compte",
-            "Mot de passe : 8 caractères minimum, avec majuscule, minuscule, chiffre et caractère spécial.",
+            "Inscription en trois étapes : e-mail, mot de passe, puis identité publique.",
         ),
         AccountStage::VerifyEmail => (
             "Vérifier ton adresse e-mail",
@@ -5006,7 +5008,22 @@ fn account_settings_content(
                     p.paragraph(inner_x, cy, inner_w, 17,
                         "Le pseudo peut être partagé. L'identifiant @ est unique et modifiable sous conditions.",
                         9.5, W::Reg, MUT, 2);
-                    cy += 34;
+                    cy += 30;
+                    cy += account_button(p, inner_x, cy, inner_w, "Vérifier la disponibilité", Action::AccountCheckHandle, false, !view.loading);
+                    if let Some(available) = view.handle_available {
+                        p.paragraph(inner_x, cy, inner_w, 17,
+                            if available { "✓ Identifiant disponible" } else { "✕ Identifiant déjà pris" },
+                            10.0, W::Semi, if available { GREEN } else { RED }, 1);
+                        cy += 22;
+                    }
+                    for (index, suggestion) in view.handle_suggestions.iter().take(3).enumerate() {
+                        cy += account_button(
+                            p, inner_x, cy, inner_w,
+                            &format!("Utiliser @{suggestion}"),
+                            Action::AccountUseHandleSuggestion(index),
+                            false, !view.loading,
+                        );
+                    }
                     cy += account_button(p, inner_x, cy, inner_w, "Créer mon compte", Action::AccountSubmitRegistration, true, !view.loading);
                 }
             }
