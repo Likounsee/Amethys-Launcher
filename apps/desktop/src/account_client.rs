@@ -1534,7 +1534,7 @@ mod tests {
     }
 
     fn test_password() -> String {
-        format!("Amethys desktop test {}", uuid::Uuid::new_v4())
+        format!("Amethys desktop test {}!", uuid::Uuid::new_v4())
     }
 
     fn json_body(request: &str) -> serde_json::Value {
