@@ -82,8 +82,9 @@ jobs:
 
       - name: Validate Caddy Cloudflare Tunnel origin mode
         run: |
-          grep -Fq 'http://{$AMETHYS_DOMAIN} {' infra/caddy/Caddyfile
-          ! grep -Eq '^[[:space:]]*\{\$AMETHYS_DOMAIN\}[[:space:]]*\{' infra/caddy/Caddyfile
+          grep -Fq 'http://{$AMETHYS_SITE_DOMAIN} {' infra/caddy/Caddyfile
+          grep -Fq 'http://{$AMETHYS_API_DOMAIN} {' infra/caddy/Caddyfile
+          ! grep -Eq '^[[:space:]]*\{\$(AMETHYS_SITE_DOMAIN|AMETHYS_API_DOMAIN)\}[[:space:]]*\{' infra/caddy/Caddyfile
       - name: Validate Caddy configuration
         run: docker compose --env-file .env.example run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
