@@ -163,6 +163,7 @@ enum AccountTask {
         new_password: Zeroizing<String>,
     },
     VerifyEmail {
+        email: String,
         code: Zeroizing<String>,
     },
     ResendVerification {
@@ -1961,8 +1962,8 @@ impl App {
                         client.login(&email, password.as_str(), Some("Amethys Desktop"))
                     }))
                 }
-                AccountTask::VerifyEmail { code } => AccountTaskResult::EmailVerified(
-                    AccountClient::from_env().and_then(|client| client.verify_email(&self.account_email, &code)),
+                AccountTask::VerifyEmail { email, code } => AccountTaskResult::EmailVerified(
+                    AccountClient::from_env().and_then(|client| client.verify_email(&email, &code)),
                 ),
                 AccountTask::ResendVerification { email } => AccountTaskResult::VerificationResent(
                     AccountClient::from_env().and_then(|client| client.resend_verification(&email)),
@@ -5075,6 +5076,7 @@ impl App {
                 } else {
                     self.account_proof.zeroize();
                     self.start_account_task(AccountTask::VerifyEmail {
+                        email: self.account_email.trim().to_owned(),
                         code: Zeroizing::new(code),
                     });
                 }
