@@ -117,8 +117,8 @@ jobs:
           MIGRATOR_DATABASE_URL: postgres://account_migrator:migrator_test_password@localhost:5432/amethys
         run: |
           cargo run --locked -p amethys-account-server --bin amethys-account-migrate
-          table_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('accounts', 'mfa_credentials', 'totp_credentials', 'webauthn_credentials', 'mfa_recovery_codes', 'mfa_challenges', 'security_events', 'account_sessions', 'account_session_refresh_tokens', 'account_session_security_events', 'password_credentials', 'account_email_verification_tokens', 'account_onboarding_tokens', 'account_login_rate_limit_keys', 'account_login_rate_limit_attempts', 'account_session_refresh_receipts', 'account_password_reset_tokens', 'account_email_change_tokens', 'account_mail_outbox', 'account_profiles', 'account_friendships', 'account_platform_connections', 'account_game_activity', 'account_game_achievements', 'account_game_sessions')")"
-          test "$table_count" = "25"
+          table_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('accounts', 'mfa_credentials', 'totp_credentials', 'webauthn_credentials', 'mfa_recovery_codes', 'mfa_challenges', 'security_events', 'account_sessions', 'account_session_refresh_tokens', 'account_session_security_events', 'password_credentials', 'account_email_verification_tokens', 'account_onboarding_tokens', 'account_login_rate_limit_keys', 'account_login_rate_limit_attempts', 'account_session_refresh_receipts', 'account_password_reset_tokens', 'account_email_change_tokens', 'account_mail_outbox', 'account_profiles', 'account_friendships', 'account_platform_connections', 'account_game_activity', 'account_game_achievements', 'account_game_sessions', 'account_families', 'account_family_members', 'account_family_policies', 'account_family_events')")"
+          test "$table_count" = "29"
           expiry_column_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'mfa_credentials' AND column_name = 'enrollment_expires_at'")"
           test "$expiry_column_count" = "1"
           expiry_constraint_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM pg_constraint WHERE conname IN ('mfa_pending_totp_requires_expiry', 'mfa_active_has_no_enrollment_expiry')")"
@@ -160,7 +160,7 @@ jobs:
 
       - name: Verify the runtime role can access account session data
         run: |
-          PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "SELECT (SELECT COUNT(*) FROM account_sessions) + (SELECT COUNT(*) FROM password_credentials) + (SELECT COUNT(*) FROM account_email_verification_tokens) + (SELECT COUNT(*) FROM account_onboarding_tokens) + (SELECT COUNT(*) FROM account_login_rate_limit_keys) + (SELECT COUNT(*) FROM account_login_rate_limit_attempts) + (SELECT COUNT(*) FROM account_session_refresh_receipts) + (SELECT COUNT(*) FROM account_password_reset_tokens) + (SELECT COUNT(*) FROM account_email_change_tokens) + (SELECT COUNT(*) FROM account_mail_outbox) + (SELECT COUNT(*) FROM account_profiles) + (SELECT COUNT(*) FROM account_friendships) + (SELECT COUNT(*) FROM account_platform_connections) + (SELECT COUNT(*) FROM account_game_activity) + (SELECT COUNT(*) FROM account_game_achievements) + (SELECT COUNT(*) FROM account_game_sessions) + (SELECT COUNT(*) FROM mfa_challenges)" >/dev/null
+          PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "SELECT (SELECT COUNT(*) FROM account_sessions) + (SELECT COUNT(*) FROM password_credentials) + (SELECT COUNT(*) FROM account_email_verification_tokens) + (SELECT COUNT(*) FROM account_onboarding_tokens) + (SELECT COUNT(*) FROM account_login_rate_limit_keys) + (SELECT COUNT(*) FROM account_login_rate_limit_attempts) + (SELECT COUNT(*) FROM account_session_refresh_receipts) + (SELECT COUNT(*) FROM account_password_reset_tokens) + (SELECT COUNT(*) FROM account_email_change_tokens) + (SELECT COUNT(*) FROM account_mail_outbox) + (SELECT COUNT(*) FROM account_profiles) + (SELECT COUNT(*) FROM account_friendships) + (SELECT COUNT(*) FROM account_platform_connections) + (SELECT COUNT(*) FROM account_game_activity) + (SELECT COUNT(*) FROM account_game_achievements) + (SELECT COUNT(*) FROM account_game_sessions) + (SELECT COUNT(*) FROM account_families) + (SELECT COUNT(*) FROM account_family_members) + (SELECT COUNT(*) FROM account_family_policies) + (SELECT COUNT(*) FROM account_family_events) + (SELECT COUNT(*) FROM mfa_challenges)" >/dev/null
 
       - name: Verify the runtime role cannot alter the schema
         run: |
@@ -238,3 +238,21 @@ jobs:
           test "$onboarding_constraints" -ge "4"
           password_reset_constraints="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM pg_constraint WHERE conrelid = 'account_password_reset_tokens'::regclass AND contype IN ('c', 'u', 'p')")"
           test "$password_reset_constraints" -ge "4"
+
+      - name: Verify family membership and parental policy schema constraints
+        run: |
+          family_table_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('account_families', 'account_family_members', 'account_family_policies', 'account_family_events')")"
+          test "$family_table_count" = "4"
+          child_membership_index_count="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'account_family_child_membership_unique_idx'")"
+          test "$child_membership_index_count" = "1"
+          family_member_checks="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM pg_constraint WHERE conrelid = 'account_family_members'::regclass AND contype = 'c'")"
+          test "$family_member_checks" -ge "1"
+          family_policy_checks="$(PGPASSWORD=postgres psql --host localhost --username postgres --dbname amethys --tuples-only --no-align --command "SELECT COUNT(*) FROM pg_constraint WHERE conrelid = 'account_family_policies'::regclass AND contype = 'c'")"
+          test "$family_policy_checks" -ge "1"
+
+      - name: Verify the runtime role cannot rewrite family audit events
+        run: |
+          if PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "UPDATE account_family_events SET created_at = created_at WHERE false" >/dev/null 2>&1; then
+            echo "The runtime role unexpectedly updated append-only family events."
+            exit 1
+          fi
