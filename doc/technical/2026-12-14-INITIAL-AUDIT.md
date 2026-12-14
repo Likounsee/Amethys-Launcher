@@ -20,6 +20,12 @@ The updater now disables automatic redirects and follows them explicitly. Each d
 
 Regression tests cover foreign hosts, HTTP, user information, non-default ports and fragments, while preserving signed CDN query strings.
 
+### Fixed on this branch — desktop pull requests did not trigger the main CI workflow
+
+**Severity: Medium (regression-prevention / validation coverage).**
+
+The `push` path filter in `.github/workflows/ci.yml` included `apps/desktop/**`, but the `pull_request` path filter omitted it. A PR that changed only desktop application code could therefore skip the Core/desktop quality workflow. The path has been added to the pull-request filter so desktop changes are covered before merge.
+
 ### Open — external security scan is stale
 
 **Severity: Depends on the scanner's current traces; several prior findings were Critical/High.**
@@ -71,4 +77,4 @@ The 0.3.6 scope still lists Windows per-user installation/uninstallation, Debian
 
 ## Branch change
 
-The working branch hardens updater redirect handling and adds regression tests. No production deployment, release publication, merge to `main`, or physical Windows/Linux test is claimed by this audit.
+The working branch hardens updater redirect handling, adds regression tests, and restores desktop pull-request CI coverage. No production deployment, release publication, merge to `main`, or physical Windows/Linux test is claimed by this audit.
