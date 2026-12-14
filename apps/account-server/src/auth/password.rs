@@ -301,8 +301,8 @@ pub fn verify_password(password: &str, encoded_hash: &str) -> bool {
 fn validate_password(password: &str) -> Result<(), PasswordError> {
     let characters = password.chars();
     let character_count = characters.clone().count();
-    let has_uppercase = characters.clone().any(char::is_uppercase);
-    let has_lowercase = characters.clone().any(char::is_lowercase);
+    let has_uppercase = characters.clone().any(|character| character.is_ascii_uppercase());
+    let has_lowercase = characters.clone().any(|character| character.is_ascii_lowercase());
     let has_digit = characters.clone().any(|character| character.is_ascii_digit());
     let has_symbol = characters.clone().any(|character| {
         !character.is_alphanumeric() && !character.is_whitespace() && !character.is_control()
