@@ -17,7 +17,7 @@ use crate::{
     mfa::secret::TotpKeyRing,
 };
 
-const TOKEN_PREFIX: &str = "am_ev_";
+const EMAIL_CODE_CONTEXT: &[u8] = b"amethys/account/email-verification/v1";
 const TOKEN_BYTES: usize = 32;
 const TOKEN_LIFETIME_MINUTES: i64 = 30;
 const ONBOARDING_TOKEN_PREFIX: &str = "am_on_";
@@ -80,13 +80,8 @@ async fn register_pending_account_inner(
     let password_hash = hash_password(password)?;
     let account_id = Uuid::new_v4();
 
-    let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
-    getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
-    let token = Zeroizing::new(format!(
-        "{TOKEN_PREFIX}{}",
-        BASE64URL_NOPAD.encode(&*random)
-    ));
-    let token_hash = Sha256::digest(token.as_bytes());
+    let token = generate_email_code()?;
+    let token_hash = proof_digest(mail_keyring, token.as_bytes())?;
 
     let mut transaction = pool.begin().await?;
     let inserted_account = sqlx::query_scalar::<_, Uuid>(
@@ -176,13 +171,8 @@ async fn resend_email_verification_inner(
     mail_keyring: Option<&TotpKeyRing>,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
     let email = normalize_email(email)?;
-    let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
-    getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
-    let token = Zeroizing::new(format!(
-        "{TOKEN_PREFIX}{}",
-        BASE64URL_NOPAD.encode(&*random)
-    ));
-    let token_hash = Sha256::digest(token.as_bytes());
+    let token = generate_email_code()?;
+    let token_hash = proof_digest(mail_keyring, token.as_bytes())?;
 
     let mut transaction = pool.begin().await?;
     let account_id = sqlx::query_scalar::<_, Uuid>(
@@ -334,9 +324,10 @@ pub async fn renew_initial_mfa_onboarding(
 /// restricted to initial MFA enrollment. The account remains pending.
 pub async fn verify_email_token(
     pool: &PgPool,
-    token: &str,
+    code: &str,
+    keyring: &TotpKeyRing,
 ) -> Result<Option<EmailVerification>, RegistrationError> {
-    let Some(token_hash) = parse_and_hash_token(token) else {
+    let Some(token_hash) = parse_and_hash_code(code, keyring) else {
         return Ok(None);
     };
 
@@ -435,11 +426,28 @@ fn normalize_email(email: &str) -> Result<String, RegistrationError> {
     Ok(normalized)
 }
 
-fn parse_and_hash_token(token: &str) -> Option<[u8; 32]> {
-    let encoded = token.strip_prefix(TOKEN_PREFIX)?;
-    let decoded = BASE64URL_NOPAD.decode(encoded.as_bytes()).ok()?;
-    let _: [u8; TOKEN_BYTES] = decoded.try_into().ok()?;
-    Some(Sha256::digest(token.as_bytes()).into())
+fn generate_email_code() -> Result<Zeroizing<String>, RegistrationError> {
+    loop {
+        let mut bytes = [0_u8; 4];
+        getrandom::fill(&mut bytes).map_err(|_| RegistrationError::RandomFailure)?;
+        let value = u32::from_be_bytes(bytes);
+        if value < 4_294_000_000 {
+            return Ok(Zeroizing::new(format!("{:06}", value % 1_000_000)));
+        }
+    }
+}
+
+fn proof_digest(keyring: Option<&TotpKeyRing>, code: &[u8]) -> Result<[u8; 32], RegistrationError> {
+    match keyring {
+        Some(keyring) => keyring.mac_with_context(EMAIL_CODE_CONTEXT, code)
+            .map_err(|_| RegistrationError::RandomFailure),
+        None => Ok(Sha256::digest(code).into()),
+    }
+}
+
+fn parse_and_hash_code(code: &str, keyring: &TotpKeyRing) -> Option<[u8; 32]> {
+    if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) { return None; }
+    keyring.mac_with_context(EMAIL_CODE_CONTEXT, code.as_bytes()).ok()
 }
 
 #[cfg(test)]
