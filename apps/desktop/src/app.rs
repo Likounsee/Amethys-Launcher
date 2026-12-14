@@ -1962,7 +1962,7 @@ impl App {
                     }))
                 }
                 AccountTask::VerifyEmail { code } => AccountTaskResult::EmailVerified(
-                    AccountClient::from_env().and_then(|client| client.verify_email(&code)),
+                    AccountClient::from_env().and_then(|client| client.verify_email(&self.account_email, &code)),
                 ),
                 AccountTask::ResendVerification { email } => AccountTaskResult::VerificationResent(
                     AccountClient::from_env().and_then(|client| client.resend_verification(&email)),
