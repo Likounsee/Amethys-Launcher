@@ -89,14 +89,14 @@ async fn registration_persists_only_keyed_code_digest_and_email_proof_is_one_tim
         "resending must rotate the bearer token"
     );
     assert!(
-        verify_email_token(&pool, &old_email_token, &key_ring)
+        verify_email_token(&pool, &email, &old_email_token, &key_ring)
             .await
             .expect("reject invalidated email proof")
             .is_none(),
         "the previous proof must be invalidated atomically"
     );
 
-    let email_verification = verify_email_token(&pool, resent.verification_token.as_str(), &key_ring)
+    let email_verification = verify_email_token(&pool, &email, resent.verification_token.as_str(), &key_ring)
         .await
         .expect("consume replacement email proof")
         .expect("the replacement proof must succeed");
@@ -118,7 +118,7 @@ async fn registration_persists_only_keyed_code_digest_and_email_proof_is_one_tim
         "the onboarding bearer token must not be stored in plaintext"
     );
     assert!(
-        verify_email_token(&pool, registration.verification_token.as_str(), &key_ring)
+        verify_email_token(&pool, &email, registration.verification_token.as_str(), &key_ring)
             .await
             .expect("reject consumed email proof")
             .is_none(),
