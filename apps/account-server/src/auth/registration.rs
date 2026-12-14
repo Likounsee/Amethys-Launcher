@@ -1,7 +1,7 @@
 //! Pending account registration and one-time email ownership proofs.
 //!
-//! The delivery layer receives the raw verification token exactly once. Only
-//! its SHA-256 digest is persisted. Email verification deliberately does not
+//! The delivery layer receives a six-digit verification code exactly once.
+//! Only a server-keyed HMAC digest is persisted. Email verification deliberately does
 //! activate an account: initial MFA enrollment must be completed separately.
 
 use data_encoding::BASE64URL_NOPAD;
@@ -33,6 +33,8 @@ pub enum RegistrationError {
     Password(#[from] PasswordError),
     #[error("operating-system random generator failed")]
     RandomFailure,
+    #[error("email verification key is not configured")]
+    MissingProofKey,
     #[error("durable email enqueue failed")]
     MailOutbox(#[from] MailOutboxError),
 }
