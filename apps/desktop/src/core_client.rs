@@ -324,7 +324,7 @@ fn steam_launch_app_id(game: &IpcGameEntry) -> Option<u32> {
 
 /// Resolves a system executable only from an explicitly trusted system directory.
 #[cfg(any(windows, target_os = "linux"))]
-fn resolve_system_executable(
+pub(crate) fn resolve_system_executable(
     candidate: &std::path::Path,
     trusted_root: &std::path::Path,
 ) -> Result<std::path::PathBuf, String> {
