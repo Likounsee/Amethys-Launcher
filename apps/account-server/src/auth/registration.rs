@@ -116,7 +116,9 @@ async fn register_pending_account_inner(
             || display_name.chars().count() > 80
             || display_name.chars().any(char::is_control)
             || !(3..=24).contains(&handle.chars().count())
-            || !handle.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            || !handle
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
         {
             return Err(RegistrationError::InvalidProfile);
         }
@@ -154,13 +156,11 @@ async fn register_pending_account_inner(
             transaction.rollback().await?;
             return Err(RegistrationError::HandleTaken);
         }
-        sqlx::query(
-            "UPDATE accounts SET display_name = $2 WHERE id = $1",
-        )
-        .bind(account_id)
-        .bind(display_name.trim())
-        .execute(&mut *transaction)
-        .await?;
+        sqlx::query("UPDATE accounts SET display_name = $2 WHERE id = $1")
+            .bind(account_id)
+            .bind(display_name.trim())
+            .execute(&mut *transaction)
+            .await?;
         let handle_update = sqlx::query(
             "UPDATE account_profiles SET handle = $2 WHERE account_id = $1",
         )
