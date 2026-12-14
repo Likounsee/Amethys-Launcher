@@ -452,23 +452,26 @@ fn parse_and_hash_code(code: &str, keyring: &TotpKeyRing) -> Option<[u8; 32]> {
 
 #[cfg(test)]
 mod tests {
-    use super::{TOKEN_PREFIX, normalize_email, parse_and_hash_token};
+    use super::{generate_email_code, normalize_email, parse_and_hash_code};
+    use crate::mfa::secret::{TotpKeyRing, TotpSecretKey};
 
     #[test]
     fn normalizes_email_without_accepting_malformed_addresses() {
-        assert_eq!(
-            normalize_email("  Player@Example.COM ").expect("valid address"),
-            "player@example.com"
-        );
+        assert_eq!(normalize_email("  Player@Example.COM ").expect("valid address"), "player@example.com");
         assert!(normalize_email("not-an-email").is_err());
         assert!(normalize_email("player@localhost").is_err());
         assert!(normalize_email("player@@example.com").is_err());
     }
 
     #[test]
-    fn verification_tokens_require_exact_prefix_and_random_payload_size() {
-        assert!(parse_and_hash_token(&format!("{TOKEN_PREFIX}{}", "A".repeat(43))).is_some());
-        assert!(parse_and_hash_token("am_ev_short").is_none());
-        assert!(parse_and_hash_token("wrong_prefix").is_none());
+    fn email_verification_codes_are_six_digits_and_require_a_keyed_digest() {
+        let ring = TotpKeyRing::new("test-v1", [TotpSecretKey::new("test-v1", [7; 32])]).unwrap();
+        let code = generate_email_code().unwrap();
+        assert_eq!(code.len(), 6);
+        assert!(code.bytes().all(|byte| byte.is_ascii_digit()));
+        assert!(parse_and_hash_code(code.as_str(), &ring).is_some());
+        assert!(parse_and_hash_code("12345", &ring).is_none());
+        assert!(parse_and_hash_code("1234567", &ring).is_none());
+        assert!(parse_and_hash_code("12a456", &ring).is_none());
     }
 }
