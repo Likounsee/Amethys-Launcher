@@ -5119,6 +5119,8 @@ impl App {
                 self.account_register_display_name.clear();
                 self.account_register_handle.clear();
                 self.account_register_handle_touched = false;
+                self.account_register_handle_available = None;
+                self.account_register_handle_suggestions.clear();
                 self.account_proof.zeroize();
                 self.account_code.zeroize();
                 self.account_error = None;
@@ -6910,6 +6912,8 @@ impl App {
                     .filter(|character| *character != '\0')
                     .take(24)
                     .collect();
+                self.account_register_handle_available = None;
+                self.account_register_handle_suggestions.clear();
             }
             if input.enter_pressed {
                 let next_action = match field {
