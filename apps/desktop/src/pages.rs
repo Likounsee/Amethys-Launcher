@@ -4988,6 +4988,14 @@ fn account_settings_content(
                         view.focused == Some(AccountField::PasswordConfirm),
                         Action::FocusAccountPasswordConfirm,
                     );
+                    if let Some(matches) = view.passwords_match {
+                        p.paragraph(
+                            inner_x, cy, inner_w, 17,
+                            if matches { "✓ Les deux mots de passe correspondent." } else { "⚠ Les deux mots de passe sont différents." },
+                            10.0, W::Semi, if matches { GREEN } else { RED }, 1,
+                        );
+                        cy += 22;
+                    }
                     p.paragraph(inner_x, cy, inner_w, 17,
                         "8 caractères minimum · majuscule · minuscule · chiffre · caractère spécial",
                         9.5, W::Reg, MUT, 2);
