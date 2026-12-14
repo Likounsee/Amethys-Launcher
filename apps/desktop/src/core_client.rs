@@ -1324,6 +1324,17 @@ mod tests {
 
         assert_eq!(steam_launch_app_id(&game), None);
         assert!(launch_block_reason(&game).is_some());
+
+        // With executable metadata present, a multi-install Steam entry must
+        // fall back to the selected local copy instead of the Steam URI handler.
+        game.executable = Some("bin/game.exe".to_owned());
+        assert_eq!(launch_block_reason(&game), None);
+        let (resolved_root, resolved_executable) = resolve_launch_executable(&game).unwrap();
+        assert_eq!(resolved_root, root.canonicalize().unwrap());
+        assert_eq!(
+            resolved_executable,
+            root.join("bin/game.exe").canonicalize().unwrap()
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
