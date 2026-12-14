@@ -552,11 +552,12 @@ async fn verify_email(
     if !state.endpoint_limiter.allow(&email) {
         return Err(ApiError::rate_limited());
     }
+    let code = Zeroizing::new(request.code);
     let verification =
         crate::auth::registration::verify_email_token(
             &state.database,
             &email,
-            request.code.as_str(),
+            code.as_str(),
             state.mail_outbox_keyring.as_deref().ok_or_else(ApiError::registration_unavailable)?,
         )
             .await
