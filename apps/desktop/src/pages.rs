@@ -3795,6 +3795,9 @@ pub enum AccountStage {
 pub enum AccountField {
     Email,
     Password,
+    PasswordConfirm,
+    RegisterDisplayName,
+    RegisterHandle,
     Proof,
     Code,
     SocialHandle,
@@ -3804,6 +3807,10 @@ pub enum AccountField {
 pub struct AccountView<'a> {
     pub stage: AccountStage,
     pub email: &'a str,
+    pub registration_step: u8,
+    pub register_display_name: &'a str,
+    pub register_handle: &'a str,
+    pub password_confirmation_present: bool,
     pub remember_me: bool,
     pub password_present: bool,
     pub proof_present: bool,
