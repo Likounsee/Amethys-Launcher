@@ -4912,7 +4912,7 @@ fn account_settings_content(
         ),
         AccountStage::ResetPassword => (
             "Nouveau mot de passe",
-            "Colle le lien reçu par e-mail, puis choisis un mot de passe de 12 à 128 caractères.",
+            "Saisis le code à 6 chiffres, puis choisis un mot de passe de 12 à 128 caractères.",
         ),
         AccountStage::SignedIn => ("Compte connecté", "Ta session est active sur cet appareil."),
     };
@@ -5061,7 +5061,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "LIEN OU JETON DE VÉRIFICATION",
+                "CODE DE VÉRIFICATION",
                 if view.proof_present {
                     "••••••••••••••••"
                 } else {
