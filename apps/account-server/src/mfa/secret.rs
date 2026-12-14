@@ -224,8 +224,15 @@ impl TotpKeyRing {
     }
 
     /// Keyed proof digest for low-entropy one-time codes.
-    pub fn mac_with_context(&self, context: &[u8], message: &[u8]) -> Result<[u8; 32], SecretError> {
-        let key = self.keys.get(&self.active_version).ok_or(SecretError::MissingActiveKey)?;
+    pub fn mac_with_context(
+        &self,
+        context: &[u8],
+        message: &[u8],
+    ) -> Result<[u8; 32], SecretError> {
+        let key = self
+            .keys
+            .get(&self.active_version)
+            .ok_or(SecretError::MissingActiveKey)?;
         let mut mac = Hmac::<Sha256>::new_from_slice(key.key.as_slice())
             .map_err(|_| SecretError::Authentication)?;
         mac.update(context);
