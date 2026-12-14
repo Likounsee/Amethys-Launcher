@@ -2487,6 +2487,22 @@ impl App {
                     error.message
                 ));
             }
+            AccountTaskResult::HandleChecked(Ok(result)) => {
+                self.account_register_handle_available = Some(result.available);
+                self.account_register_handle_suggestions = result.suggestions;
+                self.account_status = Some(if self.account_register_handle_available == Some(true) {
+                    "Cet identifiant est disponible.".to_owned()
+                } else {
+                    "Cet identifiant est déjà pris. Essaie une suggestion.".to_owned()
+                });
+                self.account_error = None;
+            }
+            AccountTaskResult::HandleChecked(Err(error)) => {
+                self.account_register_handle_available = None;
+                self.account_register_handle_suggestions.clear();
+                self.account_status = None;
+                self.account_error = Some(error.message);
+            }
             AccountTaskResult::Registered(Ok(_)) => {
                 self.account_stage = pages::AccountStage::VerifyEmail;
                 self.account_password.zeroize();
@@ -4339,6 +4355,8 @@ impl App {
                     | Action::AccountSwitchRegistration
                     | Action::AccountRegisterNext
                     | Action::AccountRegisterBack
+                    | Action::AccountCheckHandle
+                    | Action::AccountUseHandleSuggestion(_)
                     | Action::AccountToggleRemember
                     | Action::AccountSubmitLogin
                     | Action::AccountSubmitRegistration
@@ -5146,6 +5164,29 @@ impl App {
                     self.render(false);
                 }
             }
+            Action::AccountCheckHandle => {
+                let handle = self.account_register_handle.trim().to_owned();
+                if !(3..=24).contains(&handle.chars().count())
+                    || !handle.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                {
+                    self.account_error = Some("Entre un identifiant de 3 à 24 caractères (lettres, chiffres ou _).".to_owned());
+                    self.render(false);
+                } else {
+                    self.account_error = None;
+                    self.account_status = Some("Vérification de la disponibilité…".to_owned());
+                    self.start_account_task(AccountTask::CheckHandle { handle });
+                }
+            }
+            Action::AccountUseHandleSuggestion(index) => {
+                if let Some(suggestion) = self.account_register_handle_suggestions.get(index).cloned() {
+                    self.account_register_handle = suggestion;
+                    self.account_register_handle_available = None;
+                    self.account_register_handle_suggestions.clear();
+                    self.account_status = None;
+                    self.account_error = None;
+                    self.render(false);
+                }
+            }
             Action::AccountToggleRemember => {
                 if self.account_stage == pages::AccountStage::Login && !self.account_loading {
                     self.account_remember_me = !self.account_remember_me;
@@ -5178,6 +5219,9 @@ impl App {
                     self.render(false);
                 } else if !(3..=24).contains(&handle.chars().count()) || !handle.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_') {
                     self.account_error = Some("L'identifiant doit faire 3 à 24 caractères et contenir uniquement des lettres, chiffres ou _.".to_owned());
+                    self.render(false);
+                } else if self.account_register_handle_available != Some(true) {
+                    self.account_error = Some("Vérifie d'abord que cet identifiant est disponible.".to_owned());
                     self.render(false);
                 } else if !password_policy_valid(self.account_password.as_str()) || self.account_password != self.account_register_password_confirm {
                     self.account_register_step = 1;
@@ -6842,6 +6886,11 @@ impl App {
                         insert(&character.to_string());
                     }
                 }
+            }
+            if changed && field == pages::AccountField::RegisterHandle {
+                self.account_register_handle_available = None;
+                self.account_register_handle_suggestions.clear();
+                self.account_status = None;
             }
             if changed
                 && field == pages::AccountField::RegisterDisplayName
