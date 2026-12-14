@@ -126,26 +126,84 @@ pub fn current_platform() -> Result<UpdatePlatform, String> {
     }
 }
 
+const MAX_REDIRECTS: usize = 5;
+
 fn http_agent() -> ureq::Agent {
+    // Redirects are followed manually below. Automatic redirects would send a
+    // request to the next host before the updater has validated its origin.
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(8))
         .timeout_read(Duration::from_secs(30))
         .timeout_write(Duration::from_secs(30))
-        .redirects(5)
+        .redirects(0)
         .build()
 }
 
-fn read_response(url: &str, max_bytes: u64) -> Result<(Vec<u8>, String), String> {
-    let response = http_agent()
-        .get(url)
-        .set(
-            "User-Agent",
-            concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")),
-        )
-        .set("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(|error| format!("Requête de mise à jour impossible : {error}"))?;
-    let final_url = response.get_url().to_owned();
+fn validate_redirect_url(raw: &str, allowed_hosts: &[&str]) -> Result<Url, String> {
+    let url = Url::parse(raw).map_err(|_| "URL de redirection invalide.".to_owned())?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.fragment().is_some()
+        || !url
+            .host_str()
+            .is_some_and(|host| allowed_hosts.contains(&host))
+    {
+        return Err("Redirection vers une origine de téléchargement non autorisée.".into());
+    }
+    Ok(url)
+}
+
+fn open_response(
+    raw_url: &str,
+    allowed_hosts: &[&str],
+) -> Result<(ureq::Response, Url), String> {
+    let mut current = validate_redirect_url(raw_url, allowed_hosts)?;
+    let agent = http_agent();
+
+    for redirect_count in 0..=MAX_REDIRECTS {
+        let result = agent
+            .get(current.as_str())
+            .set(
+                "User-Agent",
+                concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")),
+            )
+            .set("Accept", "application/vnd.github+json")
+            .call();
+
+        match result {
+            Ok(response) => return Ok((response, current)),
+            Err(ureq::Error::Status(status, response))
+                if (300..400).contains(&status) =>
+            {
+                if redirect_count == MAX_REDIRECTS {
+                    return Err("Trop de redirections pendant la mise à jour.".into());
+                }
+                let location = response
+                    .header("Location")
+                    .ok_or_else(|| "La redirection ne contient pas de destination.".to_owned())?;
+                let next = current
+                    .join(location)
+                    .map_err(|_| "Destination de redirection invalide.".to_owned())?;
+                // Validate the next origin before issuing any request to it.
+                current = validate_redirect_url(next.as_str(), allowed_hosts)?;
+            }
+            Err(_) => {
+                return Err("Requête de mise à jour impossible.".into());
+            }
+        }
+    }
+
+    Err("Trop de redirections pendant la mise à jour.".into())
+}
+
+fn read_response(
+    url: &str,
+    max_bytes: u64,
+    allowed_hosts: &[&str],
+) -> Result<(Vec<u8>, String), String> {
+    let (response, final_url) = open_response(url, allowed_hosts)?;
     let mut bytes = Vec::new();
     response
         .into_reader()
@@ -155,7 +213,7 @@ fn read_response(url: &str, max_bytes: u64) -> Result<(Vec<u8>, String), String>
     if bytes.len() as u64 > max_bytes {
         return Err("La réponse du serveur dépasse la taille maximale autorisée.".into());
     }
-    Ok((bytes, final_url))
+    Ok((bytes, final_url.to_string()))
 }
 
 fn validate_asset_url(raw: &str, version: &str) -> Result<Url, String> {
@@ -178,18 +236,6 @@ fn validate_asset_url(raw: &str, version: &str) -> Result<Url, String> {
         return Err("Le fichier ne provient pas de la release attendue.".into());
     }
     Ok(url)
-}
-
-fn validate_redirect_url(raw: &str) -> Result<(), String> {
-    let url = Url::parse(raw).map_err(|_| "URL de redirection invalide.".to_owned())?;
-    if url.scheme() != "https"
-        || !url
-            .host_str()
-            .is_some_and(|host| ALLOWED_ASSET_HOSTS.contains(&host))
-    {
-        return Err("Redirection vers un hôte de téléchargement non autorisé.".into());
-    }
-    Ok(())
 }
 
 fn parse_version(value: &str) -> Option<(u64, u64, u64)> {
@@ -281,7 +327,7 @@ fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(),
 }
 
 pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
-    let (release_bytes, api_url) = read_response(RELEASE_API, MAX_MANIFEST_BYTES)?;
+    let (release_bytes, api_url) = read_response(RELEASE_API, MAX_MANIFEST_BYTES, &["api.github.com"])?;
     let api_url = Url::parse(&api_url).map_err(|_| "URL de l'API GitHub invalide.".to_owned())?;
     if api_url.scheme() != "https" || api_url.host_str() != Some("api.github.com") {
         return Err("L'API de mise à jour a redirigé vers un hôte non autorisé.".into());
@@ -313,11 +359,11 @@ pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
     validate_asset_url(&manifest_asset.browser_download_url, version)?;
     validate_asset_url(&signature_asset.browser_download_url, version)?;
     let (manifest_bytes, manifest_url) =
-        read_response(&manifest_asset.browser_download_url, MAX_MANIFEST_BYTES)?;
-    validate_redirect_url(&manifest_url)?;
+        read_response(&manifest_asset.browser_download_url, MAX_MANIFEST_BYTES, ALLOWED_ASSET_HOSTS)?;
+    validate_redirect_url(&manifest_url, ALLOWED_ASSET_HOSTS)?;
     let (signature_bytes, signature_url) =
-        read_response(&signature_asset.browser_download_url, 16 * 1024)?;
-    validate_redirect_url(&signature_url)?;
+        read_response(&signature_asset.browser_download_url, 16 * 1024, ALLOWED_ASSET_HOSTS)?;
+    validate_redirect_url(&signature_url, ALLOWED_ASSET_HOSTS)?;
     let signature_text = std::str::from_utf8(&signature_bytes)
         .map_err(|_| "La signature Minisign n'est pas un texte UTF-8 valide.".to_owned())?;
     verify_manifest_signature(&manifest_bytes, signature_text)?;
@@ -345,26 +391,9 @@ pub fn download_update(
         .get(platform.manifest_key())
         .ok_or_else(|| "Aucun installateur n'est publié pour cette plateforme.".to_owned())?;
     let requested_url = validate_asset_url(&download.url, &manifest.version)?;
-    let response = http_agent()
-        .get(requested_url.as_str())
-        .set(
-            "User-Agent",
-            concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")),
-        )
-        .call()
-        .map_err(|error| format!("Téléchargement impossible : {error}"))?;
-    let final_url = Url::parse(response.get_url())
-        .map_err(|_| "Redirection de téléchargement invalide.".to_owned())?;
-    if final_url.scheme() != "https"
-        || !final_url.username().is_empty()
-        || final_url.password().is_some()
-        || final_url.port().is_some()
-        || !final_url
-            .host_str()
-            .is_some_and(|host| ALLOWED_ASSET_HOSTS.contains(&host))
-    {
-        return Err("Le serveur a redirigé vers un hôte non autorisé.".into());
-    }
+    let (response, _final_url) =
+        open_response(requested_url.as_str(), ALLOWED_ASSET_HOSTS)
+            .map_err(|_| "Téléchargement impossible ou redirection non autorisée.".to_owned())?;
     if response
         .header("Content-Length")
         .and_then(|value| value.parse::<u64>().ok())
@@ -638,6 +667,26 @@ mod tests {
             "0.3.7"
         )
         .is_err());
+    }
+
+    #[test]
+    fn validates_redirect_origins_before_following_them() {
+        let allowed = [
+            "github.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
+        ];
+
+        assert!(validate_redirect_url(
+            "https://objects.githubusercontent.com/releases/file?token=opaque",
+            &allowed
+        )
+        .is_ok());
+        assert!(validate_redirect_url("http://github.com/releases/file", &allowed).is_err());
+        assert!(validate_redirect_url("https://evil.example/releases/file", &allowed).is_err());
+        assert!(validate_redirect_url("https://user@github.com/releases/file", &allowed).is_err());
+        assert!(validate_redirect_url("https://github.com:8443/releases/file", &allowed).is_err());
+        assert!(validate_redirect_url("https://github.com/releases/file#fragment", &allowed).is_err());
     }
 
     #[test]
