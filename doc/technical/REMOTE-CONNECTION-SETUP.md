@@ -1,6 +1,6 @@
 # Architecture distante — serveur Amethys à domicile et relais e-mail Oracle
 
-Ce document décrit l'architecture cible décidée : **le serveur hébergé chez l'opérateur reste le cerveau et la source de vérité d'Amethys**. La VM Oracle Cloud Free Tier n'héberge ni l'API principale, ni PostgreSQL, ni les comptes, ni les profils, ni les sessions de jeu. Elle sert uniquement de relais SMTP sortant.
+Ce document décrit l'architecture cible : **le serveur hébergé chez l'opérateur reste le cerveau et la source de vérité d'Amethys**. La VM Oracle Cloud Free Tier n'héberge ni l'API principale, ni PostgreSQL, ni les comptes, ni les profils, ni les sessions de jeu. Elle sert uniquement de relais SMTP sortant.
 
 Aucun port entrant de la box domestique ne doit être ouvert.
 
@@ -11,65 +11,65 @@ Aucun port entrant de la box domestique ne doit être ouvert.
 Il conserve :
 - API account-server et services métier ;
 - PostgreSQL et toutes les données persistantes ;
-- création des comptes, profils, sessions et événements ;
+- création des comptes, profils, amis, sessions et événements ;
 - génération du contenu des e-mails (vérification, récupération, alertes, etc.) ;
 - outbox e-mail durable, suivi des tentatives et traitement des erreurs ;
 - secrets applicatifs et clés de chiffrement, stockés localement de manière sécurisée.
 
-Le serveur à domicile reste la source de vérité. La VM Oracle ne doit recevoir que les messages nécessaires à leur transport SMTP, pas les données métier complètes.
+Le serveur à domicile reste la source de vérité. La VM Oracle ne reçoit que les messages nécessaires à leur transport SMTP, pas les données métier complètes.
 
 ### VM Oracle Cloud Free Tier — transport e-mail uniquement
 
 Elle conserve uniquement :
 - un service relais SMTP ;
 - une file d'attente SMTP temporaire pour les messages en attente de livraison ;
-- les journaux techniques de transport avec rétention minimale et sans contenu sensible inutile ;
-- les certificats et secrets strictement nécessaires à l'authentification du serveur Amethys.
+- les journaux techniques de transport avec rétention minimale ;
+- les identifiants strictement nécessaires à l'authentification SMTP.
 
 Elle ne doit pas héberger PostgreSQL, l'API Amethys, les comptes utilisateurs, les profils, les sessions de jeu ou les sauvegardes métier.
 
-## 2. Domaines
+## 2. Noms DNS prévus (non activés)
 
-- `likounsee.com` : domaine principal.
-- `amethys-launcher.likounsee.com` : site vitrine et présentation du launcher.
-- `api.likounsee.com` : nom envisagé pour l'API Amethys à domicile, à confirmer. Ce nom ne doit pas pointer vers la VM SMTP Oracle.
-- Domaine d'envoi e-mail : à définir selon la stratégie DNS e-mail (par exemple `likounsee.com` ou un sous-domaine dédié).
+- `likounsee.com` : domaine principal, pas encore acquis.
+- `amethys-launcher.likounsee.com` : site vitrine prévu.
+- `api.likounsee.com` : API hébergée à domicile derrière le tunnel sortant.
+- `smtp.likounsee.com` ou un autre nom dédié : relais SMTP Oracle, à choisir plus tard.
+- Domaine d'envoi : à choisir ; SPF, DKIM et DMARC seront publiés une fois le domaine acquis.
 
-Les enregistrements DNS du site, de l'API et du courrier sont indépendants. Prévoir SPF, DKIM et DMARC pour le domaine d'envoi avant les envois réels.
+Les exemples de configuration utilisent `example.com` pour éviter de dépendre d'un domaine qui n'appartient pas encore à l'opérateur.
 
-## 3. Flux réseau cible
+## 3. Flux réseau — API et site vitrine
 
-### Accès au serveur Amethys à domicile
+`PC launcher → HTTPS Cloudflare → Cloudflare Tunnel sortant depuis le domicile → Caddy local → account-server → PostgreSQL local`
 
-`PC launcher → HTTPS public → tunnel sortant initié depuis le domicile → reverse proxy local → API Amethys → PostgreSQL local`
+- Le serveur domestique initie la connexion Cloudflare Tunnel vers l'extérieur.
+- Cloudflare reçoit le HTTPS public et transporte la requête dans le tunnel jusqu'à Caddy à domicile.
+- Caddy distingue le hostname du site vitrine et celui de l'API.
+- `amethys-launcher.likounsee.com` sert le site de présentation.
+- `api.likounsee.com` sert les routes API et les pages web de vérification/récupération de compte.
+- Le tunnel ne transporte pas les e-mails vers Oracle ; il sert uniquement aux requêtes web/API.
+- Aucun port entrant de la box n'est ouvert.
 
-Utiliser un tunnel sortant (par exemple Cloudflare Tunnel) ou une solution VPN/relais adaptée. Le serveur domestique établit lui-même la connexion sortante ; aucune redirection de port sur la box n'est requise. Le hostname `api.likounsee.com`, s'il est retenu, doit aboutir à ce tunnel et au serveur domestique, jamais à la VM Oracle SMTP.
+Dans le tableau de bord Cloudflare Tunnel, les deux hostnames seront associés au même service local `http://caddy:80`. Caddy choisit ensuite le site selon l'en-tête Host. Le DNS et le tunnel ne seront configurés qu'après acquisition du domaine.
 
 La disponibilité de l'API dépendra de l'alimentation, de la connexion Internet et de la disponibilité du serveur domestique. Prévoir supervision, redémarrage automatique et sauvegardes indépendantes.
 
-### Transport des e-mails
+## 4. Flux réseau — e-mails uniquement
 
-`API à domicile → soumission SMTP authentifiée via VPN privé → relais SMTP Oracle → serveurs MX destinataires (TCP 25)`
+`API à domicile → SMTP submission authentifiée + STARTTLS (TCP 587) → relais Oracle → serveurs MX destinataires (TCP 25)`
 
-1. Le serveur Amethys génère le message et le place dans son outbox locale durable.
-2. Il soumet le message au relais Oracle sur le réseau privé, de préférence SMTP submission avec STARTTLS (587) ou SMTPS (465), avec authentification dédiée.
+1. Le serveur Amethys génère le message et le place dans son outbox PostgreSQL chiffrée.
+2. Il se connecte en sortie au relais Oracle sur le port de soumission 587 avec STARTTLS et authentification SMTP.
 3. Le relais Oracle transmet le message au serveur MX destinataire via SMTP sortant TCP 25.
 4. Le relais retourne l'état de soumission ; l'outbox à domicile gère les reprises, délais et échecs définitifs.
 
-Ne pas exposer un relais SMTP ouvert. Le relais doit accepter les soumissions uniquement depuis l'interface VPN et/ou une liste d'adresses autorisées, avec authentification, TLS, limites de débit et restrictions de destinataires si possible. Le port SMTP 25 entrant sur Internet n'est pas nécessaire pour ce scénario d'envoi sortant.
+**Seul le flux SMTP entre le serveur domestique et Oracle passe par la VM.** Les appels API, les connexions des launchers, les requêtes PostgreSQL et les sessions de jeu ne passent jamais par Oracle.
 
-## 4. Réseau privé entre domicile et Oracle
+La configuration Docker de l'account-server utilise un réseau de sortie dédié et les variables `SMTP_RELAY_HOST`, `SMTP_RELAY_PORT`, `SMTP_RELAY_USERNAME` et `SMTP_RELAY_PASSWORD`. Le port 587 est le défaut. Le port 25 n'est pas utilisé par le serveur domestique : il est réservé à la livraison SMTP sortante depuis Oracle vers les MX destinataires.
 
-Une option adaptée est un VPN WireGuard :
-- la VM Oracle possède une interface WireGuard ;
-- le serveur domestique initie le tunnel vers Oracle ;
-- le pare-feu Oracle n'autorise sur le port UDP WireGuard que ce qui est nécessaire ;
-- le relais SMTP écoute uniquement sur l'adresse VPN privée ;
-- le serveur domestique soumet les e-mails au relais sur le VPN.
+La connexion au relais est chiffrée et authentifiée. Un VPN WireGuard entre domicile et Oracle peut être ajouté plus tard pour restreindre encore l'accès, mais il n'est pas nécessaire au fonctionnement SMTP si STARTTLS, l'authentification et les règles de pare-feu sont correctement configurés.
 
-Cela ne nécessite pas d'ouverture de port sur la box si le pair domestique initie la connexion sortante. Protéger les clés WireGuard et les identifiants SMTP ; ne jamais les placer dans Git ou dans le launcher.
-
-Un tunnel applicatif privé équivalent peut être retenu si sa gestion est plus simple, à condition de chiffrer et authentifier le transport.
+Ne jamais exposer un relais ouvert. Le relais doit refuser toute soumission anonyme, exiger STARTTLS et une authentification dédiée, appliquer des limites de débit et journaliser les événements sans enregistrer le contenu des messages ni les jetons.
 
 ## 5. Restriction Oracle sur le port 25
 
@@ -90,14 +90,16 @@ Avant les envois de production :
 
 L'IP publique d'une VM Free Tier n'est pas automatiquement une IP d'envoi e-mail de bonne réputation. La délivrabilité doit être mesurée ; une livraison SMTP acceptée ne garantit pas l'arrivée en boîte de réception.
 
-## 7. Sécurité et exploitation du relais
+## 7. Sécurité et exploitation
 
 - [ ] aucun relais SMTP ouvert ni soumission anonyme ;
-- [ ] authentification forte entre le serveur domestique et le relais ;
-- [ ] STARTTLS/SMTPS et VPN privé ;
+- [ ] STARTTLS obligatoire sur le port 587 et authentification SMTP dédiée ;
+- [ ] pare-feu Oracle : ne pas exposer PostgreSQL, API ou SSH au public ; restreindre l'administration ;
+- [ ] réseau Docker de sortie SMTP distinct des réseaux internes de base de données ;
+- [ ] limiter au niveau du pare-feu hôte les destinations sortantes du conteneur account-server au relais SMTP et au port de soumission nécessaire ;
 - [ ] secrets stockés dans un gestionnaire ou fichiers protégés, permissions minimales ;
 - [ ] limites par compte, destinataire et période ; protection anti-abus ;
-- [ ] file d'attente persistante limitée, avec politique de rétention ;
+- [ ] file d'attente persistante limitée sur Oracle, avec politique de rétention ;
 - [ ] logs sans corps de message, jetons de vérification ou données personnelles inutiles ;
 - [ ] mises à jour de sécurité et redémarrage automatique ;
 - [ ] alertes sur file bloquée, erreurs SMTP, quota disque et expiration TLS ;
@@ -111,19 +113,22 @@ Les messages de vérification et de récupération contiennent des liens ou code
 - [ ] un PC externe accède à l'API domestique via HTTPS et le tunnel sortant ;
 - [ ] aucun port de la box domestique n'est redirigé ;
 - [ ] l'API et PostgreSQL ne sont pas directement exposés ;
+- [ ] le site vitrine et l'API utilisent des hostnames distincts ;
 - [ ] les parcours d'inscription, connexion, MFA et récupération fonctionnent depuis un PC externe.
 
 ### E-mail
 - [ ] le serveur domestique crée un message de test dans son outbox ;
-- [ ] la soumission authentifiée au relais Oracle fonctionne sur le VPN ;
+- [ ] la soumission SMTP authentifiée avec STARTTLS au relais Oracle fonctionne sur TCP 587 ;
 - [ ] le relais peut joindre un MX distant sur TCP 25 après autorisation Oracle ;
 - [ ] SPF, DKIM et DMARC passent les vérifications ;
 - [ ] les erreurs temporaires sont reprises sans doublon et les erreurs définitives sont visibles ;
 - [ ] les bounces et journaux ne divulguent pas de secrets ;
 - [ ] un arrêt/redémarrage du relais ne perd pas les messages déjà acceptés dans sa file.
 
-## 9. Critères de clôture
+## 9. État de préparation
 
-La VM Oracle est considérée opérationnelle uniquement comme relais SMTP lorsque le test complet serveur domestique → VPN → relais Oracle → MX distant réussit, avec authentification et vérifications SPF/DKIM/DMARC.
+La configuration du dépôt est préparée avec des hostnames et identifiants fictifs. Aucun domaine, tunnel, VM, DNS, relais SMTP ou secret de production n'est configuré. Le déploiement réel attendra l'acquisition du domaine et la création de la VM.
 
-Le service Amethys principal reste hébergé à domicile. La connexion distante des launchers est un flux séparé, assuré par un tunnel HTTPS sortant depuis le domicile. Les deux flux doivent être testés indépendamment.
+La VM Oracle est considérée opérationnelle uniquement comme relais SMTP lorsque le test complet serveur domestique → SMTP submission TLS → relais Oracle → MX distant réussit, avec authentification et vérifications SPF/DKIM/DMARC.
+
+Le service Amethys principal reste hébergé à domicile. Les launchers accèdent directement à ce serveur par son tunnel HTTPS ; seul le transport des e-mails passe par Oracle.
