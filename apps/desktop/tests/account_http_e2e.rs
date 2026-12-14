@@ -638,7 +638,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("register second account");
     let second_verification = mailer.take_verification_token(&second_email);
     let second_onboarding = client
-        .verify_email(&second_verification)
+        .verify_email(&second_email, &second_verification)
         .expect("verify second account email");
     let second_enrollment = client
         .begin_initial_totp(
