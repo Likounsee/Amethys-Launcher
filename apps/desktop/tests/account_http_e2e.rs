@@ -281,11 +281,11 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .register(&email, password.as_str())
         .expect("register account through desktop HTTP client");
     assert_eq!(accepted.status, "accepted");
-    let verification_token = mailer.take_verification_token(&email);
+    let verification_code = mailer.take_verification_token(&email);
 
     let onboarding = client
-        .verify_email(&verification_token)
-        .expect("consume email verification token through HTTP");
+        .verify_email(&email, &verification_code)
+        .expect("consume six-digit email verification code through HTTP");
     assert!(onboarding.onboarding_token.starts_with("am_on_"));
 
     let enrollment = client
