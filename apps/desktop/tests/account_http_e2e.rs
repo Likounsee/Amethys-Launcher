@@ -274,8 +274,8 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("construct desktop account API client");
 
     let mut email = format!("desktop-e2e-{}@example.test", Uuid::new_v4());
-    let password = format!("Amethys E2E test {}", Uuid::new_v4());
-    let replacement_password = format!("Amethys E2E replacement {}", Uuid::new_v4());
+    let password = format!("Amethys E2E test {}!", Uuid::new_v4());
+    let replacement_password = format!("Amethys E2E replacement {}!", Uuid::new_v4());
 
     let accepted = client
         .register(&email, password.as_str())
