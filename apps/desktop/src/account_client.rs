@@ -1565,8 +1565,8 @@ mod tests {
     #[test]
     fn record_game_session_uses_authenticated_idempotent_http_contract() {
         let (client, server) = fake_api("204 No Content", String::new());
-        let session_id = Uuid::parse_str("00000000-0000-4000-8000-000000000123")
-            .expect("valid session UUID");
+        let session_id =
+            Uuid::parse_str("00000000-0000-4000-8000-000000000123").expect("valid session UUID");
 
         client
             .record_game_session(
@@ -1580,9 +1580,7 @@ mod tests {
             .expect("record game session");
 
         let request = server.join().expect("fake API thread");
-        assert!(request.starts_with(
-            "POST /api/v1/account/game-activity/sessions HTTP/1.1\r\n"
-        ));
+        assert!(request.starts_with("POST /api/v1/account/game-activity/sessions HTTP/1.1\r\n"));
         assert!(request
             .to_ascii_lowercase()
             .contains("authorization: bearer am_at_test_access"));
