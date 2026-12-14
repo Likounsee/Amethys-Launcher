@@ -3810,6 +3810,8 @@ pub struct AccountView<'a> {
     pub registration_step: u8,
     pub register_display_name: &'a str,
     pub register_handle: &'a str,
+    pub handle_available: Option<bool>,
+    pub handle_suggestions: &'a [String],
     pub password_confirmation_present: bool,
     pub remember_me: bool,
     pub password_present: bool,
