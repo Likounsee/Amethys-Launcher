@@ -164,6 +164,8 @@ pub enum Action {
     AccountSwitchRegistration,
     AccountRegisterNext,
     AccountRegisterBack,
+    AccountCheckHandle,
+    AccountUseHandleSuggestion(usize),
     AccountToggleRemember,
     AccountSubmitLogin,
     AccountSubmitRegistration,
