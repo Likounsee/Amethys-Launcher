@@ -3813,6 +3813,7 @@ pub struct AccountView<'a> {
     pub handle_available: Option<bool>,
     pub handle_suggestions: &'a [String],
     pub password_confirmation_present: bool,
+    pub passwords_match: Option<bool>,
     pub remember_me: bool,
     pub password_present: bool,
     pub proof_present: bool,
