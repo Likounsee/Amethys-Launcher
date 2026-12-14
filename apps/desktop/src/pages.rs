@@ -4880,7 +4880,7 @@ fn account_settings_content(
         AccountStage::Login => ("Connexion", "Connecte-toi à ton compte Amethys."),
         AccountStage::Register => (
             "Créer un compte",
-            "Ton compte sera protégé par une authentification à deux facteurs.",
+            "Mot de passe : 8 caractères minimum, avec majuscule, minuscule, chiffre et caractère spécial.",
         ),
         AccountStage::VerifyEmail => (
             "Vérifier ton adresse e-mail",
@@ -4912,7 +4912,7 @@ fn account_settings_content(
         ),
         AccountStage::ResetPassword => (
             "Nouveau mot de passe",
-            "Colle le lien reçu par e-mail, puis choisis un mot de passe de 12 à 128 caractères.",
+            "Colle le lien reçu par e-mail, puis choisis un mot de passe de 8 à 128 caractères avec majuscule, minuscule, chiffre et symbole.",
         ),
         AccountStage::SignedIn => ("Compte connecté", "Ta session est active sur cet appareil."),
     };
