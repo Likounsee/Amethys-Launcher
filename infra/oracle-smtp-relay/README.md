@@ -106,3 +106,30 @@ The existing Rust mailer requires TLS: implicit TLS on port 465 or mandatory STA
 - [ ] Temporary SMTP errors are retried by the home outbox; dead letters are observable.
 - [ ] Relay queue, disk, delivery deferrals, bounces and security events are monitored.
 - [ ] A relay outage does not stop account creation from persisting its encrypted outbox message; delivery resumes when the relay returns.
+
+## Always Free guardrails (new OCI tenancy)
+
+This deployment must remain within the **Always Free** entitlement, not merely within trial credits:
+
+- Create resources only in the tenancy's home region and only when the OCI Console explicitly marks the selected shape/resource **Always Free-eligible**.
+- The current published Compute allowance is up to 2 OCPUs and 12 GB RAM total for Ampere A1 Flex (1,500 OCPU-hours and 9,000 GB-hours/month), or up to two E2.1.Micro AMD instances. The published Block Volume allowance is 200 GB total across boot and block volumes. Check the tenancy's own Limits, Quotas and Usage before provisioning; capacity is not guaranteed.
+- For a low-volume SMTP relay, start with one A1 Flex VM at 1 OCPU / 6 GB RAM and the smallest supported boot volume that meets the image requirement. Do not allocate the full allowance unless measurements justify it. Do not add a paid load balancer, NAT gateway, public IP add-on, monitoring add-on or other non-Always-Free resource.
+- Use the default free VCN, public subnet and Internet Gateway pattern only as needed. Assign one public IPv4 address to the relay VM if the console shows it is included; keep the only inbound application port at TCP 587. Restrict SSH (TCP 22) to the operator's current public IP, never to the whole Internet where avoidable. Do not expose TCP 25 inbound.
+- Oracle documents that Always Free compute instances can be reclaimed after seven days if CPU p95, network and (for A1) memory utilization are each below 20%. A quiet SMTP-only relay may meet those idle conditions. Treat this as a real availability risk; do not generate artificial load to evade reclamation. Keep the durable mail outbox at home so a reclaimed/recreated relay does not lose account workflow state.
+- Do not click **Upgrade**, switch to Pay As You Go, or create a resource that is labelled Trial/Paid. A budget or usage alert is not a hard spending cap. If the console does not clearly show Always Free eligibility and remaining quota, stop before clicking Create.
+
+### Mandatory go/no-go check: outbound TCP 25
+
+OCI states that tenancies created after 23 June 2021 are blocked by default from sending Internet mail over outbound TCP 25. The documented path is a service-limits request for an exemption. This is a hard prerequisite for this direct-to-MX relay design, not something a security-list rule or Postfix setting can fix.
+
+Before creating the VM, check whether this new Always Free tenancy can actually request and receive that exemption. Always Free-only accounts do not have Oracle Support service requests after trial credits expire; therefore, do not assume an exemption will be granted or even that the request workflow will be available. If OCI cannot confirm the exemption, pause VM provisioning: a VM that cannot reach recipient MX servers on TCP 25 cannot perform the intended relay role. Do not upgrade or spend trial credits just to test this.
+
+After an exemption is explicitly confirmed, provision the VM and test TCP 25 connectivity to multiple recipient MX hosts before configuring production mail. A successful test to one arbitrary host is not proof of general deliverability.
+
+### Console checkpoints before creating anything
+
+1. Confirm the account is active and note the **home region** shown in the console.
+2. Open **Governance & Administration → Tenancy Management → Limits, Quotas and Usage** and confirm the A1/E2 compute and Block Volume Always Free quotas.
+3. Check the SMTP TCP 25 exemption path and obtain confirmation before proceeding.
+4. Only then create one Always Free-eligible VM. Stop if the shape, boot volume, public IP or any selected network resource is not explicitly Always Free-eligible.
+5. Keep the instance stopped or do not create it at all until a domain/relay hostname is available for a trusted TLS certificate and the sender DNS plan is ready.
