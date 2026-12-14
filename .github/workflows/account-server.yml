@@ -261,3 +261,7 @@ jobs:
             echo "The runtime role unexpectedly updated append-only family events."
             exit 1
           fi
+          if PGPASSWORD=runtime_test_password psql --host localhost --username account_runtime --dbname amethys --set ON_ERROR_STOP=1 --command "DELETE FROM account_family_events WHERE false" >/dev/null 2>&1; then
+            echo "The runtime role unexpectedly deleted append-only family events."
+            exit 1
+          fi
