@@ -309,7 +309,9 @@ fn validate_password(password: &str) -> Result<(), PasswordError> {
     let has_lowercase = characters
         .clone()
         .any(|character| character.is_ascii_lowercase());
-    let has_digit = characters.clone().any(|character| character.is_ascii_digit());
+    let has_digit = characters
+        .clone()
+        .any(|character| character.is_ascii_digit());
     let has_symbol = characters.clone().any(|character| {
         !character.is_alphanumeric() && !character.is_whitespace() && !character.is_control()
     });
