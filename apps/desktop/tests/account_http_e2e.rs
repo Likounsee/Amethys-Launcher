@@ -1028,9 +1028,9 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         let account_id =
             sqlx::query_scalar::<_, Uuid>("SELECT id FROM accounts WHERE email_normalized = $1")
                 .bind(&email)
-        .fetch_one(&pool)
-        .await
-        .expect("read E2E account ID");
+                .fetch_one(&pool)
+                .await
+                .expect("read E2E account ID");
         let (delivered, pending): (i64, i64) = sqlx::query_as(
             "SELECT COUNT(*) FILTER (WHERE status = 'delivered' AND encrypted_token IS NULL), \
                     COUNT(*) FILTER (WHERE status IN ('pending', 'processing')) \
