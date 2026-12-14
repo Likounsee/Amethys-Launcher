@@ -480,7 +480,8 @@ mod tests {
 
     #[test]
     fn email_verification_codes_are_six_digits_and_require_a_keyed_digest() {
-        let ring = TotpKeyRing::new("test-v1", [TotpSecretKey::new("test-v1", [7; 32])]).unwrap();
+        let ring = TotpKeyRing::new("test-v1", [TotpSecretKey::new("test-v1", [7; 32])])
+            .expect("construct test email proof key ring");
         let code = generate_email_code().unwrap();
         assert_eq!(code.len(), 6);
         assert!(code.bytes().all(|byte| byte.is_ascii_digit()));
