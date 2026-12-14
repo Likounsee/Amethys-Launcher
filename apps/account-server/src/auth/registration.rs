@@ -446,15 +446,20 @@ fn generate_email_code() -> Result<Zeroizing<String>, RegistrationError> {
 
 fn proof_digest(keyring: Option<&TotpKeyRing>, code: &[u8]) -> Result<[u8; 32], RegistrationError> {
     match keyring {
-        Some(keyring) => keyring.mac_with_context(EMAIL_CODE_CONTEXT, code)
+        Some(keyring) => keyring
+            .mac_with_context(EMAIL_CODE_CONTEXT, code)
             .map_err(|_| RegistrationError::RandomFailure),
         None => Err(RegistrationError::MissingProofKey),
     }
 }
 
 fn parse_and_hash_code(code: &str, keyring: &TotpKeyRing) -> Option<[u8; 32]> {
-    if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) { return None; }
-    keyring.mac_with_context(EMAIL_CODE_CONTEXT, code.as_bytes()).ok()
+    if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    keyring
+        .mac_with_context(EMAIL_CODE_CONTEXT, code.as_bytes())
+        .ok()
 }
 
 #[cfg(test)]
@@ -464,7 +469,10 @@ mod tests {
 
     #[test]
     fn normalizes_email_without_accepting_malformed_addresses() {
-        assert_eq!(normalize_email("  Player@Example.COM ").expect("valid address"), "player@example.com");
+        assert_eq!(
+            normalize_email("  Player@Example.COM ").expect("valid address"),
+            "player@example.com"
+        );
         assert!(normalize_email("not-an-email").is_err());
         assert!(normalize_email("player@localhost").is_err());
         assert!(normalize_email("player@@example.com").is_err());
