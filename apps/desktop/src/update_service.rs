@@ -586,8 +586,30 @@ catch {
     }
     #[cfg(target_os = "linux")]
     {
-        std::process::Command::new("xdg-open")
+        // Never resolve a desktop handler through the caller-controlled PATH.
+        // Match the fixed /usr/bin lookup used by the normal Steam URI flow.
+        let trusted_root = Path::new("/usr/bin");
+        let (program, use_gio) =
+            match crate::core_client::resolve_system_executable(
+                &trusted_root.join("xdg-open"),
+                trusted_root,
+            ) {
+                Ok(program) => (program, false),
+                Err(_) => (
+                    crate::core_client::resolve_system_executable(
+                        &trusted_root.join("gio"),
+                        trusted_root,
+                    )?,
+                    true,
+                ),
+            };
+        let mut command = std::process::Command::new(program);
+        if use_gio {
+            command.arg("open");
+        }
+        command
             .arg(path)
+            .env("PATH", "/usr/bin:/bin")
             .spawn()
             .map_err(|error| format!("Impossible d'ouvrir le paquet Debian : {error}"))?;
         Ok(true)
