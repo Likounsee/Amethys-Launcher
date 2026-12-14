@@ -163,7 +163,7 @@ enum AccountTask {
         new_password: Zeroizing<String>,
     },
     VerifyEmail {
-        token: Zeroizing<String>,
+        code: Zeroizing<String>,
     },
     ResendVerification {
         email: String,
@@ -1961,8 +1961,8 @@ impl App {
                         client.login(&email, password.as_str(), Some("Amethys Desktop"))
                     }))
                 }
-                AccountTask::VerifyEmail { token } => AccountTaskResult::EmailVerified(
-                    AccountClient::from_env().and_then(|client| client.verify_email(&token)),
+                AccountTask::VerifyEmail { code } => AccountTaskResult::EmailVerified(
+                    AccountClient::from_env().and_then(|client| client.verify_email(&code)),
                 ),
                 AccountTask::ResendVerification { email } => AccountTaskResult::VerificationResent(
                     AccountClient::from_env().and_then(|client| client.resend_verification(&email)),
@@ -5068,19 +5068,14 @@ impl App {
                 }
             }
             Action::AccountVerifyEmail => {
-                let proof = self.account_proof.trim();
-                let fragment = proof
-                    .rsplit_once('#')
-                    .map_or(proof, |(_, fragment)| fragment)
-                    .trim();
-                let token = fragment.strip_prefix("token=").unwrap_or(fragment).trim();
-                if token.is_empty() {
-                    self.account_error =
-                        Some("Colle le lien ou le jeton reçu par e-mail.".to_owned());
+                let code = self.account_proof.trim();
+                if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+                    self.account_error = Some("Saisis le code à 6 chiffres reçu par e-mail.".to_owned());
                     self.render(false);
                 } else {
+                    self.account_proof.zeroize();
                     self.start_account_task(AccountTask::VerifyEmail {
-                        token: Zeroizing::new(token.to_owned()),
+                        code: Zeroizing::new(code.to_owned()),
                     });
                 }
             }
