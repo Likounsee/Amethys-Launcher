@@ -18,7 +18,7 @@ CREATE TABLE account_family_members (
     account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     role TEXT NOT NULL CHECK (role IN ('guardian', 'child')),
     status TEXT NOT NULL CHECK (status IN ('invited', 'active', 'removed')),
-    invited_by UUID REFERENCES accounts(id) ON DELETE SET NULL,
+    invited_by UUID NOT NULL,
     invited_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     accepted_at TIMESTAMPTZ,
     removed_at TIMESTAMPTZ,
