@@ -2938,8 +2938,13 @@ impl App {
             }
             AccountTaskResult::PasswordResetRequested(Err(error))
             | AccountTaskResult::PasswordResetConfirmed(Err(error))
-            | AccountTaskResult::Registered(Err(error))
-            | AccountTaskResult::Login(Err(error))
+            AccountTaskResult::Registered(Err(error)) => {
+                self.account_register_step = 1;
+                self.account_register_handle_available = None;
+                self.account_register_handle_suggestions.clear();
+                self.account_error = Some(error.message);
+            }
+            AccountTaskResult::Login(Err(error))
             | AccountTaskResult::EmailVerified(Err(error))
             | AccountTaskResult::VerificationResent(Err(error))
             | AccountTaskResult::TotpBegun(Err(error))
