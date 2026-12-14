@@ -2937,7 +2937,9 @@ impl App {
                     Some("Mot de passe modifié. Reconnecte-toi avec le nouveau.".to_owned());
             }
             AccountTaskResult::PasswordResetRequested(Err(error))
-            | AccountTaskResult::PasswordResetConfirmed(Err(error))
+            | AccountTaskResult::PasswordResetConfirmed(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
             AccountTaskResult::Registered(Err(error)) => {
                 self.account_register_step = 1;
                 self.account_register_handle_available = None;
