@@ -157,6 +157,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
+        .route("/api/v1/accounts/handles/check", post(check_account_handle))
         .route("/api/v1/accounts", post(register_account))
         .route(
             "/api/v1/accounts/email/resend",
@@ -382,6 +383,68 @@ fn password_reset_accepted() -> (StatusCode, Json<RegistrationAcceptedResponse>)
             message_key: "account.password_reset_if_eligible",
         }),
     )
+}
+
+#[derive(Deserialize)]
+struct HandleAvailabilityRequest {
+    handle: String,
+}
+
+#[derive(Serialize)]
+struct HandleAvailabilityResponse {
+    available: bool,
+    suggestions: Vec<String>,
+}
+
+/// Public handles are discoverable identities, unlike email addresses.
+/// This endpoint never returns account IDs or any private account information.
+async fn check_account_handle(
+    State(state): State<AppState>,
+    Json(request): Json<HandleAvailabilityRequest>,
+) -> Result<Json<HandleAvailabilityResponse>, ApiError> {
+    let handle = request.handle.trim();
+    if !valid_social_handle(handle) {
+        return Err(ApiError::invalid_registration());
+    }
+    let normalized = handle.to_ascii_lowercase();
+    if !state.endpoint_limiter.allow(&format!("handle-check:{normalized}")) {
+        return Err(ApiError::rate_limited());
+    }
+    let available = !sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM account_profiles WHERE lower(handle) = lower($1))",
+    )
+    .bind(handle)
+    .fetch_one(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?;
+
+    let mut suggestions = Vec::new();
+    if !available {
+        for suffix in 1..=99 {
+            let suffix = format!("_{suffix}");
+            let prefix_limit = 24usize.saturating_sub(suffix.len());
+            let prefix = handle.chars().take(prefix_limit).collect::<String>();
+            let candidate = format!("{prefix}{suffix}");
+            let taken = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM account_profiles WHERE lower(handle) = lower($1))",
+            )
+            .bind(&candidate)
+            .fetch_one(&state.database)
+            .await
+            .map_err(|_| ApiError::internal())?;
+            if !taken {
+                suggestions.push(candidate);
+                if suggestions.len() == 3 {
+                    break;
+                }
+            }
+        }
+    }
+
+    Ok(Json(HandleAvailabilityResponse {
+        available,
+        suggestions,
+    }))
 }
 
 async fn register_account(
