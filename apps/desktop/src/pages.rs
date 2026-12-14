@@ -4912,7 +4912,7 @@ fn account_settings_content(
         ),
         AccountStage::ResetPassword => (
             "Nouveau mot de passe",
-            "Saisis le code à 6 chiffres, puis choisis un mot de passe de 12 à 128 caractères.",
+            "Colle le lien reçu par e-mail, puis choisis un mot de passe de 12 à 128 caractères.",
         ),
         AccountStage::SignedIn => ("Compte connecté", "Ta session est active sur cet appareil."),
     };
@@ -5063,11 +5063,11 @@ fn account_settings_content(
                 inner_w,
                 "CODE DE VÉRIFICATION",
                 if view.proof_present {
-                    "••••••••••••••••"
+                    "••••••"
                 } else {
                     ""
                 },
-                "Colle le lien reçu par e-mail",
+                "Saisis le code à 6 chiffres",
                 view.focused == Some(AccountField::Proof),
                 Action::FocusAccountProof,
             );
