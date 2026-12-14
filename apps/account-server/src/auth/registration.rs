@@ -35,6 +35,10 @@ pub enum RegistrationError {
     RandomFailure,
     #[error("email verification key is not configured")]
     MissingProofKey,
+    #[error("profile identity is invalid")]
+    InvalidProfile,
+    #[error("account handle is already taken")]
+    HandleTaken,
     #[error("durable email enqueue failed")]
     MailOutbox(#[from] MailOutboxError),
 }
@@ -74,7 +78,27 @@ pub async fn register_pending_account_with_outbox(
     password: &str,
     keyring: &TotpKeyRing,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
-    register_pending_account_inner(pool, email, password, Some(keyring)).await
+    register_pending_account_inner(pool, email, password, Some(keyring), None).await
+}
+
+/// Register an account and reserve its public identity in the same transaction.
+/// Display names may repeat; account handles are unique case-insensitively.
+pub async fn register_pending_account_with_profile_and_outbox(
+    pool: &PgPool,
+    email: &str,
+    password: &str,
+    display_name: &str,
+    handle: &str,
+    keyring: &TotpKeyRing,
+) -> Result<Option<PendingRegistration>, RegistrationError> {
+    register_pending_account_inner(
+        pool,
+        email,
+        password,
+        Some(keyring),
+        Some((display_name, handle)),
+    )
+    .await
 }
 
 async fn register_pending_account_inner(
@@ -82,8 +106,21 @@ async fn register_pending_account_inner(
     email: &str,
     password: &str,
     mail_keyring: Option<&TotpKeyRing>,
+    profile: Option<(&str, &str)>,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
     let email = normalize_email(email)?;
+    if let Some((display_name, handle)) = profile {
+        let display_name = display_name.trim();
+        let handle = handle.trim();
+        if display_name.is_empty()
+            || display_name.chars().count() > 80
+            || display_name.chars().any(char::is_control)
+            || !(3..=24).contains(&handle.chars().count())
+            || !handle.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        {
+            return Err(RegistrationError::InvalidProfile);
+        }
+    }
     let password_hash = hash_password(password)?;
     let account_id = Uuid::new_v4();
 
@@ -104,6 +141,33 @@ async fn register_pending_account_inner(
     if inserted_account.is_none() {
         transaction.rollback().await?;
         return Ok(None);
+    }
+
+    if let Some((display_name, handle)) = profile {
+        let handle_taken = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM account_profiles WHERE lower(handle) = lower($1))",
+        )
+        .bind(handle.trim())
+        .fetch_one(&mut *transaction)
+        .await?;
+        if handle_taken {
+            transaction.rollback().await?;
+            return Err(RegistrationError::HandleTaken);
+        }
+        sqlx::query(
+            "UPDATE accounts SET display_name = $2 WHERE id = $1",
+        )
+        .bind(account_id)
+        .bind(display_name.trim())
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "UPDATE account_profiles SET handle = $2 WHERE account_id = $1",
+        )
+        .bind(account_id)
+        .bind(handle.trim())
+        .execute(&mut *transaction)
+        .await?;
     }
 
     sqlx::query("INSERT INTO password_credentials (account_id, password_hash) VALUES ($1, $2)")
