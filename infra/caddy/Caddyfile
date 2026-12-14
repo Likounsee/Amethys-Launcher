@@ -51,6 +51,10 @@ http://{$AMETHYS_API_DOMAIN} {
         reverse_proxy account-server:8081
     }
 
+    handle /index.html {
+        redir https://{$AMETHYS_SITE_DOMAIN}/ 302
+    }
+
     handle {
         respond "Not Found" 404
     }
