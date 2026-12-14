@@ -2,7 +2,7 @@
 //!
 //! The delivery layer receives a six-digit verification code exactly once.
 //! Only a server-keyed HMAC digest is persisted. Email verification deliberately does
-//! activate an account: initial MFA enrollment must be completed separately.
+//! not activate an account: initial MFA enrollment must be completed separately.
 
 use data_encoding::BASE64URL_NOPAD;
 use sha2::{Digest, Sha256};
