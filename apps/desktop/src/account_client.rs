@@ -553,7 +553,11 @@ impl AccountClient {
         email: &str,
         code: &str,
     ) -> Result<OnboardingToken, AccountApiError> {
-        self.post("accounts/email/verify", &EmailVerificationCode { email, code }, None)
+        self.post(
+            "accounts/email/verify",
+            &EmailVerificationCode { email, code },
+            None,
+        )
     }
 
     /// Request a password-reset email. The server deliberately returns the
