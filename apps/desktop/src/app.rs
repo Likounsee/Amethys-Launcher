@@ -144,6 +144,9 @@ enum AccountTask {
         display_name: String,
         handle: String,
     },
+    CheckHandle {
+        handle: String,
+    },
     Login {
         email: String,
         password: Zeroizing<String>,
@@ -276,6 +279,7 @@ enum AccountTaskResult {
     ),
     PasswordResetConfirmed(Result<(), crate::account_client::AccountApiError>),
     Registered(Result<crate::account_client::Accepted, crate::account_client::AccountApiError>),
+    HandleChecked(Result<crate::account_client::HandleAvailability, crate::account_client::AccountApiError>),
     Login(Result<crate::account_client::LoginChallenge, crate::account_client::AccountApiError>),
     EmailVerified(
         Result<crate::account_client::OnboardingToken, crate::account_client::AccountApiError>,
@@ -1408,6 +1412,8 @@ pub struct App {
     account_register_display_name: String,
     account_register_handle: String,
     account_register_handle_touched: bool,
+    account_register_handle_available: Option<bool>,
+    account_register_handle_suggestions: Vec<String>,
     account_register_step: u8,
     account_proof: Zeroizing<String>,
     account_code: Zeroizing<String>,
@@ -1717,6 +1723,8 @@ impl App {
             account_register_display_name: String::new(),
             account_register_handle: String::new(),
             account_register_handle_touched: false,
+            account_register_handle_available: None,
+            account_register_handle_suggestions: Vec::new(),
             account_register_step: 0,
             account_proof: Zeroizing::default(),
             account_code: Zeroizing::default(),
@@ -1985,6 +1993,9 @@ impl App {
                 AccountTask::Register { email, password, display_name, handle } => AccountTaskResult::Registered(
                     AccountClient::from_env()
                         .and_then(|client| client.register_with_profile(&email, password.as_str(), &display_name, &handle)),
+                ),
+                AccountTask::CheckHandle { handle } => AccountTaskResult::HandleChecked(
+                    AccountClient::from_env().and_then(|client| client.check_handle(&handle)),
                 ),
                 AccountTask::Login { email, password } => {
                     AccountTaskResult::Login(AccountClient::from_env().and_then(|client| {
@@ -3817,6 +3828,8 @@ impl App {
             registration_step: self.account_register_step,
             register_display_name: &self.account_register_display_name,
             register_handle: &self.account_register_handle,
+            handle_available: self.account_register_handle_available,
+            handle_suggestions: &self.account_register_handle_suggestions,
             password_confirmation_present: !self.account_register_password_confirm.is_empty(),
             password_present: !self.account_password.is_empty(),
             proof_present: !self.account_proof.is_empty(),
