@@ -1,7 +1,7 @@
 use amethys_account_server::{
     auth::registration::{
-        register_pending_account_with_outbox, renew_initial_mfa_onboarding, resend_email_verification_with_outbox,
-        verify_email_token,
+        register_pending_account_with_outbox, renew_initial_mfa_onboarding,
+        resend_email_verification_with_outbox, verify_email_token,
     },
     mfa::{
         onboarding::{begin_initial_totp_enrollment, confirm_initial_totp_enrollment},
@@ -96,10 +96,11 @@ async fn registration_persists_only_keyed_code_digest_and_email_proof_is_one_tim
         "the previous proof must be invalidated atomically"
     );
 
-    let email_verification = verify_email_token(&pool, &email, resent.verification_token.as_str(), &key_ring)
-        .await
-        .expect("consume replacement email proof")
-        .expect("the replacement proof must succeed");
+    let email_verification =
+        verify_email_token(&pool, &email, resent.verification_token.as_str(), &key_ring)
+            .await
+            .expect("consume replacement email proof")
+            .expect("the replacement proof must succeed");
     assert!(
         email_verification.onboarding_token.starts_with("am_on_"),
         "email verification must issue a distinct MFA bootstrap token"
@@ -118,10 +119,15 @@ async fn registration_persists_only_keyed_code_digest_and_email_proof_is_one_tim
         "the onboarding bearer token must not be stored in plaintext"
     );
     assert!(
-        verify_email_token(&pool, &email, registration.verification_token.as_str(), &key_ring)
-            .await
-            .expect("reject consumed email proof")
-            .is_none(),
+        verify_email_token(
+            &pool,
+            &email,
+            registration.verification_token.as_str(),
+            &key_ring,
+        )
+        .await
+        .expect("reject consumed email proof")
+        .is_none(),
         "a verification token must be one-time"
     );
 
