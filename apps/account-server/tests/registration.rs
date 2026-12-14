@@ -1,8 +1,7 @@
 use amethys_account_server::{
     auth::registration::{
         register_pending_account_with_outbox, register_pending_account_with_profile_and_outbox,
-        renew_initial_mfa_onboarding,
-        resend_email_verification_with_outbox, verify_email_token,
+        renew_initial_mfa_onboarding, resend_email_verification_with_outbox, verify_email_token,
     },
     mfa::{
         onboarding::{begin_initial_totp_enrollment, confirm_initial_totp_enrollment},
@@ -265,7 +264,6 @@ async fn registration_persists_only_keyed_code_digest_and_email_proof_is_one_tim
         .expect("clean up registration fixture");
 }
 
-
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL and the account-server migrations"]
 async fn registration_reserves_unique_handle_and_display_name_atomically() {
@@ -321,7 +319,10 @@ async fn registration_reserves_unique_handle_and_display_name_atomically() {
     .fetch_one(&pool)
     .await
     .expect("check duplicate account rollback");
-    assert!(!duplicate_account_exists, "handle collision must roll back account creation");
+    assert!(
+        !duplicate_account_exists,
+        "handle collision must roll back account creation"
+    );
 
     sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(registration.account_id)
