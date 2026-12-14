@@ -448,7 +448,7 @@ fn proof_digest(keyring: Option<&TotpKeyRing>, code: &[u8]) -> Result<[u8; 32], 
     match keyring {
         Some(keyring) => keyring.mac_with_context(EMAIL_CODE_CONTEXT, code)
             .map_err(|_| RegistrationError::RandomFailure),
-        None => Ok(Sha256::digest(code).into()),
+        None => Err(RegistrationError::MissingProofKey),
     }
 }
 
