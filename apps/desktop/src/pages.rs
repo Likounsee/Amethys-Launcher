@@ -4884,7 +4884,7 @@ fn account_settings_content(
         ),
         AccountStage::VerifyEmail => (
             "Vérifier ton adresse e-mail",
-            "Colle le lien ou le jeton reçu par e-mail. Pour un lien, le jeton se trouve après #.",
+            "Saisis le code à 6 chiffres envoyé à ton adresse e-mail.",
         ),
         AccountStage::SetupTotp => (
             "Configurer la double authentification",
