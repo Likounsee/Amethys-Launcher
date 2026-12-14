@@ -602,8 +602,8 @@ fn password_policy_valid(password: &str) -> bool {
     let length = characters.clone().count();
     (8..=128).contains(&length)
         && password.len() <= 1024
-        && characters.clone().any(char::is_uppercase)
-        && characters.clone().any(char::is_lowercase)
+        && characters.clone().any(|character| character.is_ascii_uppercase())
+        && characters.clone().any(|character| character.is_ascii_lowercase())
         && characters.clone().any(|character| character.is_ascii_digit())
         && characters.clone().any(|character| {
             !character.is_alphanumeric()
