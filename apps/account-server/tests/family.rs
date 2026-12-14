@@ -52,14 +52,8 @@ async fn child_membership_requires_acceptance_and_guardian_policy_authorization(
     .expect("read policy count");
     assert_eq!(policy_count, 0, "an invitation is not parental consent");
 
-    let premature_policy = update_child_policy(
-        &pool,
-        guardian,
-        family,
-        child,
-        ChildPolicy::default(),
-    )
-    .await;
+    let premature_policy =
+        update_child_policy(&pool, guardian, family, child, ChildPolicy::default()).await;
     assert!(matches!(premature_policy, Err(FamilyError::NotFound)));
 
     accept_child_invitation(&pool, child, family)
@@ -79,13 +73,34 @@ async fn child_membership_requires_acceptance_and_guardian_policy_authorization(
     .await
     .expect("read restrictive default policy");
     use sqlx::Row;
-    assert_eq!(defaults.try_get::<i16, _>("maximum_age_category").expect("read policy field"), 12);
-    assert!(!defaults.try_get::<bool, _>("allow_profile_discovery").unwrap());
-    assert!(!defaults.try_get::<bool, _>("allow_friend_requests").unwrap());
+    assert_eq!(
+        defaults
+            .try_get::<i16, _>("maximum_age_category")
+            .expect("read policy field"),
+        12
+    );
+    assert!(
+        !defaults
+            .try_get::<bool, _>("allow_profile_discovery")
+            .unwrap()
+    );
+    assert!(
+        !defaults
+            .try_get::<bool, _>("allow_friend_requests")
+            .unwrap()
+    );
     assert!(!defaults.try_get::<bool, _>("allow_chat").unwrap());
-    assert!(!defaults.try_get::<bool, _>("allow_external_connections").unwrap());
+    assert!(
+        !defaults
+            .try_get::<bool, _>("allow_external_connections")
+            .unwrap()
+    );
     assert!(!defaults.try_get::<bool, _>("allow_mature_content").unwrap());
-    assert!(defaults.try_get::<bool, _>("require_purchase_approval").unwrap());
+    assert!(
+        defaults
+            .try_get::<bool, _>("require_purchase_approval")
+            .unwrap()
+    );
 
     let updated_policy = ChildPolicy {
         maximum_age_category: 16,
