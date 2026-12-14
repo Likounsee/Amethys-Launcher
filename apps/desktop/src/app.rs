@@ -4298,6 +4298,9 @@ impl App {
                 action,
                 Action::FocusAccountEmail
                     | Action::FocusAccountPassword
+                    | Action::FocusAccountPasswordConfirm
+                    | Action::FocusRegisterDisplayName
+                    | Action::FocusRegisterHandle
                     | Action::FocusAccountProof
                     | Action::FocusAccountCode
                     | Action::FocusSocialHandle
@@ -4321,6 +4324,8 @@ impl App {
                     | Action::AccountChangePassword
                     | Action::AccountSwitchLogin
                     | Action::AccountSwitchRegistration
+                    | Action::AccountRegisterNext
+                    | Action::AccountRegisterBack
                     | Action::AccountToggleRemember
                     | Action::AccountSubmitLogin
                     | Action::AccountSubmitRegistration
@@ -4730,6 +4735,19 @@ impl App {
                 self.account_input = Some(pages::AccountField::Password);
                 self.render(false);
             }
+            Action::FocusAccountPasswordConfirm => {
+                self.account_input = Some(pages::AccountField::PasswordConfirm);
+                self.render(false);
+            }
+            Action::FocusRegisterDisplayName => {
+                self.account_input = Some(pages::AccountField::RegisterDisplayName);
+                self.render(false);
+            }
+            Action::FocusRegisterHandle => {
+                self.account_register_handle_touched = true;
+                self.account_input = Some(pages::AccountField::RegisterHandle);
+                self.render(false);
+            }
             Action::FocusAccountProof => {
                 self.account_input = Some(pages::AccountField::Proof);
                 self.render(false);
@@ -5062,12 +5080,56 @@ impl App {
             }
             Action::AccountSwitchRegistration => {
                 self.account_stage = pages::AccountStage::Register;
+                self.account_register_step = 0;
                 self.account_password.zeroize();
+                self.account_register_password_confirm.zeroize();
+                self.account_register_display_name.clear();
+                self.account_register_handle.clear();
+                self.account_register_handle_touched = false;
                 self.account_proof.zeroize();
                 self.account_code.zeroize();
                 self.account_error = None;
                 self.account_status = None;
+                self.account_input = Some(pages::AccountField::Email);
                 self.render(true);
+            }
+            Action::AccountRegisterNext => {
+                if self.account_stage != pages::AccountStage::Register {
+                    self.render(false);
+                } else if self.account_register_step == 0 {
+                    let email = self.account_email.trim();
+                    if email.len() > 254 || !email.contains('@') || !email.rsplit('@').next().is_some_and(|domain| domain.contains('.')) {
+                        self.account_error = Some("Saisis une adresse e-mail valide.".to_owned());
+                    } else {
+                        self.account_register_step = 1;
+                        self.account_input = Some(pages::AccountField::Password);
+                        self.account_error = None;
+                    }
+                    self.render(false);
+                } else if self.account_register_step == 1 {
+                    if !password_policy_valid(self.account_password.as_str()) {
+                        self.account_error = Some("Le mot de passe doit faire au moins 8 caractères et contenir une majuscule, une minuscule, un chiffre et un caractère spécial.".to_owned());
+                    } else if self.account_password != self.account_register_password_confirm {
+                        self.account_error = Some("Les deux mots de passe ne correspondent pas.".to_owned());
+                    } else {
+                        self.account_register_step = 2;
+                        self.account_input = Some(pages::AccountField::RegisterDisplayName);
+                        self.account_error = None;
+                    }
+                    self.render(false);
+                }
+            }
+            Action::AccountRegisterBack => {
+                if self.account_stage == pages::AccountStage::Register && self.account_register_step > 0 {
+                    self.account_register_step -= 1;
+                    self.account_input = Some(match self.account_register_step {
+                        0 => pages::AccountField::Email,
+                        1 => pages::AccountField::Password,
+                        _ => pages::AccountField::RegisterDisplayName,
+                    });
+                    self.account_error = None;
+                    self.render(false);
+                }
             }
             Action::AccountToggleRemember => {
                 if self.account_stage == pages::AccountStage::Login && !self.account_loading {
@@ -5091,18 +5153,32 @@ impl App {
                 }
             }
             Action::AccountSubmitRegistration => {
-                if self.account_email.trim().is_empty() {
-                    self.account_error = Some("Renseigne ton adresse e-mail.".to_owned());
+                let display_name = self.account_register_display_name.trim();
+                let handle = self.account_register_handle.trim();
+                if self.account_stage != pages::AccountStage::Register || self.account_register_step != 2 {
+                    self.account_error = Some("Termine les étapes précédentes de l'inscription.".to_owned());
                     self.render(false);
-                } else if !password_policy_valid(self.account_password.as_str()) {
-                    self.account_error = Some(
-                        "Le mot de passe doit faire au moins 8 caractères et contenir une majuscule, une minuscule, un chiffre et un caractère spécial.".to_owned()
-                    );
+                } else if display_name.is_empty() || display_name.chars().count() > 80 || display_name.chars().any(char::is_control) {
+                    self.account_error = Some("Ton pseudo affiché doit contenir entre 1 et 80 caractères.".to_owned());
+                    self.render(false);
+                } else if !(3..=24).contains(&handle.chars().count()) || !handle.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_') {
+                    self.account_error = Some("L'identifiant doit faire 3 à 24 caractères et contenir uniquement des lettres, chiffres ou _.".to_owned());
+                    self.render(false);
+                } else if !password_policy_valid(self.account_password.as_str()) || self.account_password != self.account_register_password_confirm {
+                    self.account_register_step = 1;
+                    self.account_error = Some("Vérifie ton mot de passe et sa confirmation.".to_owned());
+                    self.account_input = Some(pages::AccountField::Password);
                     self.render(false);
                 } else {
                     let email = self.account_email.trim().to_owned();
                     let password = std::mem::take(&mut self.account_password);
-                    self.start_account_task(AccountTask::Register { email, password });
+                    self.account_register_password_confirm.zeroize();
+                    self.start_account_task(AccountTask::Register {
+                        email,
+                        password,
+                        display_name: display_name.to_owned(),
+                        handle: handle.to_owned(),
+                    });
                 }
             }
             Action::AccountVerifyEmail => {
