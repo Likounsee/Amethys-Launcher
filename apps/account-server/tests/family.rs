@@ -120,7 +120,7 @@ async fn child_membership_requires_acceptance_and_guardian_policy_authorization(
     .fetch_one(&pool)
     .await
     .expect("read family audit events");
-    assert_eq!(event_count, 3);
+    assert_eq!(event_count, 4);
 
     sqlx::query("DELETE FROM account_families WHERE id IN ($1, $2)")
         .bind(family)
