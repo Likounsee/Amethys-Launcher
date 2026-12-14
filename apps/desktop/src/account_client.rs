@@ -1600,8 +1600,7 @@ mod tests {
 
     #[test]
     fn record_game_session_rejects_invalid_duration_before_network_access() {
-        let client = AccountClient::new("https://accounts.example.test")
-            .expect("valid API origin");
+        let client = AccountClient::new("https://accounts.example.test").expect("valid API origin");
         let error = client
             .record_game_session(
                 "am_at_test_access",
