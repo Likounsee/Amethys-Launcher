@@ -324,9 +324,11 @@ pub async fn renew_initial_mfa_onboarding(
 /// restricted to initial MFA enrollment. The account remains pending.
 pub async fn verify_email_token(
     pool: &PgPool,
+    email: &str,
     code: &str,
     keyring: &TotpKeyRing,
 ) -> Result<Option<EmailVerification>, RegistrationError> {
+    let email = normalize_email(email)?;
     let Some(token_hash) = parse_and_hash_code(code, keyring) else {
         return Ok(None);
     };
@@ -341,10 +343,13 @@ pub async fn verify_email_token(
 
     let mut transaction = pool.begin().await?;
     let account_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT account_id FROM account_email_verification_tokens \
-         WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW() FOR UPDATE",
+        "SELECT proof.account_id FROM account_email_verification_tokens AS proof \
+         INNER JOIN accounts AS account ON account.id = proof.account_id \
+         WHERE account.email_normalized = $2 AND proof.token_hash = $1 \
+           AND proof.consumed_at IS NULL AND proof.expires_at > NOW() FOR UPDATE OF proof",
     )
     .bind(token_hash.as_slice())
+    .bind(&email)
     .fetch_optional(&mut *transaction)
     .await?;
 
