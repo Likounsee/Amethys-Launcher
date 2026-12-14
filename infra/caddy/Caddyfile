@@ -2,9 +2,11 @@
     admin off
 }
 
-# Cloudflare terminates public HTTPS. The tunnel forwards privately over HTTP
-# to this container, so Caddy must not attempt automatic HTTPS or redirects.
-http://{$AMETHYS_DOMAIN} {
+# Cloudflare terminates public HTTPS. The outbound Tunnel forwards both
+# configured hostnames privately to this Caddy listener over HTTP.
+# The presentation website and account API use distinct hostnames.
+
+http://{$AMETHYS_SITE_DOMAIN} {
     encode zstd gzip
 
     header {
@@ -15,15 +17,30 @@ http://{$AMETHYS_DOMAIN} {
     }
 
     root * /srv
+    file_server
+}
 
-    @proof_pages path /verify-email.html /reset-password.html
-    header @proof_pages Cache-Control "no-store"
+http://{$AMETHYS_API_DOMAIN} {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
+
+    @proof_pages path /verify-email.html /verify-email.js /reset-password.html /reset-password.js /reset-password.css /forgot-password.html /forgot-password.js /styles.css
+    handle @proof_pages {
+        root * /srv
+        header Cache-Control "no-store"
+        file_server
+    }
 
     handle /api/* {
         reverse_proxy account-server:8081 {
-            # The app uses the TCP peer address for its local limiter. This edge
-            # overwrites untrusted client values; distributed per-client controls
-            # still need to be enforced here or by an upstream WAF.
+            # Never trust a client-supplied forwarding header. The tunnel edge
+            # overwrites the value before it reaches Caddy.
             header_up X-Forwarded-For {remote_host}
             header_up X-Real-IP {remote_host}
             header_up -Forwarded
@@ -34,8 +51,11 @@ http://{$AMETHYS_DOMAIN} {
         reverse_proxy account-server:8081
     }
 
+    handle /index.html {
+        redir https://{$AMETHYS_SITE_DOMAIN}/ 302
+    }
+
     handle {
-        try_files {path} {path}/
-        file_server
+        respond "Not Found" 404
     }
 }
