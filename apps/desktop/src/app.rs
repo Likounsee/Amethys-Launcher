@@ -5068,14 +5068,14 @@ impl App {
                 }
             }
             Action::AccountVerifyEmail => {
-                let code = self.account_proof.trim();
+                let code = self.account_proof.trim().to_owned();
                 if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
                     self.account_error = Some("Saisis le code à 6 chiffres reçu par e-mail.".to_owned());
                     self.render(false);
                 } else {
                     self.account_proof.zeroize();
                     self.start_account_task(AccountTask::VerifyEmail {
-                        code: Zeroizing::new(code.to_owned()),
+                        code: Zeroizing::new(code),
                     });
                 }
             }
