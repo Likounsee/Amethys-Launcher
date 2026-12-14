@@ -6827,6 +6827,25 @@ impl App {
                     }
                 }
             }
+            if changed
+                && field == pages::AccountField::RegisterDisplayName
+                && !self.account_register_handle_touched
+            {
+                self.account_register_handle = self.account_register_display_name
+                    .chars()
+                    .map(|character| {
+                        if character.is_ascii_alphanumeric() {
+                            character.to_ascii_lowercase()
+                        } else if character.is_whitespace() || character == '-' {
+                            '_'
+                        } else {
+                            '\0'
+                        }
+                    })
+                    .filter(|character| *character != '\0')
+                    .take(24)
+                    .collect();
+            }
             if input.enter_pressed {
                 let next_action = match field {
                     pages::AccountField::Email => Some(
