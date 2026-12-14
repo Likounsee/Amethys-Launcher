@@ -37,6 +37,12 @@ pub struct Accepted {
     pub message_key: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct HandleAvailability {
+    pub available: bool,
+    pub suggestions: Vec<String>,
+}
+
 #[derive(Deserialize)]
 pub struct OnboardingToken {
     pub onboarding_token: String,
