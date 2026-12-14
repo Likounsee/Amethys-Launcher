@@ -27,8 +27,10 @@
     event.preventDefault();
     const password = passwordInput.value;
     const confirmation = confirmationInput.value;
-    if (password.length < 12 || [...password].length > 128 || new TextEncoder().encode(password).length > 1024) {
-      setStatus("Your password must contain 12 to 128 characters.", "error");
+    if ([...password].length < 8 || [...password].length > 128 || new TextEncoder().encode(password).length > 1024
+      || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)
+      || !/[^\p{L}\p{N}\s]/u.test(password)) {
+      setStatus("Use 8 to 128 characters, including uppercase and lowercase letters, a number, and a symbol.", "error");
       return;
     }
     if (password !== confirmation) {
