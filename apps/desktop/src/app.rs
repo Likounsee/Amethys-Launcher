@@ -141,6 +141,8 @@ enum AccountTask {
     Register {
         email: String,
         password: Zeroizing<String>,
+        display_name: String,
+        handle: String,
     },
     Login {
         email: String,
@@ -1402,6 +1404,11 @@ pub struct App {
     account_first_login: bool,
     account_email: String,
     account_password: Zeroizing<String>,
+    account_register_password_confirm: Zeroizing<String>,
+    account_register_display_name: String,
+    account_register_handle: String,
+    account_register_handle_touched: bool,
+    account_register_step: u8,
     account_proof: Zeroizing<String>,
     account_code: Zeroizing<String>,
     account_input: Option<pages::AccountField>,
@@ -1706,6 +1713,11 @@ impl App {
             account_first_login: false,
             account_email: String::new(),
             account_password: Zeroizing::default(),
+            account_register_password_confirm: Zeroizing::default(),
+            account_register_display_name: String::new(),
+            account_register_handle: String::new(),
+            account_register_handle_touched: false,
+            account_register_step: 0,
             account_proof: Zeroizing::default(),
             account_code: Zeroizing::default(),
             account_input: None,
@@ -1970,9 +1982,9 @@ impl App {
                     })();
                     AccountTaskResult::GameSessionsSynced(result)
                 }
-                AccountTask::Register { email, password } => AccountTaskResult::Registered(
+                AccountTask::Register { email, password, display_name, handle } => AccountTaskResult::Registered(
                     AccountClient::from_env()
-                        .and_then(|client| client.register(&email, password.as_str())),
+                        .and_then(|client| client.register_with_profile(&email, password.as_str(), &display_name, &handle)),
                 ),
                 AccountTask::Login { email, password } => {
                     AccountTaskResult::Login(AccountClient::from_env().and_then(|client| {
@@ -3802,6 +3814,10 @@ impl App {
                 self.account_stage
             },
             email: &self.account_email,
+            registration_step: self.account_register_step,
+            register_display_name: &self.account_register_display_name,
+            register_handle: &self.account_register_handle,
+            password_confirmation_present: !self.account_register_password_confirm.is_empty(),
             password_present: !self.account_password.is_empty(),
             proof_present: !self.account_proof.is_empty(),
             code_present: !self.account_code.is_empty(),
@@ -6662,7 +6678,9 @@ impl App {
         if let Some(field) = self.account_input {
             let max_chars = match field {
                 pages::AccountField::Email => 254,
-                pages::AccountField::Password => 1024,
+                pages::AccountField::Password | pages::AccountField::PasswordConfirm => 1024,
+                pages::AccountField::RegisterDisplayName => 80,
+                pages::AccountField::RegisterHandle => 24,
                 pages::AccountField::Proof => {
                     if self.account_tokens.is_some() {
                         1024
@@ -6686,6 +6704,9 @@ impl App {
                 let target = match field {
                     pages::AccountField::Email => &mut self.account_email,
                     pages::AccountField::Password => &mut *self.account_password,
+                    pages::AccountField::PasswordConfirm => &mut *self.account_register_password_confirm,
+                    pages::AccountField::RegisterDisplayName => &mut self.account_register_display_name,
+                    pages::AccountField::RegisterHandle => &mut self.account_register_handle,
                     pages::AccountField::Proof => &mut *self.account_proof,
                     pages::AccountField::Code => &mut *self.account_code,
                     pages::AccountField::SocialHandle => &mut self.account_social_handle,
@@ -6735,11 +6756,15 @@ impl App {
                     pages::AccountField::Email => Some(
                         if self.account_stage == pages::AccountStage::ForgotPassword {
                             Action::AccountSendReset
+                        } else if self.account_stage == pages::AccountStage::Register {
+                            Action::AccountRegisterNext
                         } else {
                             Action::FocusAccountPassword
                         },
                     ),
-                    pages::AccountField::Password => Some(if self.account_tokens.is_some() {
+                    pages::AccountField::Password => Some(if self.account_stage == pages::AccountStage::Register {
+                        Action::FocusAccountPasswordConfirm
+                    } else if self.account_tokens.is_some() {
                         Action::FocusAccountProof
                     } else {
                         match self.account_stage {
@@ -6749,6 +6774,9 @@ impl App {
                             _ => Action::AccountSubmitLogin,
                         }
                     }),
+                    pages::AccountField::PasswordConfirm => Some(Action::AccountRegisterNext),
+                    pages::AccountField::RegisterDisplayName => Some(Action::FocusRegisterHandle),
+                    pages::AccountField::RegisterHandle => Some(Action::AccountSubmitRegistration),
                     pages::AccountField::Proof => Some(if self.account_tokens.is_some() {
                         Action::AccountChangePassword
                     } else if self.account_stage == pages::AccountStage::ResetPassword {
