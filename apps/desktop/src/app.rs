@@ -3854,6 +3854,16 @@ impl App {
             handle_available: self.account_register_handle_available,
             handle_suggestions: &self.account_register_handle_suggestions,
             password_confirmation_present: !self.account_register_password_confirm.is_empty(),
+            passwords_match: if self.account_password.is_empty()
+                || self.account_register_password_confirm.is_empty()
+            {
+                None
+            } else {
+                Some(
+                    self.account_password.as_str()
+                        == self.account_register_password_confirm.as_str(),
+                )
+            },
             password_present: !self.account_password.is_empty(),
             proof_present: !self.account_proof.is_empty(),
             code_present: !self.account_code.is_empty(),
