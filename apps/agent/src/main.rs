@@ -1000,17 +1000,10 @@ where
         }
         let primary_install_path = game.install_path.clone();
         game.install_path = requested_install.to_string_lossy().into_owned();
-        if game.platform.eq_ignore_ascii_case("steam") {
-            let response = IpcResponse::failure(
-                request.request_id,
-                IpcRemoteError::new(
-                    "AM-GAME-0003",
-                    "Steam games must be dispatched through the official Steam client.",
-                ),
-            );
-            write_message(stream, &response).await?;
-            return Ok(());
-        }
+        // Steam's official URI handler is used by the desktop only when there is
+        // exactly one registered installation. Multi-install Steam games deliberately
+        // arrive here through their selected, validated executable so Core can supervise
+        // the copy the user chose rather than silently launching Steam's default library.
         let (root, executable) = match resolve_agent_game_executable(&game, &primary_install_path) {
             Ok(paths) => paths,
             Err(message) => {
