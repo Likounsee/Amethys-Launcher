@@ -4937,6 +4937,8 @@ impl App {
             }
             Action::AccountSwitchLogin => {
                 self.account_stage = pages::AccountStage::Login;
+                self.account_register_step = 0;
+                self.account_register_password_confirm.zeroize();
                 self.account_password.zeroize();
                 self.account_proof.zeroize();
                 self.account_code.zeroize();
@@ -6796,9 +6798,10 @@ impl App {
                     let filtered = if field == pages::AccountField::Code
                         && self.account_stage != pages::AccountStage::LoginRecovery
                     {
-                        value
-                            .chars()
-                            .filter(char::is_ascii_digit)
+                        value.chars().filter(char::is_ascii_digit).collect::<String>()
+                    } else if field == pages::AccountField::RegisterHandle {
+                        value.chars()
+                            .filter(|character| character.is_ascii_alphanumeric() || *character == '_')
                             .collect::<String>()
                     } else {
                         value.to_owned()
