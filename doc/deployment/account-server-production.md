@@ -152,7 +152,7 @@ Apply edge limits and abuse monitoring to each route family. Choose thresholds f
 | --- | --- |
 | `POST /api/v1/accounts` | Per-IP and global registration limits; bot/abuse detection; alert on bursts |
 | `POST /api/v1/accounts/email/resend` | Per-IP and per-destination limits; cooldown; protect SMTP spend |
-| `POST /api/v1/accounts/email/verify` | Per-IP limits; reject malformed/oversized requests |
+| `POST /api/v1/accounts/email/verify` | Per-IP limits at ingress plus the app's per-normalized-email attempt bucket (8 attempts / 15 min); reject malformed/oversized requests |
 | `POST /api/v1/accounts/mfa/totp/bootstrap`, `/begin`, `/confirm` | Per-IP limits and strict body limits; alert on repeated failures |
 | `POST /api/v1/auth/login` | Edge per-client limit plus application PostgreSQL limits (default 8/email and 60/TCP-peer-IP per 15 min) |
 | `POST /api/v1/auth/mfa/totp/verify`, `/recovery/verify` | Per-client and per-challenge limits; alert on repeated invalid proofs |
