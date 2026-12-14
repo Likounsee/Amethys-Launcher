@@ -138,6 +138,11 @@ jobs:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/amethys
         run: cargo test --locked -p amethys-account-server --test registration -- --ignored
 
+      - name: Run family membership PostgreSQL integration tests
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/amethys
+        run: cargo test --locked -p amethys-account-server --test family -- --ignored
+
       - name: Run shared password-login limiter fail-closed tests
         run: cargo test --locked -p amethys-account-server --test login_rate_limit
 
