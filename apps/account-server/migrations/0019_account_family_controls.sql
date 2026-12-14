@@ -5,7 +5,7 @@
 
 CREATE TABLE account_families (
     id UUID PRIMARY KEY,
-    created_by UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    created_by UUID REFERENCES accounts(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -58,7 +58,7 @@ CREATE TABLE account_family_policies (
     allow_external_connections BOOLEAN NOT NULL DEFAULT FALSE,
     allow_mature_content BOOLEAN NOT NULL DEFAULT FALSE,
     require_purchase_approval BOOLEAN NOT NULL DEFAULT TRUE,
-    updated_by UUID NOT NULL REFERENCES accounts(id),
+    updated_by UUID REFERENCES accounts(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (family_id, child_account_id),
