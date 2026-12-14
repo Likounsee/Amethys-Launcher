@@ -5144,7 +5144,7 @@ impl App {
                 } else if self.account_register_step == 1 {
                     if !password_policy_valid(self.account_password.as_str()) {
                         self.account_error = Some("Le mot de passe doit faire au moins 8 caractères et contenir une majuscule, une minuscule, un chiffre et un caractère spécial.".to_owned());
-                    } else if self.account_password != self.account_register_password_confirm {
+                    } else if self.account_password.as_str() != self.account_register_password_confirm.as_str() {
                         self.account_error = Some("Les deux mots de passe ne correspondent pas.".to_owned());
                     } else {
                         self.account_register_step = 2;
@@ -5225,7 +5225,7 @@ impl App {
                 } else if self.account_register_handle_available != Some(true) {
                     self.account_error = Some("Vérifie d'abord que cet identifiant est disponible.".to_owned());
                     self.render(false);
-                } else if !password_policy_valid(self.account_password.as_str()) || self.account_password != self.account_register_password_confirm {
+                } else if !password_policy_valid(self.account_password.as_str()) || self.account_password.as_str() != self.account_register_password_confirm.as_str() {
                     self.account_register_step = 1;
                     self.account_error = Some("Vérifie ton mot de passe et sa confirmation.".to_owned());
                     self.account_input = Some(pages::AccountField::Password);
