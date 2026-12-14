@@ -594,6 +594,23 @@ fn append_text_bounded(target: &mut String, text: &str, max_chars: usize) -> boo
     }
     changed
 }
+
+/// Mirrors the account server's password policy for immediate desktop feedback.
+/// The account server repeats the validation and remains authoritative.
+fn password_policy_valid(password: &str) -> bool {
+    let characters = password.chars();
+    let length = characters.clone().count();
+    (8..=128).contains(&length)
+        && password.len() <= 1024
+        && characters.clone().any(char::is_uppercase)
+        && characters.clone().any(char::is_lowercase)
+        && characters.clone().any(|character| character.is_ascii_digit())
+        && characters.clone().any(|character| {
+            !character.is_alphanumeric()
+                && !character.is_whitespace()
+                && !character.is_control()
+        })
+}
 const DESKTOP_PREFERENCES_FILE: &str = "launcher-preferences-v1";
 const DESKTOP_SETTINGS_FILE: &str = "launcher-settings-v1";
 
@@ -4988,13 +5005,13 @@ impl App {
                     .map_or(proof, |(_, fragment)| fragment)
                     .trim();
                 let token = fragment.strip_prefix("token=").unwrap_or(fragment).trim();
-                let length = self.account_password.chars().count();
                 if token.is_empty() {
                     self.account_error = Some("Colle le lien reçu par e-mail.".to_owned());
                     self.render(false);
-                } else if !(12..=128).contains(&length) {
-                    self.account_error =
-                        Some("Le mot de passe doit faire de 12 à 128 caractères.".to_owned());
+                } else if !password_policy_valid(self.account_password.as_str()) {
+                    self.account_error = Some(
+                        "Le mot de passe doit faire au moins 8 caractères et contenir une majuscule, une minuscule, un chiffre et un caractère spécial.".to_owned()
+                    );
                     self.render(false);
                 } else {
                     let token = Zeroizing::new(token.to_owned());
@@ -5058,9 +5075,13 @@ impl App {
                 }
             }
             Action::AccountSubmitRegistration => {
-                if self.account_email.trim().is_empty() || self.account_password.is_empty() {
-                    self.account_error =
-                        Some("Renseigne ton adresse e-mail et un mot de passe.".to_owned());
+                if self.account_email.trim().is_empty() {
+                    self.account_error = Some("Renseigne ton adresse e-mail.".to_owned());
+                    self.render(false);
+                } else if !password_policy_valid(self.account_password.as_str()) {
+                    self.account_error = Some(
+                        "Le mot de passe doit faire au moins 8 caractères et contenir une majuscule, une minuscule, un chiffre et un caractère spécial.".to_owned()
+                    );
                     self.render(false);
                 } else {
                     let email = self.account_email.trim().to_owned();
