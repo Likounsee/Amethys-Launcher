@@ -28,7 +28,7 @@ async fn test_pool() -> PgPool {
 async fn registration_persists_only_keyed_code_digest_and_email_proof_is_one_time() {
     let pool = test_pool().await;
     let email = format!("registration-{}@example.test", Uuid::new_v4());
-    let password = format!("Amethys registration test {}", Uuid::new_v4());
+    let password = format!("Amethys registration test {}!", Uuid::new_v4());
     let key_ring = TotpKeyRing::new("test-key", [TotpSecretKey::new("test-key", [0x42; 32])])
         .expect("construct test TOTP key ring");
     let registration = register_pending_account_with_outbox(&pool, &email, &password, &key_ring)
@@ -165,7 +165,7 @@ async fn registration_persists_only_keyed_code_digest_and_email_proof_is_one_tim
         renew_initial_mfa_onboarding(
             &pool,
             &email,
-            &format!("Amethys incorrect test {}", Uuid::new_v4())
+            &format!("Amethys incorrect test {}!", Uuid::new_v4())
         )
         .await
         .expect("reject incorrect password")
