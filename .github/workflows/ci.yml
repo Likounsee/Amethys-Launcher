@@ -76,8 +76,17 @@ jobs:
           if (-not $vcpkgRoot) {
             throw "VCPKG_INSTALLATION_ROOT is not configured on this Windows runner."
           }
-          vcpkg install openssl:x64-windows
-          if ($LASTEXITCODE -ne 0) { throw "vcpkg failed to install OpenSSL." }
+          $attempt = 0
+          do {
+            $attempt++
+            vcpkg install openssl:x64-windows
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -ge 3) {
+              throw "vcpkg failed to install OpenSSL after $attempt attempts."
+            }
+            Write-Warning "OpenSSL dependency installation failed (attempt $attempt/3); retrying after a short delay."
+            Start-Sleep -Seconds (10 * $attempt)
+          } while ($attempt -lt 3)
           "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "OPENSSL_DIR=$vcpkgRoot/installed/x64-windows" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "OPENSSL_INCLUDE_DIR=$vcpkgRoot/installed/x64-windows/include" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
