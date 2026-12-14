@@ -3343,6 +3343,7 @@ fn map_registration_error(error: crate::auth::registration::RegistrationError) -
         RegistrationError::Database(_)
         | RegistrationError::Password(_)
         | RegistrationError::RandomFailure
+        | RegistrationError::MissingProofKey
         | RegistrationError::MailOutbox(_) => ApiError::internal(),
     }
 }
