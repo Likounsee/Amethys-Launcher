@@ -40,7 +40,7 @@ environment. Check all avatar/banner references and perform an authenticated
 API test before considering a backup recoverable.
 
 
-The Compose Caddy service also mounts the existing `website/` directory read-only and serves it as static content. It routes only `/api/*` and `/health/*` to the Rust service. This is required because verification and password-reset emails link to `verify-email.html` and `reset-password.html`, whose browser code then calls the same-origin `/api/v1/*` endpoints. The proof pages receive `Cache-Control: no-store`. Keep `ACCOUNT_PUBLIC_BASE_URL` equal to the HTTPS site origin served by Caddy.
+The Compose Caddy service mounts `website/` read-only and serves two distinct hostnames through the home-initiated Cloudflare Tunnel. `AMETHYS_SITE_DOMAIN` serves the presentation site; `AMETHYS_API_DOMAIN` serves only the account API, health endpoints and the verification/reset browser pages. Those proof pages call same-origin `/api/v1/*` endpoints and receive `Cache-Control: no-store`. Keep `ACCOUNT_PUBLIC_BASE_URL` equal to the HTTPS API origin, not the presentation-site origin. The local Docker mailserver has been removed: the account-server sends outbound STARTTLS SMTP submission to the separately hosted relay using `SMTP_RELAY_HOST`, `SMTP_RELAY_PORT`, `SMTP_RELAY_USERNAME` and `SMTP_RELAY_PASSWORD`. Only this SMTP flow goes to Oracle.
 
 
 ## Relation to the existing Render + Neon free-tier plan
