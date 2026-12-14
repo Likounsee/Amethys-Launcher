@@ -30,6 +30,7 @@ The account backend is implemented in Rust/Axum with PostgreSQL migrations, auth
 - [Account system overview](technical/ACCOUNT-SYSTEM-OVERVIEW.md)
 - [Desktop ↔ server connection audit and remaining work](technical/AMETHYS-SERVER-CONNECTION-AUDIT.md)
 - [Remote connection setup and external validation runbook](technical/REMOTE-CONNECTION-SETUP.md)
+- [Oracle Cloud SMTP relay preparation runbook](../infra/oracle-smtp-relay/README.md)
 - [Account server](../apps/account-server/README.md)
 - [Account data model](technical/ACCOUNT-DATA-MODEL.md)
 - [Account API contract](technical/ACCOUNT-API.md)
