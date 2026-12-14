@@ -79,7 +79,7 @@ async fn child_membership_requires_acceptance_and_guardian_policy_authorization(
     .await
     .expect("read restrictive default policy");
     use sqlx::Row;
-    assert_eq!(defaults.try_get::<i16, _>("maximum_age_category").unwrap(), 12);
+    assert_eq!(defaults.try_get::<i16, _>("maximum_age_category").expect("read policy field"), 12);
     assert!(!defaults.try_get::<bool, _>("allow_profile_discovery").unwrap());
     assert!(!defaults.try_get::<bool, _>("allow_friend_requests").unwrap());
     assert!(!defaults.try_get::<bool, _>("allow_chat").unwrap());
