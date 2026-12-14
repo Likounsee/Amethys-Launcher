@@ -32,7 +32,7 @@ Ne jamais renvoyer stack trace, SQL, existence de compte ou secret.
 | Méthode | Route | Fonction |
 |---|---|---|
 | POST | /accounts | **Active** — création pending et envoi du mail de vérification |
-| POST | /accounts/email/verify | **Active** — consommer le jeton e-mail et obtenir le jeton d’amorçage MFA |
+| POST | /accounts/email/verify | **Active** — valider le code e-mail à 6 chiffres et obtenir le jeton d’amorçage MFA |
 | POST | /accounts/email/resend | Renvoyer sans révéler l'existence |
 | GET | /profiles/me | Lire le profil courant |
 | PATCH | /profiles/me | Modifier champs autorisés |
