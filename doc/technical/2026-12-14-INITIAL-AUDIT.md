@@ -26,6 +26,12 @@ Regression tests cover foreign hosts, HTTP, user information, non-default ports 
 
 The `push` path filter in `.github/workflows/ci.yml` included `apps/desktop/**`, but the `pull_request` path filter omitted it. A PR that changed only desktop application code could therefore skip the Core/desktop quality workflow. The path has been added to the pull-request filter so desktop changes are covered before merge.
 
+### Fixed on this branch — updater used PATH to launch the Linux package handler
+
+**Severity: Low/Medium (local executable resolution).**
+
+The Linux updater previously invoked `xdg-open` by bare command name, allowing executable selection through the inherited `PATH`. It now resolves `xdg-open` (or the `gio` fallback) beneath the canonical `/usr/bin` root using the same system-executable validation as the Core client, and gives the child a sanitized system `PATH`.
+
 ### Open — external security scan is stale
 
 **Severity: Depends on the scanner's current traces; several prior findings were Critical/High.**
