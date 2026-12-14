@@ -21,7 +21,9 @@ const ARGON2_PHC_PREFIX: &str = "$argon2id$v=19$m=19456,t=2,p=1$";
 
 #[derive(Debug, Error)]
 pub enum PasswordError {
-    #[error("password must contain 8 to 128 characters, uppercase and lowercase letters, a digit, a symbol, and at most 1024 UTF-8 bytes")]
+    #[error(
+        "password must contain 8 to 128 characters, uppercase and lowercase letters, a digit, a symbol, and at most 1024 UTF-8 bytes"
+    )]
     InvalidPassword,
     #[error("operating-system random generator failed")]
     RandomFailure,
@@ -301,8 +303,12 @@ pub fn verify_password(password: &str, encoded_hash: &str) -> bool {
 fn validate_password(password: &str) -> Result<(), PasswordError> {
     let characters = password.chars();
     let character_count = characters.clone().count();
-    let has_uppercase = characters.clone().any(|character| character.is_ascii_uppercase());
-    let has_lowercase = characters.clone().any(|character| character.is_ascii_lowercase());
+    let has_uppercase = characters
+        .clone()
+        .any(|character| character.is_ascii_uppercase());
+    let has_lowercase = characters
+        .clone()
+        .any(|character| character.is_ascii_lowercase());
     let has_digit = characters.clone().any(|character| character.is_ascii_digit());
     let has_symbol = characters.clone().any(|character| {
         !character.is_alphanumeric() && !character.is_whitespace() && !character.is_control()
@@ -372,12 +378,12 @@ mod tests {
     fn enforces_eight_character_complexity_policy() {
         assert!(hash_password("Abcdef1!").is_ok());
         for invalid in [
-            "Abc1!",       // too short
-            "abcdefgh1!",  // missing uppercase
-            "ABCDEFGH1!",  // missing lowercase
-            "Abcdefgh!",   // missing digit
-            "Abcdefgh1",   // missing symbol
-            "Abc def1",    // whitespace is not a symbol
+            "Abc1!",      // too short
+            "abcdefgh1!", // missing uppercase
+            "ABCDEFGH1!", // missing lowercase
+            "Abcdefgh!",  // missing digit
+            "Abcdefgh1",  // missing symbol
+            "Abc def1",   // whitespace is not a symbol
         ] {
             assert!(
                 matches!(hash_password(invalid), Err(PasswordError::InvalidPassword)),
