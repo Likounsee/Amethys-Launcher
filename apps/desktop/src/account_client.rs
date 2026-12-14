@@ -298,6 +298,11 @@ struct Registration<'a> {
 }
 
 #[derive(Serialize)]
+struct HandleCheck<'a> {
+    handle: &'a str,
+}
+
+#[derive(Serialize)]
 struct Email<'a> {
     email: &'a str,
 }
@@ -550,6 +555,10 @@ impl AccountClient {
 
     pub fn register(&self, email: &str, password: &str) -> Result<Accepted, AccountApiError> {
         self.post("accounts", &Credentials { email, password }, None)
+    }
+
+    pub fn check_handle(&self, handle: &str) -> Result<HandleAvailability, AccountApiError> {
+        self.post("accounts/handles/check", &HandleCheck { handle }, None)
     }
 
     pub fn register_with_profile(
