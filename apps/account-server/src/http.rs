@@ -347,6 +347,10 @@ async fn readiness(
 struct RegistrationRequest {
     email: String,
     password: String,
+    #[serde(default)]
+    display_name: Option<String>,
+    #[serde(default)]
+    handle: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -400,13 +404,29 @@ async fn register_account(
     }
 
     let password = Zeroizing::new(request.password);
-    let registration = crate::auth::registration::register_pending_account_with_outbox(
-        &state.database,
-        &email,
-        password.as_str(),
-        keyring,
-    )
-    .await
+    let registration = match (request.display_name.as_deref(), request.handle.as_deref()) {
+        (Some(display_name), Some(handle)) => {
+            crate::auth::registration::register_pending_account_with_profile_and_outbox(
+                &state.database,
+                &email,
+                password.as_str(),
+                display_name,
+                handle,
+                keyring,
+            )
+            .await
+        }
+        (None, None) => {
+            crate::auth::registration::register_pending_account_with_outbox(
+                &state.database,
+                &email,
+                password.as_str(),
+                keyring,
+            )
+            .await
+        }
+        _ => return Err(ApiError::invalid_registration()),
+    }
     .map_err(map_registration_error)?;
 
     drop(registration);
@@ -3342,9 +3362,11 @@ fn map_registration_error(error: crate::auth::registration::RegistrationError) -
     use crate::auth::registration::RegistrationError;
     match error {
         RegistrationError::InvalidEmail
+        | RegistrationError::InvalidProfile
         | RegistrationError::Password(PasswordError::InvalidPassword) => {
             ApiError::invalid_registration()
         }
+        RegistrationError::HandleTaken => ApiError::conflict(),
         RegistrationError::Database(_)
         | RegistrationError::Password(_)
         | RegistrationError::RandomFailure
