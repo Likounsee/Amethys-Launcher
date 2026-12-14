@@ -1587,7 +1587,6 @@ pub fn fb_box_blur(fb: &mut Framebuffer, x: i32, y: i32, w: i32, h: i32, radius:
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
