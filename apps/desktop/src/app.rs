@@ -8441,3 +8441,25 @@ mod tests {
         std::fs::remove_dir_all(outside).expect("remove outside directory");
     }
 }
+
+
+#[cfg(test)]
+mod account_password_policy_tests {
+    use super::password_policy_valid;
+
+    #[test]
+    fn desktop_password_policy_matches_the_account_server_rules() {
+        assert!(password_policy_valid("Abcdef1!"));
+        for invalid in [
+            "Abc1!",
+            "abcdefgh1!",
+            "ABCDEFGH1!",
+            "Abcdefgh!",
+            "Abcdefgh1",
+            "Abc def1",
+        ] {
+            assert!(!password_policy_valid(invalid), "accepted {invalid:?}");
+        }
+        assert!(!password_policy_valid(&format!("Abcdef1!{}", "x".repeat(121))));
+    }
+}
