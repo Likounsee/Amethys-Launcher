@@ -155,10 +155,7 @@ fn validate_redirect_url(raw: &str, allowed_hosts: &[&str]) -> Result<Url, Strin
     Ok(url)
 }
 
-fn open_response(
-    raw_url: &str,
-    allowed_hosts: &[&str],
-) -> Result<(ureq::Response, Url), String> {
+fn open_response(raw_url: &str, allowed_hosts: &[&str]) -> Result<(ureq::Response, Url), String> {
     let mut current = validate_redirect_url(raw_url, allowed_hosts)?;
     let agent = http_agent();
 
@@ -174,9 +171,7 @@ fn open_response(
 
         match result {
             Ok(response) => return Ok((response, current)),
-            Err(ureq::Error::Status(status, response))
-                if (300..400).contains(&status) =>
-            {
+            Err(ureq::Error::Status(status, response)) if (300..400).contains(&status) => {
                 if redirect_count == MAX_REDIRECTS {
                     return Err("Trop de redirections pendant la mise à jour.".into());
                 }
@@ -327,7 +322,8 @@ fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(),
 }
 
 pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
-    let (release_bytes, api_url) = read_response(RELEASE_API, MAX_MANIFEST_BYTES, &["api.github.com"])?;
+    let (release_bytes, api_url) =
+        read_response(RELEASE_API, MAX_MANIFEST_BYTES, &["api.github.com"])?;
     let api_url = Url::parse(&api_url).map_err(|_| "URL de l'API GitHub invalide.".to_owned())?;
     if api_url.scheme() != "https" || api_url.host_str() != Some("api.github.com") {
         return Err("L'API de mise à jour a redirigé vers un hôte non autorisé.".into());
@@ -358,11 +354,17 @@ pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
 
     validate_asset_url(&manifest_asset.browser_download_url, version)?;
     validate_asset_url(&signature_asset.browser_download_url, version)?;
-    let (manifest_bytes, manifest_url) =
-        read_response(&manifest_asset.browser_download_url, MAX_MANIFEST_BYTES, ALLOWED_ASSET_HOSTS)?;
+    let (manifest_bytes, manifest_url) = read_response(
+        &manifest_asset.browser_download_url,
+        MAX_MANIFEST_BYTES,
+        ALLOWED_ASSET_HOSTS,
+    )?;
     validate_redirect_url(&manifest_url, ALLOWED_ASSET_HOSTS)?;
-    let (signature_bytes, signature_url) =
-        read_response(&signature_asset.browser_download_url, 16 * 1024, ALLOWED_ASSET_HOSTS)?;
+    let (signature_bytes, signature_url) = read_response(
+        &signature_asset.browser_download_url,
+        16 * 1024,
+        ALLOWED_ASSET_HOSTS,
+    )?;
     validate_redirect_url(&signature_url, ALLOWED_ASSET_HOSTS)?;
     let signature_text = std::str::from_utf8(&signature_bytes)
         .map_err(|_| "La signature Minisign n'est pas un texte UTF-8 valide.".to_owned())?;
@@ -391,9 +393,8 @@ pub fn download_update(
         .get(platform.manifest_key())
         .ok_or_else(|| "Aucun installateur n'est publié pour cette plateforme.".to_owned())?;
     let requested_url = validate_asset_url(&download.url, &manifest.version)?;
-    let (response, _final_url) =
-        open_response(requested_url.as_str(), ALLOWED_ASSET_HOSTS)
-            .map_err(|_| "Téléchargement impossible ou redirection non autorisée.".to_owned())?;
+    let (response, _final_url) = open_response(requested_url.as_str(), ALLOWED_ASSET_HOSTS)
+        .map_err(|_| "Téléchargement impossible ou redirection non autorisée.".to_owned())?;
     if response
         .header("Content-Length")
         .and_then(|value| value.parse::<u64>().ok())
@@ -589,20 +590,19 @@ catch {
         // Never resolve a desktop handler through the caller-controlled PATH.
         // Match the fixed /usr/bin lookup used by the normal Steam URI flow.
         let trusted_root = Path::new("/usr/bin");
-        let (program, use_gio) =
-            match crate::core_client::resolve_system_executable(
-                &trusted_root.join("xdg-open"),
-                trusted_root,
-            ) {
-                Ok(program) => (program, false),
-                Err(_) => (
-                    crate::core_client::resolve_system_executable(
-                        &trusted_root.join("gio"),
-                        trusted_root,
-                    )?,
-                    true,
-                ),
-            };
+        let (program, use_gio) = match crate::core_client::resolve_system_executable(
+            &trusted_root.join("xdg-open"),
+            trusted_root,
+        ) {
+            Ok(program) => (program, false),
+            Err(_) => (
+                crate::core_client::resolve_system_executable(
+                    &trusted_root.join("gio"),
+                    trusted_root,
+                )?,
+                true,
+            ),
+        };
         let mut command = std::process::Command::new(program);
         if use_gio {
             command.arg("open");
@@ -708,7 +708,9 @@ mod tests {
         assert!(validate_redirect_url("https://evil.example/releases/file", &allowed).is_err());
         assert!(validate_redirect_url("https://user@github.com/releases/file", &allowed).is_err());
         assert!(validate_redirect_url("https://github.com:8443/releases/file", &allowed).is_err());
-        assert!(validate_redirect_url("https://github.com/releases/file#fragment", &allowed).is_err());
+        assert!(
+            validate_redirect_url("https://github.com/releases/file#fragment", &allowed).is_err()
+        );
     }
 
     #[test]
