@@ -5192,17 +5192,48 @@ fn account_settings_content(
                     }
                     for (index, suggestion) in view.handle_suggestions.iter().take(3).enumerate() {
                         cy += account_button(
-                            p, inner_x, cy, inner_w,
+                            p,
+                            inner_x,
+                            cy,
+                            inner_w,
                             &format!("Utiliser @{suggestion}"),
                             Action::AccountUseHandleSuggestion(index),
-                            false, !view.loading,
+                            false,
+                            !view.loading,
                         );
                     }
-                    cy += account_button(p, inner_x, cy, inner_w, "Créer mon compte", Action::AccountSubmitRegistration, true, !view.loading);
+                    cy += account_button(
+                        p,
+                        inner_x,
+                        cy,
+                        inner_w,
+                        "Créer mon compte",
+                        Action::AccountSubmitRegistration,
+                        true,
+                        !view.loading,
+                    );
                 }
             }
-            cy += account_button(p, inner_x, cy, inner_w, "Retour", Action::AccountRegisterBack, false, !view.loading);
-            cy += account_button(p, inner_x, cy, inner_w, "J'ai déjà un compte", Action::AccountSwitchLogin, false, !view.loading);
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Retour",
+                Action::AccountRegisterBack,
+                false,
+                !view.loading,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "J'ai déjà un compte",
+                Action::AccountSwitchLogin,
+                false,
+                !view.loading,
+            );
         }
         AccountStage::VerifyEmail => {
             p.text_fit(
