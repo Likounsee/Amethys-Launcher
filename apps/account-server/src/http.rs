@@ -571,7 +571,10 @@ async fn verify_email(
         return Err(ApiError::invalid_credentials());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state.endpoint_limiter.allow(&format!("email-verify:{email}")) {
+    if !state
+        .endpoint_limiter
+        .allow(&format!("email-verify:{email}"))
+    {
         return Err(ApiError::rate_limited());
     }
     let code = Zeroizing::new(request.code);
