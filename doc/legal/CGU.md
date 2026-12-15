@@ -74,7 +74,7 @@ Le service peut être interrompu pour maintenance, incident, mise à jour ou rai
 
 L'utilisateur peut demander la suppression de son compte. Les données de sauvegarde associées sont destinées à être purgées dans un délai maximal de 30 jours après la suppression, sous réserve des exceptions légales clairement identifiées.
 
-Un compte sans connexion effective ni lancement de jeu via Amethys pendant 24 mois est considéré comme inactif. Des avertissements sont prévus à 6, 12, 18 et 24 mois. Le calendrier exact entre le dernier avertissement et l'exécution de la suppression devra être précisé avant lancement.
+Un compte sans connexion effective ni lancement de jeu via Amethys pendant 24 mois est considéré comme inactif. Des avertissements sont prévus à 6, 12, 18 et 24 mois. Après l'avertissement de 24 mois, un délai de grâce de 30 jours est accordé. Sans connexion effective ni lancement de jeu pendant ce délai, le compte est supprimé à son terme. Une activité réelle durant le délai annule la suppression pour inactivité et remet le compteur à zéro.
 
 ## 11. Données personnelles
 
