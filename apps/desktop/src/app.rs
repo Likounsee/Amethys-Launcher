@@ -279,7 +279,9 @@ enum AccountTaskResult {
     ),
     PasswordResetConfirmed(Result<(), crate::account_client::AccountApiError>),
     Registered(Result<crate::account_client::Accepted, crate::account_client::AccountApiError>),
-    HandleChecked(Result<crate::account_client::HandleAvailability, crate::account_client::AccountApiError>),
+    HandleChecked(
+        Result<crate::account_client::HandleAvailability, crate::account_client::AccountApiError>,
+    ),
     Login(Result<crate::account_client::LoginChallenge, crate::account_client::AccountApiError>),
     EmailVerified(
         Result<crate::account_client::OnboardingToken, crate::account_client::AccountApiError>,
@@ -608,13 +610,17 @@ fn password_policy_valid(password: &str) -> bool {
     let length = characters.clone().count();
     (8..=128).contains(&length)
         && password.len() <= 1024
-        && characters.clone().any(|character| character.is_ascii_uppercase())
-        && characters.clone().any(|character| character.is_ascii_lowercase())
-        && characters.clone().any(|character| character.is_ascii_digit())
+        && characters
+            .clone()
+            .any(|character| character.is_ascii_uppercase())
+        && characters
+            .clone()
+            .any(|character| character.is_ascii_lowercase())
+        && characters
+            .clone()
+            .any(|character| character.is_ascii_digit())
         && characters.clone().any(|character| {
-            !character.is_alphanumeric()
-                && !character.is_whitespace()
-                && !character.is_control()
+            !character.is_alphanumeric() && !character.is_whitespace() && !character.is_control()
         })
 }
 const DESKTOP_PREFERENCES_FILE: &str = "launcher-preferences-v1";
@@ -1990,10 +1996,14 @@ impl App {
                     })();
                     AccountTaskResult::GameSessionsSynced(result)
                 }
-                AccountTask::Register { email, password, display_name, handle } => AccountTaskResult::Registered(
-                    AccountClient::from_env()
-                        .and_then(|client| client.register_with_profile(&email, password.as_str(), &display_name, &handle)),
-                ),
+                AccountTask::Register {
+                    email,
+                    password,
+                    display_name,
+                    handle,
+                } => AccountTaskResult::Registered(AccountClient::from_env().and_then(|client| {
+                    client.register_with_profile(&email, password.as_str(), &display_name, &handle)
+                })),
                 AccountTask::CheckHandle { handle } => AccountTaskResult::HandleChecked(
                     AccountClient::from_env().and_then(|client| client.check_handle(&handle)),
                 ),
@@ -2490,11 +2500,12 @@ impl App {
             AccountTaskResult::HandleChecked(Ok(result)) => {
                 self.account_register_handle_available = Some(result.available);
                 self.account_register_handle_suggestions = result.suggestions;
-                self.account_status = Some(if self.account_register_handle_available == Some(true) {
-                    "Cet identifiant est disponible.".to_owned()
-                } else {
-                    "Cet identifiant est déjà pris. Essaie une suggestion.".to_owned()
-                });
+                self.account_status =
+                    Some(if self.account_register_handle_available == Some(true) {
+                        "Cet identifiant est disponible.".to_owned()
+                    } else {
+                        "Cet identifiant est déjà pris. Essaie une suggestion.".to_owned()
+                    });
                 self.account_error = None;
             }
             AccountTaskResult::HandleChecked(Err(error)) => {
@@ -5150,7 +5161,13 @@ impl App {
                     self.render(false);
                 } else if self.account_register_step == 0 {
                     let email = self.account_email.trim();
-                    if email.len() > 254 || !email.contains('@') || !email.rsplit('@').next().is_some_and(|domain| domain.contains('.')) {
+                    if email.len() > 254
+                        || !email.contains('@')
+                        || !email
+                            .rsplit('@')
+                            .next()
+                            .is_some_and(|domain| domain.contains('.'))
+                    {
                         self.account_error = Some("Saisis une adresse e-mail valide.".to_owned());
                     } else {
                         self.account_register_step = 1;
@@ -5161,8 +5178,11 @@ impl App {
                 } else if self.account_register_step == 1 {
                     if !password_policy_valid(self.account_password.as_str()) {
                         self.account_error = Some("Le mot de passe doit faire au moins 8 caractères et contenir une majuscule, une minuscule, un chiffre et un caractère spécial.".to_owned());
-                    } else if self.account_password.as_str() != self.account_register_password_confirm.as_str() {
-                        self.account_error = Some("Les deux mots de passe ne correspondent pas.".to_owned());
+                    } else if self.account_password.as_str()
+                        != self.account_register_password_confirm.as_str()
+                    {
+                        self.account_error =
+                            Some("Les deux mots de passe ne correspondent pas.".to_owned());
                     } else {
                         self.account_register_step = 2;
                         self.account_input = Some(pages::AccountField::RegisterDisplayName);
@@ -5172,7 +5192,9 @@ impl App {
                 }
             }
             Action::AccountRegisterBack => {
-                if self.account_stage == pages::AccountStage::Register && self.account_register_step > 0 {
+                if self.account_stage == pages::AccountStage::Register
+                    && self.account_register_step > 0
+                {
                     self.account_register_step -= 1;
                     self.account_input = Some(match self.account_register_step {
                         0 => pages::AccountField::Email,
@@ -5186,9 +5208,14 @@ impl App {
             Action::AccountCheckHandle => {
                 let handle = self.account_register_handle.trim().to_owned();
                 if !(3..=24).contains(&handle.chars().count())
-                    || !handle.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                    || !handle
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
                 {
-                    self.account_error = Some("Entre un identifiant de 3 à 24 caractères (lettres, chiffres ou _).".to_owned());
+                    self.account_error = Some(
+                        "Entre un identifiant de 3 à 24 caractères (lettres, chiffres ou _)."
+                            .to_owned(),
+                    );
                     self.render(false);
                 } else {
                     self.account_error = None;
@@ -5197,7 +5224,9 @@ impl App {
                 }
             }
             Action::AccountUseHandleSuggestion(index) => {
-                if let Some(suggestion) = self.account_register_handle_suggestions.get(index).cloned() {
+                if let Some(suggestion) =
+                    self.account_register_handle_suggestions.get(index).cloned()
+                {
                     self.account_register_handle = suggestion;
                     self.account_register_handle_available = None;
                     self.account_register_handle_suggestions.clear();
@@ -5230,21 +5259,38 @@ impl App {
             Action::AccountSubmitRegistration => {
                 let display_name = self.account_register_display_name.trim();
                 let handle = self.account_register_handle.trim();
-                if self.account_stage != pages::AccountStage::Register || self.account_register_step != 2 {
-                    self.account_error = Some("Termine les étapes précédentes de l'inscription.".to_owned());
+                if self.account_stage != pages::AccountStage::Register
+                    || self.account_register_step != 2
+                {
+                    self.account_error =
+                        Some("Termine les étapes précédentes de l'inscription.".to_owned());
                     self.render(false);
-                } else if display_name.is_empty() || display_name.chars().count() > 80 || display_name.chars().any(char::is_control) {
-                    self.account_error = Some("Ton pseudo affiché doit contenir entre 1 et 80 caractères.".to_owned());
+                } else if display_name.is_empty()
+                    || display_name.chars().count() > 80
+                    || display_name.chars().any(char::is_control)
+                {
+                    self.account_error = Some(
+                        "Ton pseudo affiché doit contenir entre 1 et 80 caractères.".to_owned(),
+                    );
                     self.render(false);
-                } else if !(3..=24).contains(&handle.chars().count()) || !handle.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_') {
+                } else if !(3..=24).contains(&handle.chars().count())
+                    || !handle
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                {
                     self.account_error = Some("L'identifiant doit faire 3 à 24 caractères et contenir uniquement des lettres, chiffres ou _.".to_owned());
                     self.render(false);
                 } else if self.account_register_handle_available != Some(true) {
-                    self.account_error = Some("Vérifie d'abord que cet identifiant est disponible.".to_owned());
+                    self.account_error =
+                        Some("Vérifie d'abord que cet identifiant est disponible.".to_owned());
                     self.render(false);
-                } else if !password_policy_valid(self.account_password.as_str()) || self.account_password.as_str() != self.account_register_password_confirm.as_str() {
+                } else if !password_policy_valid(self.account_password.as_str())
+                    || self.account_password.as_str()
+                        != self.account_register_password_confirm.as_str()
+                {
                     self.account_register_step = 1;
-                    self.account_error = Some("Vérifie ton mot de passe et sa confirmation.".to_owned());
+                    self.account_error =
+                        Some("Vérifie ton mot de passe et sa confirmation.".to_owned());
                     self.account_input = Some(pages::AccountField::Password);
                     self.render(false);
                 } else {
@@ -6858,8 +6904,12 @@ impl App {
                 let target = match field {
                     pages::AccountField::Email => &mut self.account_email,
                     pages::AccountField::Password => &mut *self.account_password,
-                    pages::AccountField::PasswordConfirm => &mut *self.account_register_password_confirm,
-                    pages::AccountField::RegisterDisplayName => &mut self.account_register_display_name,
+                    pages::AccountField::PasswordConfirm => {
+                        &mut *self.account_register_password_confirm
+                    }
+                    pages::AccountField::RegisterDisplayName => {
+                        &mut self.account_register_display_name
+                    }
                     pages::AccountField::RegisterHandle => &mut self.account_register_handle,
                     pages::AccountField::Proof => &mut *self.account_proof,
                     pages::AccountField::Code => &mut *self.account_code,
@@ -6874,10 +6924,16 @@ impl App {
                     let filtered = if field == pages::AccountField::Code
                         && self.account_stage != pages::AccountStage::LoginRecovery
                     {
-                        value.chars().filter(char::is_ascii_digit).collect::<String>()
+                        value
+                            .chars()
+                            .filter(char::is_ascii_digit)
+                            .collect::<String>()
                     } else if field == pages::AccountField::RegisterHandle {
-                        value.chars()
-                            .filter(|character| character.is_ascii_alphanumeric() || *character == '_')
+                        value
+                            .chars()
+                            .filter(|character| {
+                                character.is_ascii_alphanumeric() || *character == '_'
+                            })
                             .collect::<String>()
                     } else {
                         value.to_owned()
@@ -6915,7 +6971,8 @@ impl App {
                 && field == pages::AccountField::RegisterDisplayName
                 && !self.account_register_handle_touched
             {
-                self.account_register_handle = self.account_register_display_name
+                self.account_register_handle = self
+                    .account_register_display_name
                     .chars()
                     .map(|character| {
                         if character.is_ascii_alphanumeric() {
@@ -6943,18 +7000,20 @@ impl App {
                             Action::FocusAccountPassword
                         },
                     ),
-                    pages::AccountField::Password => Some(if self.account_stage == pages::AccountStage::Register {
-                        Action::FocusAccountPasswordConfirm
-                    } else if self.account_tokens.is_some() {
-                        Action::FocusAccountProof
-                    } else {
-                        match self.account_stage {
-                            pages::AccountStage::Register => Action::AccountSubmitRegistration,
-                            pages::AccountStage::SetupTotp => Action::AccountRecoverTotp,
-                            pages::AccountStage::ResetPassword => Action::AccountConfirmReset,
-                            _ => Action::AccountSubmitLogin,
-                        }
-                    }),
+                    pages::AccountField::Password => {
+                        Some(if self.account_stage == pages::AccountStage::Register {
+                            Action::FocusAccountPasswordConfirm
+                        } else if self.account_tokens.is_some() {
+                            Action::FocusAccountProof
+                        } else {
+                            match self.account_stage {
+                                pages::AccountStage::Register => Action::AccountSubmitRegistration,
+                                pages::AccountStage::SetupTotp => Action::AccountRecoverTotp,
+                                pages::AccountStage::ResetPassword => Action::AccountConfirmReset,
+                                _ => Action::AccountSubmitLogin,
+                            }
+                        })
+                    }
                     pages::AccountField::PasswordConfirm => Some(Action::AccountRegisterNext),
                     pages::AccountField::RegisterDisplayName => Some(Action::FocusRegisterHandle),
                     pages::AccountField::RegisterHandle => Some(Action::AccountSubmitRegistration),
@@ -8651,7 +8710,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod account_password_policy_tests {
     use super::password_policy_valid;
@@ -8669,6 +8727,9 @@ mod account_password_policy_tests {
         ] {
             assert!(!password_policy_valid(invalid), "accepted {invalid:?}");
         }
-        assert!(!password_policy_valid(&format!("Abcdef1!{}", "x".repeat(121))));
+        assert!(!password_policy_valid(&format!(
+            "Abcdef1!{}",
+            "x".repeat(121)
+        )));
     }
 }
