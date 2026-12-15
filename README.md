@@ -52,7 +52,7 @@ The Core can synchronize the verified search index and search it offline through
 
 ### Build portable development packages
 
-The current branch provides a verified Windows package script at `scripts/package-desktop-windows.ps1` and a Linux equivalent at `scripts/package-desktop-linux.sh`. The dedicated [Windows desktop workflow](.github/workflows/desktop-windows.yml) and [Linux desktop workflow](.github/workflows/desktop-linux.yml) build, package and smoke-test their extracted archives. These are development artifacts used by CI; the official versioned release packages are published on the GitHub Releases page.
+The current branch provides Windows and Linux package scripts at `scripts/package-desktop-windows.ps1` and `scripts/package-desktop-linux.sh`. The cross-platform [CI workflow](.github/workflows/ci.yml) runs quality checks on Windows and Ubuntu; the tagged [release workflow](.github/workflows/release.yml) builds, validates and publishes versioned packages. Run the scripts locally to stage development packages; official release downloads remain on the GitHub Releases page.
 
 ## Release roadmap
 
