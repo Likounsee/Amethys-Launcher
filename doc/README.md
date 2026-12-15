@@ -1,81 +1,80 @@
-# Amethys Launcher documentation
+# Amethys Launcher — documentation
 
-This directory contains the project's documentation. Start with the root [README](../README.md) for the project overview and [LICENSE](../LICENSE) for usage and ownership terms.
+Start here:
 
-## Legal documents — French drafts
+- [Project overview, current release and build instructions](../README.md)
+- [Documentation and architecture map](technical/ARCHITECTURE-0.3.md)
+- [Repository cleanup audit and canonical source layout](technical/REPOSITORY-CLEANUP.md)
+- [Builds, packaging and releases](technical/RELEASES.md)
+- [Desktop application and GhostEngine 2D integration](technical/DESKTOP-APPLICATION.md)
 
-- [Legal dossier index](legal/README.md) — project facts, document status and publication blockers.
-- [Legal notices](legal/MENTIONS-LEGALES.md)
-- [Terms of use](legal/CGU.md)
-- [Privacy policy](legal/POLITIQUE-CONFIDENTIALITE.md)
-- [Minors and family protection](legal/PROTECTION-MINEURS.md)
-- [Retention and deletion policy](legal/CONSERVATION-DONNEES.md)
-- [Cookies and trackers](legal/COOKIES.md)
-- [Internal processing register](legal/REGISTRE-TRAITEMENTS.md)
+## Current release and roadmap
 
-All legal texts are **drafts only**. They must be checked against the actual deployed service, completed with the legally required publisher/hosting information, and reviewed before publication or user acceptance. The public-facing draft page is [website/legal.html](../website/legal.html); it is intentionally marked as a draft and noindex.
-
-## Latest release — 0.3.0
-
-- [Amethys Launcher 0.3.0 release](https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.3.0) — Windows/Linux portable archives and SHA-256 checksums.
-- [0.3 release readiness](technical/0.3-RELEASE-READINESS.md) — final Windows/Linux validation record and release evidence.
-- [0.3.0 scope archive](releases/0.3.0-scope-archive.md) — historical scope and acceptance criteria.
-
-## Previous downloadable release — 0.2.0
-
-- [Amethys Launcher 0.2.0 release notes](releases/0.2.0-release-notes.md) — published downloads, installation and validation evidence.
-- [Builds and releases](technical/RELEASES.md) — release history and packaging.
-- [Desktop preview 0.2](technical/DESKTOP-PREVIEW.md) — desktop architecture and validation.
-- [Desktop application and GhostEngine 2D](technical/DESKTOP-APPLICATION.md) — page rendering and host integration.
-
-## Product milestones
-
-- [Amethys Launcher 0.3.6 scope](releases/0.3.6-scope.md)
-- [Amethys Launcher 0.3.7 scope](releases/0.3.7-scope.md)
-- [Amethys Launcher 0.4.0 scope](releases/0.4.0-scope.md)
+- [Latest published release: 0.3.0](https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.3.0) — Windows/Linux portable archives and checksums.
+- [0.3 release readiness and validation evidence](technical/0.3-RELEASE-READINESS.md)
+- [0.3.0 scope archive](releases/0.3.0-scope-archive.md)
+- [0.3.6 packaging scope](releases/0.3.6-scope.md)
+- [0.3.7 updater scope](releases/0.3.7-scope.md)
+- [0.4.0 scope](releases/0.4.0-scope.md)
 - [0.4.0 implementation plan](releases/0.4.0-IMPLEMENTATION-PLAN.md)
-- [Website screenshot capture guide](website/SCREENSHOT-CAPTURE-GUIDE.md)
+- [0.2.0 release notes](releases/0.2.0-release-notes.md) — previous downloadable release.
+- [0.1.0 release notes](releases/0.1.0-pre-release-notes.md) — first technical milestone.
 
-## Amethys account system — 0.4.0
+## Desktop, Core and catalogue
 
-The account backend is implemented in Rust/Axum with PostgreSQL migrations, authentication, MFA/TOTP, recovery codes, WebAuthn passkeys, sessions, profiles, friendships and durable encrypted email delivery. Remaining work includes deployment and production operations, not rebuilding the service skeleton.
-
-- [Account system overview](technical/ACCOUNT-SYSTEM-OVERVIEW.md)
-- [Desktop ↔ server connection audit and remaining work](technical/AMETHYS-SERVER-CONNECTION-AUDIT.md)
-- [Account server](../apps/account-server/README.md)
-- [Account data model](technical/ACCOUNT-DATA-MODEL.md)
-- [Account API contract](technical/ACCOUNT-API.md)
-- [Account security architecture](security/ACCOUNT-SECURITY-ARCHITECTURE.md)
-- [MFA architecture](security/ACCOUNT-MFA-ARCHITECTURE.md)
-- [Account operations and infrastructure](technical/ACCOUNT-OPERATIONS.md)
-- [Production deployment runbook](deployment/account-server-production.md)
-- [Single-host Docker Compose deployment](deployment/server-compose.md)
-- [Remaining account security design](security/ACCOUNT-REMAINING-SECURITY-DESIGN.md)
-- [Transactional e-mail and partner funding](technical/ACCOUNT-EMAIL-AND-PARTNERSHIPS.md)
-- [Rust toolchain policy](technical/RUST-TOOLCHAIN.md)
-
-## Product and technical documentation
-
-- [Master game catalogue integration](technical/MASTER-CATALOG-INTEGRATION.md)
+- [Desktop application and GhostEngine 2D](technical/DESKTOP-APPLICATION.md)
+- [Desktop preview history](technical/DESKTOP-PREVIEW.md)
 - [IPC protocol and transport](technical/IPC.md)
+- [CLI reference](technical/CLI-REFERENCE.md)
 - [Game discovery](technical/game-discovery.md)
 - [Launcher discovery coverage](discovery/LAUNCHER-COVERAGE.md)
 - [Game compatibility](technical/GAME-COMPATIBILITY.md)
+- [Master game catalogue](technical/MASTER-GAME-CATALOG.md)
+- [Master catalogue integration](technical/MASTER-CATALOG-INTEGRATION.md)
+- [IGDB import and database](technical/IGDB-IMPORT.md) / [database notes](technical/IGDB-CATALOG-DB.md)
+- [Platform identity, presence and achievements](technical/PLATFORM-IDENTITY-PRESENCE-ACHIEVEMENTS.md)
+- [Price preview and provider architecture](technical/PRICE-PREVIEW-AND-PROVIDER-ARCHITECTURE.md)
 
-## Security
+## Account service (0.4.0)
 
-- [Security policy](../.github/SECURITY.md)
-- [Aikido security review](security/AIKIDO-SECURITY-REVIEW-2026-12-04.md)
-- [Account security architecture](security/ACCOUNT-SECURITY-ARCHITECTURE.md)
+The account backend is implemented with Rust/Axum and PostgreSQL migrations, authentication, MFA/TOTP, recovery codes, WebAuthn passkeys, sessions, profiles, friendships and encrypted email delivery. Production deployment and operations still require real environment provisioning and validation.
+
+- [Account system overview](technical/ACCOUNT-SYSTEM-OVERVIEW.md)
+- [Desktop/server integration audit](technical/AMETHYS-SERVER-CONNECTION-AUDIT.md)
+- [Account server README](../apps/account-server/README.md)
+- [Account API](technical/ACCOUNT-API.md) and [data model](technical/ACCOUNT-DATA-MODEL.md)
+- [Security architecture](security/ACCOUNT-SECURITY-ARCHITECTURE.md) — primary account security design
 - [MFA architecture](security/ACCOUNT-MFA-ARCHITECTURE.md)
+- [Remaining security design](security/ACCOUNT-REMAINING-SECURITY-DESIGN.md) — follow-up gaps and decisions
+- [Operations](technical/ACCOUNT-OPERATIONS.md)
+- [Production deployment runbook](deployment/account-server-production.md)
+- [Single-host Compose deployment](deployment/server-compose.md)
+- [Email and partnerships](technical/ACCOUNT-EMAIL-AND-PARTNERSHIPS.md)
+- [Rust toolchain policy](technical/RUST-TOOLCHAIN.md)
+
+## Deployment, monitoring and backups
+
+- [Local monitoring](deployment/local-monitoring.md)
+- [Local HDD storage](deployment/local-hdd-storage.md)
+- [Profile assets backup](deployment/profile-assets-backup.md)
+- [Account database backup](../scripts/backup-account-db.sh) and verification scripts in `scripts/`
+
+## Security and legal
+
+- [Security reporting policy](../.github/SECURITY.md)
+- [External security review (2026-12-04)](security/AIKIDO-SECURITY-REVIEW-2026-12-04.md) — dated audit evidence, not a live security status page
+- [Legal dossier index](legal/README.md)
+
+All legal documents are drafts. They must be checked against the deployed service, completed with required publisher/hosting information, and reviewed before publication or user acceptance. The public draft page is [website/legal.html](../website/legal.html), intentionally marked draft and noindex.
 
 ## CI and release automation
 
-GitHub Actions workflows live in `.github/workflows/`. Cross-platform checks are defined in [ci.yml](../.github/workflows/ci.yml); release packaging is defined in [release.yml](../.github/workflows/release.yml).
+GitHub Actions workflows are in `.github/workflows/`. Cross-platform checks are defined in [ci.yml](../.github/workflows/ci.yml); release packaging is defined in [release.yml](../.github/workflows/release.yml). Desktop-specific packaging workflows and scripts are documented in the root README and release guide.
 
-## Documentation status
+## Status and operational limitations
 
-- Account API functionality is implemented and covered by unit and PostgreSQL integration tests; the production environment has not yet been provisioned or validated.
-- The Compose deployment is a single-host starting point, not high availability or production certification.
-- Hosting provider, DNS/domain, SMTP account, secret manager, off-host backups and monitoring still require real operator configuration.
-- Legal requirements must be reviewed for each launch market.
+- Account API functionality is implemented and covered by unit and PostgreSQL integration tests; production has not yet been provisioned or validated.
+- Compose is a single-host starting point, not high availability or production certification.
+- Hosting, DNS/domain, SMTP, secret management, off-host backups and monitoring require operator configuration.
+- Legal requirements need review for each launch market.
+- Historical audits, release records and milestone scopes are retained as evidence; consult the release/status sections above for current project state.
