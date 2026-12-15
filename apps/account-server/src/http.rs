@@ -428,6 +428,10 @@ async fn register_account(
     .await
     .map_err(map_registration_error)?;
 
+    let Some(registration) = registration else {
+        return Err(ApiError::email_already_used());
+    };
+
     drop(registration);
     kick_mail_outbox(&state);
 
@@ -3184,6 +3188,14 @@ impl ApiError {
             StatusCode::CONFLICT,
             "ACCOUNT_ENROLLMENT_CONFLICT",
             "account.enrollment_conflict",
+        )
+    }
+
+    fn email_already_used() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "ACCOUNT_EMAIL_ALREADY_USED",
+            "account.email_already_used",
         )
     }
 
