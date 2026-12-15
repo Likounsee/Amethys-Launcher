@@ -421,28 +421,31 @@ async fn check_account_handle(
     .await
     .map_err(|_| ApiError::internal())?;
 
-    let mut suggestions = Vec::new();
-    if !available {
-        for suffix in 1..=99 {
-            let suffix = format!("_{suffix}");
-            let prefix_limit = 24usize.saturating_sub(suffix.len());
-            let prefix = handle.chars().take(prefix_limit).collect::<String>();
-            let candidate = format!("{prefix}{suffix}");
-            let taken = sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS(SELECT 1 FROM account_profiles WHERE lower(handle) = lower($1))",
-            )
-            .bind(&candidate)
-            .fetch_one(&state.database)
-            .await
-            .map_err(|_| ApiError::internal())?;
-            if !taken {
-                suggestions.push(candidate);
-                if suggestions.len() == 3 {
-                    break;
-                }
-            }
-        }
-    }
+    // Generate and check the first three suffixes in one query. The previous
+    // serial loop could issue up to 99 database round trips for one public
+    // availability request when a handle was heavily contested.
+    let suggestions = if available {
+        Vec::new()
+    } else {
+        sqlx::query_scalar::<_, String>(
+            "SELECT candidate.handle \
+             FROM generate_series(1, 99) AS suffix(value) \
+             CROSS JOIN LATERAL ( \
+                 SELECT left($1, greatest(0, 24 - length('_' || suffix.value::text))) \
+                        || '_' || suffix.value::text AS handle \
+             ) AS candidate \
+             WHERE NOT EXISTS ( \
+                 SELECT 1 FROM account_profiles AS profile \
+                 WHERE lower(profile.handle) = lower(candidate.handle) \
+             ) \
+             ORDER BY suffix.value \
+             LIMIT 3",
+        )
+        .bind(handle)
+        .fetch_all(&state.database)
+        .await
+        .map_err(|_| ApiError::internal())?
+    };
 
     Ok(Json(HandleAvailabilityResponse {
         available,
