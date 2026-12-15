@@ -4884,7 +4884,7 @@ fn account_settings_content(
         ),
         AccountStage::VerifyEmail => (
             "Vérifier ton adresse e-mail",
-            "Colle le lien ou le jeton reçu par e-mail. Pour un lien, le jeton se trouve après #.",
+            "Saisis le code à 6 chiffres envoyé à ton adresse. Il expire dans 5 minutes.",
         ),
         AccountStage::SetupTotp => (
             "Configurer la double authentification",
@@ -5061,13 +5061,13 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "LIEN OU JETON DE VÉRIFICATION",
+                "CODE DE VÉRIFICATION",
                 if view.proof_present {
                     "••••••••••••••••"
                 } else {
                     ""
                 },
-                "Colle le lien reçu par e-mail",
+                "000000",
                 view.focused == Some(AccountField::Proof),
                 Action::FocusAccountProof,
             );
