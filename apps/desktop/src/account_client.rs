@@ -870,7 +870,16 @@ impl AccountClient {
                     status: Some(status),
                     code: parsed.as_ref().map(|value| value.error.code.clone()),
                     message_key: parsed.map(|value| value.error.message_key),
-                    message: message_for_status(status),
+                    message: match parsed.as_ref().map(|value| value.error.code.as_str()) {
+                        Some("ACCOUNT_EMAIL_ALREADY_USED") => {
+                            "Cette adresse e-mail est déjà utilisée.".to_owned()
+                        }
+                        Some("ACCOUNT_REGISTRATION_INVALID") => {
+                            "Adresse e-mail invalide. Vérifie le format, par exemple nom@exemple.fr."
+                                .to_owned()
+                        }
+                        _ => message_for_status(status),
+                    },
                 });
             }
             Err(_) => {
