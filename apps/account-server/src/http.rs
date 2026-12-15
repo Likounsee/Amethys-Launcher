@@ -13,8 +13,9 @@ use std::{
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::{ConnectInfo, DefaultBodyLimit, Path, State},
-    http::{HeaderMap, StatusCode},
+    extract::{ConnectInfo, DefaultBodyLimit, Path, Request, State},
+    http::{HeaderMap, HeaderValue, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
 };
@@ -293,7 +294,25 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/sessions/{session_id}", delete(revoke_one_session))
         .route("/api/v1/sessions/revoke-others", post(revoke_others))
         .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(middleware::from_fn(prevent_api_caching))
         .with_state(state)
+}
+
+/// Prevent browsers and intermediary caches from retaining account API data.
+async fn prevent_api_caching(request: Request, next: Next) -> Response {
+    let path = request.uri().path().to_owned();
+    let mut response = next.run(request).await;
+    apply_api_cache_policy(&path, response.headers_mut());
+    response
+}
+
+fn apply_api_cache_policy(path: &str, headers: &mut HeaderMap) {
+    if path.starts_with("/api/") {
+        headers.insert(
+            axum::http::header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        );
+    }
 }
 
 #[derive(Serialize)]
@@ -3510,8 +3529,28 @@ fn endpoint_rate_limit_key(kind: &str, value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{LocalEndpointRateLimiter, map_login_challenge_error};
-    use axum::http::StatusCode;
+    use super::{LocalEndpointRateLimiter, apply_api_cache_policy, map_login_challenge_error};
+    use axum::http::{HeaderMap, HeaderValue, StatusCode, header::CACHE_CONTROL};
+
+    #[test]
+    fn account_api_responses_are_never_cached_even_when_a_handler_sets_a_policy() {
+        let mut headers = HeaderMap::new();
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("public, max-age=3600"));
+
+        apply_api_cache_policy("/api/v1/account/profile", &mut headers);
+
+        assert_eq!(headers[ CACHE_CONTROL ], "no-store");
+    }
+
+    #[test]
+    fn non_api_health_routes_keep_their_existing_cache_policy() {
+        let mut headers = HeaderMap::new();
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("public, max-age=30"));
+
+        apply_api_cache_policy("/health/ready", &mut headers);
+
+        assert_eq!(headers[CACHE_CONTROL], "public, max-age=30");
+    }
 
     #[test]
     fn private_json_responses_are_marked_no_store() {
