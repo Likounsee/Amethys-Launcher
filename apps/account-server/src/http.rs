@@ -564,7 +564,8 @@ async fn verify_email(
     if state.mfa_totp_keyring.is_none() {
         return Err(ApiError::registration_unavailable());
     }
-    if request.email.len() > 254 || request.code.len() != 6
+    if request.email.len() > 254
+        || request.code.len() != 6
         || !request.code.bytes().all(|byte| byte.is_ascii_digit())
     {
         return Err(ApiError::invalid_credentials());
