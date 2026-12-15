@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#100b17">
+  <meta name="description" content="Brouillons des informations légales d'Amethys Launcher.">
+  <link rel="icon" href="doc/asset/logo.svg">
+  <link rel="stylesheet" href="styles.css">
+  <title>Informations légales — Amethys Launcher</title>
+  <style>
+    .legal-hero{padding:64px 0 34px;background:radial-gradient(ellipse 55% 90% at 85% 0%,rgba(190,66,182,.18),transparent 72%)}
+    .legal-hero h1{font-size:clamp(38px,5vw,58px);margin:14px 0}
+    .legal-hero p,.legal-content p,.legal-content li{color:var(--muted)}
+    .draft{margin:28px 0;padding:18px 20px;border:1px solid rgba(241,178,91,.38);border-radius:14px;background:rgba(241,178,91,.07);color:#f4d5a5}
+    .legal-layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:38px;padding:24px 0 90px}
+    .legal-nav{position:sticky;top:98px;align-self:start;padding:18px;border:1px solid var(--line);border-radius:15px;background:var(--panel)}
+    .legal-nav strong{display:block;margin-bottom:12px;font-family:var(--display)}
+    .legal-nav a{display:block;padding:7px 0;color:var(--muted);font-size:13px}
+    .legal-nav a:hover{color:white}
+    .legal-content section{padding:24px 0;border-bottom:1px solid var(--line);scroll-margin-top:100px}
+    .legal-content h2{margin-bottom:14px;font:800 25px var(--display);letter-spacing:-.04em}
+    .legal-content h3{margin:18px 0 7px;font:700 16px var(--display)}
+    .legal-content p,.legal-content li{font-size:14px;line-height:1.85}
+    .legal-content ul{padding-left:22px}
+    .legal-content a{color:#e99cdd;text-decoration:underline;text-underline-offset:3px}
+    .todo{color:#f4d5a5!important}
+    @media(max-width:800px){.legal-layout{grid-template-columns:1fr}.legal-nav{position:static}.legal-nav div{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}}
+  </style>
+</head>
+<body>
+<header class="site-header">
+  <nav class="container nav" aria-label="Navigation principale">
+    <a class="brand" href="index.html"><img src="doc/asset/logo.svg" alt="" width="34" height="34"><span>amethys</span></a>
+    <div class="nav-links"><a href="index.html">Accueil</a><a href="#documents">Documents</a></div>
+    <a class="nav-github" href="https://github.com/Likounsee/Amethys-Launcher/tree/main/doc/legal" target="_blank" rel="noopener noreferrer">Dépôt juridique ↗</a>
+  </nav>
+</header>
+<main>
+  <section class="legal-hero">
+    <div class="container">
+      <span class="section-kicker">AMETHYS LAUNCHER · FRANCE</span>
+      <h1>Informations légales</h1>
+      <p>Présentation des documents préparatoires relatifs au service Amethys Launcher.</p>
+      <div class="draft"><strong>Version de travail — non définitive.</strong><br>Ces textes sont des brouillons internes. Ils ne constituent pas encore les documents contractuels applicables aux utilisateurs et ne doivent pas être considérés comme une validation de conformité. Les informations entre crochets et les points juridiques en attente doivent être complétés avant l'ouverture publique des comptes.</div>
+    </div>
+  </section>
+  <div class="container legal-layout" id="documents">
+    <aside class="legal-nav">
+      <strong>Documents</strong>
+      <div>
+        <a href="#mentions">Mentions légales</a>
+        <a href="#cgu">Conditions d'utilisation</a>
+        <a href="#confidentialite">Confidentialité</a>
+        <a href="#mineurs">Mineurs et famille</a>
+        <a href="#conservation">Conservation et suppression</a>
+        <a href="#cookies">Cookies et traceurs</a>
+        <a href="#contact">Contact et droits</a>
+      </div>
+    </aside>
+    <div class="legal-content">
+      <section id="mentions">
+        <h2>Mentions légales</h2>
+        <p>Le service Amethys Launcher est édité sous le pseudonyme public <strong>Likounsee</strong>, par une personne physique.</p>
+        <p>Contact général : <a href="mailto:likounsee@gmail.com">likounsee@gmail.com</a>.</p>
+        <p>Site : <a href="https://amethys-launcher.likounsee.com">amethys-launcher.likounsee.com</a>.</p>
+        <p class="todo"><strong>À compléter avant publication :</strong> identité légale de l'éditeur et coordonnées requises. Le pseudonyme et l'adresse e-mail ne remplacent pas automatiquement les mentions légales obligatoires. La possibilité de préserver l'adresse personnelle doit être vérifiée juridiquement.</p>
+        <h3>Hébergement</h3>
+        <p>Le projet est prévu sur un serveur personnel situé en France. Free est indiqué comme fournisseur d'accès Internet ; il n'est pas présenté ici comme hébergeur juridique. L'identité et les coordonnées de l'hébergeur au sens légal restent à identifier.</p>
+      </section>
+      <section id="cgu">
+        <h2>Conditions générales d'utilisation — résumé du brouillon</h2>
+        <p>Amethys est un service gratuit de bibliothèque et de lancement de jeux PC installés par l'utilisateur. Il ne vend pas, ne diffuse pas et n'héberge pas les jeux de plateformes tierces. Les achats, licences, DRM, téléchargements et contenus restent sous la responsabilité des plateformes et éditeurs concernés.</p>
+        <p>Le compte nécessitera un pseudonyme et une adresse e-mail vérifiée. Le prénom et le nom seront facultatifs. Les mots de passe seront protégés par Argon2id ; les passkeys seront proposées lorsqu'elles seront disponibles.</p>
+        <p>La fraude, le piratage, les logiciels malveillants et les comportements abusifs sont interdits. Le partage de compte n'est pas encouragé, mais le projet ne prévoit pas de sanction automatique pour ce seul motif. Les abus et fraudes restent sanctionnables.</p>
+        <p>En cas de violation, des mesures proportionnées pourront être prises : avertissement, révocation des sessions, suspension ou fermeture du compte. Les conditions complètes restent un brouillon.</p>
+      </section>
+      <section id="confidentialite">
+        <h2>Politique de confidentialité — résumé du brouillon</h2>
+        <p>Les données envisagées comprennent le pseudonyme, l'adresse e-mail, les prénom et nom facultatifs, la tranche d'âge déclarée, les données d'authentification, les sessions, l'adresse IP, les informations d'appareil et les données réseau nécessaires à une estimation de localisation approximative.</p>
+        <p>Les statistiques de jeu envisagées se limitent au temps de jeu et aux trophées. Amethys ne vise pas à enregistrer les frappes clavier, les captures d'écran, les conversations ou les fichiers privés.</p>
+        <p>Les rapports de crash seront facultatifs et limités aux informations techniques utiles. Ils ne doivent contenir aucun mot de passe, jeton, secret ou contenu privé.</p>
+        <p>La télémétrie de jeu est prévue activée par défaut et désactivable. Sa base juridique et le parcours d'information ou de consentement doivent être validés avant activation publique.</p>
+        <p>La localisation issue de l'IP ou du routage réseau est approximative et peut être erronée. Elle ne permet pas de retrouver la position physique exacte d'un appareil.</p>
+        <p class="todo">Les bases juridiques, prestataires, durées des journaux réseau et de sécurité, rapports de crash et statistiques doivent être complétés après audit du code et de l'infrastructure réels.</p>
+      </section>
+      <section id="mineurs">
+        <h2>Protection des mineurs et famille</h2>
+        <p>La règle produit envisagée impose l'association à un compte adulte pour les utilisateurs déclarant avoir moins de 15 ans. Cette règle interne ne remplace pas les exigences légales relatives au consentement du titulaire de l'autorité parentale.</p>
+        <p>Amethys distingue le représentant légal de l'adulte référent. Un grand-parent ou un autre adulte peut accompagner un mineur, mais il ne peut donner les autorisations juridiques réservées au représentant légal que s'il dispose de la qualité ou du mandat requis.</p>
+        <p>Des restrictions liées aux classifications PEGI 3, 7, 12, 16 et 18 sont prévues lorsque les données fiables sont disponibles. Amethys ne contrôle pas nécessairement les contenus internes des jeux tiers et ne remplace pas les outils parentaux des plateformes.</p>
+        <p class="todo">La méthode de vérification du représentant, les permissions et les parcours de retrait doivent être validés avant activation.</p>
+      </section>
+      <section id="conservation">
+        <h2>Conservation et suppression</h2>
+        <ul>
+          <li>Historique des appareils visible dans le compte : suppression prévue 7 jours après la déconnexion de l'appareil.</li>
+          <li>Compte inactif : rappels prévus à 6, 12, 18 et 24 mois sans connexion effective ni lancement de jeu via Amethys ; suppression prévue après 24 mois.</li>
+          <li>Sauvegardes : conservées pendant la vie du compte ; après suppression, purge visée sous 30 jours maximum.</li>
+          <li>Une restauration ne doit pas faire réapparaître un compte supprimé ; les marqueurs de suppression devront être rejoués.</li>
+        </ul>
+        <p class="todo">Le délai exact entre le rappel de 24 mois et l'exécution de la suppression reste à décider. Les durées des journaux de sécurité, des données de routage, des rapports de crash et de la télémétrie restent à fixer.</p>
+      </section>
+      <section id="cookies">
+        <h2>Cookies et traceurs</h2>
+        <p>Aucun inventaire de cookies ou traceurs n'est confirmé par ce brouillon. Le site et les composants d'authentification devront être audités. Tout traceur non strictement nécessaire soumis au consentement devra être bloqué avant accord, avec un refus aussi simple que l'acceptation et un moyen de modifier le choix.</p>
+      </section>
+      <section id="contact">
+        <h2>Contact et droits</h2>
+        <p>Pour les questions relatives au service ou aux données personnelles : <a href="mailto:likounsee@gmail.com">likounsee@gmail.com</a>.</p>
+        <p>Les utilisateurs pourront exercer les droits prévus par le RGPD, selon les conditions applicables : accès, rectification, effacement, limitation, portabilité et opposition. Le retrait d'un consentement devra être possible lorsque le traitement repose sur celui-ci. Une réclamation peut être adressée à la CNIL : <a href="https://www.cnil.fr/" target="_blank" rel="noopener noreferrer">www.cnil.fr</a>.</p>
+      </section>
+      <p style="padding-top:24px;color:var(--dim);font-size:12px">Brouillons complets et registre interne : <a href="https://github.com/Likounsee/Amethys-Launcher/tree/main/doc/legal" target="_blank" rel="noopener noreferrer">consulter le dossier juridique sur GitHub</a>.</p>
+    </div>
+  </div>
+</main>
+<footer class="site-footer"><div class="container footer-inner"><a class="brand footer-brand" href="index.html"><img src="doc/asset/logo.svg" alt="" width="26" height="26"><span>amethys</span></a><span>© 2026 Amethys Launcher</span><div><a href="index.html">Accueil</a><a href="https://github.com/Likounsee/Amethys-Launcher/tree/main/doc/legal">Dossier juridique</a><a href="mailto:likounsee@gmail.com">Contact</a></div></div></footer>
+</body>
+</html>
