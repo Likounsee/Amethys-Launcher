@@ -8,7 +8,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="reset-password.css">
-  <title>Verify your Amethys account</title>
+  <title>Amethys email verification</title>
   <script src="verify-email.js" defer></script>
 </head>
 <body class="account-page">
@@ -16,9 +16,9 @@
     <a class="account-brand" href="index.html">amethys</a>
     <p class="account-kicker">ACCOUNT SETUP</p>
     <h1 id="page-title">Verify your email</h1>
-    <p id="status" class="account-status" role="status" aria-live="polite">Checking your one-time email link…</p>
+    <p id="status" class="account-status" role="status" aria-live="polite">Open the Amethys Launcher and enter the six-digit code from your email.</p>
     <section id="totp-setup" hidden>
-      <p class="account-description">Add this secret manually to your authenticator app, then enter the current six-digit code.</p>
+      <p class="account-description">Complete authenticator setup in the Amethys Launcher.</p>
       <label for="totp-secret">Authenticator secret</label>
       <input id="totp-secret" type="text" readonly autocomplete="off" spellcheck="false">
       <label for="totp-code">Six-digit code</label>

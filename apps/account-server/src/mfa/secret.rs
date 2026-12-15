@@ -11,6 +11,8 @@ use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
 };
 use data_encoding::BASE32_NOPAD;
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
 use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -219,6 +221,24 @@ impl TotpKeyRing {
             .get(key_version)
             .ok_or(SecretError::UnknownKeyVersion)?;
         key.decrypt(credential_id, ciphertext)
+    }
+
+    /// Keyed proof digest for low-entropy one-time codes.
+    pub fn mac_with_context(
+        &self,
+        context: &[u8],
+        message: &[u8],
+    ) -> Result<[u8; 32], SecretError> {
+        let key = self
+            .keys
+            .get(&self.active_version)
+            .ok_or(SecretError::MissingActiveKey)?;
+        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key.key.as_slice())
+            .map_err(|_| SecretError::Authentication)?;
+        mac.update(context);
+        mac.update(&[0]);
+        mac.update(message);
+        Ok(mac.finalize().into_bytes().into())
     }
 
     /// Encrypt a short-lived receipt using the active key and caller-supplied AAD.

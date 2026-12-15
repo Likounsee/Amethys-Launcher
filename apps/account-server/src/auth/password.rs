@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 
 use crate::mfa::has_recent_mfa_reauthentication;
 
-const PASSWORD_MIN_CHARACTERS: usize = 12;
+const PASSWORD_MIN_CHARACTERS: usize = 8;
 const PASSWORD_MAX_CHARACTERS: usize = 128;
 const PASSWORD_MAX_BYTES: usize = 1024;
 const PASSWORD_SALT_BYTES: usize = 16;
@@ -21,7 +21,9 @@ const ARGON2_PHC_PREFIX: &str = "$argon2id$v=19$m=19456,t=2,p=1$";
 
 #[derive(Debug, Error)]
 pub enum PasswordError {
-    #[error("password must contain 12 to 128 characters and at most 1024 UTF-8 bytes")]
+    #[error(
+        "password must contain 8 to 128 characters, uppercase and lowercase letters, a digit, a symbol, and at most 1024 UTF-8 bytes"
+    )]
     InvalidPassword,
     #[error("operating-system random generator failed")]
     RandomFailure,
@@ -296,10 +298,30 @@ pub fn verify_password(password: &str, encoded_hash: &str) -> bool {
     bool::from(actual_hash.as_slice().ct_eq(expected_hash.as_slice()))
 }
 
+/// Enforce the Amethys account password policy on the server. The desktop may
+/// mirror these checks for immediate feedback, but this function is authoritative.
 fn validate_password(password: &str) -> Result<(), PasswordError> {
-    let character_count = password.chars().count();
+    let characters = password.chars();
+    let character_count = characters.clone().count();
+    let has_uppercase = characters
+        .clone()
+        .any(|character| character.is_ascii_uppercase());
+    let has_lowercase = characters
+        .clone()
+        .any(|character| character.is_ascii_lowercase());
+    let has_digit = characters
+        .clone()
+        .any(|character| character.is_ascii_digit());
+    let has_symbol = characters.clone().any(|character| {
+        !character.is_alphanumeric() && !character.is_whitespace() && !character.is_control()
+    });
+
     if !(PASSWORD_MIN_CHARACTERS..=PASSWORD_MAX_CHARACTERS).contains(&character_count)
         || password.len() > PASSWORD_MAX_BYTES
+        || !has_uppercase
+        || !has_lowercase
+        || !has_digit
+        || !has_symbol
     {
         return Err(PasswordError::InvalidPassword);
     }
@@ -343,26 +365,35 @@ mod tests {
 
     #[test]
     fn hashes_and_verifies_passwords_with_random_salts() {
-        let password = format!("Amethys test password {}", Uuid::new_v4());
+        let password = format!("Amethys test password {}!", Uuid::new_v4());
         let first = hash_password(&password).expect("hash password");
         let second = hash_password(&password).expect("hash password");
 
         assert_ne!(first.as_str(), second.as_str());
         assert!(first.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
         assert!(verify_password(&password, first.as_str()));
-        let different_password = format!("Amethys different password {}", Uuid::new_v4());
+        let different_password = format!("Amethys different password {}!", Uuid::new_v4());
         assert!(!verify_password(&different_password, first.as_str()));
     }
 
     #[test]
-    fn rejects_invalid_password_lengths() {
-        let short_password = std::iter::repeat_n('x', 5).collect::<String>();
+    fn enforces_eight_character_complexity_policy() {
+        assert!(hash_password("Abcdef1!").is_ok());
+        for invalid in [
+            "Abc1!",      // too short
+            "abcdefgh1!", // missing uppercase
+            "ABCDEFGH1!", // missing lowercase
+            "Abcdefgh!",  // missing digit
+            "Abcdefgh1",  // missing symbol
+            "Abc def1",   // whitespace is not a symbol
+        ] {
+            assert!(
+                matches!(hash_password(invalid), Err(PasswordError::InvalidPassword)),
+                "expected policy rejection for {invalid:?}"
+            );
+        }
         assert!(matches!(
-            hash_password(&short_password),
-            Err(PasswordError::InvalidPassword)
-        ));
-        assert!(matches!(
-            hash_password(&"x".repeat(129)),
+            hash_password(&format!("Abcdef1!{}", "x".repeat(121))),
             Err(PasswordError::InvalidPassword)
         ));
     }

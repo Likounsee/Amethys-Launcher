@@ -72,10 +72,10 @@ services:
       MFA_TOTP_ACTIVE_KEY_VERSION: ${MFA_TOTP_ACTIVE_KEY_VERSION:?Set MFA_TOTP_ACTIVE_KEY_VERSION in .env}
       ACCOUNT_MAIL_ENCRYPTION_KEYS: ${ACCOUNT_MAIL_ENCRYPTION_KEYS:?Set ACCOUNT_MAIL_ENCRYPTION_KEYS in .env}
       ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION: ${ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION:?Set ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION in .env}
-      ACCOUNT_SMTP_HOST: ${MAIL_SERVER_FQDN:?Set MAIL_SERVER_FQDN in .env}
-      ACCOUNT_SMTP_PORT: 587
-      ACCOUNT_SMTP_USERNAME: ${MAIL_ACCOUNT:?Set MAIL_ACCOUNT in .env}
-      ACCOUNT_SMTP_PASSWORD: ${MAIL_ACCOUNT_PASSWORD:?Set MAIL_ACCOUNT_PASSWORD in .env}
+      ACCOUNT_SMTP_HOST: ${SMTP_RELAY_HOST:?Set SMTP_RELAY_HOST in .env}
+      ACCOUNT_SMTP_PORT: ${SMTP_RELAY_PORT:-587}
+      ACCOUNT_SMTP_USERNAME: ${SMTP_RELAY_USERNAME:?Set SMTP_RELAY_USERNAME in .env}
+      ACCOUNT_SMTP_PASSWORD: ${SMTP_RELAY_PASSWORD:?Set SMTP_RELAY_PASSWORD in .env}
       ACCOUNT_SMTP_FROM: ${ACCOUNT_SMTP_FROM:?Set ACCOUNT_SMTP_FROM in .env}
       ACCOUNT_PUBLIC_BASE_URL: ${ACCOUNT_PUBLIC_BASE_URL:?Set ACCOUNT_PUBLIC_BASE_URL in .env}
       ACCOUNT_PROFILE_ASSET_DIR: /app/data/profile-assets
@@ -87,11 +87,9 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-      mailserver:
-        condition: service_healthy
     volumes:
       - /ServerData/amethys/user-data/profile-assets:/app/data/profile-assets
-    networks: [database, web, smtp]
+    networks: [database, web, smtp-egress]
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m
@@ -172,8 +170,8 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     environment:
-      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env}
-      AMETHYS_DOMAIN: ${AMETHYS_DOMAIN:?Set AMETHYS_DOMAIN in .env}
+      AMETHYS_SITE_DOMAIN: ${AMETHYS_SITE_DOMAIN:?Set AMETHYS_SITE_DOMAIN in .env}
+      AMETHYS_API_DOMAIN: ${AMETHYS_API_DOMAIN:?Set AMETHYS_API_DOMAIN in .env}
     volumes:
       - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./website:/srv:ro
@@ -203,99 +201,6 @@ services:
     networks: [tunnel]
     security_opt: [no-new-privileges:true]
 
-  mailserver:
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-    image: ghcr.io/docker-mailserver/docker-mailserver:17.0.0
-    hostname: ${MAIL_SERVER_FQDN:?Set MAIL_SERVER_FQDN in .env}
-    restart: unless-stopped
-    environment:
-      OVERRIDE_HOSTNAME: ${MAIL_SERVER_FQDN:?Set MAIL_SERVER_FQDN in .env}
-      ACCOUNT_PROVISIONER: FILE
-      PERMIT_DOCKER: none
-      SSL_TYPE: letsencrypt
-      ENABLE_OPENDKIM: "1"
-      ENABLE_RSPAMD: "0"
-      ENABLE_IMAP: "0"
-      ENABLE_POP3: "0"
-      ENABLE_CLAMAV: "0"
-      ENABLE_FAIL2BAN: "0"
-      ENABLE_DNSBL: "0"
-      POSTFIX_INET_PROTOCOLS: ipv4
-      DOVECOT_INET_PROTOCOLS: ipv4
-      POSTMASTER_ADDRESS: ${MAIL_ACCOUNT:?Set MAIL_ACCOUNT in .env}
-    volumes:
-      - ./docker-data/dms/mail-data:/var/mail
-      - ./docker-data/dms/mail-state:/var/mail-state
-      - ./docker-data/dms/mail-logs:/var/log/mail
-      - ./docker-data/dms/config:/tmp/docker-mailserver
-      - ./docker-data/certbot/certs:/etc/letsencrypt:ro
-      - /etc/localtime:/etc/localtime:ro
-    networks:
-      smtp:
-        aliases:
-          - ${MAIL_SERVER_FQDN:?Set MAIL_SERVER_FQDN in .env}
-      mail-egress: {}
-    healthcheck:
-      test: ["CMD-SHELL", "ss -lnt | grep -Eq 'LISTEN.+:587([[:space:]]|$)'"]
-      interval: 15s
-      timeout: 5s
-      retries: 20
-      start_period: 60s
-    security_opt: [no-new-privileges:true]
-    stop_grace_period: 60s
-
-  certbot-initial:
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-    image: certbot/dns-cloudflare:latest
-    profiles: [certificates]
-    command:
-      - certonly
-      - --non-interactive
-      - --agree-tos
-      - --keep-until-expiring
-      - --email
-      - "${ACME_EMAIL:?Set ACME_EMAIL in .env}"
-      - --dns-cloudflare
-      - --dns-cloudflare-credentials
-      - /run/secrets/cloudflare.ini
-      - --dns-cloudflare-propagation-seconds
-      - "30"
-      - -d
-      - "${MAIL_SERVER_FQDN:?Set MAIL_SERVER_FQDN in .env}"
-    volumes:
-      - ./docker-data/certbot/certs:/etc/letsencrypt
-      - ./docker-data/certbot/logs:/var/log/letsencrypt
-      - ./docker-data/certbot/secrets/cloudflare.ini:/run/secrets/cloudflare.ini:ro
-
-  certbot-renew:
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-    image: certbot/dns-cloudflare:latest
-    profiles: [certificates]
-    command:
-      - renew
-      - --non-interactive
-      - --dns-cloudflare
-      - --dns-cloudflare-credentials
-      - /run/secrets/cloudflare.ini
-      - --dns-cloudflare-propagation-seconds
-      - "30"
-    volumes:
-      - ./docker-data/certbot/certs:/etc/letsencrypt
-      - ./docker-data/certbot/logs:/var/log/letsencrypt
-      - ./docker-data/certbot/secrets/cloudflare.ini:/run/secrets/cloudflare.ini:ro
-
 networks:
   database:
     driver: bridge
@@ -306,12 +211,9 @@ networks:
     ipam:
       config:
         - subnet: 172.31.0.0/24
-  smtp:
-    driver: bridge
-    internal: true
   tunnel:
     driver: bridge
-  mail-egress:
+  smtp-egress:
     driver: bridge
 
 volumes:

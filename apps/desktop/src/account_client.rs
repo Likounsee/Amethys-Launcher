@@ -10,6 +10,8 @@ use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
 const API_PREFIX: &str = "api/v1/";
+/// Public Amethys Launcher API origin. Override for local/staging deployments.
+const DEFAULT_ACCOUNT_API_URL: &str = "https://amethys-launcher-api.likounsee.com/";
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
@@ -35,6 +37,12 @@ impl std::error::Error for AccountApiError {}
 pub struct Accepted {
     pub status: String,
     pub message_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct HandleAvailability {
+    pub available: bool,
+    pub suggestions: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -290,13 +298,38 @@ struct Credentials<'a> {
 }
 
 #[derive(Serialize)]
+struct Registration<'a> {
+    email: &'a str,
+    password: &'a str,
+    display_name: &'a str,
+    handle: &'a str,
+}
+
+#[derive(Serialize)]
+struct RegistrationWithPersonalProfile<'a> {
+    email: &'a str,
+    password: &'a str,
+    display_name: &'a str,
+    handle: &'a str,
+    first_name: &'a str,
+    last_name: &'a str,
+    age_band: &'a str,
+}
+
+#[derive(Serialize)]
+struct HandleCheck<'a> {
+    handle: &'a str,
+}
+
+#[derive(Serialize)]
 struct Email<'a> {
     email: &'a str,
 }
 
 #[derive(Serialize)]
-struct Proof<'a> {
-    token: &'a str,
+struct EmailVerificationCode<'a> {
+    email: &'a str,
+    code: &'a str,
 }
 
 #[derive(Serialize)]
@@ -438,15 +471,11 @@ pub struct AccountClient {
 }
 
 impl AccountClient {
-    /// Reads the API origin from AMETHYS_ACCOUNT_API_URL.
-    /// No implicit production hostname is assumed or contacted.
+    /// Reads AMETHYS_ACCOUNT_API_URL, defaulting to the planned public Amethys
+    /// Launcher API origin. Local and staging environments can override it.
     pub fn from_env() -> Result<Self, AccountApiError> {
-        let value = std::env::var("AMETHYS_ACCOUNT_API_URL").map_err(|_| {
-            error(
-                None,
-                "Le service de compte n'est pas configuré (AMETHYS_ACCOUNT_API_URL).",
-            )
-        })?;
+        let value = std::env::var("AMETHYS_ACCOUNT_API_URL")
+            .unwrap_or_else(|_| DEFAULT_ACCOUNT_API_URL.to_owned());
         Self::new(&value)
     }
 
@@ -543,12 +572,58 @@ impl AccountClient {
         self.post("accounts", &Credentials { email, password }, None)
     }
 
+    pub fn check_handle(&self, handle: &str) -> Result<HandleAvailability, AccountApiError> {
+        self.post("accounts/handles/check", &HandleCheck { handle }, None)
+    }
+
+    pub fn register_with_profile(
+        &self,
+        email: &str,
+        password: &str,
+        display_name: &str,
+        handle: &str,
+    ) -> Result<Accepted, AccountApiError> {
+        self.post(
+            "accounts",
+            &Registration {
+                email,
+                password,
+                display_name,
+                handle,
+            },
+            None,
+        )
+    }
+
+    /// Register with personal details collected during the account onboarding flow.
+    /// The server stores only the selected age band, not a birth date.
+    pub fn register_with_personal_profile(
+        &self, email: &str, password: &str, display_name: &str, handle: &str,
+        first_name: &str, last_name: &str, age_band: &str,
+    ) -> Result<Accepted, AccountApiError> {
+        self.post(
+            "accounts",
+            &RegistrationWithPersonalProfile {
+                email, password, display_name, handle, first_name, last_name, age_band,
+            },
+            None,
+        )
+    }
+
     pub fn resend_verification(&self, email: &str) -> Result<Accepted, AccountApiError> {
         self.post("accounts/email/resend", &Email { email }, None)
     }
 
-    pub fn verify_email(&self, token: &str) -> Result<OnboardingToken, AccountApiError> {
-        self.post("accounts/email/verify", &Proof { token }, None)
+    pub fn verify_email(
+        &self,
+        email: &str,
+        code: &str,
+    ) -> Result<OnboardingToken, AccountApiError> {
+        self.post(
+            "accounts/email/verify",
+            &EmailVerificationCode { email, code },
+            None,
+        )
     }
 
     /// Request a password-reset email. The server deliberately returns the
@@ -1525,7 +1600,7 @@ mod tests {
     }
 
     fn test_password() -> String {
-        format!("Amethys desktop test {}", uuid::Uuid::new_v4())
+        format!("Amethys desktop test {}!", uuid::Uuid::new_v4())
     }
 
     fn json_body(request: &str) -> serde_json::Value {

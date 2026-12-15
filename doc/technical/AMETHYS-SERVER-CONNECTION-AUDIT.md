@@ -66,8 +66,7 @@ valider séparément.
 
 Le client appelle `AccountClient::from_env()` pour les opérations de compte. Il ne
 faut pas utiliser le domaine du site vitrine comme adresse API par défaut.
-`AMETHYS_ACCOUNT_API_URL` devra pointer vers le futur hostname API HTTPS, qui reste
-à choisir et à configurer après validation du DNS, du tunnel, du TLS et des routes
+`AMETHYS_ACCOUNT_API_URL` devra pointer vers `https://amethys-launcher-api.likounsee.com` après achat du domaine et configuration du DNS, du tunnel, du TLS et des routes
 `/health/ready` et `/api/v1`. Le client expose désormais `check_connection()` pour
 vérifier la readiness et l'identité `amethys-account-server` sans authentification.
 

@@ -274,18 +274,18 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("construct desktop account API client");
 
     let mut email = format!("desktop-e2e-{}@example.test", Uuid::new_v4());
-    let password = format!("Amethys E2E test {}", Uuid::new_v4());
-    let replacement_password = format!("Amethys E2E replacement {}", Uuid::new_v4());
+    let password = format!("Amethys E2E test {}!", Uuid::new_v4());
+    let replacement_password = format!("Amethys E2E replacement {}!", Uuid::new_v4());
 
     let accepted = client
         .register(&email, password.as_str())
         .expect("register account through desktop HTTP client");
     assert_eq!(accepted.status, "accepted");
-    let verification_token = mailer.take_verification_token(&email);
+    let verification_code = mailer.take_verification_token(&email);
 
     let onboarding = client
-        .verify_email(&verification_token)
-        .expect("consume email verification token through HTTP");
+        .verify_email(&email, &verification_code)
+        .expect("consume six-digit email verification code through HTTP");
     assert!(onboarding.onboarding_token.starts_with("am_on_"));
 
     let enrollment = client
@@ -638,7 +638,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("register second account");
     let second_verification = mailer.take_verification_token(&second_email);
     let second_onboarding = client
-        .verify_email(&second_verification)
+        .verify_email(&second_email, &second_verification)
         .expect("verify second account email");
     let second_enrollment = client
         .begin_initial_totp(
