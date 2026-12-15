@@ -94,6 +94,18 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         "the previous proof must be invalidated atomically"
     );
 
+    assert!(
+        verify_email_code(
+            &pool,
+            "different-address@example.test",
+            resent.verification_code.as_str(),
+        )
+        .await
+        .expect("reject code for a different email address")
+        .is_none(),
+        "a code must only verify the email address it was issued for"
+    );
+
     let email_verification = verify_email_code(&pool, &email, resent.verification_code.as_str())
         .await
         .expect("consume replacement email proof")
@@ -116,7 +128,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         "the onboarding bearer token must not be stored in plaintext"
     );
     assert!(
-        verify_email_code(&pool, &email, registration.verification_code.as_str())
+        verify_email_code(&pool, &email, resent.verification_code.as_str())
             .await
             .expect("reject consumed email proof")
             .is_none(),
