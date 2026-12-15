@@ -3797,6 +3797,8 @@ pub enum AccountField {
     Password,
     PasswordConfirm,
     RegisterDisplayName,
+    RegisterFirstName,
+    RegisterLastName,
     RegisterHandle,
     Proof,
     Code,
@@ -3809,6 +3811,9 @@ pub struct AccountView<'a> {
     pub email: &'a str,
     pub registration_step: u8,
     pub register_display_name: &'a str,
+    pub register_first_name: &'a str,
+    pub register_last_name: &'a str,
+    pub register_age_band: &'a str,
     pub register_handle: &'a str,
     pub handle_available: Option<bool>,
     pub handle_suggestions: &'a [String],
@@ -4880,7 +4885,7 @@ fn account_settings_content(
                 0
             }
     } else if view.stage == AccountStage::Register && view.registration_step == 2 {
-        620 + view.handle_suggestions.len() as i32 * 48
+        900 + view.handle_suggestions.len() as i32 * 48
     } else {
         520
     });
@@ -5039,7 +5044,7 @@ fn account_settings_content(
                 match view.registration_step {
                     0 => "Étape 1 sur 3 · Adresse e-mail",
                     1 => "Étape 2 sur 3 · Mot de passe",
-                    _ => "Étape 3 sur 3 · Identité publique",
+                    _ => "Étape 3 sur 3 · Ton profil",
                 },
                 12.0,
                 W::Semi,
@@ -5136,6 +5141,22 @@ fn account_settings_content(
                     );
                 }
                 _ => {
+                    cy += account_input(
+                        p, inner_x, cy, inner_w, "PRÉNOM", view.register_first_name,
+                        "Ton prénom", view.focused == Some(AccountField::RegisterFirstName),
+                        Action::FocusRegisterFirstName,
+                    );
+                    cy += account_input(
+                        p, inner_x, cy, inner_w, "NOM", view.register_last_name,
+                        "Ton nom", view.focused == Some(AccountField::RegisterLastName),
+                        Action::FocusRegisterLastName,
+                    );
+                    p.text(inner_x, cy + 2, 18, "TRANCHE D'ÂGE", 10.5, W::Semi, SOFT);
+                    cy += account_button(p, inner_x, cy + 18, inner_w,
+                        match view.register_age_band {
+                            "under_13" => "Moins de 13 ans", "13_15" => "13 à 15 ans",
+                            "16_17" => "16 à 17 ans", _ => "18 ans ou plus",
+                        }, Action::CycleRegisterAgeBand, false, true);
                     cy += account_input(
                         p,
                         inner_x,
