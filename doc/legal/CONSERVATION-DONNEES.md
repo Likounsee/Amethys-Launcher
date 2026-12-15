@@ -20,7 +20,7 @@ Un compte est considéré comme inactif après 24 mois sans :
 
 Les e-mails de rappel sont prévus à 6, 12, 18 et 24 mois d'inactivité. Les e-mails, notifications automatiques, tâches en arrière-plan ou activités d'un autre compte ne remettent pas le compteur à zéro.
 
-**Point à arbitrer avant publication :** le dernier rappel à 24 mois doit-il précéder immédiatement la suppression ou ouvrir un délai de grâce ? Le calendrier actuel ne doit pas être présenté comme final tant que ce point n'est pas décidé.
+Après le rappel envoyé à 24 mois, le compte reste dans une période de grâce de 30 jours. Si l'utilisateur ne se reconnecte pas et ne lance pas de jeu via Amethys pendant cette période, la suppression du compte est déclenchée à son terme. Une connexion effective ou un lancement de jeu pendant ce délai annule la suppression pour inactivité et remet le compteur à zéro.
 
 ## 4. Suppression demandée par l'utilisateur
 
@@ -61,7 +61,7 @@ Les durées suivantes restent à définir avant lancement :
 |---|---|
 | Données de compte | Durée du compte, avec règles d'inactivité |
 | Historique visible des appareils | 7 jours après déconnexion |
-| Compte inactif | Suppression après 24 mois, calendrier final à préciser |
+| Compte inactif | Rappels à 6, 12, 18 et 24 mois ; délai de grâce de 30 jours après le rappel de 24 mois, puis suppression |
 | Sauvegardes après suppression | Purge visée sous 30 jours maximum |
 | Journaux sécurité | À définir |
 | Routage / localisation approximative | À définir |
