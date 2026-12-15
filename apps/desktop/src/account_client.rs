@@ -295,11 +295,6 @@ struct Email<'a> {
 }
 
 #[derive(Serialize)]
-struct Proof<'a> {
-    token: &'a str,
-}
-
-#[derive(Serialize)]
 struct EmailVerificationCode<'a> {
     email: &'a str,
     code: &'a str,
