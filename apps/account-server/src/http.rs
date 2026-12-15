@@ -3535,17 +3535,23 @@ mod tests {
     #[test]
     fn account_api_responses_are_never_cached_even_when_a_handler_sets_a_policy() {
         let mut headers = HeaderMap::new();
-        headers.insert(CACHE_CONTROL, HeaderValue::from_static("public, max-age=3600"));
+        headers.insert(
+            CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=3600"),
+        );
 
         apply_api_cache_policy("/api/v1/account/profile", &mut headers);
 
-        assert_eq!(headers[ CACHE_CONTROL ], "no-store");
+        assert_eq!(headers[CACHE_CONTROL], "no-store");
     }
 
     #[test]
     fn non_api_health_routes_keep_their_existing_cache_policy() {
         let mut headers = HeaderMap::new();
-        headers.insert(CACHE_CONTROL, HeaderValue::from_static("public, max-age=30"));
+        headers.insert(
+            CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=30"),
+        );
 
         apply_api_cache_policy("/health/ready", &mut headers);
 
