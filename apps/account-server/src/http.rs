@@ -534,7 +534,8 @@ async fn confirm_password_reset(
 
 #[derive(Deserialize)]
 struct EmailVerificationRequest {
-    token: String,
+    email: String,
+    code: String,
 }
 
 #[derive(Serialize)]
@@ -563,15 +564,18 @@ async fn verify_email(
     if state.mfa_totp_keyring.is_none() {
         return Err(ApiError::registration_unavailable());
     }
-    if request.token.len() > 64 {
+    if request.email.len() > 254 || request.code.len() != 6
+        || !request.code.bytes().all(|byte| byte.is_ascii_digit())
+    {
         return Err(ApiError::invalid_credentials());
     }
-    let token = Zeroizing::new(request.token);
-    if !state.endpoint_limiter.allow(token.as_str()) {
+    let email = request.email.trim().to_ascii_lowercase();
+    if !state.endpoint_limiter.allow(&format!("email-verify:{email}")) {
         return Err(ApiError::rate_limited());
     }
+    let code = Zeroizing::new(request.code);
     let verification =
-        crate::auth::registration::verify_email_token(&state.database, token.as_str())
+        crate::auth::registration::verify_email_code(&state.database, &email, code.as_str())
             .await
             .map_err(map_registration_error)?
             .ok_or_else(ApiError::invalid_credentials)?;
