@@ -24,7 +24,6 @@ Start here:
 
 ## Desktop, Core and catalogue
 
-- [Desktop application and GhostEngine 2D](technical/DESKTOP-APPLICATION.md)
 - [Desktop preview 0.2.0](technical/DESKTOP-PREVIEW.md) — historical architecture and validation
 - [IPC protocol and transport](technical/IPC.md)
 - [CLI reference](technical/CLI-REFERENCE.md)
