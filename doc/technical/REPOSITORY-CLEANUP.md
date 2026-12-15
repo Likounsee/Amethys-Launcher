@@ -1,8 +1,20 @@
-# Audit de nettoyage du dépôt
+# Historique de nettoyage du dépôt
+
+> **Document historique — audit initial du 5 décembre 2026.** Les suppressions et constats ci-dessous décrivent cette passe de nettoyage, pas un inventaire exhaustif de l'état actuel. Pour le dernier état technique et les risques encore ouverts, consulter [l'audit technique du 14 décembre 2026](2026-12-14-INITIAL-AUDIT.md). Les opérations de nettoyage ultérieures sont consignées dans l'historique Git de `main`.
 
 Date : 5 décembre 2026  
 Branche auditée : `main`  
 Dépôt : [Likounsee/Amethys-Launcher](https://github.com/Likounsee/Amethys-Launcher)
+
+## État actuel du document
+
+Ce rapport conserve les décisions de la première passe et leurs justifications. Il ne doit plus servir de checklist active ni de source unique pour savoir quels doublons restent à supprimer. La documentation actuelle est indexée dans [doc/README.md](../README.md). Les suppressions supplémentaires effectuées après cet audit comprennent notamment :
+
+- l'ancien dossier `Amethys_Comptes_Profil/`, contenant des snapshots desktop et un patch redondant ;
+- les huit PNG de prévisualisation desktop remplacés par les WebP canoniques déjà utilisés sur le site ;
+- la consolidation de l'architecture sécurité des comptes dans un document d'entrée unique, avec renvois vers les documents détaillés conservés.
+
+Les rapports de sécurité, notes de release, checklists de validation et périmètres historiques sont conservés lorsqu'ils constituent des preuves ou décrivent des décisions différentes. Une date ancienne ne suffit pas à justifier la suppression d'un document technique.
 
 ## Structure source retenue
 
