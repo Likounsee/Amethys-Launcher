@@ -7,7 +7,7 @@ Status: operational guidance for the current 0.4.0 account API. This is not a cl
 The domain has not yet been acquired; these are planned names, not active DNS
 records. The intended split is:
 - `amethys-launcher.likounsee.com`: public presentation website.
-- `api.likounsee.com`: account API and account verification/reset pages, hosted
+- `amethys-launcher-api.likounsee.com`: account API and account verification/reset pages, hosted
   on the home server.
 - Oracle Cloud is not in the API request path; it is reserved for outbound SMTP
   relay duty only.
@@ -26,9 +26,9 @@ protected `.env`:
 ```dotenv
 AMETHYS_SITE_DOMAIN=amethys-launcher.likounsee.com
 AMETHYS_API_DOMAIN=api.likounsee.com
-ACCOUNT_PUBLIC_BASE_URL=https://api.likounsee.com
+ACCOUNT_PUBLIC_BASE_URL=https://amethys-launcher-api.likounsee.com
 WEBAUTHN_RP_ID=api.likounsee.com
-WEBAUTHN_RP_ORIGIN=https://api.likounsee.com
+WEBAUTHN_RP_ORIGIN=https://amethys-launcher-api.likounsee.com
 ```
 
 Keep the presentation site, account API and payment origins separate. Configure
