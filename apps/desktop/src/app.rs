@@ -7018,6 +7018,8 @@ impl App {
                         })
                     }
                     pages::AccountField::PasswordConfirm => Some(Action::AccountRegisterNext),
+                    pages::AccountField::RegisterFirstName => Some(Action::FocusRegisterLastName),
+                    pages::AccountField::RegisterLastName => Some(Action::FocusRegisterDisplayName),
                     pages::AccountField::RegisterDisplayName => Some(Action::FocusRegisterHandle),
                     pages::AccountField::RegisterHandle => Some(Action::AccountSubmitRegistration),
                     pages::AccountField::Proof => Some(if self.account_tokens.is_some() {
