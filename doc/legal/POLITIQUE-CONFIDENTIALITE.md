@@ -90,7 +90,7 @@ L'infrastructure principale est prévue en France. Aucun transfert hors EEE n'es
 - Données de compte : pendant la durée d'existence du compte, sous réserve des durées spécifiques et de l'inactivité.
 - Historique des appareils affiché à l'utilisateur : suppression prévue 7 jours après la déconnexion de l'appareil.
 - Sessions et jetons : jusqu'à expiration ou révocation, puis purge selon les besoins de sécurité.
-- Comptes inactifs : avertissements prévus à 6, 12, 18 et 24 mois ; suppression prévue après 24 mois sans connexion effective ni lancement de jeu via Amethys. Le moment exact du dernier avertissement et de la suppression reste à fixer.
+- Comptes inactifs : avertissements prévus à 6, 12, 18 et 24 mois ; après l'avertissement de 24 mois, délai de grâce de 30 jours puis suppression si aucune connexion effective ni lancement de jeu via Amethys n'a lieu. Une activité réelle pendant le délai annule la suppression pour inactivité et remet le compteur à zéro.
 - Sauvegardes : conservation pendant la vie du compte ; après suppression, purge visée sous 30 jours maximum, y compris après restauration.
 - Journaux de sécurité, données réseau détaillées, rapports de crash et télémétrie : **durées à définir avant lancement**.
 - Données conservées en raison d'une obligation légale ou pour la défense de droits : durée et accès limités à cette obligation.
