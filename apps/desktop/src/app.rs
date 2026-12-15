@@ -163,7 +163,8 @@ enum AccountTask {
         new_password: Zeroizing<String>,
     },
     VerifyEmail {
-        token: Zeroizing<String>,
+        email: String,
+        code: Zeroizing<String>,
     },
     ResendVerification {
         email: String,
@@ -1961,8 +1962,8 @@ impl App {
                         client.login(&email, password.as_str(), Some("Amethys Desktop"))
                     }))
                 }
-                AccountTask::VerifyEmail { token } => AccountTaskResult::EmailVerified(
-                    AccountClient::from_env().and_then(|client| client.verify_email(&token)),
+                AccountTask::VerifyEmail { email, code } => AccountTaskResult::EmailVerified(
+                    AccountClient::from_env().and_then(|client| client.verify_email(&email, &code)),
                 ),
                 AccountTask::ResendVerification { email } => AccountTaskResult::VerificationResent(
                     AccountClient::from_env().and_then(|client| client.resend_verification(&email)),
@@ -5068,19 +5069,15 @@ impl App {
                 }
             }
             Action::AccountVerifyEmail => {
-                let proof = self.account_proof.trim();
-                let fragment = proof
-                    .rsplit_once('#')
-                    .map_or(proof, |(_, fragment)| fragment)
-                    .trim();
-                let token = fragment.strip_prefix("token=").unwrap_or(fragment).trim();
-                if token.is_empty() {
+                let code = self.account_proof.trim();
+                if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
                     self.account_error =
-                        Some("Colle le lien ou le jeton reçu par e-mail.".to_owned());
+                        Some("Saisis le code à 6 chiffres reçu par e-mail.".to_owned());
                     self.render(false);
                 } else {
                     self.start_account_task(AccountTask::VerifyEmail {
-                        token: Zeroizing::new(token.to_owned()),
+                        email: self.account_email.trim().to_owned(),
+                        code: Zeroizing::new(code.to_owned()),
                     });
                 }
             }
@@ -6645,7 +6642,9 @@ impl App {
                 pages::AccountField::Email => 254,
                 pages::AccountField::Password => 1024,
                 pages::AccountField::Proof => {
-                    if self.account_tokens.is_some() {
+                    if self.account_stage == pages::AccountStage::VerifyEmail {
+                        6
+                    } else if self.account_tokens.is_some() {
                         1024
                     } else {
                         512
