@@ -74,7 +74,7 @@ The published 0.2.0 archive does not provide a connected Store, recommendations,
 
 ### Portable development packaging
 
-The main branch now has a standalone Linux packaging script, `scripts/package-desktop-linux.sh`, matching the Windows portable package script. It builds the agent, CLI and GhostEngine desktop executable; stages required fonts, covers and documentation; creates a SHA-256 manifest; extracts the archive into a temporary directory; verifies every staged file; and smoke-tests the packaged CLI and agent IPC startup. The dedicated [Linux desktop workflow](../../.github/workflows/desktop-linux.yml) runs this path on Linux CI. The script accepts `--skip-validation` only for local packaging when the caller has already run the validation suite.
+The main branch has standalone Linux and Windows packaging scripts (`scripts/package-desktop-linux.sh` and `scripts/package-desktop-windows.ps1`). They build and stage the desktop application, agent, CLI and required assets, then validate the resulting package. Cross-platform quality checks run in [ci.yml](../../.github/workflows/ci.yml); versioned package builds and publication run in [release.yml](../../.github/workflows/release.yml).
 
 ## Amethys Launcher 0.3.0 — published 1 December 2026
 
@@ -92,7 +92,7 @@ The 0.3.0 milestone delivered a desktop application connected to the public Amet
 
 The 0.3 scope deliberately excludes Amethys accounts, partner APIs, payments, direct sales, Amethys-managed game downloads/installation/updates/repairs, cloud saves and macOS. Promotions may legitimately be empty until fresh, officially sourced offer records are published. Recommendation responses already include the genres that contributed to each result's score; the desktop presents these as explicit `Correspondances`.
 
-See the [archived 0.3.0 scope](../releases/0.3.0-scope-archive.md) for acceptance criteria and the [0.3 release-readiness register](0.3-RELEASE-READINESS.md) for exact evidence. The latest cross-platform CI and package-artifact run passed all five jobs (run [46756990135](https://github.com/Likounsee/Amethys-Launcher/actions/runs/46756990135), commit `367ec436ead18402433f5c739b496e5772347182`), and the project owner confirmed the complete 0.3 test checklist on both operating systems on 1 December 2026. The 0.3.5 settings and repository-cleanup work is tracked in [ROADMAP-0.3.5.md](../../ROADMAP-0.3.5.md).
+See the [archived 0.3.0 scope](../releases/0.3.0-scope-archive.md) for acceptance criteria and the [0.3 release-readiness register](0.3-RELEASE-READINESS.md) for exact evidence. The latest cross-platform CI and package-artifact run passed all five jobs (run [46756990135](https://github.com/Likounsee/Amethys-Launcher/actions/runs/46756990135), commit `367ec436ead18402433f5c739b496e5772347182`), and the project owner confirmed the complete 0.3 test checklist on both operating systems on 1 December 2026. The completed 0.3.5 settings and repository-cleanup work is retained as an [archived cleanup record](../releases/0.3.5-cleanup-record.md).
 
 ## Amethys Launcher 0.1.0 — first public test milestone
 
