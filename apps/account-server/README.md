@@ -70,7 +70,7 @@ The complete versioned HTTP contract is maintained in [OpenAPI 3.1](../../doc/ap
 
 All API routes are under `/api/v1`. The service currently exposes:
 
-- `POST /accounts`: creates a pending account and queues a one-time email verification message in the same PostgreSQL transaction. The response is deliberately generic and does not reveal whether the address is already registered.
+- `POST /accounts`: creates a pending account and queues a one-time email verification message in the same PostgreSQL transaction. Invalid email syntax returns `400 ACCOUNT_REGISTRATION_INVALID`; an already registered normalized address returns `409 ACCOUNT_EMAIL_ALREADY_USED`. This duplicate-address response intentionally reveals registration state to the caller, so enable it only on a trusted/dev deployment.
 - `POST /accounts/email/resend`: rotates the pending account email proof and queues a replacement message, with the same generic response for unknown, verified, or eligible addresses.
 - `POST /accounts/email/verify`: consumes the six-digit email code (five-minute expiry, one use) and returns a short-lived, one-time onboarding token.
 - `POST /accounts/mfa/totp/bootstrap`: re-issues an expired or lost onboarding token after verifying the password of the email-verified pending account; previous bootstrap tokens are invalidated.
