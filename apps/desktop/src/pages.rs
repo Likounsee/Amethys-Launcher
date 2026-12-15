@@ -4935,64 +4935,188 @@ fn account_settings_content(
     match view.stage {
         AccountStage::Login => {
             cy += account_input(
-                p, inner_x, cy, inner_w, "ADRESSE E-MAIL", view.email,
-                "nom@exemple.fr", view.focused == Some(AccountField::Email),
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "ADRESSE E-MAIL",
+                view.email,
+                "nom@exemple.fr",
+                view.focused == Some(AccountField::Email),
                 Action::FocusAccountEmail,
             );
             cy += account_input(
-                p, inner_x, cy, inner_w, "MOT DE PASSE",
-                if view.password_present { "••••••••••••" } else { "" },
-                "Ton mot de passe", view.focused == Some(AccountField::Password),
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "MOT DE PASSE",
+                if view.password_present {
+                    "••••••••••••"
+                } else {
+                    ""
+                },
+                "Ton mot de passe",
+                view.focused == Some(AccountField::Password),
                 Action::FocusAccountPassword,
             );
-            p.rrect(inner_x, cy + 2, 16, 16, 4, if view.remember_me { VIO } else { PANEL_HI });
+            p.rrect(
+                inner_x,
+                cy + 2,
+                16,
+                16,
+                4,
+                if view.remember_me { VIO } else { PANEL_HI },
+            );
             p.rrect_line(inner_x, cy + 2, 16, 16, 4, LINE);
             if view.remember_me {
                 p.text(inner_x + 3, cy + 2, 14, "✓", 10.0, W::Semi, VIO_DARK);
             }
-            p.text(inner_x + 26, cy + 2, 18, "Rester connecté sur cet appareil", 10.5, W::Med, SOFT);
-            p.text(inner_x + 26, cy + 19, 16, "Jeton stocké dans le coffre-fort sécurisé du système.", 9.0, W::Reg, MUT);
-            p.hit(inner_x, cy, inner_w, 38, 6, Action::AccountToggleRemember, false);
+            p.text(
+                inner_x + 26,
+                cy + 2,
+                18,
+                "Rester connecté sur cet appareil",
+                10.5,
+                W::Med,
+                SOFT,
+            );
+            p.text(
+                inner_x + 26,
+                cy + 19,
+                16,
+                "Jeton stocké dans le coffre-fort sécurisé du système.",
+                9.0,
+                W::Reg,
+                MUT,
+            );
+            p.hit(
+                inner_x,
+                cy,
+                inner_w,
+                38,
+                6,
+                Action::AccountToggleRemember,
+                false,
+            );
             cy += 42;
-            cy += account_button(p, inner_x, cy, inner_w, "Se connecter", Action::AccountSubmitLogin, true, !view.loading);
-            cy += account_button(p, inner_x, cy, inner_w, "Créer un compte", Action::AccountSwitchRegistration, false, !view.loading);
-            cy += account_button(p, inner_x, cy, inner_w, "Mot de passe oublié ?", Action::AccountForgotPassword, false, !view.loading);
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Se connecter",
+                Action::AccountSubmitLogin,
+                true,
+                !view.loading,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Créer un compte",
+                Action::AccountSwitchRegistration,
+                false,
+                !view.loading,
+            );
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Mot de passe oublié ?",
+                Action::AccountForgotPassword,
+                false,
+                !view.loading,
+            );
         }
         AccountStage::Register => {
-            p.text_fit(inner_x, cy, 22, match view.registration_step {
-                0 => "Étape 1 sur 3 · Adresse e-mail",
-                1 => "Étape 2 sur 3 · Mot de passe",
-                _ => "Étape 3 sur 3 · Identité publique",
-            }, 12.0, W::Semi, VIO, inner_w);
+            p.text_fit(
+                inner_x,
+                cy,
+                22,
+                match view.registration_step {
+                    0 => "Étape 1 sur 3 · Adresse e-mail",
+                    1 => "Étape 2 sur 3 · Mot de passe",
+                    _ => "Étape 3 sur 3 · Identité publique",
+                },
+                12.0,
+                W::Semi,
+                VIO,
+                inner_w,
+            );
             cy += 30;
             match view.registration_step {
                 0 => {
                     cy += account_input(
-                        p, inner_x, cy, inner_w, "ADRESSE E-MAIL", view.email,
-                        "nom@exemple.fr", view.focused == Some(AccountField::Email),
+                        p,
+                        inner_x,
+                        cy,
+                        inner_w,
+                        "ADRESSE E-MAIL",
+                        view.email,
+                        "nom@exemple.fr",
+                        view.focused == Some(AccountField::Email),
                         Action::FocusAccountEmail,
                     );
-                    cy += account_button(p, inner_x, cy, inner_w, "Suivant", Action::AccountRegisterNext, true, !view.loading);
+                    cy += account_button(
+                        p,
+                        inner_x,
+                        cy,
+                        inner_w,
+                        "Suivant",
+                        Action::AccountRegisterNext,
+                        true,
+                        !view.loading,
+                    );
                 }
                 1 => {
                     cy += account_input(
-                        p, inner_x, cy, inner_w, "MOT DE PASSE",
-                        if view.password_present { "••••••••••••" } else { "" },
-                        "Ton mot de passe", view.focused == Some(AccountField::Password),
+                        p,
+                        inner_x,
+                        cy,
+                        inner_w,
+                        "MOT DE PASSE",
+                        if view.password_present {
+                            "••••••••••••"
+                        } else {
+                            ""
+                        },
+                        "Ton mot de passe",
+                        view.focused == Some(AccountField::Password),
                         Action::FocusAccountPassword,
                     );
                     cy += account_input(
-                        p, inner_x, cy, inner_w, "RÉPÉTER LE MOT DE PASSE",
-                        if view.password_confirmation_present { "••••••••••••" } else { "" },
+                        p,
+                        inner_x,
+                        cy,
+                        inner_w,
+                        "RÉPÉTER LE MOT DE PASSE",
+                        if view.password_confirmation_present {
+                            "••••••••••••"
+                        } else {
+                            ""
+                        },
                         "Confirme ton mot de passe",
                         view.focused == Some(AccountField::PasswordConfirm),
                         Action::FocusAccountPasswordConfirm,
                     );
                     if let Some(matches) = view.passwords_match {
                         p.paragraph(
-                            inner_x, cy, inner_w, 17,
-                            if matches { "✓ Les deux mots de passe correspondent." } else { "⚠ Les deux mots de passe sont différents." },
-                            10.0, W::Semi, if matches { GREEN } else { RED }, 1,
+                            inner_x,
+                            cy,
+                            inner_w,
+                            17,
+                            if matches {
+                                "✓ Les deux mots de passe correspondent."
+                            } else {
+                                "⚠ Les deux mots de passe sont différents."
+                            },
+                            10.0,
+                            W::Semi,
+                            if matches { GREEN } else { RED },
+                            1,
                         );
                         cy += 22;
                     }
@@ -5000,29 +5124,70 @@ fn account_settings_content(
                         "8 caractères minimum · majuscule · minuscule · chiffre · caractère spécial",
                         9.5, W::Reg, MUT, 2);
                     cy += 34;
-                    cy += account_button(p, inner_x, cy, inner_w, "Suivant", Action::AccountRegisterNext, true, !view.loading);
+                    cy += account_button(
+                        p,
+                        inner_x,
+                        cy,
+                        inner_w,
+                        "Suivant",
+                        Action::AccountRegisterNext,
+                        true,
+                        !view.loading,
+                    );
                 }
                 _ => {
                     cy += account_input(
-                        p, inner_x, cy, inner_w, "PSEUDO D'AFFICHAGE", view.register_display_name,
-                        "Likounsee", view.focused == Some(AccountField::RegisterDisplayName),
+                        p,
+                        inner_x,
+                        cy,
+                        inner_w,
+                        "PSEUDO D'AFFICHAGE",
+                        view.register_display_name,
+                        "Likounsee",
+                        view.focused == Some(AccountField::RegisterDisplayName),
                         Action::FocusRegisterDisplayName,
                     );
                     cy += account_input(
-                        p, inner_x, cy, inner_w, "IDENTIFIANT DE COMPTE",
+                        p,
+                        inner_x,
+                        cy,
+                        inner_w,
+                        "IDENTIFIANT DE COMPTE",
                         &format!("@{}", view.register_handle),
-                        "mon_identifiant", view.focused == Some(AccountField::RegisterHandle),
+                        "mon_identifiant",
+                        view.focused == Some(AccountField::RegisterHandle),
                         Action::FocusRegisterHandle,
                     );
                     p.paragraph(inner_x, cy, inner_w, 17,
                         "Le pseudo peut être partagé. L'identifiant @ est unique et modifiable sous conditions.",
                         9.5, W::Reg, MUT, 2);
                     cy += 30;
-                    cy += account_button(p, inner_x, cy, inner_w, "Vérifier la disponibilité", Action::AccountCheckHandle, false, !view.loading);
+                    cy += account_button(
+                        p,
+                        inner_x,
+                        cy,
+                        inner_w,
+                        "Vérifier la disponibilité",
+                        Action::AccountCheckHandle,
+                        false,
+                        !view.loading,
+                    );
                     if let Some(available) = view.handle_available {
-                        p.paragraph(inner_x, cy, inner_w, 17,
-                            if available { "✓ Identifiant disponible" } else { "✕ Identifiant déjà pris" },
-                            10.0, W::Semi, if available { GREEN } else { RED }, 1);
+                        p.paragraph(
+                            inner_x,
+                            cy,
+                            inner_w,
+                            17,
+                            if available {
+                                "✓ Identifiant disponible"
+                            } else {
+                                "✕ Identifiant déjà pris"
+                            },
+                            10.0,
+                            W::Semi,
+                            if available { GREEN } else { RED },
+                            1,
+                        );
                         cy += 22;
                     }
                     for (index, suggestion) in view.handle_suggestions.iter().take(3).enumerate() {
