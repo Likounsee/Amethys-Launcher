@@ -4,7 +4,8 @@ Start here:
 
 - [Project overview, current release and build instructions](../README.md)
 - [Documentation and architecture map](technical/ARCHITECTURE-0.3.md)
-- [Repository cleanup audit and canonical source layout](technical/REPOSITORY-CLEANUP.md)
+- [Latest technical audit and open release/security blockers (2026-12-14)](technical/2026-12-14-INITIAL-AUDIT.md)
+- [Historical repository cleanup audit (2026-12-05)](technical/REPOSITORY-CLEANUP.md) — prior cleanup decisions, not a live checklist
 - [Builds, packaging and releases](technical/RELEASES.md)
 - [Desktop application and GhostEngine 2D integration](technical/DESKTOP-APPLICATION.md)
 
@@ -13,12 +14,15 @@ Start here:
 - [Latest published release: 0.3.0](https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.3.0) — Windows/Linux portable archives and checksums.
 - [0.3 release readiness and validation evidence](technical/0.3-RELEASE-READINESS.md)
 - [0.3.0 scope archive](releases/0.3.0-scope-archive.md)
+- [0.3.5 validation checklist](releases/0.3.5-validation-checklist.md)
+- [0.3.5 functional follow-up](technical/0.3.5-FUNCTIONAL-FOLLOWUP.md)
 - [0.3.6 packaging scope](releases/0.3.6-scope.md)
 - [0.3.7 updater scope](releases/0.3.7-scope.md)
 - [0.4.0 scope](releases/0.4.0-scope.md)
 - [0.4.0 implementation plan](releases/0.4.0-IMPLEMENTATION-PLAN.md)
 - [0.2.0 release notes](releases/0.2.0-release-notes.md) — previous downloadable release.
 - [0.1.0 release notes](releases/0.1.0-pre-release-notes.md) — first technical milestone.
+- [0.1.0 release validation record](releases/0.1.0-pre-release-checklist.md) — publication/build evidence (historical, completed).
 
 ## Desktop, Core and catalogue
 
