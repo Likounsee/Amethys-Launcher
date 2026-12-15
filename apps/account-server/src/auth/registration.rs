@@ -17,9 +17,8 @@ use crate::{
     mfa::secret::TotpKeyRing,
 };
 
-const TOKEN_PREFIX: &str = "am_ev_";
 const TOKEN_BYTES: usize = 32;
-const TOKEN_LIFETIME_MINUTES: i64 = 30;
+const TOKEN_LIFETIME_MINUTES: i64 = 5;
 const ONBOARDING_TOKEN_PREFIX: &str = "am_on_";
 const ONBOARDING_TOKEN_LIFETIME_MINUTES: i32 = 15;
 
@@ -39,7 +38,7 @@ pub enum RegistrationError {
 
 pub struct PendingRegistration {
     pub account_id: Uuid,
-    pub verification_token: Zeroizing<String>,
+    pub verification_code: Zeroizing<String>,
     pub expires_at_unix: i64,
 }
 
@@ -80,13 +79,8 @@ async fn register_pending_account_inner(
     let password_hash = hash_password(password)?;
     let account_id = Uuid::new_v4();
 
-    let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
-    getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
-    let token = Zeroizing::new(format!(
-        "{TOKEN_PREFIX}{}",
-        BASE64URL_NOPAD.encode(&*random)
-    ));
-    let token_hash = Sha256::digest(token.as_bytes());
+    let token = new_verification_code()?;
+    let token_hash = hash_verification_code(&email, token.as_str());
 
     let mut transaction = pool.begin().await?;
     let inserted_account = sqlx::query_scalar::<_, Uuid>(
@@ -148,7 +142,7 @@ async fn register_pending_account_inner(
 
     Ok(Some(PendingRegistration {
         account_id,
-        verification_token: token,
+        verification_code: token,
         expires_at_unix,
     }))
 }
@@ -176,13 +170,8 @@ async fn resend_email_verification_inner(
     mail_keyring: Option<&TotpKeyRing>,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
     let email = normalize_email(email)?;
-    let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
-    getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
-    let token = Zeroizing::new(format!(
-        "{TOKEN_PREFIX}{}",
-        BASE64URL_NOPAD.encode(&*random)
-    ));
-    let token_hash = Sha256::digest(token.as_bytes());
+    let token = new_verification_code()?;
+    let token_hash = hash_verification_code(&email, token.as_str());
 
     let mut transaction = pool.begin().await?;
     let account_id = sqlx::query_scalar::<_, Uuid>(
@@ -243,7 +232,7 @@ async fn resend_email_verification_inner(
     transaction.commit().await?;
     Ok(Some(PendingRegistration {
         account_id,
-        verification_token: token,
+        verification_code: token,
         expires_at_unix,
     }))
 }
@@ -332,13 +321,16 @@ pub async fn renew_initial_mfa_onboarding(
 
 /// Consume an email proof once and issue a separate, short-lived token
 /// restricted to initial MFA enrollment. The account remains pending.
-pub async fn verify_email_token(
+pub async fn verify_email_code(
     pool: &PgPool,
-    token: &str,
+    email: &str,
+    code: &str,
 ) -> Result<Option<EmailVerification>, RegistrationError> {
-    let Some(token_hash) = parse_and_hash_token(token) else {
+    let email = normalize_email(email)?;
+    if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
         return Ok(None);
-    };
+    }
+    let token_hash = hash_verification_code(&email, code);
 
     let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
@@ -350,9 +342,12 @@ pub async fn verify_email_token(
 
     let mut transaction = pool.begin().await?;
     let account_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT account_id FROM account_email_verification_tokens \
-         WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW() FOR UPDATE",
+        "SELECT v.account_id FROM account_email_verification_tokens AS v \
+         INNER JOIN accounts AS a ON a.id = v.account_id \
+         WHERE a.email_normalized = $1 AND v.token_hash = $2 \
+           AND v.consumed_at IS NULL AND v.expires_at > NOW() FOR UPDATE OF v",
     )
+    .bind(&email)
     .bind(token_hash.as_slice())
     .fetch_optional(&mut *transaction)
     .await?;
@@ -435,16 +430,24 @@ fn normalize_email(email: &str) -> Result<String, RegistrationError> {
     Ok(normalized)
 }
 
-fn parse_and_hash_token(token: &str) -> Option<[u8; 32]> {
-    let encoded = token.strip_prefix(TOKEN_PREFIX)?;
-    let decoded = BASE64URL_NOPAD.decode(encoded.as_bytes()).ok()?;
-    let _: [u8; TOKEN_BYTES] = decoded.try_into().ok()?;
-    Some(Sha256::digest(token.as_bytes()).into())
+fn new_verification_code() -> Result<Zeroizing<String>, RegistrationError> {
+    let mut random = Zeroizing::new([0_u8; 4]);
+    getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
+    let value = u32::from_be_bytes(*random) % 1_000_000;
+    Ok(Zeroizing::new(format!("{value:06}")))
+}
+
+fn hash_verification_code(email: &str, code: &str) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(email.as_bytes());
+    digest.update([0]);
+    digest.update(code.as_bytes());
+    digest.finalize().into()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{TOKEN_PREFIX, normalize_email, parse_and_hash_token};
+    use super::{hash_verification_code, new_verification_code, normalize_email};
 
     #[test]
     fn normalizes_email_without_accepting_malformed_addresses() {
@@ -458,9 +461,13 @@ mod tests {
     }
 
     #[test]
-    fn verification_tokens_require_exact_prefix_and_random_payload_size() {
-        assert!(parse_and_hash_token(&format!("{TOKEN_PREFIX}{}", "A".repeat(43))).is_some());
-        assert!(parse_and_hash_token("am_ev_short").is_none());
-        assert!(parse_and_hash_token("wrong_prefix").is_none());
+    fn verification_codes_are_six_digits_and_scoped_to_email() {
+        let code = new_verification_code().expect("secure random code");
+        assert_eq!(code.len(), 6);
+        assert!(code.bytes().all(|byte| byte.is_ascii_digit()));
+        assert_ne!(
+            hash_verification_code("one@example.test", code.as_str()),
+            hash_verification_code("two@example.test", code.as_str())
+        );
     }
 }
