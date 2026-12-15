@@ -72,7 +72,7 @@ All API routes are under `/api/v1`. The service currently exposes:
 
 - `POST /accounts`: creates a pending account and queues a one-time email verification message in the same PostgreSQL transaction. The response is deliberately generic and does not reveal whether the address is already registered.
 - `POST /accounts/email/resend`: rotates the pending account email proof and queues a replacement message, with the same generic response for unknown, verified, or eligible addresses.
-- `POST /accounts/email/verify`: consumes the email proof and returns a short-lived, one-time onboarding token.
+- `POST /accounts/email/verify`: consumes the six-digit email code (five-minute expiry, one use) and returns a short-lived, one-time onboarding token.
 - `POST /accounts/mfa/totp/bootstrap`: re-issues an expired or lost onboarding token after verifying the password of the email-verified pending account; previous bootstrap tokens are invalidated.
 - `POST /accounts/mfa/totp/begin`: creates the first pending TOTP factor using only that onboarding token and returns a sensitive `otpauth://` URI with `Cache-Control: no-store`.
 - `POST /accounts/mfa/totp/confirm`: validates the first TOTP code and atomically activates the factor and account.
