@@ -300,6 +300,12 @@ struct Proof<'a> {
 }
 
 #[derive(Serialize)]
+struct EmailVerificationCode<'a> {
+    email: &'a str,
+    code: &'a str,
+}
+
+#[derive(Serialize)]
 struct EmailChangeRequest<'a> {
     new_email: &'a str,
 }
@@ -547,8 +553,8 @@ impl AccountClient {
         self.post("accounts/email/resend", &Email { email }, None)
     }
 
-    pub fn verify_email(&self, token: &str) -> Result<OnboardingToken, AccountApiError> {
-        self.post("accounts/email/verify", &Proof { token }, None)
+    pub fn verify_email(&self, email: &str, code: &str) -> Result<OnboardingToken, AccountApiError> {
+        self.post("accounts/email/verify", &EmailVerificationCode { email, code }, None)
     }
 
     /// Request a password-reset email. The server deliberately returns the
