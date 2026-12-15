@@ -68,7 +68,7 @@ The 0.3.5 functional baseline is being prepared for distribution as version 0.3.
 
 Amethys 0.3.0 does not include Amethys accounts, platform account linking, purchases, Amethys-managed game downloads or installation, cloud saves, cross-device synchronization, automatic updates or macOS support. Official launchers remain responsible for protected downloads, updates, authentication, licences, DRM and anti-cheat.
 
-Detection coverage varies by launcher, and a detected installation is not proof that a game can launch. See [launcher discovery coverage](doc/discovery/LAUNCHER-COVERAGE.md) for adapter evidence and the [0.2 compatibility report](doc/technical/COMPATIBILITY-REPORT-0.2.md) for unresolved executable, launcher and anti-cheat cases.
+Detection coverage varies by launcher, and a detected installation is not proof that a game can launch. See [launcher discovery coverage](doc/discovery/LAUNCHER-COVERAGE.md) for adapter evidence and the [game compatibility](doc/technical/GAME-COMPATIBILITY.md) and [launcher discovery coverage](doc/discovery/LAUNCHER-COVERAGE.md) for current evidence and known limitations.
 
 ## Principles
 
