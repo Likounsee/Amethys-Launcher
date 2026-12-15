@@ -3,9 +3,8 @@
 Start here:
 
 - [Project overview, current release and build instructions](../README.md)
-- [Documentation and architecture map](technical/ARCHITECTURE-0.3.md)
+- [Desktop application architecture](technical/DESKTOP-APPLICATION.md)
 - [Latest technical audit and open release/security blockers (2026-12-14)](technical/2026-12-14-INITIAL-AUDIT.md)
-- [Historical repository cleanup audit (2026-12-05)](technical/REPOSITORY-CLEANUP.md) — prior cleanup decisions, not a live checklist
 - [Builds, packaging and releases](technical/RELEASES.md)
 - [Desktop application and GhostEngine 2D integration](technical/DESKTOP-APPLICATION.md)
 
