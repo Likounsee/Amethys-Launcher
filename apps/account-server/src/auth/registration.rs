@@ -327,7 +327,9 @@ pub async fn verify_email_code(
     code: &str,
 ) -> Result<Option<EmailVerification>, RegistrationError> {
     let email = normalize_email(email)?;
-    if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+    if code.len() != 6
+        || !code.bytes().all(|byte| byte.is_ascii_digit())
+    {
         return Ok(None);
     }
     let token_hash = hash_verification_code(&email, code);
