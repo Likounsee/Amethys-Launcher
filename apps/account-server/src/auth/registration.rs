@@ -78,11 +78,24 @@ pub async fn register_pending_account_with_outbox(
     password: &str,
     keyring: &TotpKeyRing,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
-    register_pending_account_inner(pool, email, password, Some(keyring), None).await
+    register_pending_account_inner(pool, email, password, Some(keyring), None, None).await
 }
 
 /// Register an account and reserve its public identity in the same transaction.
 /// Display names may repeat; account handles are unique case-insensitively.
+/// Register a pending account with a public identity and minimal personal details.
+pub async fn register_pending_account_with_personal_profile_and_outbox(
+    pool: &PgPool, email: &str, password: &str, display_name: &str, handle: &str,
+    first_name: &str, last_name: &str, age_band: &str, keyring: &TotpKeyRing,
+) -> Result<Option<PendingRegistration>, RegistrationError> {
+    let (first_name, last_name, age_band) =
+        validate_personal_profile(first_name, last_name, age_band)?;
+    register_pending_account_inner(
+        pool, email, password, Some(keyring), Some((display_name, handle)),
+        Some((first_name, last_name, age_band)),
+    ).await
+}
+
 pub async fn register_pending_account_with_profile_and_outbox(
     pool: &PgPool,
     email: &str,
@@ -97,8 +110,25 @@ pub async fn register_pending_account_with_profile_and_outbox(
         password,
         Some(keyring),
         Some((display_name, handle)),
+        None,
     )
     .await
+}
+
+fn validate_personal_profile<'a>(
+    first_name: &'a str, last_name: &'a str, age_band: &'a str,
+) -> Result<(&'a str, &'a str, &'a str), RegistrationError> {
+    let first_name = first_name.trim();
+    let last_name = last_name.trim();
+    if !(1..=80).contains(&first_name.chars().count())
+        || !(1..=80).contains(&last_name.chars().count())
+        || first_name.chars().any(char::is_control)
+        || last_name.chars().any(char::is_control)
+        || !matches!(age_band, "under_13" | "13_15" | "16_17" | "18_plus")
+    {
+        return Err(RegistrationError::InvalidProfile);
+    }
+    Ok((first_name, last_name, age_band))
 }
 
 async fn register_pending_account_inner(
@@ -107,6 +137,7 @@ async fn register_pending_account_inner(
     password: &str,
     mail_keyring: Option<&TotpKeyRing>,
     profile: Option<(&str, &str)>,
+    personal: Option<(&str, &str, &str)>,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
     let email = normalize_email(email)?;
     if let Some((display_name, handle)) = profile {
@@ -176,6 +207,18 @@ async fn register_pending_account_inner(
             }
             return Err(RegistrationError::Database(error));
         }
+    }
+
+    if let Some((first_name, last_name, age_band)) = personal {
+        sqlx::query(
+            "UPDATE accounts SET first_name = $2, last_name = $3, age_band = $4 WHERE id = $1",
+        )
+        .bind(account_id)
+        .bind(first_name)
+        .bind(last_name)
+        .bind(age_band)
+        .execute(&mut *transaction)
+        .await?;
     }
 
     sqlx::query("INSERT INTO password_credentials (account_id, password_hash) VALUES ($1, $2)")
@@ -544,7 +587,7 @@ fn parse_and_hash_code(code: &str, keyring: &TotpKeyRing) -> Option<[u8; 32]> {
 
 #[cfg(test)]
 mod tests {
-    use super::{generate_email_code, normalize_email, parse_and_hash_code};
+    use super::{generate_email_code, normalize_email, parse_and_hash_code, validate_personal_profile};
     use crate::mfa::secret::{TotpKeyRing, TotpSecretKey};
 
     #[test]
@@ -556,6 +599,22 @@ mod tests {
         assert!(normalize_email("not-an-email").is_err());
         assert!(normalize_email("player@localhost").is_err());
         assert!(normalize_email("player@@example.com").is_err());
+    }
+
+    #[test]
+    fn personal_profile_accepts_supported_age_bands_and_trims_names() {
+        assert_eq!(validate_personal_profile(" Ada ", " Lovelace ", "18_plus").unwrap(), ("Ada", "Lovelace", "18_plus"));
+        for band in ["under_13", "13_15", "16_17", "18_plus"] {
+            assert!(validate_personal_profile("A", "B", band).is_ok());
+        }
+    }
+
+    #[test]
+    fn personal_profile_rejects_empty_control_or_oversized_names_and_unknown_age() {
+        assert!(validate_personal_profile("", "Smith", "18_plus").is_err());
+        assert!(validate_personal_profile("Ada\n", "Smith", "18_plus").is_err());
+        assert!(validate_personal_profile("A".repeat(81).as_str(), "Smith", "18_plus").is_err());
+        assert!(validate_personal_profile("Ada", "Smith", "exact_birth_date").is_err());
     }
 
     #[test]
