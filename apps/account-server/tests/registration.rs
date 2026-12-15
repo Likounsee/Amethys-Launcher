@@ -1,7 +1,7 @@
 use amethys_account_server::{
     auth::registration::{
         register_pending_account, renew_initial_mfa_onboarding, resend_email_verification,
-        verify_email_token,
+        verify_email_code,
     },
     mfa::{
         onboarding::{begin_initial_totp_enrollment, confirm_initial_totp_enrollment},
@@ -64,7 +64,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     assert_eq!(stored_hash.len(), 32);
     assert_ne!(
         stored_hash.as_slice(),
-        registration.verification_token.as_bytes(),
+        registration.verification_code.as_bytes(),
         "the bearer token must not be stored in plaintext"
     );
 
@@ -76,25 +76,25 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         "an existing address must not create another account"
     );
 
-    let old_email_token = registration.verification_token.to_string();
+    let old_email_code = registration.verification_code.to_string();
     let resent = resend_email_verification(&pool, &email)
         .await
         .expect("resend email proof")
         .expect("pending account can request a replacement proof");
     assert_ne!(
-        old_email_token,
-        resent.verification_token.as_str(),
+        old_email_code,
+        resent.verification_code.as_str(),
         "resending must rotate the bearer token"
     );
     assert!(
-        verify_email_token(&pool, &old_email_token)
+        verify_email_code(&pool, &email, &old_email_code)
             .await
             .expect("reject invalidated email proof")
             .is_none(),
         "the previous proof must be invalidated atomically"
     );
 
-    let email_verification = verify_email_token(&pool, resent.verification_token.as_str())
+    let email_verification = verify_email_code(&pool, &email, resent.verification_code.as_str())
         .await
         .expect("consume replacement email proof")
         .expect("the replacement proof must succeed");
@@ -116,7 +116,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         "the onboarding bearer token must not be stored in plaintext"
     );
     assert!(
-        verify_email_token(&pool, registration.verification_token.as_str())
+        verify_email_code(&pool, &email, registration.verification_code.as_str())
             .await
             .expect("reject consumed email proof")
             .is_none(),
