@@ -352,6 +352,12 @@ struct RegistrationRequest {
     display_name: Option<String>,
     #[serde(default)]
     handle: Option<String>,
+    #[serde(default)]
+    first_name: Option<String>,
+    #[serde(default)]
+    last_name: Option<String>,
+    #[serde(default)]
+    age_band: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -473,26 +479,28 @@ async fn register_account(
     }
 
     let password = Zeroizing::new(request.password);
-    let registration = match (request.display_name.as_deref(), request.handle.as_deref()) {
-        (Some(display_name), Some(handle)) => {
-            crate::auth::registration::register_pending_account_with_profile_and_outbox(
-                &state.database,
-                &email,
-                password.as_str(),
-                display_name,
-                handle,
-                keyring,
-            )
-            .await
+    let registration = match (
+        request.display_name.as_deref(),
+        request.handle.as_deref(),
+        request.first_name.as_deref(),
+        request.last_name.as_deref(),
+        request.age_band.as_deref(),
+    ) {
+        (Some(display_name), Some(handle), Some(first_name), Some(last_name), Some(age_band)) => {
+            crate::auth::registration::register_pending_account_with_personal_profile_and_outbox(
+                &state.database, &email, password.as_str(), display_name, handle,
+                first_name, last_name, age_band, keyring,
+            ).await
         }
-        (None, None) => {
+        (Some(display_name), Some(handle), None, None, None) => {
+            crate::auth::registration::register_pending_account_with_profile_and_outbox(
+                &state.database, &email, password.as_str(), display_name, handle, keyring,
+            ).await
+        }
+        (None, None, None, None, None) => {
             crate::auth::registration::register_pending_account_with_outbox(
-                &state.database,
-                &email,
-                password.as_str(),
-                keyring,
-            )
-            .await
+                &state.database, &email, password.as_str(), keyring,
+            ).await
         }
         _ => return Err(ApiError::invalid_registration()),
     }
