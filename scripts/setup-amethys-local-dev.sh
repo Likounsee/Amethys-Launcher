@@ -201,13 +201,13 @@ COMPOSE
 echo "== Validation Compose =="
 sudo docker compose -f compose.local.yaml config --quiet
 
-echo "== Build application base image =="
-sudo docker compose build migrate
+echo "== Build application base image (without loading production Compose secrets) =="
+sudo docker build --file Dockerfile.account-server --tag amethys-account-server:local .
 
 echo "== Build local account server with development CA =="
 sudo docker compose -f compose.local.yaml build account-server-local
 
-echo "== Allow LAN access to local HTTPS =="
+echo "== Allow LAN access to local HTTP/HTTPS =="
 sudo ufw allow from 192.168.1.0/24 to 192.168.1.138 port 80 proto tcp
 sudo ufw allow from 192.168.1.0/24 to 192.168.1.138 port 443 proto tcp
 
