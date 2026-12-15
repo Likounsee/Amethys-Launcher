@@ -2,6 +2,19 @@
 
 This directory contains the project's documentation. Start with the root [README](../README.md) for the project overview and [LICENSE](../LICENSE) for usage and ownership terms.
 
+## Legal documents — French drafts
+
+- [Legal dossier index](legal/README.md) — project facts, document status and publication blockers.
+- [Legal notices](legal/MENTIONS-LEGALES.md)
+- [Terms of use](legal/CGU.md)
+- [Privacy policy](legal/POLITIQUE-CONFIDENTIALITE.md)
+- [Minors and family protection](legal/PROTECTION-MINEURS.md)
+- [Retention and deletion policy](legal/CONSERVATION-DONNEES.md)
+- [Cookies and trackers](legal/COOKIES.md)
+- [Internal processing register](legal/REGISTRE-TRAITEMENTS.md)
+
+All legal texts are **drafts only**. They must be checked against the actual deployed service, completed with the legally required publisher/hosting information, and reviewed before publication or user acceptance. The public-facing draft page is [website/legal.html](../website/legal.html); it is intentionally marked as a draft and noindex.
+
 ## Latest release — 0.3.0
 
 - [Amethys Launcher 0.3.0 release](https://github.com/Likounsee/Amethys-Launcher/releases/tag/v0.3.0) — Windows/Linux portable archives and SHA-256 checksums.
