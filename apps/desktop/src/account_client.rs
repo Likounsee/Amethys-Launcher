@@ -10,6 +10,8 @@ use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
 const API_PREFIX: &str = "api/v1/";
+/// Public Amethys Launcher API origin. Override for local/staging deployments.
+const DEFAULT_ACCOUNT_API_URL: &str = "https://amethys-launcher-api.likounsee.com/";
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
@@ -469,15 +471,11 @@ pub struct AccountClient {
 }
 
 impl AccountClient {
-    /// Reads the API origin from AMETHYS_ACCOUNT_API_URL.
-    /// No implicit production hostname is assumed or contacted.
+    /// Reads AMETHYS_ACCOUNT_API_URL, defaulting to the planned public Amethys
+    /// Launcher API origin. Local and staging environments can override it.
     pub fn from_env() -> Result<Self, AccountApiError> {
-        let value = std::env::var("AMETHYS_ACCOUNT_API_URL").map_err(|_| {
-            error(
-                None,
-                "Le service de compte n'est pas configuré (AMETHYS_ACCOUNT_API_URL).",
-            )
-        })?;
+        let value = std::env::var("AMETHYS_ACCOUNT_API_URL")
+            .unwrap_or_else(|_| DEFAULT_ACCOUNT_API_URL.to_owned());
         Self::new(&value)
     }
 
