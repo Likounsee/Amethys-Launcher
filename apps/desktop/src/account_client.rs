@@ -869,7 +869,7 @@ impl AccountClient {
                 return Err(AccountApiError {
                     status: Some(status),
                     code: parsed.as_ref().map(|value| value.error.code.clone()),
-                    message_key: parsed.map(|value| value.error.message_key),
+                    message_key: parsed.as_ref().map(|value| value.error.message_key.clone()),
                     message: match parsed.as_ref().map(|value| value.error.code.as_str()) {
                         Some("ACCOUNT_EMAIL_ALREADY_USED") => {
                             "Cette adresse e-mail est déjà utilisée.".to_owned()
