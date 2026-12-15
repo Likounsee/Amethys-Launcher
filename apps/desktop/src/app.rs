@@ -6963,9 +6963,12 @@ impl App {
                 }
             }
             if changed && field == pages::AccountField::RegisterHandle {
+                // A handle edit invalidates every result tied to the previous value.
+                // Keep the registration button gated until the new handle is checked.
                 self.account_register_handle_available = None;
                 self.account_register_handle_suggestions.clear();
                 self.account_status = None;
+                self.account_error = None;
             }
             if changed
                 && field == pages::AccountField::RegisterDisplayName
