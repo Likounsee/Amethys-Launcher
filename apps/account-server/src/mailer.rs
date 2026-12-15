@@ -173,18 +173,14 @@ impl AccountMailer {
         let recipient = recipient
             .parse::<Mailbox>()
             .map_err(|_| MailerError::InvalidMessage)?;
-        let url = format!(
-            "{}/verify-email.html#token={}",
-            self.public_base_url,
-            token.as_str()
-        );
         let message = Message::builder()
             .from(self.sender.clone())
             .to(recipient)
-            .subject("Verify your Amethys account")
+            .subject("Your Amethys verification code")
             .header(lettre::message::header::ContentType::TEXT_PLAIN)
             .body(format!(
-                "Welcome to Amethys.\n\nOpen this link to verify your email address:\n{url}\n\nThis link expires in 30 minutes and can only be used once.\n\nIf you did not request this account, you can ignore this message.\n"
+                "Welcome to Amethys.\n\nEnter this six-digit code in the Amethys Launcher:\n\n{}\n\nThe code expires in 5 minutes and can only be used once. Do not share it with anyone.\n\nIf you did not request this account, you can ignore this message.\n",
+                token.as_str()
             ))
             .map_err(|_| MailerError::InvalidMessage)?;
 
