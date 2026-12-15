@@ -31,7 +31,7 @@ Ce dossier prépare les documents destinés au site `https://amethys-launcher.li
 - Activité de jeu : temps de jeu et trophées, dans un esprit de statistiques de bibliothèque ; aucun enregistrement de frappe, capture d'écran, conversation ou activité privée.
 - Rapports de crash : facultatifs et limités aux informations techniques utiles, sans secrets ni données privées.
 - Télémétrie de jeu : activée par défaut selon le choix produit, désactivable ; sa base juridique et le parcours d'information/consentement doivent être validés avant activation publique.
-- Inactivité : avertissements prévus à 6, 12, 18 et 24 mois ; suppression prévue après 24 mois sans connexion effective ni lancement de jeu via Amethys.
+- Inactivité : avertissements prévus à 6, 12, 18 et 24 mois ; après le rappel de 24 mois, délai de grâce de 30 jours puis suppression si aucune connexion effective ni lancement de jeu via Amethys.
 - Sauvegardes : conservation pendant la vie du compte ; après suppression, purge des sauvegardes visée sous 30 jours au plus, y compris après restauration d'une sauvegarde.
 - Jeux : Amethys est un launcher/catalogue compagnon ; les jeux et leurs contenus restent fournis par les plateformes et éditeurs tiers. Amethys ne diffuse pas les jeux.
 
