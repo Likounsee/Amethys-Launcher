@@ -19,6 +19,7 @@ use crate::{
 
 const TOKEN_BYTES: usize = 32;
 const TOKEN_LIFETIME_MINUTES: i64 = 5;
+const ABANDONED_UNVERIFIED_REGISTRATION_MINUTES: i64 = 15;
 const ONBOARDING_TOKEN_PREFIX: &str = "am_on_";
 const ONBOARDING_TOKEN_LIFETIME_MINUTES: i32 = 15;
 
@@ -83,6 +84,19 @@ async fn register_pending_account_inner(
     let token_hash = hash_verification_code(&email, token.as_str());
 
     let mut transaction = pool.begin().await?;
+
+    // Release addresses held by abandoned registrations only when ownership
+    // was never verified. Verified pending accounts keep their reservation
+    // while the user completes the initial MFA enrollment.
+    sqlx::query(
+        "DELETE FROM accounts \
+         WHERE status = 'pending' AND email_verified_at IS NULL \
+           AND created_at < NOW() - make_interval(mins => $1)",
+    )
+    .bind(ABANDONED_UNVERIFIED_REGISTRATION_MINUTES as i32)
+    .execute(&mut *transaction)
+    .await?;
+
     let inserted_account = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO accounts (id, email_normalized, status) \
          VALUES ($1, $2, 'pending') \
