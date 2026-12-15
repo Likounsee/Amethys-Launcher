@@ -143,6 +143,9 @@ enum AccountTask {
         password: Zeroizing<String>,
         display_name: String,
         handle: String,
+        first_name: String,
+        last_name: String,
+        age_band: String,
     },
     CheckHandle {
         handle: String,
@@ -1416,6 +1419,9 @@ pub struct App {
     account_password: Zeroizing<String>,
     account_register_password_confirm: Zeroizing<String>,
     account_register_display_name: String,
+    account_register_first_name: String,
+    account_register_last_name: String,
+    account_register_age_band: String,
     account_register_handle: String,
     account_register_handle_touched: bool,
     account_register_handle_available: Option<bool>,
@@ -1727,6 +1733,9 @@ impl App {
             account_password: Zeroizing::default(),
             account_register_password_confirm: Zeroizing::default(),
             account_register_display_name: String::new(),
+            account_register_first_name: String::new(),
+            account_register_last_name: String::new(),
+            account_register_age_band: "18_plus".to_owned(),
             account_register_handle: String::new(),
             account_register_handle_touched: false,
             account_register_handle_available: None,
@@ -2001,8 +2010,11 @@ impl App {
                     password,
                     display_name,
                     handle,
+                    first_name,
+                    last_name,
+                    age_band,
                 } => AccountTaskResult::Registered(AccountClient::from_env().and_then(|client| {
-                    client.register_with_profile(&email, password.as_str(), &display_name, &handle)
+                    client.register_with_personal_profile(&email, password.as_str(), &display_name, &handle, &first_name, &last_name, &age_band)
                 })),
                 AccountTask::CheckHandle { handle } => AccountTaskResult::HandleChecked(
                     AccountClient::from_env().and_then(|client| client.check_handle(&handle)),
@@ -3861,6 +3873,9 @@ impl App {
             email: &self.account_email,
             registration_step: self.account_register_step,
             register_display_name: &self.account_register_display_name,
+            register_first_name: &self.account_register_first_name,
+            register_last_name: &self.account_register_last_name,
+            register_age_band: &self.account_register_age_band,
             register_handle: &self.account_register_handle,
             handle_available: self.account_register_handle_available,
             handle_suggestions: &self.account_register_handle_suggestions,
@@ -4357,6 +4372,8 @@ impl App {
                     | Action::FocusAccountPassword
                     | Action::FocusAccountPasswordConfirm
                     | Action::FocusRegisterDisplayName
+                    | Action::FocusRegisterFirstName
+                    | Action::FocusRegisterLastName
                     | Action::FocusRegisterHandle
                     | Action::FocusAccountProof
                     | Action::FocusAccountCode
@@ -4802,6 +4819,20 @@ impl App {
                 self.account_input = Some(pages::AccountField::RegisterDisplayName);
                 self.render(false);
             }
+            Action::FocusRegisterFirstName => {
+                self.account_input = Some(pages::AccountField::RegisterFirstName);
+                self.render(false);
+            }
+            Action::FocusRegisterLastName => {
+                self.account_input = Some(pages::AccountField::RegisterLastName);
+                self.render(false);
+            }
+            Action::CycleRegisterAgeBand => {
+                self.account_register_age_band = match self.account_register_age_band.as_str() {
+                    "under_13" => "13_15", "13_15" => "16_17", "16_17" => "18_plus", _ => "under_13",
+                }.to_owned();
+                self.render(false);
+            }
             Action::FocusRegisterHandle => {
                 self.account_register_handle_touched = true;
                 self.account_input = Some(pages::AccountField::RegisterHandle);
@@ -5145,6 +5176,9 @@ impl App {
                 self.account_password.zeroize();
                 self.account_register_password_confirm.zeroize();
                 self.account_register_display_name.clear();
+                self.account_register_first_name.clear();
+                self.account_register_last_name.clear();
+                self.account_register_age_band = "18_plus".to_owned();
                 self.account_register_handle.clear();
                 self.account_register_handle_touched = false;
                 self.account_register_handle_available = None;
@@ -5273,12 +5307,25 @@ impl App {
                         "Ton pseudo affiché doit contenir entre 1 et 80 caractères.".to_owned(),
                     );
                     self.render(false);
+                } else if self.account_register_first_name.trim().is_empty()
+                    || self.account_register_last_name.trim().is_empty()
+                    || self.account_register_first_name.chars().any(char::is_control)
+                    || self.account_register_last_name.chars().any(char::is_control)
+                    || self.account_register_first_name.chars().count() > 80
+                    || self.account_register_last_name.chars().count() > 80
+                {
+                    self.account_error = Some("Renseigne un prénom et un nom valides (80 caractères maximum chacun).".to_owned());
+                    self.account_input = Some(if self.account_register_first_name.trim().is_empty() { pages::AccountField::RegisterFirstName } else { pages::AccountField::RegisterLastName });
+                    self.render(false);
                 } else if !(3..=24).contains(&handle.chars().count())
                     || !handle
                         .bytes()
                         .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
                 {
                     self.account_error = Some("L'identifiant doit faire 3 à 24 caractères et contenir uniquement des lettres, chiffres ou _.".to_owned());
+                    self.render(false);
+                } else if !matches!(self.account_register_age_band.as_str(), "under_13" | "13_15" | "16_17" | "18_plus") {
+                    self.account_error = Some("Choisis ta tranche d'âge.".to_owned());
                     self.render(false);
                 } else if self.account_register_handle_available != Some(true) {
                     self.account_error =
@@ -5302,6 +5349,9 @@ impl App {
                         password,
                         display_name: display_name.to_owned(),
                         handle: handle.to_owned(),
+                        first_name: self.account_register_first_name.trim().to_owned(),
+                        last_name: self.account_register_last_name.trim().to_owned(),
+                        age_band: self.account_register_age_band.clone(),
                     });
                 }
             }
@@ -6880,6 +6930,7 @@ impl App {
                 pages::AccountField::Email => 254,
                 pages::AccountField::Password | pages::AccountField::PasswordConfirm => 1024,
                 pages::AccountField::RegisterDisplayName => 80,
+                pages::AccountField::RegisterFirstName | pages::AccountField::RegisterLastName => 80,
                 pages::AccountField::RegisterHandle => 24,
                 pages::AccountField::Proof => {
                     if self.account_tokens.is_some() {
@@ -6910,6 +6961,8 @@ impl App {
                     pages::AccountField::RegisterDisplayName => {
                         &mut self.account_register_display_name
                     }
+                    pages::AccountField::RegisterFirstName => &mut self.account_register_first_name,
+                    pages::AccountField::RegisterLastName => &mut self.account_register_last_name,
                     pages::AccountField::RegisterHandle => &mut self.account_register_handle,
                     pages::AccountField::Proof => &mut *self.account_proof,
                     pages::AccountField::Code => &mut *self.account_code,
@@ -7018,6 +7071,8 @@ impl App {
                         })
                     }
                     pages::AccountField::PasswordConfirm => Some(Action::AccountRegisterNext),
+                    pages::AccountField::RegisterFirstName => Some(Action::FocusRegisterLastName),
+                    pages::AccountField::RegisterLastName => Some(Action::FocusRegisterDisplayName),
                     pages::AccountField::RegisterFirstName => Some(Action::FocusRegisterLastName),
                     pages::AccountField::RegisterLastName => Some(Action::FocusRegisterDisplayName),
                     pages::AccountField::RegisterDisplayName => Some(Action::FocusRegisterHandle),
