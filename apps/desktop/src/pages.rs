@@ -3780,6 +3780,7 @@ pub enum AccountStage {
     Login,
     Register,
     VerifyEmail,
+    ChooseUsername,
     SetupTotp,
     ConfirmTotp,
     LoginTotp,
@@ -3802,6 +3803,11 @@ pub enum AccountField {
     SocialBio,
     FriendHandle,
 }
+pub const ACCOUNT_USERNAME_SUGGESTIONS: [&str; 8] = [
+    "LunarFox", "NovaByte", "PixelRider", "SilverWolf",
+    "NeonFalcon", "EchoStorm", "FrostPixel", "QuietComet",
+];
+
 pub struct AccountView<'a> {
     pub stage: AccountStage,
     pub email: &'a str,
@@ -4876,6 +4882,7 @@ fn account_settings_content(
     let card_w = w.min(match view.stage {
         AccountStage::SignedIn => 620,
         AccountStage::RecoveryCodes => 560,
+        AccountStage::ChooseUsername => 500,
         AccountStage::SetupTotp => 520,
         _ => 500,
     });
@@ -4905,6 +4912,10 @@ fn account_settings_content(
         AccountStage::VerifyEmail => (
             "Vérifier ton adresse e-mail",
             "Saisis le code à 6 chiffres envoyé à ton adresse. Il expire dans 5 minutes.",
+        ),
+        AccountStage::ChooseUsername => (
+            "Choisir ton pseudo",
+            "Choisis ton identifiant public Amethys. Tu pourras le retrouver sur ton profil.",
         ),
         AccountStage::SetupTotp => (
             "Configurer la double authentification",
@@ -5111,6 +5122,32 @@ fn account_settings_content(
                 false,
                 !view.loading,
             );
+        }
+        AccountStage::ChooseUsername => {
+            cy += account_input(
+                p, inner_x, cy, inner_w, "PSEUDO", view.social_handle,
+                "Ex. LunarFox", view.focused == Some(AccountField::SocialHandle),
+                Action::FocusSocialHandle,
+            );
+            p.text_fit(inner_x, cy, 20, &format!("Identifiant public : @{}", view.social_handle), 11.5, W::Semi, VIO_HI, inner_w);
+            cy += 26;
+            p.text(inner_x, cy, 18, "OU CHOISIS UNE SUGGESTION", 10.5, W::Semi, SOFT);
+            cy += 24;
+            let gap = 8;
+            let cell_w = (inner_w - gap) / 2;
+            for (index, suggestion) in ACCOUNT_USERNAME_SUGGESTIONS.iter().enumerate() {
+                let column = (index % 2) as i32;
+                let row = (index / 2) as i32;
+                let sx = inner_x + column * (cell_w + gap);
+                let sy = cy + row * 38;
+                let selected = view.social_handle.eq_ignore_ascii_case(suggestion);
+                p.rrect(sx, sy, cell_w, 32, 9, if selected { ACT } else { PANEL_HI });
+                p.rrect_line(sx, sy, cell_w, 32, 9, if selected { VIO } else { LINE });
+                p.text_fit(sx + 10, sy, 32, suggestion, 11.5, W::Semi, if selected { VIO_HI } else { SOFT }, cell_w - 20);
+                p.hit(sx, sy, cell_w, 32, 9, Action::AccountPickUsername(index), false);
+            }
+            cy += 4 * 38 + 12;
+            cy += account_button(p, inner_x, cy, inner_w, "Continuer", Action::AccountContinueUsername, true, !view.loading);
         }
         AccountStage::SetupTotp => {
             if let Some(uri) = view.totp_uri.filter(|_| view.onboarding_available) {
