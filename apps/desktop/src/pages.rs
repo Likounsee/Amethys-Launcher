@@ -4992,7 +4992,6 @@ fn account_settings_content(
                     Action::FocusAccountPasswordConfirm, view.password_visible,
                 );
             }
-            }
             if view.stage == AccountStage::Login {
                 p.rrect(
                     inner_x,
