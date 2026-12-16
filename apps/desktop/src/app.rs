@@ -1385,6 +1385,7 @@ pub struct App {
     account_first_login: bool,
     account_email: String,
     account_password: Zeroizing<String>,
+    account_password_visible: bool,
     account_proof: Zeroizing<String>,
     account_code: Zeroizing<String>,
     account_input: Option<pages::AccountField>,
@@ -1689,6 +1690,7 @@ impl App {
             account_first_login: false,
             account_email: String::new(),
             account_password: Zeroizing::default(),
+            account_password_visible: false,
             account_proof: Zeroizing::default(),
             account_code: Zeroizing::default(),
             account_input: None,
@@ -3785,9 +3787,12 @@ impl App {
                 self.account_stage
             },
             email: &self.account_email,
-            password_present: !self.account_password.is_empty(),
-            proof_present: !self.account_proof.is_empty(),
-            code_present: !self.account_code.is_empty(),
+            password: self.account_password.as_str(),
+            confirmation: self.account_code.as_str(),
+            proof: self.account_proof.as_str(),
+            code: self.account_code.as_str(),
+            password_visible: self.account_password_visible,
+
             focused: self.account_input,
             totp_uri: self
                 .account_totp
@@ -4265,6 +4270,8 @@ impl App {
                 action,
                 Action::FocusAccountEmail
                     | Action::FocusAccountPassword
+                    | Action::FocusAccountPasswordConfirm
+                    | Action::AccountTogglePasswordVisibility
                     | Action::FocusAccountProof
                     | Action::FocusAccountCode
                     | Action::FocusSocialHandle
@@ -4324,6 +4331,8 @@ impl App {
             action,
             Action::FocusAccountEmail
                 | Action::FocusAccountPassword
+                | Action::FocusAccountPasswordConfirm
+                | Action::AccountTogglePasswordVisibility
                 | Action::FocusAccountProof
                 | Action::FocusAccountCode
                 | Action::FocusSocialHandle
@@ -4697,6 +4706,14 @@ impl App {
                 self.account_input = Some(pages::AccountField::Password);
                 self.render(false);
             }
+            Action::FocusAccountPasswordConfirm => {
+                self.account_input = Some(pages::AccountField::PasswordConfirm);
+                self.render(false);
+            }
+            Action::AccountTogglePasswordVisibility => {
+                self.account_password_visible = !self.account_password_visible;
+                self.render(false);
+            }
             Action::FocusAccountProof => {
                 self.account_input = Some(pages::AccountField::Proof);
                 self.render(false);
@@ -4887,6 +4904,7 @@ impl App {
             Action::AccountSwitchLogin => {
                 self.account_stage = pages::AccountStage::Login;
                 self.account_password.zeroize();
+                self.account_password_visible = false;
                 self.account_proof.zeroize();
                 self.account_code.zeroize();
                 self.account_error = None;
@@ -4966,6 +4984,7 @@ impl App {
             Action::AccountForgotPassword => {
                 self.account_stage = pages::AccountStage::ForgotPassword;
                 self.account_password.zeroize();
+                self.account_password_visible = false;
                 self.account_proof.zeroize();
                 self.account_code.zeroize();
                 self.account_error = None;
@@ -5030,6 +5049,7 @@ impl App {
             Action::AccountSwitchRegistration => {
                 self.account_stage = pages::AccountStage::Register;
                 self.account_password.zeroize();
+                self.account_password_visible = false;
                 self.account_proof.zeroize();
                 self.account_code.zeroize();
                 self.account_error = None;
@@ -5058,12 +5078,23 @@ impl App {
                 }
             }
             Action::AccountSubmitRegistration => {
+                let password_length = self.account_password.chars().count();
                 if self.account_email.trim().is_empty() || self.account_password.is_empty() {
                     self.account_error =
                         Some("Renseigne ton adresse e-mail et un mot de passe.".to_owned());
                     self.render(false);
+                } else if !(12..=128).contains(&password_length) {
+                    self.account_error =
+                        Some("Le mot de passe doit faire de 12 à 128 caractères.".to_owned());
+                    self.render(false);
+                } else if self.account_password.as_str() != self.account_code.as_str() {
+                    self.account_error =
+                        Some("Les deux mots de passe ne correspondent pas.".to_owned());
+                    self.render(false);
                 } else {
                     let email = self.account_email.trim().to_owned();
+                    self.account_code.zeroize();
+                    self.account_password_visible = false;
                     let password = std::mem::take(&mut self.account_password);
                     self.start_account_task(AccountTask::Register { email, password });
                 }
@@ -6640,7 +6671,8 @@ impl App {
         if let Some(field) = self.account_input {
             let max_chars = match field {
                 pages::AccountField::Email => 254,
-                pages::AccountField::Password => 1024,
+                pages::AccountField::Password => 128,
+                pages::AccountField::PasswordConfirm => 128,
                 pages::AccountField::Proof => {
                     if self.account_stage == pages::AccountStage::VerifyEmail {
                         6
@@ -6666,6 +6698,7 @@ impl App {
                 let target = match field {
                     pages::AccountField::Email => &mut self.account_email,
                     pages::AccountField::Password => &mut *self.account_password,
+                    pages::AccountField::PasswordConfirm => &mut *self.account_code,
                     pages::AccountField::Proof => &mut *self.account_proof,
                     pages::AccountField::Code => &mut *self.account_code,
                     pages::AccountField::SocialHandle => &mut self.account_social_handle,
