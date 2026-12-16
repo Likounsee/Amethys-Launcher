@@ -2734,8 +2734,12 @@ impl App {
                 }
             }
             AccountTaskResult::SocialProfileSaved(Err(error)) => {
-                self.account_error = Some(error.message);
+                self.account_error = Some(error.message.clone());
                 if self.account_first_login {
+                    self.notify(
+                        ToastKind::Error,
+                        format!("Le pseudo n'a pas pu être enregistré : {}", error.message),
+                    );
                     self.account_first_login = false;
                     if let Some(access_token) = self.account_tokens.as_ref().map(|tokens| Zeroizing::new(tokens.access_token.clone())) {
                         self.start_account_task(AccountTask::GenerateRecoveryCodes { access_token });
