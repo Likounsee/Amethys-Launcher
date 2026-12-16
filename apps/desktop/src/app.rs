@@ -6816,6 +6816,7 @@ impl App {
                             _ => Action::AccountSubmitLogin,
                         }
                     }),
+                    pages::AccountField::PasswordConfirm => Some(Action::AccountSubmitRegistration),
                     pages::AccountField::Proof => Some(if self.account_tokens.is_some() {
                         Action::AccountChangePassword
                     } else if self.account_stage == pages::AccountStage::ResetPassword {
