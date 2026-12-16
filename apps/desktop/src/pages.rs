@@ -3811,6 +3811,8 @@ pub struct AccountView<'a> {
     pub proof: &'a str,
     pub code: &'a str,
     pub password_visible: bool,
+    pub password_present: bool,
+    pub proof_present: bool,
     pub focused: Option<AccountField>,
     pub totp_uri: Option<&'a str>,
     pub onboarding_available: bool,
@@ -5426,11 +5428,7 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "NOUVEAU MOT DE PASSE",
-                if view.password_present {
-                    "••••••••••••"
-                } else {
-                    ""
-                },
+                if view.password.is_empty() { "" } else if view.password_visible { view.password } else { &password_mask },
                 "12 à 128 caractères",
                 view.focused == Some(AccountField::Password),
                 Action::FocusAccountPassword,
@@ -5961,11 +5959,7 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "MOT DE PASSE ACTUEL",
-                if view.password_present {
-                    "••••••••••••"
-                } else {
-                    ""
-                },
+                if view.password.is_empty() { "" } else if view.password_visible { view.password } else { &password_mask },
                 "Mot de passe actuel",
                 view.focused == Some(AccountField::Password),
                 Action::FocusAccountPassword,
@@ -5976,11 +5970,7 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "NOUVEAU MOT DE PASSE",
-                if view.proof_present {
-                    "••••••••••••"
-                } else {
-                    ""
-                },
+                if view.proof.is_empty() { "" } else if view.password_visible { view.proof } else { &proof_mask },
                 "Nouveau mot de passe",
                 view.focused == Some(AccountField::Proof),
                 Action::FocusAccountProof,
