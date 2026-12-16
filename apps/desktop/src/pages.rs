@@ -3779,6 +3779,7 @@ fn settings_category_index(index: usize) -> usize {
 pub enum AccountStage {
     Login,
     Register,
+    RegisterPassword,
     VerifyEmail,
     ChooseUsername,
     SetupTotp,
@@ -4907,7 +4908,11 @@ fn account_settings_content(
         AccountStage::Login => ("Connexion", "Connecte-toi à ton compte Amethys."),
         AccountStage::Register => (
             "Créer un compte",
-            "Ton compte sera protégé par une authentification à deux facteurs.",
+            "Commence par renseigner ton adresse e-mail.",
+        ),
+        AccountStage::RegisterPassword => (
+            "Choisir un mot de passe",
+            "Crée un mot de passe de 12 à 128 caractères et confirme-le.",
         ),
         AccountStage::VerifyEmail => (
             "Vérifier ton adresse e-mail",
@@ -4956,8 +4961,9 @@ fn account_settings_content(
     p.paragraph(inner_x, cy, inner_w, 18, subtitle, 12.0, W::Reg, MUT, 2);
     cy += 58;
     match view.stage {
-        AccountStage::Login | AccountStage::Register => {
-            cy += account_input(
+        AccountStage::Login | AccountStage::Register | AccountStage::RegisterPassword => {
+            if matches!(view.stage, AccountStage::Login | AccountStage::Register) {
+                cy += account_input(
                 p,
                 inner_x,
                 cy,
@@ -4967,14 +4973,17 @@ fn account_settings_content(
                 "nom@exemple.fr",
                 view.focused == Some(AccountField::Email),
                 Action::FocusAccountEmail,
-            );
+                );
+            }
+            if matches!(view.stage, AccountStage::Login | AccountStage::RegisterPassword) {
             cy += account_password_input(
                 p, inner_x, cy, inner_w, "MOT DE PASSE",
                 if view.password.is_empty() { "" } else if view.password_visible { view.password } else { &password_mask },
                 "Ton mot de passe", view.focused == Some(AccountField::Password),
                 Action::FocusAccountPassword, view.password_visible,
             );
-            if view.stage == AccountStage::Register {
+            }
+            if view.stage == AccountStage::RegisterPassword {
                 cy += account_password_input(
                     p, inner_x, cy, inner_w, "CONFIRME TON MOT DE PASSE",
                     if view.confirmation.is_empty() { "" } else if view.password_visible { view.confirmation } else { &confirmation_mask },
@@ -4982,6 +4991,7 @@ fn account_settings_content(
                     view.focused == Some(AccountField::PasswordConfirm),
                     Action::FocusAccountPasswordConfirm, view.password_visible,
                 );
+            }
             }
             if view.stage == AccountStage::Login {
                 p.rrect(
@@ -5056,26 +5066,23 @@ fn account_settings_content(
                     false,
                     !view.loading,
                 );
-            } else {
+            } else if view.stage == AccountStage::Register {
                 cy += account_button(
-                    p,
-                    inner_x,
-                    cy,
-                    inner_w,
-                    "Créer mon compte",
-                    Action::AccountSubmitRegistration,
-                    true,
-                    !view.loading,
+                    p, inner_x, cy, inner_w, "Continuer",
+                    Action::AccountContinueRegistration, true, !view.loading,
                 );
                 cy += account_button(
-                    p,
-                    inner_x,
-                    cy,
-                    inner_w,
-                    "J'ai déjà un compte",
-                    Action::AccountSwitchLogin,
-                    false,
-                    !view.loading,
+                    p, inner_x, cy, inner_w, "J'ai déjà un compte",
+                    Action::AccountSwitchLogin, false, !view.loading,
+                );
+            } else {
+                cy += account_button(
+                    p, inner_x, cy, inner_w, "Créer mon compte",
+                    Action::AccountSubmitRegistration, true, !view.loading,
+                );
+                cy += account_button(
+                    p, inner_x, cy, inner_w, "Retour à l'e-mail",
+                    Action::AccountSwitchRegistration, false, !view.loading,
                 );
             }
         }
