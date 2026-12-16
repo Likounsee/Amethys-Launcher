@@ -3792,6 +3792,8 @@ impl App {
             proof: self.account_proof.as_str(),
             code: self.account_code.as_str(),
             password_visible: self.account_password_visible,
+            password_present: !self.account_password.is_empty(),
+            proof_present: !self.account_proof.is_empty(),
 
             focused: self.account_input,
             totp_uri: self
