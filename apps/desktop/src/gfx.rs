@@ -160,6 +160,7 @@ pub enum Action {
     AccountChangePassword,
     AccountSwitchLogin,
     AccountSwitchRegistration,
+    AccountContinueRegistration,
     AccountToggleRemember,
     AccountTogglePasswordVisibility,
     AccountPickUsername(usize),
