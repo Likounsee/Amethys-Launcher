@@ -5110,6 +5110,21 @@ impl App {
                 self.account_status = None;
                 self.render(true);
             }
+            Action::AccountContinueRegistration => {
+                let email = self.account_email.trim();
+                if email.is_empty() || !email.contains('@') || !email.rsplit('@').next().is_some_and(|domain| domain.contains('.')) {
+                    self.account_error = Some("Saisis une adresse e-mail valide pour continuer.".to_owned());
+                } else {
+                    self.account_stage = pages::AccountStage::RegisterPassword;
+                    self.account_password.zeroize();
+                    self.account_code.zeroize();
+                    self.account_password_visible = false;
+                    self.account_input = Some(pages::AccountField::Password);
+                    self.account_error = None;
+                    self.account_status = None;
+                }
+                self.render(true);
+            }
             Action::AccountToggleRemember => {
                 if self.account_stage == pages::AccountStage::Login && !self.account_loading {
                     self.account_remember_me = !self.account_remember_me;
@@ -6802,6 +6817,8 @@ impl App {
                     pages::AccountField::Email => Some(
                         if self.account_stage == pages::AccountStage::ForgotPassword {
                             Action::AccountSendReset
+                        } else if self.account_stage == pages::AccountStage::Register {
+                            Action::AccountContinueRegistration
                         } else {
                             Action::FocusAccountPassword
                         },
@@ -6810,7 +6827,7 @@ impl App {
                         Action::FocusAccountProof
                     } else {
                         match self.account_stage {
-                            pages::AccountStage::Register => Action::AccountSubmitRegistration,
+                            pages::AccountStage::RegisterPassword => Action::AccountSubmitRegistration,
                             pages::AccountStage::SetupTotp => Action::AccountRecoverTotp,
                             pages::AccountStage::ResetPassword => Action::AccountConfirmReset,
                             _ => Action::AccountSubmitLogin,
