@@ -2472,9 +2472,10 @@ impl App {
             AccountTaskResult::EmailVerified(Ok(onboarding)) => {
                 self.account_onboarding = Some(onboarding);
                 self.account_proof.zeroize();
-                self.account_stage = pages::AccountStage::SetupTotp;
+                self.account_social_handle.clear();
+                self.account_stage = pages::AccountStage::ChooseUsername;
                 self.account_status = Some(
-                    "Adresse vérifiée. La dernière étape est la configuration TOTP.".to_owned(),
+                    "Adresse vérifiée. Choisis maintenant ton identifiant public.".to_owned(),
                 );
             }
             AccountTaskResult::VerificationResent(Ok(_)) => {
@@ -2544,8 +2545,18 @@ impl App {
                 self.account_input = None;
                 self.account_stage = pages::AccountStage::SignedIn;
                 self.account_status = Some("Connexion sécurisée établie.".to_owned());
-                if self.account_first_login {
-                    // First sign-in after activation: hand out the recovery codes once.
+                if self.account_first_login && !self.account_social_handle.trim().is_empty() {
+                    // The initial public handle is saved after the account has an authenticated session.
+                    self.start_account_task(AccountTask::SaveSocialProfile {
+                        access_token,
+                        handle: self.account_social_handle.trim().to_owned(),
+                        bio: String::new(),
+                        profile_visibility: self.account_profile_visibility.clone(),
+                        activity_visibility: self.account_activity_visibility.clone(),
+                        show_presence: self.account_show_presence,
+                        show_game_activity: self.account_show_game_activity,
+                    });
+                } else if self.account_first_login {
                     self.account_first_login = false;
                     self.start_account_task(AccountTask::GenerateRecoveryCodes { access_token });
                 } else {
@@ -2714,9 +2725,23 @@ impl App {
                 self.account_show_game_activity = profile.show_game_activity;
                 self.account_social_profile = Some(profile);
                 self.account_status = Some("Profil Amethys enregistré.".to_owned());
+                if self.account_first_login {
+                    self.account_first_login = false;
+                    if let Some(access_token) = self.account_tokens.as_ref().map(|tokens| Zeroizing::new(tokens.access_token.clone())) {
+                        self.start_account_task(AccountTask::GenerateRecoveryCodes { access_token });
+                        return;
+                    }
+                }
             }
             AccountTaskResult::SocialProfileSaved(Err(error)) => {
                 self.account_error = Some(error.message);
+                if self.account_first_login {
+                    self.account_first_login = false;
+                    if let Some(access_token) = self.account_tokens.as_ref().map(|tokens| Zeroizing::new(tokens.access_token.clone())) {
+                        self.start_account_task(AccountTask::GenerateRecoveryCodes { access_token });
+                        return;
+                    }
+                }
             }
             AccountTaskResult::ProfileAssetChanged(Ok(profile)) => {
                 self.account_social_profile = Some(profile);
@@ -4274,6 +4299,8 @@ impl App {
                     | Action::FocusAccountPassword
                     | Action::FocusAccountPasswordConfirm
                     | Action::AccountTogglePasswordVisibility
+                    | Action::AccountPickUsername(_)
+                    | Action::AccountContinueUsername
                     | Action::FocusAccountProof
                     | Action::FocusAccountCode
                     | Action::FocusSocialHandle
@@ -4714,6 +4741,27 @@ impl App {
             }
             Action::AccountTogglePasswordVisibility => {
                 self.account_password_visible = !self.account_password_visible;
+                self.render(false);
+            }
+            Action::AccountPickUsername(index) => {
+                if let Some(suggestion) = pages::ACCOUNT_USERNAME_SUGGESTIONS.get(index) {
+                    self.account_social_handle = (*suggestion).to_owned();
+                    self.account_input = None;
+                    self.render(false);
+                }
+            }
+            Action::AccountContinueUsername => {
+                let handle = self.account_social_handle.trim();
+                let valid = (3..=24).contains(&handle.chars().count())
+                    && handle.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+                if !valid {
+                    self.account_error = Some("Le pseudo doit contenir 3 à 24 caractères : lettres, chiffres ou _ uniquement.".to_owned());
+                } else {
+                    self.account_social_handle = handle.to_owned();
+                    self.account_stage = pages::AccountStage::SetupTotp;
+                    self.account_error = None;
+                    self.account_status = Some("Pseudo choisi. Configure maintenant ton authentification.".to_owned());
+                }
                 self.render(false);
             }
             Action::FocusAccountProof => {
