@@ -3795,6 +3795,7 @@ pub enum AccountStage {
 pub enum AccountField {
     Email,
     Password,
+    PasswordConfirm,
     Proof,
     Code,
     SocialHandle,
@@ -3805,9 +3806,11 @@ pub struct AccountView<'a> {
     pub stage: AccountStage,
     pub email: &'a str,
     pub remember_me: bool,
-    pub password_present: bool,
-    pub proof_present: bool,
-    pub code_present: bool,
+    pub password: &'a str,
+    pub confirmation: &'a str,
+    pub proof: &'a str,
+    pub code: &'a str,
+    pub password_visible: bool,
     pub focused: Option<AccountField>,
     pub totp_uri: Option<&'a str>,
     pub onboarding_available: bool,
@@ -4813,6 +4816,21 @@ fn account_input(
     78
 }
 
+#[allow(clippy::too_many_arguments)]
+fn account_password_input(
+    p: &mut Painter, x: i32, y: i32, w: i32, label: &str, value: &str,
+    placeholder: &str, focused: bool, action: Action, visible: bool,
+) -> i32 {
+    let input_w = (w - 82).max(120);
+    account_input(p, x, y, input_w, label, value, placeholder, focused, action);
+    button(
+        p, x + input_w + 8, y + 24, Some((w - input_w - 8).max(66)),
+        if visible { "Masquer" } else { "Afficher" }, None, Btn::Secondary,
+        PANEL_HI, Some(Action::AccountTogglePasswordVisibility),
+    );
+    78
+}
+
 #[allow(clippy::too_many_arguments)] // Explicit button geometry mirrors the shared painter helpers.
 fn account_button(
     p: &mut Painter,
@@ -4916,6 +4934,10 @@ fn account_settings_content(
         ),
         AccountStage::SignedIn => ("Compte connecté", "Ta session est active sur cet appareil."),
     };
+    let password_mask = "•".repeat(view.password.chars().count());
+    let confirmation_mask = "•".repeat(view.confirmation.chars().count());
+    let proof_mask = "•".repeat(view.proof.chars().count());
+    let code_mask = "•".repeat(view.code.chars().count());
     p.text_fit(inner_x, cy, 30, heading, 21.0, W::Semi, TXT, inner_w);
     cy += 34;
     p.paragraph(inner_x, cy, inner_w, 18, subtitle, 12.0, W::Reg, MUT, 2);
@@ -4933,21 +4955,21 @@ fn account_settings_content(
                 view.focused == Some(AccountField::Email),
                 Action::FocusAccountEmail,
             );
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "MOT DE PASSE",
-                if view.password_present {
-                    "••••••••••••"
-                } else {
-                    ""
-                },
-                "Ton mot de passe",
-                view.focused == Some(AccountField::Password),
-                Action::FocusAccountPassword,
+            cy += account_password_input(
+                p, inner_x, cy, inner_w, "MOT DE PASSE",
+                if view.password.is_empty() { "" } else if view.password_visible { view.password } else { &password_mask },
+                "Ton mot de passe", view.focused == Some(AccountField::Password),
+                Action::FocusAccountPassword, view.password_visible,
             );
+            if view.stage == AccountStage::Register {
+                cy += account_password_input(
+                    p, inner_x, cy, inner_w, "CONFIRME TON MOT DE PASSE",
+                    if view.confirmation.is_empty() { "" } else if view.password_visible { view.confirmation } else { &confirmation_mask },
+                    "Répète ton mot de passe",
+                    view.focused == Some(AccountField::PasswordConfirm),
+                    Action::FocusAccountPasswordConfirm, view.password_visible,
+                );
+            }
             if view.stage == AccountStage::Login {
                 p.rrect(
                     inner_x,
@@ -5062,11 +5084,7 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "CODE DE VÉRIFICATION",
-                if view.proof_present {
-                    "••••••••••••••••"
-                } else {
-                    ""
-                },
+                if view.proof.is_empty() { "" } else { &proof_mask },
                 "000000",
                 view.focused == Some(AccountField::Proof),
                 Action::FocusAccountProof,
@@ -5190,11 +5208,7 @@ fn account_settings_content(
                     cy,
                     inner_w,
                     "MOT DE PASSE DU COMPTE",
-                    if view.password_present {
-                        "••••••••••••"
-                    } else {
-                        ""
-                    },
+                    if view.password.is_empty() { "" } else if view.password_visible { view.password } else { &password_mask },
                     "Ton mot de passe",
                     view.focused == Some(AccountField::Password),
                     Action::FocusAccountPassword,
@@ -5254,11 +5268,7 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "CODE À SIX CHIFFRES",
-                if view.code_present {
-                    "••••••"
-                } else {
-                    ""
-                },
+                if view.code.is_empty() { "" } else { &code_mask },
                 "000000",
                 view.focused == Some(AccountField::Code),
                 Action::FocusAccountCode,
@@ -5301,11 +5311,7 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "CODE DE SECOURS",
-                if view.code_present {
-                    "••••••••••••••••••••"
-                } else {
-                    ""
-                },
+                if view.code.is_empty() { "" } else { &code_mask },
                 "Un code de secours",
                 view.focused == Some(AccountField::Code),
                 Action::FocusAccountCode,
@@ -5409,11 +5415,7 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "LIEN OU JETON REÇU PAR E-MAIL",
-                if view.proof_present {
-                    "••••••••••••••••"
-                } else {
-                    ""
-                },
+                if view.proof.is_empty() { "" } else { &proof_mask },
                 "Colle le lien reçu par e-mail",
                 view.focused == Some(AccountField::Proof),
                 Action::FocusAccountProof,
@@ -5912,11 +5914,7 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "CODE TOTP À SIX CHIFFRES",
-                if view.code_present {
-                    "••••••"
-                } else {
-                    ""
-                },
+                if view.code.is_empty() { "" } else { &code_mask },
                 "000000",
                 view.focused == Some(AccountField::Code),
                 Action::FocusAccountCode,
