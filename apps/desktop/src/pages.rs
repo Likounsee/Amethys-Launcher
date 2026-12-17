@@ -5522,35 +5522,37 @@ fn account_settings_content(
                 }
                 cy += 8;
             }
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "CODE À SIX CHIFFRES",
-                if view.code.is_empty() { "" } else { &code_mask },
-                "000000",
-                view.focused == Some(AccountField::Code),
-                Action::FocusAccountCode,
-            );
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                if view.stage == AccountStage::LoginTotp {
-                    "Valider et se connecter"
-                } else {
-                    "Activer mon compte"
-                },
-                if view.stage == AccountStage::LoginTotp {
-                    Action::AccountSubmitTotpLogin
-                } else {
-                    Action::AccountConfirmTotp
-                },
-                true,
-                !view.loading,
-            );
+            if view.stage == AccountStage::ConfirmTotp || !view.factors.is_empty() {
+                cy += account_input(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "CODE À SIX CHIFFRES",
+                    if view.code.is_empty() { "" } else { &code_mask },
+                    "000000",
+                    view.focused == Some(AccountField::Code),
+                    Action::FocusAccountCode,
+                );
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    if view.stage == AccountStage::LoginTotp {
+                        "Valider et se connecter"
+                    } else {
+                        "Activer mon compte"
+                    },
+                    if view.stage == AccountStage::LoginTotp {
+                        Action::AccountSubmitTotpLogin
+                    } else {
+                        Action::AccountConfirmTotp
+                    },
+                    true,
+                    !view.loading,
+                );
+            }
             if view.stage == AccountStage::LoginTotp && view.recovery_available {
                 cy += account_button(
                     p,
