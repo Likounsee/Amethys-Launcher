@@ -731,7 +731,10 @@ async fn finish_initial_passkey(
     if request.onboarding_token.len() > 64 {
         return Err(ApiError::invalid_credentials());
     }
-    let webauthn = state.webauthn.as_deref().ok_or_else(ApiError::mfa_unavailable)?;
+    let webauthn = state
+        .webauthn
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
     let onboarding_token = Zeroizing::new(request.onboarding_token);
     if !state.endpoint_limiter.allow(onboarding_token.as_str()) {
         return Err(ApiError::rate_limited());
