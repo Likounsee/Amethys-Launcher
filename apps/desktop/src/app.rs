@@ -207,6 +207,13 @@ enum AccountTask {
     LoadFactors {
         access_token: Zeroizing<String>,
     },
+    LoadPasskeys {
+        access_token: Zeroizing<String>,
+    },
+    RevokePasskey {
+        access_token: Zeroizing<String>,
+        credential_id: String,
+    },
     LoadSocialProfile {
         access_token: Zeroizing<String>,
     },
@@ -315,6 +322,10 @@ enum AccountTaskResult {
     FactorsLoaded(
         Result<Vec<crate::account_client::MfaFactor>, crate::account_client::AccountApiError>,
     ),
+    PasskeysLoaded(
+        Result<Vec<crate::account_client::PasskeyFactor>, crate::account_client::AccountApiError>,
+    ),
+    PasskeyRevoked(Result<(), crate::account_client::AccountApiError>),
     SocialProfileLoaded(
         Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>,
     ),
@@ -1404,6 +1415,7 @@ pub struct App {
     game_session_sync_retry_delay: std::time::Duration,
     account_mfa_fresh_until_unix: i64,
     account_factors: Vec<(String, String)>,
+    account_passkeys: Vec<crate::account_client::PasskeyFactor>,
     account_social_profile: Option<crate::account_client::SocialProfile>,
     account_social_handle: String,
     account_social_bio: String,
@@ -1708,6 +1720,7 @@ impl App {
             game_session_sync_retry_delay: std::time::Duration::from_secs(60),
             account_mfa_fresh_until_unix: 0,
             account_factors: Vec::new(),
+            account_passkeys: Vec::new(),
             account_social_profile: None,
             account_social_handle: String::new(),
             account_social_bio: String::new(),
@@ -2178,6 +2191,14 @@ impl App {
                 AccountTask::LoadFactors { access_token } => AccountTaskResult::FactorsLoaded(
                     AccountClient::from_env().and_then(|client| client.factors(&access_token)),
                 ),
+                AccountTask::LoadPasskeys { access_token } => AccountTaskResult::PasskeysLoaded(
+                    AccountClient::from_env().and_then(|client| client.passkey_factors(&access_token)),
+                ),
+                AccountTask::RevokePasskey { access_token, credential_id } => {
+                    AccountTaskResult::PasskeyRevoked(AccountClient::from_env().and_then(|client| {
+                        client.revoke_passkey_factor(&access_token, &credential_id)
+                    }))
+                }
                 AccountTask::LoadSocialProfile { access_token } => {
                     AccountTaskResult::SocialProfileLoaded(
                         AccountClient::from_env()
@@ -2695,12 +2716,40 @@ impl App {
                     .as_ref()
                     .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 {
-                    self.start_account_task(AccountTask::LoadSocialProfile { access_token });
+                    self.start_account_task(AccountTask::LoadPasskeys { access_token });
                     return;
                 }
                 if let Some(warning) = self.account_persistence_warning.take() {
                     self.account_status = Some(warning);
                 }
+            }
+            AccountTaskResult::PasskeysLoaded(Ok(passkeys)) => {
+                self.account_passkeys = passkeys;
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.start_account_task(AccountTask::LoadSocialProfile { access_token });
+                    return;
+                }
+            }
+            AccountTaskResult::PasskeysLoaded(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
+            AccountTaskResult::PasskeyRevoked(Ok(())) => {
+                self.account_status = Some("Passkey révoquée.".to_owned());
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.start_account_task(AccountTask::LoadPasskeys { access_token });
+                    return;
+                }
+            }
+            AccountTaskResult::PasskeyRevoked(Err(error)) => {
+                self.account_error = Some(error.message);
             }
             AccountTaskResult::SocialProfileLoaded(Ok(profile)) => {
                 self.account_social_handle = profile.handle.clone();
@@ -3846,6 +3895,7 @@ impl App {
             error: self.account_error.as_deref(),
             loading: self.account_loading,
             factors: &self.account_factors,
+            passkeys: &self.account_passkeys,
             selected_factor: self.account_selected_factor,
             remember_me: self.account_remember_me,
             sessions: &self.account_sessions,
