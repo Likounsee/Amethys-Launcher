@@ -1894,7 +1894,7 @@ mod tests {
 /// Runs a WebAuthn ceremony in the user's trusted system browser and receives
 /// the credential over a one-shot loopback callback. Only the ceremony options
 /// and a random callback nonce enter the browser URL; account bearer tokens
-/// never leave the desktop process.
+/// never leave the desktop process. The callback validates both RP origin and nonce.
 pub fn perform_browser_webauthn(
     mode: &str,
     options: &serde_json::Value,
