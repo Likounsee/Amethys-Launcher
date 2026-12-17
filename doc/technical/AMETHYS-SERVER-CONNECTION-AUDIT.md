@@ -1,6 +1,6 @@
 # Amethys Launcher ↔ serveur — audit de connexion
 
-**État vérifié : 13 décembre 2026 — branche `main`, mise à jour après le raccordement du contrôle de disponibilité desktop.**
+**État vérifié : 17 décembre 2026 — intégration de l’API publique Cloudflare et configuration par défaut du client desktop.**
 
 Ce document sépare les fonctions réellement présentes, les limites du déploiement
 actuel et les travaux nécessaires pour obtenir une connexion distante utilisable.
@@ -12,9 +12,10 @@ Il ne certifie pas une exposition publique qui n'a pas été configurée ni test
 - Le client desktop `apps/desktop/src/account_client.rs` implémente les appels HTTP
   typés vers l'API de comptes et une sonde `check_connection()` qui appelle
   `/health/ready` sans envoyer de jeton, puis vérifie l'identité du service.
-- Le client lit exclusivement `AMETHYS_ACCOUNT_API_URL` depuis l'environnement.
-  Il n'existe pas de nom de domaine de production implicite. HTTPS est obligatoire,
-  sauf pour les adresses loopback de développement.
+- Le client utilise par défaut `https://api.likounsee.com`, validé via le tunnel
+  Cloudflare en production. `AMETHYS_ACCOUNT_API_URL` reste disponible comme
+  surcharge pour développement et staging. HTTPS est obligatoire, sauf pour
+  les adresses loopback de développement.
 - Le backend Rust/Axum est dans `apps/account-server`, avec PostgreSQL,
   migrations, authentification, TOTP/MFA, récupération, passkeys WebAuthn,
   sessions, profils sociaux, relations d'amitié et sessions de jeu.
@@ -29,33 +30,35 @@ Il ne certifie pas une exposition publique qui n'a pas été configurée ni test
 
 Sur le serveur auto-hébergé actuellement configuré :
 
-- PostgreSQL et les workers de sauvegarde tournent dans Docker.
-- L'API locale est publiée sur `127.0.0.1:18081` côté hôte.
-- Le serveur dans son conteneur écoute sur le réseau Docker privé.
-- Le port applicatif brut ne doit jamais être publié directement sur Internet.
-- Caddy et Cloudflare Tunnel ne sont pas encore activés comme ingress public.
-- Le domaine, les enregistrements DNS, le tunnel et le fournisseur SMTP doivent
-  être configurés avant l'ouverture de l'inscription publique.
-- Les contrôles SMART, la sauvegarde chiffrée, les tests de restauration et les
-  timers de surveillance ont été vérifiés localement. Cela ne démontre pas une
-  connectivité depuis le PC client.
+- PostgreSQL et les workers de sauvegarde restent dans Docker et sur leurs réseaux privés.
+- Le conteneur API écoute sur le réseau Docker privé `amethys_web` ; son port 8081
+  n'est pas publié sur l'hôte.
+- Le conteneur `cloudflared` est raccordé uniquement à `amethys_web` et au réseau
+  Internet dédié `amethys_cloudflared_egress`, sans accès aux réseaux DB ou SMTP.
+- Le tunnel `amethys-api-prod` publie `api.likounsee.com` vers
+  `http://amethys-account-server-1:8081`.
+- Les sondes vérifiées le 17 décembre 2026 retournent HTTP 200 depuis le réseau
+  Docker privé et depuis `https://api.likounsee.com/health/ready`.
+- Le DNS public du hostname API résout vers les adresses proxy Cloudflare.
 
-Le moniteur local vérifie désormais également la readiness HTTP de l'API sur
-loopback. Cette sonde ne remplace pas un test depuis le PC qui exécute le launcher.
+Le tunnel et l'API sont donc joignables publiquement en HTTPS sans publier le
+port applicatif, PostgreSQL ni SMTP. La readiness confirme le service et sa
+connexion à PostgreSQL, mais ne remplace pas un parcours d'authentification E2E
+réalisé depuis un poste extérieur.
 
 ## 3. Ce qui empêche encore la connexion distante
 
 ### A. Adresse réseau et ingress
 
-1. Vérifier la délégation DNS de `likounsee.com` et l'accès à sa zone Cloudflare. Le hostname `amethys-launcher.likounsee.com` est réservé au site vitrine ; le hostname API reste à choisir (par exemple `api.likounsee.com`, proposition non validée).
-2. Configurer DNS et Cloudflare Tunnel avec un jeton stocké uniquement dans le
-   fichier de secrets du serveur.
-3. Activer Caddy derrière le tunnel et vérifier le certificat TLS.
-4. Garder l'API accessible uniquement depuis le réseau privé du proxy.
-5. Ajouter des limites distribuées par IP et par route à l'ingress/WAF pour
-   l'inscription, les vérifications, MFA, refresh et gestion des sessions.
-6. Tester `/health/live`, `/health/ready` et les routes API depuis un réseau
-   extérieur, sans exposer le port Docker 8081.
+1. DNS et zone Cloudflare : validés pour `api.likounsee.com`.
+2. Tunnel `amethys-api-prod` : connecté avec quatre connexions QUIC enregistrées ;
+   jeton stocké dans `/etc/amethys-cloudflared/token` avec permissions restrictives.
+3. TLS public : validé par une réponse HTTPS/HTTP2 200 sur la sonde readiness.
+4. API : accessible via le réseau Docker privé ; port 8081 non publié.
+5. À faire : configurer et vérifier les limites distribuées par IP et par route
+   dans Cloudflare WAF/rate limiting pour inscription, vérification, MFA,
+   renouvellement et gestion des sessions.
+6. À faire : parcours API authentifié complet depuis un autre poste/réseau.
 
 Le limiteur de tentatives de connexion partagé PostgreSQL est déjà suivi dans
 l'issue GitHub #18 et protège la couche applicative. Il ne remplace pas un WAF
@@ -64,18 +67,17 @@ valider séparément.
 
 ### B. Configuration du launcher
 
-Le client appelle `AccountClient::from_env()` pour les opérations de compte. Il ne
-faut pas utiliser le domaine du site vitrine comme adresse API par défaut.
-`AMETHYS_ACCOUNT_API_URL` devra pointer vers le futur hostname API HTTPS, qui reste
-à choisir et à configurer après validation du DNS, du tunnel, du TLS et des routes
-`/health/ready` et `/api/v1`. Le client expose désormais `check_connection()` pour
-vérifier la readiness et l'identité `amethys-account-server` sans authentification.
+`AccountClient::from_env()` utilise désormais `https://api.likounsee.com` par
+défaut, domaine dont le DNS, le tunnel, le TLS et la route readiness ont été
+vérifiés. `AMETHYS_ACCOUNT_API_URL` permet toujours de remplacer l'origine pour
+les builds de développement ou de staging. Le client valide strictement l'URL,
+refuse HTTP hors loopback, refuse les redirections et expose `check_connection()`
+pour vérifier `/health/ready` et l'identité `amethys-account-server` sans jeton.
 
-À ce stade, le launcher ne découvre pas automatiquement l'adresse du serveur et
-ne dispose pas d'un écran utilisateur pour la configurer. Une prochaine évolution
-devra remplacer cette configuration manuelle par un paramètre persistant et
-visible, avec validation stricte de l'URL et un test de connexion. Aucun domaine
-API ne doit être inventé ou codé en dur.
+Il reste à ajouter un paramètre persistant visible dans l'interface si des
+utilisateurs doivent pouvoir choisir un serveur non standard sans variable
+d'environnement. Pour la production standard, aucune configuration manuelle
+n'est désormais nécessaire.
 
 ### C. Inscription et authentification
 
