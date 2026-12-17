@@ -1,4 +1,5 @@
 name: Format standalone desktop workspace
+# Temporary formatter for the isolated desktop Cargo workspace.
 
 'on':
   push:
