@@ -404,6 +404,25 @@ struct PasskeyEnrollmentFinishRequest<'a> {
 }
 
 #[derive(Serialize)]
+struct InitialPasskeyBeginRequest<'a> {
+    onboarding_token: &'a str,
+    display_name: &'a str,
+}
+
+#[derive(Serialize)]
+struct InitialPasskeyFinishRequest<'a> {
+    onboarding_token: &'a str,
+    challenge_id: &'a str,
+    credential: &'a serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct InitialPasskeyFinishResponse {
+    credential_id: String,
+    recovery_codes: Vec<String>,
+}
+
+#[derive(Serialize)]
 struct ChangePasswordRequest<'a> {
     current_password: &'a str,
     new_password: &'a str,
@@ -1103,6 +1122,42 @@ impl AccountClient {
 
     pub fn factors(&self, access_token: &str) -> Result<Vec<MfaFactor>, AccountApiError> {
         self.get("auth/mfa/factors", Some(access_token))
+    }
+
+    pub fn begin_initial_passkey_enrollment(
+        &self,
+        onboarding_token: &str,
+        display_name: &str,
+    ) -> Result<PasskeyCeremony, AccountApiError> {
+        self.post(
+            "accounts/mfa/passkey/begin",
+            &InitialPasskeyBeginRequest {
+                onboarding_token,
+                display_name,
+            },
+            None,
+        )
+    }
+
+    pub fn finish_initial_passkey_enrollment(
+        &self,
+        onboarding_token: &str,
+        challenge_id: &str,
+        credential: &serde_json::Value,
+    ) -> Result<RecoveryCodes, AccountApiError> {
+        let response: InitialPasskeyFinishResponse = self.post(
+            "accounts/mfa/passkey/finish",
+            &InitialPasskeyFinishRequest {
+                onboarding_token,
+                challenge_id,
+                credential,
+            },
+            None,
+        )?;
+        let _credential_id = response.credential_id;
+        Ok(RecoveryCodes {
+            codes: response.recovery_codes,
+        })
     }
 
     pub fn begin_passkey_enrollment(
