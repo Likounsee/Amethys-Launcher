@@ -16,7 +16,7 @@ http://{$AMETHYS_DOMAIN} {
 
     root * /srv
 
-    @proof_pages path /verify-email.html /reset-password.html
+    @proof_pages path /verify-email.html /reset-password.html /passkey-bridge.html /passkey-bridge.js
     header @proof_pages Cache-Control "no-store"
 
     handle /api/* {

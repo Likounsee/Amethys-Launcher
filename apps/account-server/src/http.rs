@@ -178,6 +178,14 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/accounts/mfa/totp/begin", post(begin_initial_totp))
         .route(
+            "/api/v1/accounts/mfa/passkey/begin",
+            post(begin_initial_passkey),
+        )
+        .route(
+            "/api/v1/accounts/mfa/passkey/finish",
+            post(finish_initial_passkey),
+        )
+        .route(
             "/api/v1/accounts/mfa/totp/confirm",
             post(confirm_initial_totp),
         )
@@ -652,6 +660,107 @@ async fn renew_initial_totp_bootstrap(
 }
 
 #[derive(Deserialize)]
+struct InitialPasskeyBeginRequest {
+    onboarding_token: String,
+    display_name: String,
+}
+
+async fn begin_initial_passkey(
+    State(state): State<AppState>,
+    Json(request): Json<InitialPasskeyBeginRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<crate::mfa::webauthn::InitialPasskeyEnrollmentStart>,
+    ),
+    ApiError,
+> {
+    if request.onboarding_token.len() > 64 || request.display_name.chars().count() > 80 {
+        return Err(ApiError::invalid_credentials());
+    }
+    let webauthn = state
+        .webauthn
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+    let onboarding_token = Zeroizing::new(request.onboarding_token);
+    if !state.endpoint_limiter.allow(onboarding_token.as_str()) {
+        return Err(ApiError::rate_limited());
+    }
+    let enrollment = crate::mfa::webauthn::begin_initial_enrollment(
+        &state.database,
+        webauthn,
+        onboarding_token.as_str(),
+        &request.display_name,
+    )
+    .await
+    .map_err(map_passkey_error)?;
+    Ok(no_store_json(enrollment))
+}
+
+#[derive(Deserialize)]
+struct InitialPasskeyFinishRequest {
+    onboarding_token: String,
+    challenge_id: Uuid,
+    credential: webauthn_rs::prelude::RegisterPublicKeyCredential,
+}
+
+#[derive(Serialize)]
+struct InitialPasskeyFinishResponse {
+    credential_id: Uuid,
+    recovery_codes: Vec<String>,
+}
+
+impl Drop for InitialPasskeyFinishResponse {
+    fn drop(&mut self) {
+        for code in &mut self.recovery_codes {
+            code.zeroize();
+        }
+    }
+}
+
+async fn finish_initial_passkey(
+    State(state): State<AppState>,
+    Json(request): Json<InitialPasskeyFinishRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<InitialPasskeyFinishResponse>,
+    ),
+    ApiError,
+> {
+    if request.onboarding_token.len() > 64 {
+        return Err(ApiError::invalid_credentials());
+    }
+    let webauthn = state
+        .webauthn
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+    let onboarding_token = Zeroizing::new(request.onboarding_token);
+    if !state.endpoint_limiter.allow(onboarding_token.as_str()) {
+        return Err(ApiError::rate_limited());
+    }
+    let completed = crate::mfa::webauthn::finish_initial_enrollment(
+        &state.database,
+        webauthn,
+        onboarding_token.as_str(),
+        crate::mfa::webauthn::InitialPasskeyEnrollmentFinish {
+            challenge_id: request.challenge_id,
+            credential: request.credential,
+        },
+    )
+    .await
+    .map_err(map_passkey_error)?;
+    Ok(no_store_json(InitialPasskeyFinishResponse {
+        credential_id: completed.credential_id,
+        recovery_codes: completed
+            .recovery_codes
+            .into_iter()
+            .map(|code| code.to_string())
+            .collect(),
+    }))
+}
+
+#[derive(Deserialize)]
 struct InitialTotpBeginRequest {
     onboarding_token: String,
     display_name: String,
@@ -863,9 +972,8 @@ async fn login(
     .await
     .map_err(map_login_challenge_error)?;
 
-    if factors.is_empty() {
-        return Err(ApiError::invalid_credentials());
-    }
+    // A passkey-only account legitimately has no TOTP factors. The response
+    // below advertises passkey availability independently of this list.
 
     Ok((
         [(axum::http::header::CACHE_CONTROL, "no-store")],
@@ -3308,7 +3416,8 @@ fn map_passkey_error(error: crate::mfa::webauthn::PasskeyError) -> ApiError {
         PasskeyError::RandomFailure
         | PasskeyError::Serialization
         | PasskeyError::Database(_)
-        | PasskeyError::Session(_) => ApiError::internal(),
+        | PasskeyError::Session(_)
+        | PasskeyError::Recovery(_) => ApiError::internal(),
     }
 }
 

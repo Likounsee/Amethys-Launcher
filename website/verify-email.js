@@ -1,12 +1,16 @@
 (() => {
   "use strict";
   const status = document.getElementById("status");
-  const setup = document.getElementById("totp-setup");
-  const secretInput = document.getElementById("totp-secret");
-  const codeInput = document.getElementById("totp-code");
-  const confirmButton = document.getElementById("confirm-button");
+  const setup = document.getElementById("passkey-setup");
+  const passkeyName = document.getElementById("passkey-name");
+  const passkeyButton = document.getElementById("passkey-button");
+  const recoverySetup = document.getElementById("recovery-setup");
+  const recoveryList = document.getElementById("recovery-codes");
+  const copyCodesButton = document.getElementById("copy-codes-button");
+  const finishButton = document.getElementById("finish-button");
   let onboardingToken = "";
-  let credentialId = "";
+  let challengeId = "";
+  let recoveryCodes = [];
 
   const setStatus = (message, state) => {
     status.textContent = message;
@@ -16,17 +20,46 @@
   let emailToken = fragment.get("token") || "";
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
 
-  const post = async (path, body) => {
-    const response = await fetch("/api/v1/" + path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      cache: "no-store",
-      credentials: "same-origin",
-      redirect: "error",
-      body: JSON.stringify(body)
-    });
-    return response;
+  const post = async (path, body) => fetch("/api/v1/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    cache: "no-store",
+    credentials: "same-origin",
+    redirect: "error",
+    body: JSON.stringify(body)
+  });
+
+  const decode = value => {
+    const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+    return Uint8Array.from(binary, char => char.charCodeAt(0)).buffer;
   };
+  const encode = buffer => {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  };
+  const prepareCreationOptions = options => {
+    const publicKey = options.publicKey || options;
+    publicKey.challenge = decode(publicKey.challenge);
+    publicKey.user.id = decode(publicKey.user.id);
+    if (publicKey.excludeCredentials) {
+      publicKey.excludeCredentials = publicKey.excludeCredentials.map(item => ({ ...item, id: decode(item.id) }));
+    }
+    return publicKey;
+  };
+  const serializeCredential = credential => ({
+    id: credential.id,
+    rawId: encode(credential.rawId),
+    type: credential.type,
+    response: {
+      attestationObject: encode(credential.response.attestationObject),
+      clientDataJSON: encode(credential.response.clientDataJSON),
+      transports: credential.response.getTransports ? credential.response.getTransports() : []
+    },
+    clientExtensionResults: credential.getClientExtensionResults()
+  });
 
   const start = async () => {
     if (!emailToken || emailToken.length > 64) {
@@ -42,61 +75,73 @@
       emailToken = "";
       const onboarding = await verified.json();
       onboardingToken = onboarding.onboarding_token;
-      const begun = await post("accounts/mfa/totp/begin", {
-        onboarding_token: onboardingToken,
-        display_name: "Primary authenticator",
-        account_label: "Amethys account"
-      });
-      if (!begun.ok) {
-        setStatus("Email verified, but authenticator setup could not start. Please contact support before requesting another verification link.", "error");
-        return;
-      }
-      const enrollment = await begun.json();
-      credentialId = enrollment.credential_id;
-      const uri = new URL(enrollment.otpauth_uri);
-      secretInput.value = uri.searchParams.get("secret") || "";
-      if (!secretInput.value) {
-        setStatus("The authenticator setup response was invalid. Please contact support.", "error");
+      if (!window.isSecureContext || !navigator.credentials || !window.PublicKeyCredential) {
+        setStatus("Passkeys require a supported browser on a secure connection (HTTPS). Open this link in a recent browser.", "error");
         return;
       }
       setup.hidden = false;
-      setStatus("Email verified. Add the secret to your authenticator app, then enter its current six-digit code.", "success");
-      codeInput.focus();
+      setStatus("Email verified. Create your first passkey to activate your account.", "success");
     } catch {
-      setStatus("The account service could not be reached. You can reload this page only if the email link has not already been consumed.", "error");
+      setStatus("The account service could not be reached. Reload only if the email link has not already been consumed.", "error");
     }
   };
 
-  confirmButton.addEventListener("click", async () => {
-    const code = codeInput.value.trim();
-    if (!/^[0-9]{6}$/.test(code)) {
-      setStatus("Enter the six-digit code from your authenticator app.", "error");
-      codeInput.focus();
-      return;
-    }
-    confirmButton.disabled = true;
-    setStatus("Activating your account…", "pending");
+  passkeyButton.addEventListener("click", async () => {
+    passkeyButton.disabled = true;
+    setStatus("Waiting for your device to create the passkey…", "pending");
     try {
-      const response = await post("accounts/mfa/totp/confirm", {
+      const begun = await post("accounts/mfa/passkey/begin", {
         onboarding_token: onboardingToken,
-        credential_id: credentialId,
-        code
+        display_name: passkeyName.value.trim() || "My first passkey"
       });
-      if (response.status !== 204) {
-        setStatus("The code was rejected or this setup has expired. Check your authenticator and try again.", "error");
-        return;
-      }
+      if (!begun.ok) throw new Error("The passkey ceremony could not start. Reload the page and try again.");
+      const enrollment = await begun.json();
+      challengeId = enrollment.challenge_id;
+      const credential = await navigator.credentials.create({ publicKey: prepareCreationOptions(enrollment.options) });
+      if (!credential) throw new Error("Passkey creation was cancelled.");
+      const response = await post("accounts/mfa/passkey/finish", {
+        onboarding_token: onboardingToken,
+        challenge_id: challengeId,
+        credential: serializeCredential(credential)
+      });
+      if (!response.ok) throw new Error("The passkey could not be verified. Please try again.");
+      const completed = await response.json();
       onboardingToken = "";
-      credentialId = "";
-      secretInput.value = "";
-      codeInput.value = "";
+      challengeId = "";
+      recoveryCodes = completed.recovery_codes || [];
+      if (recoveryCodes.length !== 10) throw new Error("The account is active, but the recovery-code response was incomplete. Contact support before closing this page.");
+      recoveryList.replaceChildren();
+      for (const code of recoveryCodes) {
+        const item = document.createElement("li");
+        const value = document.createElement("code");
+        value.textContent = code;
+        item.appendChild(value);
+        recoveryList.appendChild(item);
+      }
       setup.hidden = true;
-      setStatus("Your email and authenticator are verified. Your Amethys account is ready.", "success");
-    } catch {
-      setStatus("The account service could not be reached. Try again while this setup remains valid.", "error");
+      recoverySetup.hidden = false;
+      setStatus("Passkey created. Save all 10 recovery codes before continuing.", "success");
+    } catch (error) {
+      setStatus(error && error.message ? error.message : "Passkey creation failed. Try again.", "error");
     } finally {
-      confirmButton.disabled = false;
+      passkeyButton.disabled = false;
     }
+  });
+
+  copyCodesButton.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(recoveryCodes.join("\n"));
+      setStatus("Recovery codes copied. Store them in a secure place.", "success");
+    } catch {
+      setStatus("Clipboard access was denied. Select and copy the codes manually.", "error");
+    }
+  });
+
+  finishButton.addEventListener("click", () => {
+    recoveryCodes = [];
+    recoveryList.replaceChildren();
+    recoverySetup.hidden = true;
+    setStatus("Your account is ready. Your passkey and recovery codes are configured.", "success");
   });
 
   start();
