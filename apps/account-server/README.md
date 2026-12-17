@@ -108,11 +108,18 @@ WebAuthn passkeys are now supported as an additional password-login factor and c
 
 ## WebAuthn passkeys
 
+New email-verified accounts use passkeys as their first factor; TOTP is retained only for legacy accounts and optional compatibility. The verification page creates the first passkey in the browser, activates the account and returns exactly ten one-time recovery codes. Recovery codes are generated and persisted in the same transaction as account activation, stored as salted Argon2id hashes, and the plaintext is returned once only.
+
+- `POST /api/v1/accounts/mfa/passkey/begin` accepts the one-time email-onboarding token and a display name; `/finish` validates the browser attestation, activates the account, consumes the token and creates the ten recovery codes atomically.
+- The onboarding page must be served from the exact configured `WEBAUTHN_RP_ORIGIN`; do not infer this origin from the API hostname. The RP ID must be a registrable domain suffix of that origin.
+- Multiple passkeys can be registered for one account. Existing authenticated enrollment, listing and individual revocation endpoints remain available; the final active factor cannot be revoked.
+- Password login advertises `passkey_available`. `POST /api/v1/auth/mfa/webauthn/login/begin` starts a passkey assertion bound to the existing five-minute password challenge; `/login/finish` verifies it and atomically consumes the challenge before issuing a session. Recovery codes are an alternate one-time login factor.
+
 Configure `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_ORIGIN` and `WEBAUTHN_RP_NAME` together. The RP ID is the stable credential namespace (for example `accounts.example.com`) and must remain unchanged after first enrollment. The origin must be HTTPS in production; only localhost may use HTTP for development. Missing configuration disables passkey endpoints; partial or invalid configuration prevents startup.
 
 - `POST /api/v1/auth/mfa/webauthn/enroll/begin` and `/enroll/finish` require a bearer session with MFA no older than five minutes.
 - `GET /api/v1/auth/mfa/webauthn/factors` lists public metadata only.
-- `DELETE /api/v1/auth/mfa/webauthn/factors/{credential_id}` requires recent MFA and protects the last active factor. The final TOTP factor is also protected separately because the current login flow retains TOTP as recovery fallback.
+- `DELETE /api/v1/auth/mfa/webauthn/factors/{credential_id}` requires recent MFA and protects the last active factor.
 - Password login advertises `passkey_available`. `POST /api/v1/auth/mfa/webauthn/login/begin` starts a passkey assertion bound to the existing five-minute password challenge; `/login/finish` verifies it and atomically consumes the challenge before issuing a session.
 - Registration and authentication state from `webauthn-rs` is serialized only into the private PostgreSQL challenge row, never into client storage. `webauthn-rs` is MPL-2.0; preserve its license notice in distributed dependency/source manifests. The database row is one-use and expires after five minutes. Do not expose `challenge_state` through any API or logs.
 - The verifier requires user verification, applies credential counter/backup-state updates and rejects reused/expired challenges. Browser and authenticator compatibility still requires staging validation.
@@ -151,7 +158,7 @@ The account domain also contains RFC 6238 TOTP generation/verification, operatin
 
 See the [Account Server production deployment runbook](../../doc/deployment/account-server-production.md) for network boundaries, PostgreSQL role separation, secret injection, TOTP key rotation, backups, monitoring and release procedures. The runbook also documents current deployment limitations that must be addressed before public production exposure.
 
-The desktop HTTP end-to-end test starts the real Axum router on loopback, injects a capture-only mail delivery adapter, and drives registration, email verification, first-factor TOTP activation, desktop-client login, factor/session listing, recovery-code regeneration and login, authenticated password change, email password recovery followed by a fresh MFA login, refresh rotation and logout against the migrated PostgreSQL test database. It does not contact a real SMTP provider or require desktop OS-vault availability.
+The desktop HTTP end-to-end test starts the real Axum router on loopback, injects a capture-only mail delivery adapter, and drives registration, email verification, legacy first-factor TOTP activation, desktop-client login, factor/session listing, recovery-code regeneration and login, authenticated password change, email password recovery followed by a fresh MFA login, refresh rotation and logout against the migrated PostgreSQL test database. Passkey ceremonies are separately validated in browser staging with Windows Hello, a roaming security key and a synced passkey provider. It does not contact a real SMTP provider or require desktop OS-vault availability.
 
 Password-reset proof rotation, expiry, one-time consumption, password replacement and revocation of active sessions are covered by the PostgreSQL domain integration suite. Authenticated additional-factor enrollment and revocation, including last-factor protection, are covered by the same domain suite; the HTTP handlers and typed desktop methods are exposed separately.
 
