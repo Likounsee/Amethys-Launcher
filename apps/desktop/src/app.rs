@@ -4399,6 +4399,7 @@ impl App {
                     | Action::AccountSubmitTotpLogin
                     | Action::AccountReauthenticate
                     | Action::AccountRevokeSession(_)
+                    | Action::AccountRevokePasskey(_)
                     | Action::AccountRevokeOthers
                     | Action::AccountLogout
                     | Action::AccountUseRecoveryCode
@@ -5416,6 +5417,32 @@ impl App {
                 self.start_account_task(AccountTask::RevokeSession {
                     access_token,
                     session_id,
+                });
+            }
+            Action::AccountRevokePasskey(index) => {
+                if !self.account_mfa_fresh() {
+                    self.account_error =
+                        Some("Une authentification récente est nécessaire pour révoquer une passkey.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                let Some(credential_id) = self
+                    .account_passkeys
+                    .get(index)
+                    .map(|passkey| passkey.id.clone())
+                else {
+                    return;
+                };
+                let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                else {
+                    return;
+                };
+                self.start_account_task(AccountTask::RevokePasskey {
+                    access_token,
+                    credential_id,
                 });
             }
             Action::AccountRevokeOthers => {
