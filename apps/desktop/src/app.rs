@@ -2131,6 +2131,8 @@ impl App {
                     });
                     AccountTaskResult::PasskeyAdded(result)
                 }
+                // Initial activation uses the same browser ceremony without
+                // creating a desktop session until the user signs in afterward.
                 AccountTask::BeginInitialPasskey { onboarding_token } => {
                     let result = AccountClient::from_env().and_then(|client| {
                         let ceremony = client.begin_initial_passkey_enrollment(
