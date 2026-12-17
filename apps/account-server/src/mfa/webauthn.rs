@@ -1006,3 +1006,17 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
         .as_database_error()
         .is_some_and(|database_error| database_error.code().as_deref() == Some("23505"))
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::parse_onboarding_token;
+
+    #[test]
+    fn initial_passkey_proof_requires_the_exact_prefix_and_256_bit_payload() {
+        let valid = format!("am_on_{}", "A".repeat(43));
+        assert!(parse_onboarding_token(&valid).is_some());
+        assert!(parse_onboarding_token("am_pa_invalid").is_none());
+        assert!(parse_onboarding_token("am_on_short").is_none());
+    }
+}
