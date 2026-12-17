@@ -52,10 +52,6 @@
     return serialized;
   };
   const run = async () => {
-    if (!window.isSecureContext || !navigator.credentials || !window.PublicKeyCredential) {
-      setStatus("Ce navigateur ne prend pas en charge les passkeys sur une connexion sécurisée.", "error");
-      return;
-    }
     let payload;
     try {
       payload = JSON.parse(decodeURIComponent(window.location.hash.slice(1)));
@@ -84,6 +80,19 @@
       setStatus("Le retour de passkey doit pointer vers le port local temporaire du Launcher.", "error");
       return;
     }
+    if (!window.isSecureContext || !navigator.credentials || !window.PublicKeyCredential) {
+      setStatus("Ce navigateur ne prend pas en charge les passkeys sur une connexion sécurisée.", "error");
+      try {
+        await fetch(payload.callback_url, {
+          method: "POST",
+          mode: "cors",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nonce: payload.nonce, cancelled: true })
+        });
+      } catch {}
+      return;
+    }
     try {
       setStatus("Valide la demande dans la fenêtre de sécurité de ton appareil…", "pending");
       const publicKey = prepareOptions(payload.options, payload.mode);
@@ -103,6 +112,15 @@
       setStatus("Passkey validée. Tu peux revenir dans le Launcher.", "success");
     } catch (error) {
       setStatus(error && error.message ? error.message : "La vérification de la passkey a échoué.", "error");
+      try {
+        await fetch(payload.callback_url, {
+          method: "POST",
+          mode: "cors",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nonce: payload.nonce, cancelled: true })
+        });
+      } catch {}
       startButton.disabled = false;
     }
   };
