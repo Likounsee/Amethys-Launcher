@@ -3782,6 +3782,7 @@ pub enum AccountStage {
     RegisterPassword,
     VerifyEmail,
     ChooseUsername,
+    SetupPasskey,
     SetupTotp,
     ConfirmTotp,
     LoginTotp,
@@ -4887,6 +4888,7 @@ fn account_settings_content(
         AccountStage::SignedIn => 620,
         AccountStage::RecoveryCodes => 560,
         AccountStage::ChooseUsername => 500,
+        AccountStage::SetupPasskey => 520,
         AccountStage::SetupTotp => 520,
         _ => 500,
     });
@@ -4925,6 +4927,10 @@ fn account_settings_content(
         AccountStage::ChooseUsername => (
             "Choisir ton pseudo",
             "Choisis ton identifiant public Amethys. Tu pourras le retrouver sur ton profil.",
+        ),
+        AccountStage::SetupPasskey => (
+            "Créer ta première passkey",
+            "Utilise Windows Hello, Touch ID, ton gestionnaire de passkeys ou une clé de sécurité. Les applications TOTP ne sont plus nécessaires.",
         ),
         AccountStage::SetupTotp => (
             "Configurer la double authentification",
@@ -5158,6 +5164,55 @@ fn account_settings_content(
             }
             cy += 4 * 38 + 12;
             cy += account_button(p, inner_x, cy, inner_w, "Continuer", Action::AccountContinueUsername, true, !view.loading);
+        }
+        AccountStage::SetupPasskey => {
+            if view.onboarding_available {
+                p.paragraph(
+                    inner_x,
+                    cy,
+                    inner_w,
+                    18,
+                    "Ton adresse e-mail est vérifiée. Crée une passkey pour activer ton compte, puis sauvegarde les dix codes de récupération affichés une seule fois.",
+                    11.5,
+                    W::Reg,
+                    SOFT,
+                    3,
+                );
+                cy += 76;
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Créer ma première passkey",
+                    Action::AccountBeginPasskey,
+                    true,
+                    !view.loading,
+                );
+            } else {
+                p.paragraph(
+                    inner_x,
+                    cy,
+                    inner_w,
+                    18,
+                    "Le jeton d'activation a expiré. Demande un nouvel e-mail de vérification pour continuer.",
+                    11.5,
+                    W::Reg,
+                    SOFT,
+                    3,
+                );
+                cy += 70;
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Renvoyer l'e-mail de vérification",
+                    Action::AccountResendVerification,
+                    true,
+                    !view.loading,
+                );
+            }
         }
         AccountStage::SetupTotp => {
             if let Some(uri) = view.totp_uri.filter(|_| view.onboarding_available) {
