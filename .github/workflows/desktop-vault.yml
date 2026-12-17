@@ -9,6 +9,8 @@ name: Native desktop credential vault
       - 'apps/desktop/src/account_client.rs'
       - 'apps/desktop/src/core_client.rs'
       - 'apps/desktop/src/app.rs'
+      - 'apps/desktop/src/pages.rs'
+      - 'apps/desktop/src/gfx.rs'
       - 'apps/desktop/tests/account_vault_native.rs'
       - '.github/workflows/desktop-vault.yml'
   pull_request:
