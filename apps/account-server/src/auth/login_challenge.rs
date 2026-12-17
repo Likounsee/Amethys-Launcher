@@ -108,14 +108,24 @@ pub async fn begin_totp_login_challenge(
         return Err(LoginChallengeError::NoActiveTotpFactor);
     }
 
-    let has_active_totp = sqlx::query_scalar::<_, bool>(
+    // Password login may be completed by a passkey or a recovery code.
+    // TOTP remains accepted for existing accounts during migration, but it
+    // is no longer a prerequisite for creating the password challenge.
+    let has_active_factor = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM mfa_credentials \
-         WHERE account_id = $1 AND kind = 'totp' AND status = 'active')",
+         WHERE account_id = $1 AND status = 'active' AND kind IN ('totp', 'webauthn'))",
     )
     .bind(account_id)
     .fetch_one(&mut *transaction)
     .await?;
-    if !has_active_totp {
+    let has_recovery_codes = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM mfa_recovery_codes \
+         WHERE account_id = $1 AND consumed_at IS NULL)",
+    )
+    .bind(account_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if !has_active_factor && !has_recovery_codes {
         return Err(LoginChallengeError::NoActiveTotpFactor);
     }
 
