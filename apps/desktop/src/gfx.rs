@@ -178,6 +178,7 @@ pub enum Action {
     AccountSubmitTotpLogin,
     AccountReauthenticate,
     AccountRevokeSession(usize),
+    AccountRevokePasskey(usize),
     AccountRevokeOthers,
     AccountLogout,
     AccountUseRecoveryCode,
