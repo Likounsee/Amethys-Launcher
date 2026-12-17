@@ -2825,6 +2825,14 @@ impl App {
             }
             AccountTaskResult::PasskeysLoaded(Err(error)) => {
                 self.account_error = Some(error.message);
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.start_account_task(AccountTask::LoadSocialProfile { access_token });
+                    return;
+                }
             }
             AccountTaskResult::PasskeyRevoked(Ok(())) => {
                 self.account_status = Some("Passkey révoquée.".to_owned());
