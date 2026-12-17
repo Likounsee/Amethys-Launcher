@@ -863,9 +863,8 @@ async fn login(
     .await
     .map_err(map_login_challenge_error)?;
 
-    if factors.is_empty() {
-        return Err(ApiError::invalid_credentials());
-    }
+    // A passkey-only account legitimately has no TOTP factors. The response
+    // below advertises passkey availability independently of this list.
 
     Ok((
         [(axum::http::header::CACHE_CONTROL, "no-store")],
