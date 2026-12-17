@@ -1916,7 +1916,7 @@ pub fn perform_browser_webauthn(
         || origin.path() != "/"
         || !(origin.scheme() == "https"
             || (origin.scheme() == "http"
-                && matches!(origin.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))))
+                && matches!(origin.host_str(), Some("localhost" | "127.0.0.1" | "::1" | "[::1]"))))
     {
         return Err(error(
             None,
