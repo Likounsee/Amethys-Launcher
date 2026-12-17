@@ -2464,8 +2464,17 @@ impl App {
                     .map(|factor| (factor.id.clone(), factor.display_name.clone()))
                     .collect();
                 self.account_selected_factor = 0;
+                // New passkey-first accounts have no TOTP factor. Until the
+                // desktop WebAuthn browser handoff is available, route them
+                // to the one-time recovery-code path instead of a dead TOTP form.
+                self.account_stage = if self.account_factors.is_empty()
+                    && challenge.recovery_challenge.is_some()
+                {
+                    pages::AccountStage::LoginRecovery
+                } else {
+                    pages::AccountStage::LoginTotp
+                };
                 self.account_challenge = Some(challenge);
-                self.account_stage = pages::AccountStage::LoginTotp;
                 self.account_password.zeroize();
                 self.account_status = None;
             }
