@@ -10,6 +10,10 @@ name: Account server integration
       - 'apps/desktop/Cargo.toml'
       - 'apps/desktop/src/account_client.rs'
       - 'apps/desktop/tests/account_http_e2e.rs'
+      - 'website/verify-email.js'
+      - 'website/passkey-bridge.js'
+      - 'website/passkey-bridge.html'
+      - 'infra/caddy/Caddyfile'
       - 'Dockerfile.profile-assets-backup'
       - 'compose.yaml'
       - 'infra/profile-assets/**'
@@ -25,6 +29,10 @@ name: Account server integration
       - 'apps/desktop/Cargo.toml'
       - 'apps/desktop/src/account_client.rs'
       - 'apps/desktop/tests/account_http_e2e.rs'
+      - 'website/verify-email.js'
+      - 'website/passkey-bridge.js'
+      - 'website/passkey-bridge.html'
+      - 'infra/caddy/Caddyfile'
       - '.github/workflows/account-server.yml'
       - '.github/workflows/ci.yml'
   workflow_dispatch:
@@ -146,6 +154,11 @@ jobs:
           TEST_DATABASE_URL: postgres://account_runtime:runtime_test_password@localhost:5432/amethys
         run: cargo test --locked -p amethys-account-server --test login_rate_limit -- --ignored
 
+
+      - name: Validate account browser JavaScript
+        run: |
+          node --check website/verify-email.js
+          node --check website/passkey-bridge.js
 
       - name: Check desktop HTTP test formatting
         run: cargo fmt --manifest-path apps/desktop/Cargo.toml --all -- --check
