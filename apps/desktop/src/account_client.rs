@@ -2205,6 +2205,26 @@ mod browser_webauthn_bridge_tests {
     }
 
     #[test]
+    fn loopback_bridge_returns_a_cancelled_result_to_the_launcher() {
+        let mut stream = connected_stream();
+        let request = LoopbackRequest {
+            method: "POST".to_owned(),
+            path: "/complete".to_owned(),
+            origin: Some("https://accounts.example.com".to_owned()),
+            body: br#"{"nonce":"single-use-nonce","cancelled":true}"#.to_vec(),
+        };
+
+        let result = handle_loopback_request(
+            &mut stream,
+            request,
+            "https://accounts.example.com",
+            "single-use-nonce",
+        );
+
+        assert_eq!(result, Some(serde_json::json!({"__cancelled": true})));
+    }
+
+    #[test]
     fn loopback_bridge_rejects_wrong_origin_or_nonce() {
         let mut stream = connected_stream();
         let request = LoopbackRequest {
