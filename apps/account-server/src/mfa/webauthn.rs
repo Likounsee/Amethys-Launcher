@@ -153,7 +153,8 @@ pub async fn begin_initial_enrollment(
     onboarding_token: &str,
     display_name: &str,
 ) -> Result<InitialPasskeyEnrollmentStart, PasskeyError> {
-    let token_hash = parse_onboarding_token(onboarding_token).ok_or(PasskeyError::InvalidCeremony)?;
+    let token_hash =
+        parse_onboarding_token(onboarding_token).ok_or(PasskeyError::InvalidCeremony)?;
     let display_name = validate_display_name(display_name)?.to_owned();
     clear_expired_ceremony_state(pool).await?;
     let mut tx = pool.begin().await?;
@@ -173,10 +174,18 @@ pub async fn begin_initial_enrollment(
     let email: String = row.try_get("email_normalized")?;
     let account_name: Option<String> = row.try_get("display_name")?;
     let (options, state) = webauthn
-        .start_passkey_registration(account_id, &email, account_name.as_deref().unwrap_or(&email), None)
+        .start_passkey_registration(
+            account_id,
+            &email,
+            account_name.as_deref().unwrap_or(&email),
+            None,
+        )
         .map_err(|_| PasskeyError::InvalidPasskey)?;
-    let state = serde_json::to_value(StoredRegistration { state, display_name })
-        .map_err(|_| PasskeyError::Serialization)?;
+    let state = serde_json::to_value(StoredRegistration {
+        state,
+        display_name,
+    })
+    .map_err(|_| PasskeyError::Serialization)?;
     let mut random = Zeroizing::new([0_u8; LOGIN_TOKEN_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| PasskeyError::RandomFailure)?;
     let challenge_hash: [u8; 32] = Sha256::digest(*random).into();
@@ -207,7 +216,11 @@ pub async fn begin_initial_enrollment(
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(InitialPasskeyEnrollmentStart { challenge_id, options, expires_at_unix })
+    Ok(InitialPasskeyEnrollmentStart {
+        challenge_id,
+        options,
+        expires_at_unix,
+    })
 }
 
 /// Verify the first passkey, activate the account and persist ten hashed recovery
@@ -246,7 +259,8 @@ pub async fn finish_initial_enrollment(
     let state_value: serde_json::Value = row.try_get("challenge_state")?;
     let stored: StoredRegistration =
         serde_json::from_value(state_value).map_err(|_| PasskeyError::Serialization)?;
-    let passkey = webauthn.finish_passkey_registration(&submission.credential, &stored.state)
+    let passkey = webauthn
+        .finish_passkey_registration(&submission.credential, &stored.state)
         .map_err(|_| PasskeyError::InvalidPasskey)?;
     let credential_id = passkey.cred_id().as_ref().to_vec();
     let public_key = serde_json::to_vec(&passkey).map_err(|_| PasskeyError::Serialization)?;
@@ -260,7 +274,13 @@ pub async fn finish_initial_enrollment(
     .bind(validate_display_name(&stored.display_name)?)
     .execute(&mut *tx)
     .await
-    .map_err(|error| if is_unique_violation(&error) { PasskeyError::DuplicateCredential } else { PasskeyError::Database(error) })?;
+    .map_err(|error| {
+        if is_unique_violation(&error) {
+            PasskeyError::DuplicateCredential
+        } else {
+            PasskeyError::Database(error)
+        }
+    })?;
     sqlx::query(
         "INSERT INTO webauthn_credentials (mfa_credential_id, credential_id, public_key, sign_count)
          VALUES ($1, $2, $3, 0)",
@@ -313,7 +333,10 @@ pub async fn finish_initial_enrollment(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(InitialPasskeyEnrollmentComplete { credential_id: factor_id, recovery_codes: material.codes })
+    Ok(InitialPasskeyEnrollmentComplete {
+        credential_id: factor_id,
+        recovery_codes: material.codes,
+    })
 }
 
 fn parse_onboarding_token(token: &str) -> Option<[u8; 32]> {
