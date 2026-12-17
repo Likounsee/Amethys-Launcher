@@ -2079,6 +2079,8 @@ impl App {
                         });
                     AccountTaskResult::LoginVerified(result)
                 }
+                // The WebAuthn assertion is collected by the RP-origin browser
+                // bridge; the pre-auth bearer remains inside this desktop task.
                 AccountTask::LoginPasskey {
                     challenge,
                     email,
