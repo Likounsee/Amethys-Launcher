@@ -112,6 +112,7 @@ New email-verified accounts use passkeys as their first factor; TOTP is retained
 
 - `POST /api/v1/accounts/mfa/passkey/begin` accepts the one-time email-onboarding token and a display name; `/finish` validates the browser attestation, activates the account, consumes the token and creates the ten recovery codes atomically.
 - The onboarding page must be served from the exact configured `WEBAUTHN_RP_ORIGIN`; do not infer this origin from the API hostname. The RP ID must be a registrable domain suffix of that origin.
+- The desktop Launcher performs passkey login and enrollment in the system browser through `website/passkey-bridge.html`. Set `AMETHYS_PASSKEY_WEB_ORIGIN` in the desktop process to the exact `WEBAUTHN_RP_ORIGIN` when using a non-default origin. The bridge sends only the credential response and a one-time nonce to a loopback listener; account bearer tokens stay inside the Launcher.
 - Multiple passkeys can be registered for one account. Existing authenticated enrollment, listing and individual revocation endpoints remain available; the final active factor cannot be revoked.
 - Password login advertises `passkey_available`. `POST /api/v1/auth/mfa/webauthn/login/begin` starts a passkey assertion bound to the existing five-minute password challenge; `/login/finish` verifies it and atomically consumes the challenge before issuing a session. Recovery codes are an alternate one-time login factor.
 
