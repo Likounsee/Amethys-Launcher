@@ -1968,6 +1968,16 @@ pub fn perform_browser_webauthn(
                         let response =
                             handle_loopback_request(&mut stream, request, &origin_header, &nonce);
                         if let Some(credential) = response {
+                            if credential
+                                .get("__cancelled")
+                                .and_then(serde_json::Value::as_bool)
+                                == Some(true)
+                            {
+                                return Err(error(
+                                    None,
+                                    "La passkey a été annulée ou refusée dans le navigateur.",
+                                ));
+                            }
                             return Ok(credential);
                         }
                     }
@@ -2115,6 +2125,10 @@ fn handle_loopback_request(
     if payload.get("nonce").and_then(serde_json::Value::as_str) != Some(expected_nonce) {
         let _ = write_loopback_response(stream, 403, allowed_origin, "{\"error\":\"nonce\"}");
         return None;
+    }
+    if payload.get("cancelled").and_then(serde_json::Value::as_bool) == Some(true) {
+        let _ = write_loopback_response(stream, 200, allowed_origin, "{\"ok\":true}");
+        return Some(serde_json::json!({"__cancelled": true}));
     }
     let Some(credential) = payload.get("credential").cloned() else {
         let _ = write_loopback_response(stream, 400, allowed_origin, "{\"error\":\"credential\"}");
