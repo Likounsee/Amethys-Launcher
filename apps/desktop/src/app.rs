@@ -2810,6 +2810,8 @@ impl App {
                     self.account_status = Some(warning);
                 }
             }
+            // Keep the full server-provided list so every registered key
+            // remains individually manageable from the desktop settings.
             AccountTaskResult::PasskeysLoaded(Ok(passkeys)) => {
                 self.account_passkeys = passkeys;
                 if let Some(access_token) = self
