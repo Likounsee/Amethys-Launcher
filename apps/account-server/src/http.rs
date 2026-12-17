@@ -177,8 +177,14 @@ pub fn router(state: AppState) -> Router {
             post(renew_initial_totp_bootstrap),
         )
         .route("/api/v1/accounts/mfa/totp/begin", post(begin_initial_totp))
-        .route("/api/v1/accounts/mfa/passkey/begin", post(begin_initial_passkey))
-        .route("/api/v1/accounts/mfa/passkey/finish", post(finish_initial_passkey))
+        .route(
+            "/api/v1/accounts/mfa/passkey/begin",
+            post(begin_initial_passkey),
+        )
+        .route(
+            "/api/v1/accounts/mfa/passkey/finish",
+            post(finish_initial_passkey),
+        )
         .route(
             "/api/v1/accounts/mfa/totp/confirm",
             post(confirm_initial_totp),
@@ -653,7 +659,6 @@ async fn renew_initial_totp_bootstrap(
     ))
 }
 
-
 #[derive(Deserialize)]
 struct InitialPasskeyBeginRequest {
     onboarding_token: String,
@@ -664,8 +669,10 @@ async fn begin_initial_passkey(
     State(state): State<AppState>,
     Json(request): Json<InitialPasskeyBeginRequest>,
 ) -> Result<
-    ([(axum::http::header::HeaderName, &'static str); 1],
-     Json<crate::mfa::webauthn::InitialPasskeyEnrollmentStart>),
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<crate::mfa::webauthn::InitialPasskeyEnrollmentStart>,
+    ),
     ApiError,
 > {
     if request.onboarding_token.len() > 64 || request.display_name.chars().count() > 80 {
@@ -680,8 +687,13 @@ async fn begin_initial_passkey(
         return Err(ApiError::rate_limited());
     }
     let enrollment = crate::mfa::webauthn::begin_initial_enrollment(
-        &state.database, webauthn, onboarding_token.as_str(), &request.display_name,
-    ).await.map_err(map_passkey_error)?;
+        &state.database,
+        webauthn,
+        onboarding_token.as_str(),
+        &request.display_name,
+    )
+    .await
+    .map_err(map_passkey_error)?;
     Ok(no_store_json(enrollment))
 }
 
@@ -700,7 +712,9 @@ struct InitialPasskeyFinishResponse {
 
 impl Drop for InitialPasskeyFinishResponse {
     fn drop(&mut self) {
-        for code in &mut self.recovery_codes { code.zeroize(); }
+        for code in &mut self.recovery_codes {
+            code.zeroize();
+        }
     }
 }
 
