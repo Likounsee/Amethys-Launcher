@@ -2126,7 +2126,11 @@ fn handle_loopback_request(
         let _ = write_loopback_response(stream, 403, allowed_origin, "{\"error\":\"nonce\"}");
         return None;
     }
-    if payload.get("cancelled").and_then(serde_json::Value::as_bool) == Some(true) {
+    if payload
+        .get("cancelled")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true)
+    {
         let _ = write_loopback_response(stream, 200, allowed_origin, "{\"ok\":true}");
         return Some(serde_json::json!({"__cancelled": true}));
     }
