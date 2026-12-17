@@ -2605,6 +2605,7 @@ impl App {
                 self.account_friends.clear();
                 self.account_friend_requests.clear();
                 self.account_sessions.clear();
+                self.account_passkeys.clear();
                 self.account_refresh_due_unix = None;
                 self.account_mfa_fresh_until_unix = 0;
                 self.account_challenge = None;
