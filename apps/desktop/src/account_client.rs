@@ -2102,8 +2102,9 @@ mod browser_webauthn_bridge_tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind test listener");
         let address = listener.local_addr().expect("test listener address");
         let client = TcpStream::connect(address).expect("connect test client");
-        let _ = listener.accept().expect("accept test client");
-        client
+        let (server, _) = listener.accept().expect("accept test client");
+        drop(client);
+        server
     }
 
     #[test]
@@ -2116,7 +2117,7 @@ mod browser_webauthn_bridge_tests {
             origin: Some("https://accounts.example.com".to_owned()),
             body: serde_json::to_vec(&serde_json::json!({
                 "nonce": "single-use-nonce",
-                "credential": credential
+                "credential": credential.clone()
             }))
             .expect("serialize callback"),
         };
