@@ -1908,7 +1908,7 @@ pub fn perform_browser_webauthn(
         .unwrap_or_else(|_| "https://amethys-launcher.likounsee.com".to_owned());
     let origin = Url::parse(&origin_text)
         .map_err(|_| error(None, "L'origine WebAuthn configurée est invalide."))?;
-    if origin.username() != ""
+    if !origin.username().is_empty()
         || origin.password().is_some()
         || origin.query().is_some()
         || origin.fragment().is_some()
