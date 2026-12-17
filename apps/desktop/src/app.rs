@@ -2602,8 +2602,9 @@ impl App {
                 self.account_onboarding = Some(onboarding);
                 self.account_totp = None;
                 self.account_password.zeroize();
+                self.account_stage = pages::AccountStage::SetupPasskey;
                 self.account_status = Some(
-                    "Configuration récupérée. Tu peux générer un nouveau secret TOTP.".to_owned(),
+                    "Activation récupérée. Tu peux créer une nouvelle passkey.".to_owned(),
                 );
             }
             AccountTaskResult::TotpBegun(Ok(enrollment)) => {
