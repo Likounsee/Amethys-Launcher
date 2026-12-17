@@ -1,0 +1,94 @@
+(() => {
+  "use strict";
+  const status = document.getElementById("status");
+  const setStatus = (message, state) => {
+    status.textContent = message;
+    status.dataset.state = state;
+  };
+  const decode = value => {
+    const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+    return Uint8Array.from(binary, char => char.charCodeAt(0)).buffer;
+  };
+  const encode = buffer => {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  };
+  const prepareOptions = (options, mode) => {
+    const publicKey = structuredClone(options.publicKey || options);
+    publicKey.challenge = decode(publicKey.challenge);
+    if (mode === "create") {
+      publicKey.user.id = decode(publicKey.user.id);
+      if (publicKey.excludeCredentials) {
+        publicKey.excludeCredentials = publicKey.excludeCredentials.map(item => ({ ...item, id: decode(item.id) }));
+      }
+    } else if (publicKey.allowCredentials) {
+      publicKey.allowCredentials = publicKey.allowCredentials.map(item => ({ ...item, id: decode(item.id) }));
+    }
+    return publicKey;
+  };
+  const serialize = credential => {
+    const response = credential.response;
+    const serialized = {
+      id: credential.id,
+      rawId: encode(credential.rawId),
+      type: credential.type,
+      response: {
+        clientDataJSON: encode(response.clientDataJSON)
+      },
+      clientExtensionResults: credential.getClientExtensionResults()
+    };
+    if (response.attestationObject) {
+      serialized.response.attestationObject = encode(response.attestationObject);
+      serialized.response.transports = response.getTransports ? response.getTransports() : [];
+    } else {
+      serialized.response.authenticatorData = encode(response.authenticatorData);
+      serialized.response.signature = encode(response.signature);
+      serialized.response.userHandle = response.userHandle ? encode(response.userHandle) : null;
+    }
+    return serialized;
+  };
+  const run = async () => {
+    if (!window.isSecureContext || !navigator.credentials || !window.PublicKeyCredential) {
+      setStatus("Ce navigateur ne prend pas en charge les passkeys sur une connexion sécurisée.", "error");
+      return;
+    }
+    let payload;
+    try {
+      payload = JSON.parse(decodeURIComponent(window.location.hash.slice(1)));
+    } catch {
+      setStatus("La demande de passkey est invalide ou a expiré. Recommence depuis Amethys.", "error");
+      return;
+    }
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    if (!payload || !["get", "create"].includes(payload.mode) ||
+        typeof payload.callback_url !== "string" || typeof payload.nonce !== "string" ||
+        !payload.options || !payload.options.publicKey && !payload.options.challenge) {
+      setStatus("La demande de passkey est incomplète. Recommence depuis Amethys.", "error");
+      return;
+    }
+    try {
+      setStatus("Valide la demande dans la fenêtre de sécurité de ton appareil…", "pending");
+      const publicKey = prepareOptions(payload.options, payload.mode);
+      const credential = payload.mode === "create"
+        ? await navigator.credentials.create({ publicKey })
+        : await navigator.credentials.get({ publicKey });
+      if (!credential) throw new Error("La demande a été annulée.");
+      setStatus("Validation terminée. Retour vers Amethys…", "pending");
+      const response = await fetch(payload.callback_url, {
+        method: "POST",
+        mode: "cors",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nonce: payload.nonce, credential: serialize(credential) })
+      });
+      if (!response.ok) throw new Error("Amethys n'a pas reçu la confirmation. Recommence depuis le Launcher.");
+      setStatus("Passkey validée. Tu peux revenir dans le Launcher.", "success");
+    } catch (error) {
+      setStatus(error && error.message ? error.message : "La vérification de la passkey a échoué.", "error");
+    }
+  };
+  run();
+})();
