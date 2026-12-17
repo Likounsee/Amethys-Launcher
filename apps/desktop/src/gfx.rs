@@ -170,6 +170,7 @@ pub enum Action {
     AccountVerifyEmail,
     AccountResendVerification,
     AccountBeginTotp,
+    AccountBeginPasskey,
     AccountRecoverTotp,
     AccountProceedTotpConfirm,
     AccountCopyTotpUri,
