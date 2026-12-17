@@ -179,6 +179,8 @@ pub enum Action {
     AccountReauthenticate,
     AccountRevokeSession(usize),
     AccountRevokePasskey(usize),
+    AccountAddPasskey,
+    AccountUsePasskey,
     AccountRevokeOthers,
     AccountLogout,
     AccountUseRecoveryCode,
