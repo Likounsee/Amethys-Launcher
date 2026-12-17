@@ -4,7 +4,13 @@
 //! The desktop persists the rotating refresh token and its stable retry ID in the OS credential vault;
 //! passwords, access tokens, MFA proofs and onboarding secrets remain transient.
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use std::{io::Read, time::Duration};
+use std::{
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
+    process::Command,
+    thread,
+    time::{Duration, Instant},
+};
 use url::{Host, Url};
 use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
@@ -1828,4 +1834,262 @@ mod tests {
         assert!(client.check_connection().is_err());
         let _ = server.join().expect("fake API server exits");
     }
+}
+
+
+/// Runs a WebAuthn ceremony in the user's trusted system browser and receives
+/// the credential over a one-shot loopback callback. Only the ceremony options
+/// and a random callback nonce enter the browser URL; account bearer tokens
+/// never leave the desktop process.
+pub fn perform_browser_webauthn(
+    mode: &str,
+    options: &serde_json::Value,
+) -> Result<serde_json::Value, AccountApiError> {
+    if !matches!(mode, "get" | "create") {
+        return Err(error(None, "Le type de cérémonie passkey est invalide."));
+    }
+
+    let origin_text = std::env::var("AMETHYS_PASSKEY_WEB_ORIGIN")
+        .or_else(|_| std::env::var("WEBAUTHN_RP_ORIGIN"))
+        .unwrap_or_else(|_| "https://amethys-launcher.likounsee.com".to_owned());
+    let origin = Url::parse(&origin_text)
+        .map_err(|_| error(None, "L'origine WebAuthn configurée est invalide."))?;
+    if origin.username() != ""
+        || origin.password().is_some()
+        || origin.query().is_some()
+        || origin.fragment().is_some()
+        || origin.path() != "/"
+        || !(origin.scheme() == "https"
+            || (origin.scheme() == "http"
+                && matches!(origin.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))))
+    {
+        return Err(error(
+            None,
+            "L'origine WebAuthn doit être une origine HTTPS valide.",
+        ));
+    }
+    let origin_header = origin.origin().ascii_serialization();
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|_| error(None, "Impossible d'ouvrir le retour local du navigateur."))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|_| error(None, "Impossible de préparer le retour local du navigateur."))?;
+    let port = listener
+        .local_addr()
+        .map_err(|_| error(None, "Impossible de lire le port local du navigateur."))?
+        .port();
+    let nonce = Uuid::new_v4().to_string();
+    let callback_url = format!("http://127.0.0.1:{port}/complete");
+    let payload = serde_json::json!({
+        "mode": mode,
+        "options": options,
+        "callback_url": callback_url,
+        "nonce": nonce,
+    });
+    let mut bridge_url = origin
+        .join("passkey-bridge.html")
+        .map_err(|_| error(None, "Impossible de construire l'adresse de la page passkey."))?;
+    let payload_text = serde_json::to_string(&payload)
+        .map_err(|_| error(None, "Impossible de préparer la demande passkey."))?;
+    bridge_url.set_fragment(Some(&payload_text));
+    open_system_browser(bridge_url.as_str())?;
+
+    let deadline = Instant::now() + Duration::from_secs(300);
+    while Instant::now() < deadline {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+                match read_loopback_request(&mut stream) {
+                    Ok(request) => {
+                        let response = handle_loopback_request(
+                            &mut stream,
+                            request,
+                            &origin_header,
+                            &nonce,
+                        );
+                        if let Some(credential) = response {
+                            return Ok(credential);
+                        }
+                    }
+                    Err(_) => {
+                        let _ = write_loopback_response(
+                            &mut stream,
+                            400,
+                            &origin_header,
+                            "{\"error\":\"invalid_request\"}",
+                        );
+                    }
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(25));
+            }
+            Err(_) => {
+                return Err(error(
+                    None,
+                    "La communication avec le navigateur a échoué.",
+                ));
+            }
+        }
+    }
+
+    Err(error(
+        None,
+        "La demande passkey a expiré. Recommence depuis le Launcher.",
+    ))
+}
+
+fn open_system_browser(url: &str) -> Result<(), AccountApiError> {
+    #[cfg(target_os = "windows")]
+    let result = Command::new("cmd").args(["/C", "start", ""]).arg(url).spawn();
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = Command::new("xdg-open").arg(url).spawn();
+
+    result
+        .map(|_| ())
+        .map_err(|_| error(None, "Impossible d'ouvrir le navigateur par défaut."))
+}
+
+struct LoopbackRequest {
+    method: String,
+    path: String,
+    origin: Option<String>,
+    content_length: usize,
+    body: Vec<u8>,
+}
+
+fn read_loopback_request(stream: &mut TcpStream) -> std::io::Result<LoopbackRequest> {
+    const HEADER_LIMIT: usize = 8192;
+    const BODY_LIMIT: usize = 64 * 1024;
+    let mut bytes = Vec::with_capacity(4096);
+    let mut buffer = [0u8; 4096];
+    let header_end = loop {
+        let count = stream.read(&mut buffer)?;
+        if count == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "incomplete HTTP request",
+            ));
+        }
+        bytes.extend_from_slice(&buffer[..count]);
+        if bytes.len() > HEADER_LIMIT + BODY_LIMIT {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "HTTP request too large",
+            ));
+        }
+        if let Some(index) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
+            break index + 4;
+        }
+        if bytes.len() > HEADER_LIMIT {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "HTTP headers too large",
+            ));
+        }
+    };
+    let header_text = std::str::from_utf8(&bytes[..header_end])
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid headers"))?;
+    let mut lines = header_text.split("\r\n");
+    let mut request_line = lines.next().unwrap_or_default().split_whitespace();
+    let method = request_line.next().unwrap_or_default().to_owned();
+    let path = request_line.next().unwrap_or_default().to_owned();
+    let mut origin = None;
+    let mut content_length = 0usize;
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("origin") {
+                origin = Some(value.trim().to_owned());
+            } else if name.eq_ignore_ascii_case("content-length") {
+                content_length = value.trim().parse().unwrap_or(usize::MAX);
+            }
+        }
+    }
+    if content_length > BODY_LIMIT {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "HTTP body too large",
+        ));
+    }
+    while bytes.len() < header_end + content_length {
+        let count = stream.read(&mut buffer)?;
+        if count == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "incomplete HTTP body",
+            ));
+        }
+        bytes.extend_from_slice(&buffer[..count]);
+    }
+    Ok(LoopbackRequest {
+        method,
+        path,
+        origin,
+        content_length,
+        body: bytes[header_end..header_end + content_length].to_vec(),
+    })
+}
+
+fn handle_loopback_request(
+    stream: &mut TcpStream,
+    request: LoopbackRequest,
+    allowed_origin: &str,
+    expected_nonce: &str,
+) -> Option<serde_json::Value> {
+    if request.origin.as_deref() != Some(allowed_origin) {
+        let _ = write_loopback_response(stream, 403, allowed_origin, "{\"error\":\"origin\"}");
+        return None;
+    }
+    if request.method == "OPTIONS" {
+        let _ = write_loopback_preflight(stream, allowed_origin);
+        return None;
+    }
+    if request.method != "POST" || request.path != "/complete" {
+        let _ = write_loopback_response(stream, 404, allowed_origin, "{\"error\":\"not_found\"}");
+        return None;
+    }
+    let Ok(payload) = serde_json::from_slice::<serde_json::Value>(&request.body) else {
+        let _ = write_loopback_response(stream, 400, allowed_origin, "{\"error\":\"json\"}");
+        return None;
+    };
+    if payload.get("nonce").and_then(serde_json::Value::as_str) != Some(expected_nonce) {
+        let _ = write_loopback_response(stream, 403, allowed_origin, "{\"error\":\"nonce\"}");
+        return None;
+    }
+    let Some(credential) = payload.get("credential").cloned() else {
+        let _ = write_loopback_response(stream, 400, allowed_origin, "{\"error\":\"credential\"}");
+        return None;
+    };
+    let _ = write_loopback_response(stream, 200, allowed_origin, "{\"ok\":true}");
+    Some(credential)
+}
+
+fn write_loopback_preflight(stream: &mut TcpStream, origin: &str) -> std::io::Result<()> {
+    write!(
+        stream,
+        "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Private-Network: true\r\nVary: Origin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+}
+
+fn write_loopback_response(
+    stream: &mut TcpStream,
+    status: u16,
+    origin: &str,
+    body: &str,
+) -> std::io::Result<()> {
+    let reason = match status {
+        200 => "OK",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        _ => "Error",
+    };
+    write!(
+        stream,
+        "HTTP/1.1 {status} {reason}\r\nAccess-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Private-Network: true\r\nVary: Origin\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
 }
