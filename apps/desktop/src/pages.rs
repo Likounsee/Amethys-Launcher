@@ -4917,7 +4917,7 @@ fn account_settings_content(
     let visible_sessions = view.sessions.len().min(5);
     let panel_height = forced_height.unwrap_or(if view.stage == AccountStage::SignedIn {
         1050 + visible_sessions as i32 * 52
-            + view.passkeys.len().min(8) as i32 * 48
+            + view.passkeys.len() as i32 * 48
             + if view.factors.len() > 1 {
                 view.factors.len() as i32 * 42 + 24
             } else {
@@ -6338,7 +6338,7 @@ fn account_settings_content(
                 );
                 cy += 24;
             } else {
-                for (index, passkey) in view.passkeys.iter().enumerate().take(8) {
+                for (index, passkey) in view.passkeys.iter().enumerate() {
                     p.rrect(inner_x, cy, inner_w, 38, 8, PANEL_HI);
                     p.text_fit(
                         inner_x + 10,
@@ -6381,18 +6381,6 @@ fn account_settings_content(
                         );
                     }
                     cy += 44;
-                }
-                if view.passkeys.len() > 8 {
-                    p.text(
-                        inner_x,
-                        cy,
-                        18,
-                        "Seules les huit premières passkeys sont affichées.",
-                        9.0,
-                        W::Reg,
-                        MUT,
-                    );
-                    cy += 18;
                 }
             }
             cy += account_button(
