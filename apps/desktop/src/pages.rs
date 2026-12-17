@@ -4940,10 +4940,19 @@ fn account_settings_content(
             "Confirmer l'authentificateur",
             "Saisis le code à six chiffres affiché par ton application.",
         ),
-        AccountStage::LoginTotp => (
-            "Vérification en deux étapes",
-            "Saisis le code de ton application pour terminer la connexion.",
-        ),
+        AccountStage::LoginTotp => {
+            if view.factors.is_empty() && view.passkey_available {
+                (
+                    "Connexion par passkey",
+                    "Valide ta passkey dans ton navigateur pour terminer la connexion.",
+                )
+            } else {
+                (
+                    "Vérification en deux étapes",
+                    "Saisis le code de ton application ou utilise une passkey.",
+                )
+            }
+        },
         AccountStage::LoginRecovery => (
             "Code de secours",
             "Saisis l'un de tes codes de secours. Il ne fonctionne qu'une seule fois.",
