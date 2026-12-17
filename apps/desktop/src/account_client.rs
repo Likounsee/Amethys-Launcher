@@ -1957,7 +1957,6 @@ struct LoopbackRequest {
     method: String,
     path: String,
     origin: Option<String>,
-    content_length: usize,
     body: Vec<u8>,
 }
 
@@ -2028,7 +2027,6 @@ fn read_loopback_request(stream: &mut TcpStream) -> std::io::Result<LoopbackRequ
         method,
         path,
         origin,
-        content_length,
         body: bytes[header_end..header_end + content_length].to_vec(),
     })
 }
