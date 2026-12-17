@@ -3827,6 +3827,7 @@ pub struct AccountView<'a> {
     pub error: Option<&'a str>,
     pub loading: bool,
     pub factors: &'a [(String, String)],
+    pub passkeys: &'a [crate::account_client::PasskeyFactor],
     pub selected_factor: usize,
     pub sessions: &'a [crate::account_client::SessionSummary],
     pub social_profile: Option<&'a crate::account_client::SocialProfile>,
@@ -4892,6 +4893,7 @@ fn account_settings_content(
     let visible_sessions = view.sessions.len().min(5);
     let panel_height = forced_height.unwrap_or(if view.stage == AccountStage::SignedIn {
         1050 + visible_sessions as i32 * 52
+            + view.passkeys.len().min(8) as i32 * 48
             + if view.factors.len() > 1 {
                 view.factors.len() as i32 * 42 + 24
             } else {
@@ -6041,6 +6043,90 @@ fn account_settings_content(
             );
             cy += 42;
 
+            p.text(inner_x, cy, 20, "PASSKEYS ET CLÉS DE SÉCURITÉ", 12.0, W::Semi, SOFT);
+            cy += 24;
+            p.paragraph(
+                inner_x,
+                cy,
+                inner_w,
+                16,
+                "Plusieurs passkeys peuvent être enregistrées sur le même compte. La révocation nécessite une authentification récente.",
+                9.5,
+                W::Reg,
+                MUT,
+                2,
+            );
+            cy += 34;
+            if view.passkeys.is_empty() {
+                p.text(
+                    inner_x,
+                    cy,
+                    18,
+                    "Aucune passkey enregistrée ou liste indisponible.",
+                    10.0,
+                    W::Reg,
+                    MUT,
+                );
+                cy += 24;
+            } else {
+                for (index, passkey) in view.passkeys.iter().enumerate().take(8) {
+                    p.rrect(inner_x, cy, inner_w, 38, 8, PANEL_HI);
+                    p.text_fit(
+                        inner_x + 10,
+                        cy + 10,
+                        18,
+                        &passkey.display_name,
+                        10.5,
+                        W::Semi,
+                        SOFT,
+                        inner_w - 112,
+                    );
+                    let bx = inner_x + inner_w - 94;
+                    p.rrect(
+                        bx,
+                        cy + 4,
+                        86,
+                        30,
+                        7,
+                        if view.mfa_fresh { RED_DARK } else { PANEL },
+                    );
+                    p.text_center(
+                        bx,
+                        86,
+                        cy + 12,
+                        14,
+                        "Révoquer",
+                        9.0,
+                        W::Semi,
+                        if view.mfa_fresh { RED } else { MUT },
+                    );
+                    if view.mfa_fresh && !view.loading {
+                        p.hit(
+                            bx,
+                            cy + 4,
+                            86,
+                            30,
+                            7,
+                            Action::AccountRevokePasskey(index),
+                            false,
+                        );
+                    }
+                    cy += 44;
+                }
+                if view.passkeys.len() > 8 {
+                    p.text(
+                        inner_x,
+                        cy,
+                        18,
+                        "Seules les huit premières passkeys sont affichées.",
+                        9.0,
+                        W::Reg,
+                        MUT,
+                    );
+                    cy += 18;
+                }
+            }
+            cy += 12;
             p.text(inner_x, cy, 20, "APPAREILS CONNECTÉS", 12.0, W::Semi, SOFT);
             cy += 26;
             if view.sessions.is_empty() {
