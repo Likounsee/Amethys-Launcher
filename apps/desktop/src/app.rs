@@ -5582,6 +5582,8 @@ impl App {
                 self.account_error = None;
                 self.start_account_task(AccountTask::BeginInitialPasskey { onboarding_token });
             }
+            // The browser bridge returns only the WebAuthn assertion; the
+            // desktop client completes the challenge and owns the resulting session.
             Action::AccountUsePasskey => {
                 let Some(challenge) = self.account_challenge.clone() else {
                     self.account_error =
