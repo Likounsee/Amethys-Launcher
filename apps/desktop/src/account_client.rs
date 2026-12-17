@@ -9,6 +9,9 @@ use url::{Host, Url};
 use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
+/// Public production account API, verified through the Cloudflare Tunnel deployment.
+/// Developers and test environments can override it with AMETHYS_ACCOUNT_API_URL.
+const DEFAULT_ACCOUNT_API_URL: &str = "https://api.likounsee.com";
 const API_PREFIX: &str = "api/v1/";
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
@@ -439,15 +442,11 @@ pub struct AccountClient {
 }
 
 impl AccountClient {
-    /// Reads the API origin from AMETHYS_ACCOUNT_API_URL.
-    /// No implicit production hostname is assumed or contacted.
+    /// Uses the configured API origin, falling back to the verified production service.
+    /// The environment override remains available for local development and staging.
     pub fn from_env() -> Result<Self, AccountApiError> {
-        let value = std::env::var("AMETHYS_ACCOUNT_API_URL").map_err(|_| {
-            error(
-                None,
-                "Le service de compte n'est pas configuré (AMETHYS_ACCOUNT_API_URL).",
-            )
-        })?;
+        let value = std::env::var("AMETHYS_ACCOUNT_API_URL")
+            .unwrap_or_else(|_| DEFAULT_ACCOUNT_API_URL.to_owned());
         Self::new(&value)
     }
 
@@ -1730,6 +1729,17 @@ mod tests {
             .expect("valid server-issued request ID");
         assert_eq!(first.refresh_request_id, expected);
         assert_eq!(second.refresh_request_id, expected);
+    }
+
+    #[test]
+    fn production_default_uses_the_verified_account_api_origin() {
+        let client = AccountClient::new(DEFAULT_ACCOUNT_API_URL)
+            .expect("verified production API origin must pass HTTPS validation");
+        assert_eq!(client.base_url.as_str(), "https://api.likounsee.com/");
+        assert_eq!(
+            client.endpoint("accounts").expect("account endpoint"),
+            "https://api.likounsee.com/api/v1/accounts"
+        );
     }
 
     #[test]
