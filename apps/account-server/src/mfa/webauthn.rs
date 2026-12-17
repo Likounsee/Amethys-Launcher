@@ -19,7 +19,10 @@ use crate::{
     auth::session::{
         SessionError, SessionTokens, create_factor_authenticated_session_in_transaction,
     },
-    mfa::{has_recent_mfa_reauthentication, recovery_codes::{self, RecoveryCodeError}},
+    mfa::{
+        has_recent_mfa_reauthentication,
+        recovery_codes::{self, RecoveryCodeError},
+    },
 };
 
 const CEREMONY_LIFETIME_MINUTES: i32 = 5;
@@ -127,7 +130,6 @@ async fn clear_expired_ceremony_state(pool: &PgPool) -> Result<(), PasskeyError>
     Ok(())
 }
 
-
 #[derive(Debug, Serialize)]
 pub struct InitialPasskeyEnrollmentStart {
     pub challenge_id: Uuid,
@@ -231,7 +233,8 @@ pub async fn finish_initial_enrollment(
     onboarding_token: &str,
     submission: InitialPasskeyEnrollmentFinish,
 ) -> Result<InitialPasskeyEnrollmentComplete, PasskeyError> {
-    let token_hash = parse_onboarding_token(onboarding_token).ok_or(PasskeyError::InvalidCeremony)?;
+    let token_hash =
+        parse_onboarding_token(onboarding_token).ok_or(PasskeyError::InvalidCeremony)?;
     let mut tx = pool.begin().await?;
     let account_id = sqlx::query_scalar::<_, Uuid>(
         "SELECT a.id FROM account_onboarding_tokens o
@@ -290,7 +293,13 @@ pub async fn finish_initial_enrollment(
     .bind(public_key)
     .execute(&mut *tx)
     .await
-    .map_err(|error| if is_unique_violation(&error) { PasskeyError::DuplicateCredential } else { PasskeyError::Database(error) })?;
+    .map_err(|error| {
+        if is_unique_violation(&error) {
+            PasskeyError::DuplicateCredential
+        } else {
+            PasskeyError::Database(error)
+        }
+    })?;
     let activated = sqlx::query(
         "UPDATE accounts SET status = 'active', updated_at = NOW()
          WHERE id = $1 AND status = 'pending' AND email_verified_at IS NOT NULL",
