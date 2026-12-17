@@ -1,6 +1,7 @@
 (() => {
   "use strict";
   const status = document.getElementById("status");
+  const startButton = document.getElementById("start-button");
   const setStatus = (message, state) => {
     status.textContent = message;
     status.dataset.state = state;
@@ -88,7 +89,12 @@
       setStatus("Passkey validée. Tu peux revenir dans le Launcher.", "success");
     } catch (error) {
       setStatus(error && error.message ? error.message : "La vérification de la passkey a échoué.", "error");
+      startButton.disabled = false;
     }
   };
-  run();
+  setStatus("Clique pour ouvrir la fenêtre sécurisée de ton appareil.", "pending");
+  startButton.addEventListener("click", () => {
+    startButton.disabled = true;
+    run();
+  });
 })();
