@@ -2568,9 +2568,8 @@ impl App {
                     .map(|factor| (factor.id.clone(), factor.display_name.clone()))
                     .collect();
                 self.account_selected_factor = 0;
-                // New passkey-first accounts have no TOTP factor. Until the
-                // desktop WebAuthn browser handoff is available, route them
-                // to the one-time recovery-code path instead of a dead TOTP form.
+                // Passkey-first accounts may use a passkey or a one-time
+                // recovery code; the view exposes both choices when available.
                 self.account_stage = if self.account_factors.is_empty()
                     && challenge.recovery_challenge.is_some()
                 {
