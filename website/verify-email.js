@@ -79,16 +79,6 @@
         setStatus("Passkeys require a supported browser on a secure connection (HTTPS). Open this link in a recent browser.", "error");
         return;
       }
-      const begun = await post("accounts/mfa/passkey/begin", {
-        onboarding_token: onboardingToken,
-        display_name: passkeyName.value.trim() || "My first passkey"
-      });
-      if (!begun.ok) {
-        setStatus("Email verified, but passkey setup could not start. Please contact support.", "error");
-        return;
-      }
-      const enrollment = await begun.json();
-      challengeId = enrollment.challenge_id;
       setup.hidden = false;
       setStatus("Email verified. Create your first passkey to activate your account.", "success");
     } catch {
