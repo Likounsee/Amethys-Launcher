@@ -2091,3 +2091,63 @@ fn write_loopback_response(
         body.len()
     )
 }
+
+
+#[cfg(test)]
+mod browser_webauthn_bridge_tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    fn connected_stream() -> TcpStream {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind test listener");
+        let address = listener.local_addr().expect("test listener address");
+        let client = TcpStream::connect(address).expect("connect test client");
+        let _ = listener.accept().expect("accept test client");
+        client
+    }
+
+    #[test]
+    fn loopback_bridge_accepts_only_matching_origin_and_one_time_nonce() {
+        let mut stream = connected_stream();
+        let credential = serde_json::json!({"id":"credential-id","type":"public-key"});
+        let request = LoopbackRequest {
+            method: "POST".to_owned(),
+            path: "/complete".to_owned(),
+            origin: Some("https://accounts.example.com".to_owned()),
+            body: serde_json::to_vec(&serde_json::json!({
+                "nonce": "single-use-nonce",
+                "credential": credential
+            }))
+            .expect("serialize callback"),
+        };
+
+        let result = handle_loopback_request(
+            &mut stream,
+            request,
+            "https://accounts.example.com",
+            "single-use-nonce",
+        );
+
+        assert_eq!(result, Some(credential));
+    }
+
+    #[test]
+    fn loopback_bridge_rejects_wrong_origin_or_nonce() {
+        let mut stream = connected_stream();
+        let request = LoopbackRequest {
+            method: "POST".to_owned(),
+            path: "/complete".to_owned(),
+            origin: Some("https://attacker.example".to_owned()),
+            body: br#"{"nonce":"wrong","credential":{"id":"credential-id"}}"#.to_vec(),
+        };
+
+        let result = handle_loopback_request(
+            &mut stream,
+            request,
+            "https://accounts.example.com",
+            "single-use-nonce",
+        );
+
+        assert!(result.is_none());
+    }
+}
