@@ -70,6 +70,20 @@
       setStatus("La demande de passkey est incomplète. Recommence depuis Amethys.", "error");
       return;
     }
+    let callback;
+    try {
+      callback = new URL(payload.callback_url);
+    } catch {
+      setStatus("Le retour local du Launcher est invalide.", "error");
+      return;
+    }
+    if (callback.protocol !== "http:" || callback.hostname !== "127.0.0.1" ||
+        !callback.port || callback.pathname !== "/complete" ||
+        callback.username || callback.password || callback.search || callback.hash ||
+        payload.nonce.length < 32 || payload.nonce.length > 64) {
+      setStatus("Le retour de passkey doit pointer vers le port local temporaire du Launcher.", "error");
+      return;
+    }
     try {
       setStatus("Valide la demande dans la fenêtre de sécurité de ton appareil…", "pending");
       const publicKey = prepareOptions(payload.options, payload.mode);
