@@ -3841,6 +3841,8 @@ pub struct AccountView<'a> {
     pub show_presence: bool,
     pub show_game_activity: bool,
     pub mfa_fresh: bool,
+    /// The pending sign-in offers a passkey challenge.
+    pub passkey_available: bool,
     /// The pending sign-in offers a recovery-code challenge.
     pub recovery_available: bool,
     pub recovery_codes: &'a [String],
@@ -5350,6 +5352,18 @@ fn account_settings_content(
                     !view.loading,
                 );
             }
+            if view.stage == AccountStage::LoginTotp && view.passkey_available {
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Se connecter avec une passkey",
+                    Action::AccountUsePasskey,
+                    false,
+                    !view.loading,
+                );
+            }
         }
         AccountStage::LoginRecovery => {
             cy += account_input(
@@ -5373,16 +5387,30 @@ fn account_settings_content(
                 true,
                 !view.loading,
             );
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "Revenir au code de l'application",
-                Action::AccountBackToTotp,
-                false,
-                !view.loading,
-            );
+            if view.passkey_available {
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Se connecter avec une passkey",
+                    Action::AccountUsePasskey,
+                    false,
+                    !view.loading,
+                );
+            }
+            if !view.factors.is_empty() {
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Revenir au code de l'application",
+                    Action::AccountBackToTotp,
+                    false,
+                    !view.loading,
+                );
+            }
         }
         AccountStage::RecoveryCodes => {
             let col_w = inner_w / 2;
@@ -6125,6 +6153,29 @@ fn account_settings_content(
                     );
                     cy += 18;
                 }
+            }
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Ajouter une passkey",
+                Action::AccountAddPasskey,
+                true,
+                view.mfa_fresh && !view.loading,
+            );
+            if !view.mfa_fresh {
+                p.text_fit(
+                    inner_x,
+                    cy,
+                    18,
+                    "Reconnecte-toi avec un facteur MFA pour ajouter ou révoquer une passkey.",
+                    9.5,
+                    W::Reg,
+                    MUT,
+                    inner_w,
+                );
+                cy += 22;
             }
             cy += 12;
             p.text(inner_x, cy, 20, "APPAREILS CONNECTÉS", 12.0, W::Semi, SOFT);
