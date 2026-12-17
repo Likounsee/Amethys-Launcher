@@ -671,7 +671,10 @@ async fn begin_initial_passkey(
     if request.onboarding_token.len() > 64 || request.display_name.chars().count() > 80 {
         return Err(ApiError::invalid_credentials());
     }
-    let webauthn = state.webauthn.as_deref().ok_or_else(ApiError::mfa_unavailable)?;
+    let webauthn = state
+        .webauthn
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
     let onboarding_token = Zeroizing::new(request.onboarding_token);
     if !state.endpoint_limiter.allow(onboarding_token.as_str()) {
         return Err(ApiError::rate_limited());
@@ -705,8 +708,10 @@ async fn finish_initial_passkey(
     State(state): State<AppState>,
     Json(request): Json<InitialPasskeyFinishRequest>,
 ) -> Result<
-    ([(axum::http::header::HeaderName, &'static str); 1],
-     Json<InitialPasskeyFinishResponse>),
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<InitialPasskeyFinishResponse>,
+    ),
     ApiError,
 > {
     if request.onboarding_token.len() > 64 {
@@ -718,15 +723,23 @@ async fn finish_initial_passkey(
         return Err(ApiError::rate_limited());
     }
     let completed = crate::mfa::webauthn::finish_initial_enrollment(
-        &state.database, webauthn, onboarding_token.as_str(),
+        &state.database,
+        webauthn,
+        onboarding_token.as_str(),
         crate::mfa::webauthn::InitialPasskeyEnrollmentFinish {
             challenge_id: request.challenge_id,
             credential: request.credential,
         },
-    ).await.map_err(map_passkey_error)?;
+    )
+    .await
+    .map_err(map_passkey_error)?;
     Ok(no_store_json(InitialPasskeyFinishResponse {
         credential_id: completed.credential_id,
-        recovery_codes: completed.recovery_codes.into_iter().map(|code| code.to_string()).collect(),
+        recovery_codes: completed
+            .recovery_codes
+            .into_iter()
+            .map(|code| code.to_string())
+            .collect(),
     }))
 }
 
