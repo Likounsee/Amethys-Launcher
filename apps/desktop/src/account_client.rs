@@ -1891,7 +1891,6 @@ mod tests {
     }
 }
 
-
 /// Runs a WebAuthn ceremony in the user's trusted system browser and receives
 /// the credential over a one-shot loopback callback. Only the ceremony options
 /// and a random callback nonce enter the browser URL; account bearer tokens
@@ -1916,7 +1915,10 @@ pub fn perform_browser_webauthn(
         || origin.path() != "/"
         || !(origin.scheme() == "https"
             || (origin.scheme() == "http"
-                && matches!(origin.host_str(), Some("localhost" | "127.0.0.1" | "::1" | "[::1]"))))
+                && matches!(
+                    origin.host_str(),
+                    Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
+                )))
     {
         return Err(error(
             None,
@@ -1926,9 +1928,12 @@ pub fn perform_browser_webauthn(
     let origin_header = origin.origin().ascii_serialization();
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .map_err(|_| error(None, "Impossible d'ouvrir le retour local du navigateur."))?;
-    listener
-        .set_nonblocking(true)
-        .map_err(|_| error(None, "Impossible de préparer le retour local du navigateur."))?;
+    listener.set_nonblocking(true).map_err(|_| {
+        error(
+            None,
+            "Impossible de préparer le retour local du navigateur.",
+        )
+    })?;
     let port = listener
         .local_addr()
         .map_err(|_| error(None, "Impossible de lire le port local du navigateur."))?
@@ -1941,9 +1946,12 @@ pub fn perform_browser_webauthn(
         "callback_url": callback_url,
         "nonce": nonce,
     });
-    let mut bridge_url = origin
-        .join("passkey-bridge.html")
-        .map_err(|_| error(None, "Impossible de construire l'adresse de la page passkey."))?;
+    let mut bridge_url = origin.join("passkey-bridge.html").map_err(|_| {
+        error(
+            None,
+            "Impossible de construire l'adresse de la page passkey.",
+        )
+    })?;
     let payload_text = serde_json::to_string(&payload)
         .map_err(|_| error(None, "Impossible de préparer la demande passkey."))?;
     bridge_url.set_fragment(Some(&payload_text));
@@ -1957,12 +1965,8 @@ pub fn perform_browser_webauthn(
                 let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
                 match read_loopback_request(&mut stream) {
                     Ok(request) => {
-                        let response = handle_loopback_request(
-                            &mut stream,
-                            request,
-                            &origin_header,
-                            &nonce,
-                        );
+                        let response =
+                            handle_loopback_request(&mut stream, request, &origin_header, &nonce);
                         if let Some(credential) = response {
                             return Ok(credential);
                         }
@@ -1981,10 +1985,7 @@ pub fn perform_browser_webauthn(
                 thread::sleep(Duration::from_millis(25));
             }
             Err(_) => {
-                return Err(error(
-                    None,
-                    "La communication avec le navigateur a échoué.",
-                ));
+                return Err(error(None, "La communication avec le navigateur a échoué."));
             }
         }
     }
@@ -1997,7 +1998,10 @@ pub fn perform_browser_webauthn(
 
 fn open_system_browser(url: &str) -> Result<(), AccountApiError> {
     #[cfg(target_os = "windows")]
-    let result = Command::new("cmd").args(["/C", "start", ""]).arg(url).spawn();
+    let result = Command::new("cmd")
+        .args(["/C", "start", ""])
+        .arg(url)
+        .spawn();
     #[cfg(target_os = "macos")]
     let result = Command::new("open").arg(url).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -2146,7 +2150,6 @@ fn write_loopback_response(
         body.len()
     )
 }
-
 
 #[cfg(test)]
 mod browser_webauthn_bridge_tests {
