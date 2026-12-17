@@ -5204,22 +5204,40 @@ fn account_settings_content(
                     cy,
                     inner_w,
                     18,
-                    "Le jeton d'activation a expiré. Demande un nouvel e-mail de vérification pour continuer.",
+                    "Le jeton d'activation a expiré. Renseigne ton mot de passe pour en générer un nouveau et reprendre la création de ta passkey.",
                     11.5,
                     W::Reg,
                     SOFT,
                     3,
                 );
-                cy += 70;
+                cy += 72;
+                cy += account_password_input(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "MOT DE PASSE DU COMPTE",
+                    if view.password.is_empty() {
+                        ""
+                    } else if view.password_visible {
+                        view.password
+                    } else {
+                        &password_mask
+                    },
+                    "Ton mot de passe",
+                    view.focused == Some(AccountField::Password),
+                    Action::FocusAccountPassword,
+                    view.password_visible,
+                );
                 cy += account_button(
                     p,
                     inner_x,
                     cy,
                     inner_w,
-                    "Renvoyer l'e-mail de vérification",
-                    Action::AccountResendVerification,
+                    "Reprendre l'activation par passkey",
+                    Action::AccountRecoverTotp,
                     true,
-                    !view.loading,
+                    !view.loading && view.password_present,
                 );
             }
         }
