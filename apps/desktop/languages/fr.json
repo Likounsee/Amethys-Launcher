@@ -782,6 +782,7 @@
     "ui.connexion_par_passkey": "Connexion par passkey",
     "ui.continuer": "Continuer",
     "ui.bloquer": "Bloquer",
-    "ui.fermer": "Fermer"
+    "ui.fermer": "Fermer",
+    "account.parametres_de_ton_compte": "Gère ton profil, ta sécurité et tes sessions."
   }
 }
