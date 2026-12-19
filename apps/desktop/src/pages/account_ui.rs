@@ -428,7 +428,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
         p.draw_profile_texture(texture, ax - ar, ay - ar, ar * 2, ar * 2);
         // Texture drawing is rectangular; clip its four corners so the
         // uploaded square image is actually presented as a circular avatar.
-        p.round_corners(ax - ar, ay - ar, ar * 2, ar * 2, ar, BG);
+        p.clip_circle(ax - ar, ay - ar, ar * 2, BG);
         p.rrect_line(ax - ar, ay - ar, ar * 2, ar * 2, ar, alpha(Color::WHITE, 42));
     } else {
         p.circle(ax, ay, ar, VIO_LO);
