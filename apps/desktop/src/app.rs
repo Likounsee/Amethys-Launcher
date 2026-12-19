@@ -4698,9 +4698,16 @@ impl App {
                 }
             }
             Action::ToggleAccountMenu => {
-                self.account_menu_open = !self.account_menu_open;
                 self.keyboard_focus = None;
-                self.render(false);
+                if self.account_tokens.is_some() {
+                    // A signed-in user's account control is a direct shortcut to
+                    // their profile, not an extra dropdown step.
+                    self.account_menu_open = false;
+                    self.apply(Action::Go(Page::Profile));
+                } else {
+                    self.account_menu_open = !self.account_menu_open;
+                    self.render(false);
+                }
             }
             Action::CloseAccountMenu => {
                 self.account_menu_open = false;
