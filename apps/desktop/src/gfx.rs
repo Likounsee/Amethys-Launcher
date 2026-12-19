@@ -500,6 +500,12 @@ impl<'a> Painter<'a> {
     }
 
     /// Sets the language used for launcher-owned interface copy.
+    /// Index of the active UI locale (see `locale.rs`).
+    #[must_use]
+    pub fn locale(&self) -> usize {
+        self.locale
+    }
+
     pub fn with_locale(mut self, locale: usize) -> Self {
         self.locale = locale;
         self
