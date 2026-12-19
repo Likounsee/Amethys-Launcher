@@ -2569,10 +2569,10 @@ impl App {
                     .game_session_sync_retry_delay
                     .saturating_mul(2)
                     .min(std::time::Duration::from_secs(15 * 60));
-                self.account_status = Some(crate::locale::tf(
-                    "app.les_sessions_de_jeu_restent_en",
-                    &[("n1", &(error.message).to_string())],
-                ));
+                // IPC details are diagnostic information, not user-facing copy.
+                // Keep the retry/backoff behavior but never expose raw Core errors in Release.
+                self.account_status =
+                    Some("app.la_synchronisation_des_sessions_de_jeu_est_temporairement_indisponible".to_owned());
             }
             AccountTaskResult::Registered(Ok(_)) => {
                 self.account_stage = pages::AccountStage::VerifyEmail;
@@ -2589,9 +2589,14 @@ impl App {
                 // Passkey-first accounts may use a passkey or a one-time
                 // recovery code; the view exposes both choices when available.
                 self.account_stage =
-                    if self.account_factors.is_empty() && challenge.recovery_challenge.is_some() {
+                    if self.account_factors.is_empty()
+                        && !challenge.passkey_available
+                        && challenge.recovery_challenge.is_some()
+                    {
                         pages::AccountStage::LoginRecovery
                     } else {
+                        // Prefer the passkey flow whenever the server offers one.
+                        // Recovery codes remain an explicit fallback from this screen.
                         pages::AccountStage::LoginTotp
                     };
                 self.account_challenge = Some(challenge);
