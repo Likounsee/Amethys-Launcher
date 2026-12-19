@@ -426,6 +426,10 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
     p.circle(ax, ay, ar + 5, BG);
     if let Some(texture) = view.avatar {
         p.draw_profile_texture(texture, ax - ar, ay - ar, ar * 2, ar * 2);
+        // Texture drawing is rectangular; clip its four corners so the
+        // uploaded square image is actually presented as a circular avatar.
+        p.round_corners(ax - ar, ay - ar, ar * 2, ar * 2, ar, BG);
+        p.circle(ax, ay, ar, Color::TRANSPARENT);
     } else {
         p.circle(ax, ay, ar, VIO_LO);
         p.circle(ax, ay, ar - 3, ACT);
