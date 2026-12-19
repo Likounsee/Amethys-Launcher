@@ -323,6 +323,8 @@ pub struct ProfileView<'a> {
     pub now: i64,
     pub gaming: Option<&'a crate::account_client::ProfileGaming>,
     pub account: AccountSummary<'a>,
+    pub avatar: Option<&'a ghostengine::Texture>,
+    pub banner: Option<&'a ghostengine::Texture>,
     pub game_count: usize,
     pub game_names: Vec<&'a str>,
     pub friends: &'a [crate::account_client::FriendSummary],
@@ -407,24 +409,38 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
         &[(0.0, top), (1.0, Color::rgb(0x1D, 0x19, 0x29))],
         BG,
     );
+    if let Some(texture) = view.banner {
+        p.draw_profile_texture(texture, mx, by, mw, banner_h);
+        // Keep a subtle overlay so the banner remains integrated with the theme.
+        p.gradient_rrect(
+            mx, by, mw, banner_h, 20, 90.0,
+            &[(0.0, Color::rgba(10, 8, 16, 34)), (1.0, Color::rgba(10, 8, 16, 150))],
+            Color::TRANSPARENT,
+        );
+    }
     p.rrect_line(mx, by, mw, banner_h, 20, alpha(Color::WHITE, 24));
     // Avatar straddling the banner edge.
     let ar = 44;
     let ax = mx + 28 + ar;
     let ay = by + banner_h;
     p.circle(ax, ay, ar + 5, BG);
-    p.circle(ax, ay, ar, VIO_LO);
-    p.circle(ax, ay, ar - 3, ACT);
-    p.text_center(
-        ax - ar,
-        ar * 2,
-        ay - 16,
-        32,
-        &view.account.initials(),
-        28.0,
-        W::Semi,
-        ACT_TXT,
-    );
+    if let Some(texture) = view.avatar {
+        p.draw_profile_texture(texture, ax - ar, ay - ar, ar * 2, ar * 2);
+        p.circle_line(ax, ay, ar, alpha(Color::WHITE, 190));
+    } else {
+        p.circle(ax, ay, ar, VIO_LO);
+        p.circle(ax, ay, ar - 3, ACT);
+        p.text_center(
+            ax - ar,
+            ar * 2,
+            ay - 16,
+            32,
+            &view.account.initials(),
+            28.0,
+            W::Semi,
+            ACT_TXT,
+        );
+    }
     let compact = mw < 640;
     let name_x = mx + 28 + ar * 2 + 22;
     let name_y = by + banner_h + 14;
