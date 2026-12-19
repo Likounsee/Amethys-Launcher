@@ -5004,14 +5004,16 @@ fn account_settings_content(
     let x = x + ((w - card_w).max(0) / 2);
     let mut cy = y;
     let visible_sessions = view.sessions.len().min(5);
+    // The signed-in settings view contains profile, friends, MFA, passkeys,
+    // sessions and sign-out. Size the surface for the complete content so the
+    // final actions never fall outside the card or become visually clipped.
     let panel_height = forced_height.unwrap_or(if view.stage == AccountStage::SignedIn {
-        1050 + visible_sessions as i32 * 52
+        2200
+            + visible_sessions as i32 * 52
             + view.passkeys.len() as i32 * 48
-            + if view.factors.len() > 1 {
-                view.factors.len() as i32 * 42 + 24
-            } else {
-                0
-            }
+            + view.friends.len().min(100) as i32 * 64
+            + view.friend_requests.len().min(50) as i32 * 64
+            + view.factors.len() as i32 * 42
     } else {
         520
     });
@@ -5858,83 +5860,16 @@ fn account_settings_content(
             );
         }
         AccountStage::SignedIn => {
-            p.rrect(inner_x, cy, inner_w, 64, 12, GREEN_DARK);
-            p.text(
-                inner_x + 16,
-                cy + 12,
-                18,
-                "ui.session_authentifiee",
-                13.0,
-                W::Semi,
-                GREEN,
-            );
-            p.text_fit(
-                inner_x + 16,
-                cy + 34,
-                18,
-                view.email,
-                11.0,
-                W::Reg,
-                SOFT,
-                inner_w - 32,
-            );
-            cy += 78;
+            // Account overview: show useful private account information only.
+            // The public @handle belongs to the social profile, not this summary.
+            p.rrect(inner_x, cy, inner_w, 78, 14, PANEL_HI);
+            p.rrect_line(inner_x, cy, inner_w, 78, 14, LINE);
+            p.text(inner_x + 16, cy + 10, 18, "account.informations_du_compte", 12.0, W::Semi, TXT);
+            p.text(inner_x + 16, cy + 36, 16, "ui.adresse_e_mail", 10.0, W::Med, MUT);
+            p.text_fit(inner_x + 132, cy + 35, 18, view.email, 11.5, W::Semi, SOFT, inner_w - 148);
+            cy += 94;
 
-            if let Some(profile) = view.social_profile {
-                p.rrect(inner_x, cy, inner_w, 94, 12, PANEL_HI);
-                p.text(
-                    inner_x + 14,
-                    cy + 10,
-                    18,
-                    "ui.profil_amethys",
-                    10.5,
-                    W::Semi,
-                    ACT,
-                );
-                p.text_fit(
-                    inner_x + 14,
-                    cy + 31,
-                    18,
-                    &format!("@{}", profile.handle),
-                    13.0,
-                    W::Semi,
-                    SOFT,
-                    inner_w - 28,
-                );
-                p.paragraph(
-                    inner_x + 14,
-                    cy + 52,
-                    inner_w - 28,
-                    14,
-                    &profile.bio,
-                    10.0,
-                    W::Reg,
-                    MUT,
-                    2,
-                );
-                cy += 106;
-            } else {
-                p.text(
-                    inner_x,
-                    cy,
-                    18,
-                    "ui.chargement_du_profil_amethys",
-                    10.0,
-                    W::Reg,
-                    MUT,
-                );
-                cy += 24;
-            }
-
-            p.text(
-                inner_x,
-                cy,
-                20,
-                "ui.profil_social_amethys",
-                12.5,
-                W::Semi,
-                SOFT,
-            );
+            p.text(inner_x, cy, 20, "account.profil_et_personnalisation", 13.0, W::Semi, TXT);
             cy += 26;
             cy += account_input(
                 p,
