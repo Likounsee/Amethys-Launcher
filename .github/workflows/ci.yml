@@ -599,7 +599,13 @@ jobs:
         run: |
           cargo generate-lockfile --manifest-path Cargo.toml
           cargo generate-lockfile --manifest-path apps/desktop/Cargo.toml
-      - name: Install OpenSSL for Windows desktop Rust TLS dependencies
+      # Prove the distributable desktop runtime has no OpenSSL build-time requirement.
+      # This runs before OpenSSL is installed for test-only account-server dependencies.
+      - name: Build Windows desktop runtime without OpenSSL
+        if: runner.os == 'Windows'
+        working-directory: Amethys-Launcher
+        run: cargo build --locked --release --manifest-path apps/desktop/Cargo.toml --bin amethys-launcher
+      - name: Install OpenSSL for test-only account-server dependencies
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
