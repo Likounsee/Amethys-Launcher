@@ -2570,9 +2570,8 @@ impl App {
                     .saturating_mul(2)
                     .min(std::time::Duration::from_secs(15 * 60));
                 // IPC details are diagnostic information, not user-facing copy.
-                // Keep the retry/backoff behavior but never expose raw Core errors in Release.
-                self.account_status =
-                    Some("app.la_synchronisation_des_sessions_de_jeu_est_temporairement_indisponible".to_owned());
+                // Keep retry/backoff silent rather than exposing raw Core errors in Release.
+                self.account_status = None;
             }
             AccountTaskResult::Registered(Ok(_)) => {
                 self.account_stage = pages::AccountStage::VerifyEmail;
