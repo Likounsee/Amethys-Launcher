@@ -1097,6 +1097,60 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// Masks a square avatar texture to a true circle, preserving the surface
+    /// underneath around the entire circumference (including anti-aliased edges).
+    pub fn clip_circle(&mut self, x: i32, y: i32, size: i32, fallback: Color) {
+        if size <= 0 {
+            return;
+        }
+        let (x, y, w, h) = self.px_rect(x, y, size, size);
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let (cx, cy) = (x as f32 + w as f32 / 2.0, y as f32 + h as f32 / 2.0);
+        let (rx, ry) = (w as f32 / 2.0, h as f32 / 2.0);
+        let fallback = self.themed_color(fallback);
+        for py in y.max(0)..(y + h).min(self.fb.height() as i32) {
+            for px in x.max(0)..(x + w).min(self.fb.width() as i32) {
+                let mut inside = 0_u32;
+                for sy in 0..4 {
+                    for sx in 0..4 {
+                        let dx = (px as f32 + (sx as f32 + 0.5) / 4.0 - cx) / rx;
+                        let dy = (py as f32 + (sy as f32 + 0.5) / 4.0 - cy) / ry;
+                        if dx * dx + dy * dy <= 1.0 {
+                            inside += 1;
+                        }
+                    }
+                }
+                let outside = 16 - inside;
+                if outside == 0 {
+                    continue;
+                }
+                let edge_x = if px < cx as i32 { x - 1 } else { x + w };
+                let edge_y = if py < cy as i32 { y - 1 } else { y + h };
+                let horizontal = (edge_x >= 0)
+                    .then(|| self.fb.get_pixel(edge_x as u32, py as u32))
+                    .flatten();
+                let vertical = (edge_y >= 0)
+                    .then(|| self.fb.get_pixel(px as u32, edge_y as u32))
+                    .flatten();
+                let under = match (horizontal, vertical) {
+                    (Some(a), Some(b)) => Color::rgb(
+                        ((u16::from(a.r) + u16::from(b.r)) / 2) as u8,
+                        ((u16::from(a.g) + u16::from(b.g)) / 2) as u8,
+                        ((u16::from(a.b) + u16::from(b.b)) / 2) as u8,
+                    ),
+                    (Some(a), None) | (None, Some(a)) => a,
+                    (None, None) => fallback,
+                };
+                if let Some(current) = self.fb.get_pixel(px as u32, py as u32) {
+                    let mask = Color::rgba(under.r, under.g, under.b, (outside * 255 / 16) as u8);
+                    self.fb.set_pixel(px as u32, py as u32, mask.blend_over(current));
+                }
+            }
+        }
+    }
+
     // ---- icons ----------------------------------------------------------
     /// Draws an icon inside an `s`×`s` box. `bg` is the surface behind it (used for cut-outs).
     pub fn icon(&mut self, ic: Icon, x: i32, y: i32, s: i32, c: Color, bg: Color) {
