@@ -6227,7 +6227,7 @@ fn account_settings_content(
 
             cy += settings_heading(p, inner_x, cy, "ui.confirmer_ton_identite");
             if view.factors.len() > 1 {
-                cy += settings_heading(p, inner_x, cy, "ui.authentificateur");
+                cy += settings_heading(p, inner_x, cy, "ui.confirmer_l_authentificateur");
                 for (index, (_, name)) in view.factors.iter().enumerate() {
                     let selected = index == view.selected_factor;
                     p.rrect(
