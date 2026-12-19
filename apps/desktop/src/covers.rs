@@ -60,12 +60,12 @@ fn is_link_or_reparse_point(metadata: &std::fs::Metadata) -> bool {
 fn cover_source_size(path: &Path) -> Result<usize, String> {
     let metadata = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
     if is_link_or_reparse_point(&metadata) || !metadata.is_file() {
-        return Err("le fichier image doit être un fichier normal, pas un lien".to_owned());
+        return Err(crate::locale::t("covers.le_fichier_image_doit_etre_un"));
     }
     let size = usize::try_from(metadata.len())
-        .map_err(|_| "taille de fichier image non représentable".to_owned())?;
+        .map_err(|_| crate::locale::t("covers.taille_de_fichier_image_non_representable"))?;
     if size > MAX_COVER_FILE_BYTES as usize {
-        return Err("image trop volumineuse (limite : 32 Mio)".to_owned());
+        return Err("covers.image_trop_volumineuse_limite_32_mio".to_owned());
     }
     Ok(size)
 }
@@ -102,14 +102,14 @@ fn read_cover_bytes(path: &Path) -> Result<Vec<u8>, String> {
     let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     let size = file.metadata().map_err(|error| error.to_string())?.len();
     if size > MAX_COVER_FILE_BYTES {
-        return Err("image trop volumineuse (limite : 32 Mio)".to_owned());
+        return Err("covers.image_trop_volumineuse_limite_32_mio".to_owned());
     }
     let mut bytes = Vec::with_capacity(size as usize);
     file.take(MAX_COVER_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| error.to_string())?;
     if bytes.len() as u64 > MAX_COVER_FILE_BYTES {
-        return Err("image trop volumineuse (limite : 32 Mio)".to_owned());
+        return Err("covers.image_trop_volumineuse_limite_32_mio".to_owned());
     }
     Ok(bytes)
 }
@@ -223,12 +223,18 @@ impl CoverStore {
             ext.to_ascii_lowercase().as_str(),
             "png" | "jpg" | "jpeg" | "bmp"
         ) {
-            return Err("format non pris en charge (PNG, JPEG ou BMP uniquement)".to_owned());
+            return Err(crate::locale::t("covers.format_non_pris_en_charge_png"));
         }
         let bytes = read_cover_bytes(path)?;
-        let texture =
-            decode_cover_texture(&bytes).map_err(|error| format!("image illisible : {error}"))?;
-        MipmapChain::new(&texture).map_err(|error| format!("image invalide : {error:?}"))?;
+        let texture = decode_cover_texture(&bytes).map_err(|error| {
+            crate::locale::tf("covers.image_illisible", &[("error", &(error).to_string())])
+        })?;
+        MipmapChain::new(&texture).map_err(|error| {
+            crate::locale::tf(
+                "covers.image_invalide",
+                &[("error", &(format!("{:?}", error)).to_string())],
+            )
+        })?;
         Ok(())
     }
 
@@ -251,17 +257,14 @@ impl CoverStore {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
         {
-            return Err("identifiant de jeu invalide".to_owned());
+            return Err("covers.identifiant_de_jeu_invalide".to_owned());
         }
 
         let game_dir = library_dir.join(game_id);
         match std::fs::symlink_metadata(&game_dir) {
             Ok(metadata) if metadata.is_dir() && !is_link_or_reparse_point(&metadata) => {}
             Ok(_) => {
-                return Err(
-                    "le dossier des jaquettes ne doit pas être un lien symbolique ou un fichier"
-                        .to_owned(),
-                );
+                return Err(crate::locale::t("covers.le_dossier_des_jaquettes_ne_doit"));
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
             Err(error) => return Err(format!("{} : {error}", game_dir.display())),
@@ -304,7 +307,7 @@ impl CoverStore {
             .map(str::to_ascii_lowercase)
             .unwrap_or_default();
         if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bmp") {
-            return Err("unsupported image extension".to_owned());
+            return Err("covers.unsupported_image_extension".to_owned());
         }
         let previous_source_bytes = self
             .source_bytes_by_name
@@ -317,9 +320,9 @@ impl CoverStore {
             previous_source_bytes,
             declared_source_bytes,
         )
-        .ok_or_else(|| "cover source storage size overflow".to_owned())?;
+        .ok_or_else(|| "covers.cover_source_storage_size_overflow".to_owned())?;
         if projected_declared_bytes > MAX_TOTAL_COVER_SOURCE_BYTES {
-            return Err("cover source budget reached (256 MiB of image files)".to_owned());
+            return Err("covers.cover_source_budget_reached_256_mib".to_owned());
         }
 
         let bytes = read_cover_bytes(path)?;
@@ -329,14 +332,14 @@ impl CoverStore {
             previous_source_bytes,
             actual_source_bytes,
         )
-        .ok_or_else(|| "cover source storage size overflow".to_owned())?;
+        .ok_or_else(|| "covers.cover_source_storage_size_overflow".to_owned())?;
         if projected_source_bytes > MAX_TOTAL_COVER_SOURCE_BYTES {
-            return Err("cover source budget reached (256 MiB of image files)".to_owned());
+            return Err("covers.cover_source_budget_reached_256_mib".to_owned());
         }
         let texture = decode_cover_texture(&bytes)?;
         let mips = MipmapChain::new(&texture).map_err(|error| format!("{error:?}"))?;
-        let chain_bytes =
-            mipmap_chain_bytes(&mips).ok_or_else(|| "mipmap storage size overflow".to_owned())?;
+        let chain_bytes = mipmap_chain_bytes(&mips)
+            .ok_or_else(|| "covers.mipmap_storage_size_overflow".to_owned())?;
         let previous_bytes = self
             .mips
             .get(name)
@@ -344,9 +347,9 @@ impl CoverStore {
             .unwrap_or_default();
         let projected_bytes =
             projected_mipmap_bytes(self.mipmap_bytes, previous_bytes, chain_bytes)
-                .ok_or_else(|| "mipmap storage size overflow".to_owned())?;
+                .ok_or_else(|| "covers.mipmap_storage_size_overflow".to_owned())?;
         if projected_bytes > MAX_MIPMAP_STORAGE_BYTES {
-            return Err("cover memory budget reached (256 MiB of mipmaps)".to_owned());
+            return Err("covers.cover_memory_budget_reached_256_mib".to_owned());
         }
 
         // The texture cache has its own 256 MiB eviction budget. Mipmap chains
@@ -595,7 +598,7 @@ mod tests {
         drop(file);
 
         let store = CoverStore::empty();
-        assert!(store.validate_image(&path).unwrap_err().contains("32 Mio"));
+        assert!(crate::locale::t(&store.validate_image(&path).unwrap_err()).contains("32 Mio"));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -640,7 +643,7 @@ mod tests {
 
         let mut store = CoverStore::empty();
         let error = store.reset_library_cover("3000", &library).unwrap_err();
-        assert!(error.contains("lien symbolique"));
+        assert!(crate::locale::t(&error).contains("lien symbolique"));
         assert_eq!(fs::read(&outside_cover).unwrap(), b"must survive");
 
         fs::remove_dir_all(root).unwrap();

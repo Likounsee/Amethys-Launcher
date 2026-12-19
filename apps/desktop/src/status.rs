@@ -29,10 +29,10 @@ pub struct GameStatus {
 impl StatusKind {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Ready => "Prêt à lancer",
-            Self::NeedsExecutable => "À configurer",
-            Self::InvalidExecutable => "Exécutable invalide",
-            Self::FolderMissing => "Dossier indisponible",
+            Self::Ready => "ui.ready_to_launch",
+            Self::NeedsExecutable => "status.needs_setup",
+            Self::InvalidExecutable => "status.invalid_executable",
+            Self::FolderMissing => "status.folder_unavailable",
         }
     }
 
@@ -160,7 +160,7 @@ mod tests {
     fn missing_folder_wins_over_every_other_state() {
         let status = classify(false, true, Some("x".into()));
         assert_eq!(status.kind, StatusKind::FolderMissing);
-        assert_eq!(status.kind.label(), "Dossier indisponible");
+        assert_eq!(status.kind.label(), "status.folder_unavailable");
         assert!(!status.is_ready());
     }
 

@@ -987,7 +987,7 @@ fn reject_symlink_ancestors(path: &std::path::Path) -> std::io::Result<()> {
             Ok(metadata) if is_link_or_reparse_point(&metadata) || !metadata.is_dir() => {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
-                    "settings directory ancestry must contain only real directories",
+                    "app.settings_directory_ancestry_must_contain_only",
                 ));
             }
             Ok(_) => {}
@@ -1015,7 +1015,7 @@ fn write_atomic_text_file(path: &std::path::Path, contents: &str) -> std::io::Re
     {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "settings path must be absolute and must not contain parent-directory components",
+            "app.settings_path_must_be_absolute_and",
         ));
     }
 
@@ -1033,7 +1033,7 @@ fn write_atomic_text_file(path: &std::path::Path, contents: &str) -> std::io::Re
         .ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "settings filename must be a single safe filename component",
+                "app.settings_filename_must_be_a_single",
             )
         })?
         .to_owned();
@@ -1044,7 +1044,7 @@ fn write_atomic_text_file(path: &std::path::Path, contents: &str) -> std::io::Re
         .ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "settings path has no parent directory",
+                "app.settings_path_has_no_parent_directory",
             )
         })?;
     // Validate every existing ancestor before creating anything. Checking only
@@ -1060,7 +1060,7 @@ fn write_atomic_text_file(path: &std::path::Path, contents: &str) -> std::io::Re
     if parent_metadata.file_type().is_symlink() || !parent_metadata.is_dir() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "canonical settings parent must be a real directory",
+            "app.canonical_settings_parent_must_be_a",
         ));
     }
     let path = parent.join(file_name);
@@ -1108,9 +1108,13 @@ fn write_atomic_text_file(path: &std::path::Path, contents: &str) -> std::io::Re
                 Ok(()) => Err(replace_error),
                 Err(restore_error) => Err(std::io::Error::new(
                     restore_error.kind(),
-                    format!(
-                        "settings replacement failed ({replace_error}); previous settings remain recoverable at {} ({restore_error})",
-                        backup.display()
+                    crate::locale::tf(
+                        "app.settings_replacement_failed_previous_settings_remain",
+                        &[
+                            ("replace_error", &(replace_error).to_string()),
+                            ("n1", &(backup.display()).to_string()),
+                            ("restore_error", &(restore_error).to_string()),
+                        ],
                     ),
                 )),
             };
@@ -1232,7 +1236,7 @@ fn save_install_choice(
     if install_path.is_empty() || install_path.len() as u64 > MAX_INSTALL_CHOICE_BYTES {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "selected installation path is empty or exceeds the supported size",
+            "app.selected_installation_path_is_empty_or",
         ));
     }
     write_atomic_text_file(&install_choice_file(root, game_id), install_path)
@@ -1318,9 +1322,9 @@ fn normalized_install_path(path: &std::path::Path) -> String {
 fn validate_external_url(url: &str) -> Result<&str, String> {
     let url = url.trim();
     let parsed =
-        url::Url::parse(url).map_err(|_| "URL HTTPS invalide ou non autorisée.".to_owned())?;
+        url::Url::parse(url).map_err(|_| "app.url_https_invalide_ou_non_autorisee".to_owned())?;
     let Some(host) = parsed.host_str() else {
-        return Err("URL HTTPS invalide ou non autorisée.".to_owned());
+        return Err("app.url_https_invalide_ou_non_autorisee".to_owned());
     };
     let normalized_host = host.trim_end_matches('.').to_ascii_lowercase();
     let is_ip_literal = normalized_host.parse::<std::net::IpAddr>().is_ok();
@@ -1337,7 +1341,7 @@ fn validate_external_url(url: &str) -> Result<&str, String> {
             character.is_control() || character.is_whitespace() || character == '\\'
         })
     {
-        return Err("URL HTTPS invalide ou non autorisée.".to_owned());
+        return Err("app.url_https_invalide_ou_non_autorisee".to_owned());
     }
     Ok(url)
 }
@@ -1345,7 +1349,7 @@ fn validate_external_url(url: &str) -> Result<&str, String> {
 /// Opens a registered installation directory in the operating system's file manager.
 fn open_install_folder(path: &std::path::Path) -> Result<(), String> {
     if !path.is_absolute() || !path.is_dir() {
-        return Err("Le dossier d'installation n'est pas disponible.".to_owned());
+        return Err("app.le_dossier_d_installation_n_est".to_owned());
     }
     #[cfg(windows)]
     let mut command = std::process::Command::new("explorer.exe");
@@ -1354,10 +1358,12 @@ fn open_install_folder(path: &std::path::Path) -> Result<(), String> {
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut command = std::process::Command::new("xdg-open");
     command.arg(path);
-    command
-        .spawn()
-        .map(|_| ())
-        .map_err(|error| format!("Impossible d'ouvrir le gestionnaire de fichiers : {error}"))
+    command.spawn().map(|_| ()).map_err(|error| {
+        crate::locale::tf(
+            "app.impossible_d_ouvrir_le_gestionnaire_de",
+            &[("error", &(error).to_string())],
+        )
+    })
 }
 
 /// Opens a catalogue-provided store URL only when it is a plain HTTP(S) URL.
@@ -1607,7 +1613,10 @@ fn bulk_import_failure_summary(failed: &[(amethys_discovery::DetectedGame, Strin
         })
         .collect::<Vec<_>>();
     if failed.len() > details.len() {
-        details.push(format!("+ {} autre(s)", failed.len() - details.len()));
+        details.push(crate::locale::tf(
+            "app.autre_s",
+            &[("n1", &(failed.len() - details.len()).to_string())],
+        ));
     }
     details.join(" · ")
 }
@@ -1750,7 +1759,7 @@ impl App {
             account_status: None,
             account_error: None,
             account_loading: false,
-            update_status: "Recherche automatique des mises à jour…".to_owned(),
+            update_status: "app.recherche_automatique_des_mises_a_jour".to_owned(),
             update_busy: false,
             update_manifest: None,
             update_download: None,
@@ -1860,7 +1869,7 @@ impl App {
         });
         self.update_receiver = Some(receiver);
         self.update_busy = true;
-        self.update_status = "Recherche des versions officielles…".to_owned();
+        self.update_status = "app.recherche_des_versions_officielles".to_owned();
         self.update_manifest = None;
         self.update_version = None;
         self.update_downloaded = false;
@@ -1872,7 +1881,7 @@ impl App {
             return;
         }
         let Some(manifest) = self.update_manifest.clone() else {
-            self.update_status = "Aucune mise à jour disponible à télécharger.".to_owned();
+            self.update_status = "app.aucune_mise_a_jour_disponible_a".to_owned();
             self.render(false);
             return;
         };
@@ -1886,7 +1895,10 @@ impl App {
         });
         self.update_receiver = Some(receiver);
         self.update_busy = true;
-        self.update_status = format!("Préparation du téléchargement de {version}…");
+        self.update_status = crate::locale::tf(
+            "app.preparation_du_telechargement_de",
+            &[("version", &(version).to_string())],
+        );
         self.update_downloaded = false;
         self.update_download = None;
     }
@@ -1932,10 +1944,7 @@ impl App {
         // would detach an in-flight worker while allowing it to rotate/delete
         // credentials after a newer operation had already started.
         if self.account_receiver.is_some() {
-            self.account_error = Some(
-                "Une opération de compte est déjà en cours. Attends sa fin avant de réessayer."
-                    .to_owned(),
-            );
+            self.account_error = Some("app.une_operation_de_compte_est_deja".to_owned());
             self.render(false);
             return;
         }
@@ -2221,9 +2230,7 @@ impl App {
                         Err(mut error) => {
                             if remember_me && error.status == Some(401) {
                                 if let Err(cleanup_error) = crate::account_store::delete() {
-                                    error
-                                        .message
-                                        .push_str(" Le jeton sauvegardé n'a pas pu être effacé : ");
+                                    error.message.push_str("app.le_jeton_sauvegarde_n_a_pas");
                                     error.message.push_str(&cleanup_error);
                                 }
                             }
@@ -2333,22 +2340,30 @@ impl App {
                             let content_type = match extension.as_deref() {
                                 Some("png") => "image/png",
                                 Some("jpg" | "jpeg") => "image/jpeg",
-                                _ => return Err("Choisis un fichier PNG ou JPEG.".to_owned()),
+                                _ => return Err("app.choisis_un_fichier_png_ou_jpeg".to_owned()),
                             };
                             let max_bytes = match kind {
                                 crate::account_client::ProfileAssetKind::Avatar => 8 * 1024 * 1024,
                                 crate::account_client::ProfileAssetKind::Banner => 16 * 1024 * 1024,
                             };
-                            let file = std::fs::File::open(&path)
-                                .map_err(|error| format!("Impossible de lire l’image : {error}"))?;
+                            let file = std::fs::File::open(&path).map_err(|error| {
+                                crate::locale::tf(
+                                    "app.impossible_de_lire_limage",
+                                    &[("error", &(error).to_string())],
+                                )
+                            })?;
                             let mut limited = std::io::Read::take(file, max_bytes as u64 + 1);
                             let mut bytes = Vec::new();
-                            std::io::Read::read_to_end(&mut limited, &mut bytes)
-                                .map_err(|error| format!("Impossible de lire l’image : {error}"))?;
+                            std::io::Read::read_to_end(&mut limited, &mut bytes).map_err(
+                                |error| {
+                                    crate::locale::tf(
+                                        "app.impossible_de_lire_limage",
+                                        &[("error", &(error).to_string())],
+                                    )
+                                },
+                            )?;
                             if bytes.is_empty() || bytes.len() > max_bytes {
-                                return Err(
-                                    "L’image est vide ou dépasse la taille autorisée.".to_owned()
-                                );
+                                return Err("app.limage_est_vide_ou_depasse_la".to_owned());
                             }
                             client
                                 .upload_profile_asset(&access_token, kind, content_type, &bytes)
@@ -2519,8 +2534,7 @@ impl App {
             Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
                 self.account_receiver = None;
                 self.account_loading = false;
-                self.account_error =
-                    Some("La requête du service de compte s'est interrompue.".to_owned());
+                self.account_error = Some("app.la_requete_du_service_de_compte".to_owned());
                 self.render(false);
                 return;
             }
@@ -2534,8 +2548,9 @@ impl App {
                 self.last_game_session_sync = Instant::now();
                 self.game_session_sync_retry_delay = std::time::Duration::from_secs(60);
                 if count > 0 {
-                    self.account_status = Some(format!(
-                        "{count} session(s) de jeu synchronisée(s) avec le compte Amethys."
+                    self.account_status = Some(crate::locale::tf(
+                        "app.session_s_de_jeu_synchronisee_s",
+                        &[("count", &(count).to_string())],
                     ));
                 }
             }
@@ -2543,9 +2558,9 @@ impl App {
                 self.last_game_session_sync = Instant::now();
                 self.game_session_sync_retry_delay = std::time::Duration::from_secs(60);
                 self.account_refresh_due_unix = Some(unix_now());
-                self.account_status = Some(format!(
-                    "Le jeton d'accès doit être renouvelé avant la synchronisation des sessions. {}",
-                    error.message
+                self.account_status = Some(crate::locale::tf(
+                    "app.le_jeton_d_acces_doit_etre",
+                    &[("n1", &(error.message).to_string())],
                 ));
             }
             AccountTaskResult::GameSessionsSynced(Err(error)) => {
@@ -2554,18 +2569,15 @@ impl App {
                     .game_session_sync_retry_delay
                     .saturating_mul(2)
                     .min(std::time::Duration::from_secs(15 * 60));
-                self.account_status = Some(format!(
-                    "Les sessions de jeu restent en attente de synchronisation : {}",
-                    error.message
+                self.account_status = Some(crate::locale::tf(
+                    "app.les_sessions_de_jeu_restent_en",
+                    &[("n1", &(error.message).to_string())],
                 ));
             }
             AccountTaskResult::Registered(Ok(_)) => {
                 self.account_stage = pages::AccountStage::VerifyEmail;
                 self.account_password.zeroize();
-                self.account_status = Some(
-                    "Si cette adresse peut être inscrite, un e-mail de vérification va arriver."
-                        .to_owned(),
-                );
+                self.account_status = Some("app.si_cette_adresse_peut_etre_inscrite".to_owned());
             }
             AccountTaskResult::Login(Ok(challenge)) => {
                 self.account_factors = challenge
@@ -2592,29 +2604,23 @@ impl App {
                 self.account_social_handle.clear();
                 self.account_stage = pages::AccountStage::ChooseUsername;
                 self.account_status =
-                    Some("Adresse vérifiée. Choisis maintenant ton identifiant public.".to_owned());
+                    Some("app.adresse_verifiee_choisis_maintenant_ton_identifiant".to_owned());
             }
             AccountTaskResult::VerificationResent(Ok(_)) => {
-                self.account_status = Some(
-                    "Si cette adresse possède une inscription en attente, un nouvel e-mail a été envoyé."
-                        .to_owned(),
-                );
+                self.account_status =
+                    Some("app.si_cette_adresse_possede_une_inscription".to_owned());
             }
             AccountTaskResult::TotpBootstrapRenewed(Ok(onboarding)) => {
                 self.account_onboarding = Some(onboarding);
                 self.account_totp = None;
                 self.account_password.zeroize();
                 self.account_stage = pages::AccountStage::SetupPasskey;
-                self.account_status =
-                    Some("Activation récupérée. Tu peux créer une nouvelle passkey.".to_owned());
+                self.account_status = Some("app.activation_recuperee_tu_peux_creer_une".to_owned());
             }
             AccountTaskResult::TotpBegun(Ok(enrollment)) => {
                 self.account_totp = Some(enrollment);
                 self.account_stage = pages::AccountStage::SetupTotp;
-                self.account_status = Some(
-                    "Ajoute l'URI dans ton application TOTP, puis saisis le code courant."
-                        .to_owned(),
-                );
+                self.account_status = Some("app.ajoute_l_uri_dans_ton_application".to_owned());
             }
             AccountTaskResult::TotpConfirmed(Ok(())) => {
                 self.account_first_login = true;
@@ -2622,10 +2628,7 @@ impl App {
                 self.account_totp = None;
                 self.account_code.zeroize();
                 self.account_stage = pages::AccountStage::Login;
-                self.account_status = Some(
-                    "Compte activé. Tu peux maintenant te connecter avec ton mot de passe et ton TOTP."
-                        .to_owned(),
-                );
+                self.account_status = Some("app.compte_active_tu_peux_maintenant_te".to_owned());
             }
             AccountTaskResult::Restored(Ok(Some((tokens, email, persistence_error)))) => {
                 self.account_email = email;
@@ -2660,7 +2663,7 @@ impl App {
                 self.account_proof.zeroize();
                 self.account_input = None;
                 self.account_stage = pages::AccountStage::SignedIn;
-                self.account_status = Some("Connexion sécurisée établie.".to_owned());
+                self.account_status = Some("app.connexion_securisee_etablie".to_owned());
                 if self.account_first_login && !self.account_social_handle.trim().is_empty() {
                     // The initial public handle is saved after the account has an authenticated session.
                     self.start_account_task(AccountTask::SaveSocialProfile {
@@ -2703,8 +2706,13 @@ impl App {
                 self.account_persistence_warning = None;
                 self.account_stage = pages::AccountStage::Login;
                 self.account_status = Some(cleanup_error.map_or_else(
-                    || "Session fermée.".to_owned(),
-                    |warning| format!("Session fermée, mais le jeton local n'a pas pu être effacé : {warning}"),
+                    || "app.session_fermee".to_owned(),
+                    |warning| {
+                        crate::locale::tf(
+                            "app.session_fermee_mais_le_jeton_local",
+                            &[("warning", &(warning).to_string())],
+                        )
+                    },
                 ));
             }
             AccountTaskResult::LoggedOut(Err(error), cleanup_error)
@@ -2723,8 +2731,13 @@ impl App {
                 self.account_persistence_warning = None;
                 self.account_stage = pages::AccountStage::Login;
                 self.account_status = Some(cleanup_error.map_or_else(
-                    || "La session était déjà invalide.".to_owned(),
-                    |warning| format!("Session locale invalidée, mais le coffre-fort n'a pas pu être nettoyé : {warning}"),
+                    || "app.la_session_etait_deja_invalide".to_owned(),
+                    |warning| {
+                        crate::locale::tf(
+                            "app.session_locale_invalidee_mais_le_coffre",
+                            &[("warning", &(warning).to_string())],
+                        )
+                    },
                 ));
             }
             AccountTaskResult::Refreshed {
@@ -2749,9 +2762,9 @@ impl App {
                 self.account_remember_me = false;
                 self.account_persistence_warning = None;
                 self.account_stage = pages::AccountStage::Login;
-                self.account_status = Some(format!(
-                    "La session a expiré ou n'est plus valide. Reconnecte-toi. {}",
-                    error.message
+                self.account_status = Some(crate::locale::tf(
+                    "app.la_session_a_expire_ou_n",
+                    &[("n1", &(error.message).to_string())],
                 ));
             }
             AccountTaskResult::Refreshed {
@@ -2762,14 +2775,14 @@ impl App {
                 // has not committed it yet, or returns the encrypted receipt if it has.
                 self.account_refresh_due_unix = Some(unix_now().saturating_add(30));
                 self.account_status = Some(if rotation_attempted {
-                    format!(
-                        "Le service de compte est temporairement inaccessible. Nouvelle tentative automatique. {}",
-                        error.message
+                    crate::locale::tf(
+                        "app.le_service_de_compte_est_temporairement",
+                        &[("n1", &(error.message).to_string())],
                     )
                 } else {
-                    format!(
-                        "Le service de compte n'est pas configuré correctement. {}",
-                        error.message
+                    crate::locale::tf(
+                        "app.le_service_de_compte_n_est",
+                        &[("n1", &(error.message).to_string())],
                     )
                 });
             }
@@ -2835,7 +2848,7 @@ impl App {
                 }
             }
             AccountTaskResult::PasskeyRevoked(Ok(())) => {
-                self.account_status = Some("Passkey révoquée.".to_owned());
+                self.account_status = Some("app.passkey_revoquee".to_owned());
                 if let Some(access_token) = self
                     .account_tokens
                     .as_ref()
@@ -2850,7 +2863,7 @@ impl App {
             }
             AccountTaskResult::PasskeyAdded(Ok(_)) => {
                 self.account_status =
-                    Some("Nouvelle passkey enregistrée sur ce compte.".to_owned());
+                    Some("app.nouvelle_passkey_enregistree_sur_ce_compte".to_owned());
                 if let Some(access_token) = self
                     .account_tokens
                     .as_ref()
@@ -2867,9 +2880,8 @@ impl App {
                 self.account_onboarding = None;
                 self.account_recovery_codes = Some(codes);
                 self.account_stage = pages::AccountStage::RecoveryCodes;
-                self.account_status = Some(
-                    "Passkey créée. Enregistre maintenant tes 10 codes de récupération.".to_owned(),
-                );
+                self.account_status =
+                    Some("app.passkey_creee_enregistre_maintenant_tes_10".to_owned());
                 self.account_error = None;
             }
             AccountTaskResult::InitialPasskeyCompleted(Err(error)) => {
@@ -2906,7 +2918,7 @@ impl App {
                 self.account_show_presence = profile.show_presence;
                 self.account_show_game_activity = profile.show_game_activity;
                 self.account_social_profile = Some(profile);
-                self.account_status = Some("Profil Amethys enregistré.".to_owned());
+                self.account_status = Some("app.profil_amethys_enregistre".to_owned());
                 if self.account_first_login {
                     self.account_first_login = false;
                     if let Some(access_token) = self
@@ -2926,7 +2938,10 @@ impl App {
                 if self.account_first_login {
                     self.notify(
                         ToastKind::Error,
-                        format!("Le pseudo n'a pas pu être enregistré : {}", error.message),
+                        crate::locale::tf(
+                            "app.le_pseudo_n_a_pas_pu",
+                            &[("n1", &(error.message).to_string())],
+                        ),
                     );
                     self.account_first_login = false;
                     if let Some(access_token) = self
@@ -2943,7 +2958,7 @@ impl App {
             }
             AccountTaskResult::ProfileAssetChanged(Ok(profile)) => {
                 self.account_social_profile = Some(profile);
-                self.account_status = Some("Image de profil mise à jour.".to_owned());
+                self.account_status = Some("app.image_de_profil_mise_a_jour".to_owned());
             }
             AccountTaskResult::ProfileAssetChanged(Err(error)) => {
                 self.account_error = Some(error);
@@ -3004,9 +3019,9 @@ impl App {
             AccountTaskResult::FriendActionDone(Ok(())) => {
                 self.account_friend_handle.clear();
                 if self.page == Page::ProfileOther {
-                    self.notify(ToastKind::Success, "Liste d'amis mise à jour.");
+                    self.notify(ToastKind::Success, "app.liste_d_amis_mise_a_jour");
                 }
-                self.account_status = Some("La liste sociale a été mise à jour.".to_owned());
+                self.account_status = Some("app.la_liste_sociale_a_ete_mise".to_owned());
                 if let Some(access_token) = self
                     .account_tokens
                     .as_ref()
@@ -3019,7 +3034,7 @@ impl App {
             AccountTaskResult::FriendActionDone(Err(error)) => {
                 self.account_error = Some(error.message);
                 if self.page == Page::ProfileOther {
-                    self.notify(ToastKind::Error, "Action impossible pour ce profil.");
+                    self.notify(ToastKind::Error, "app.action_impossible_pour_ce_profil");
                 }
             }
             AccountTaskResult::FactorsLoaded(Err(error)) => {
@@ -3029,8 +3044,7 @@ impl App {
                 }
             }
             AccountTaskResult::RememberedSessionCleared(Ok(())) => {
-                self.account_status =
-                    Some("La session enregistrée a été effacée du coffre-fort système.".to_owned());
+                self.account_status = Some("app.la_session_enregistree_a_ete_effacee".to_owned());
             }
             AccountTaskResult::RememberedSessionCleared(Err(error)) => {
                 self.account_error = Some(error);
@@ -3038,10 +3052,11 @@ impl App {
             AccountTaskResult::Reauthenticated(Ok(authenticated_at)) => {
                 self.account_mfa_fresh_until_unix = authenticated_at.saturating_add(300);
                 self.account_code.zeroize();
-                self.account_status = Some("Authentification MFA renouvelée. Tu peux gérer tes sessions pendant cinq minutes.".to_owned());
+                self.account_status =
+                    Some("app.authentification_mfa_renouvelee_tu_peux_gerer".to_owned());
             }
             AccountTaskResult::SessionRevoked(Ok(())) => {
-                self.account_status = Some("Session révoquée.".to_owned());
+                self.account_status = Some("app.session_revoquee".to_owned());
                 let access_token = self
                     .account_tokens
                     .as_ref()
@@ -3055,13 +3070,12 @@ impl App {
                 self.account_password.zeroize();
                 self.account_proof.zeroize();
                 self.account_sessions.retain(|session| session.is_current);
-                self.account_status =
-                    Some("Mot de passe modifié. Les autres sessions ont été révoquées.".to_owned());
+                self.account_status = Some("app.mot_de_passe_modifie_les_autres".to_owned());
             }
             AccountTaskResult::OthersRevoked(Ok(result)) => {
-                self.account_status = Some(format!(
-                    "{} autre(s) session(s) révoquée(s).",
-                    result.revoked_count
+                self.account_status = Some(crate::locale::tf(
+                    "app.autre_s_session_s_revoquee_s",
+                    &[("n1", &(result.revoked_count).to_string())],
                 ));
                 let access_token = self
                     .account_tokens
@@ -3078,9 +3092,9 @@ impl App {
                 self.account_status = None;
             }
             AccountTaskResult::RecoveryCodesGenerated(Err(error)) => {
-                self.account_error = Some(format!(
-                    "Les codes de secours n'ont pas pu être générés ({}). Tu pourras réessayer plus tard.",
-                    error.message
+                self.account_error = Some(crate::locale::tf(
+                    "app.les_codes_de_secours_n_ont",
+                    &[("n1", &(error.message).to_string())],
                 ));
                 if let Some(access_token) = self
                     .account_tokens
@@ -3093,17 +3107,13 @@ impl App {
             }
             AccountTaskResult::PasswordResetRequested(Ok(_)) => {
                 self.account_stage = pages::AccountStage::ResetPassword;
-                self.account_status = Some(
-                    "Si un compte existe, un e-mail vient d'être envoyé. Le lien est valable 30 minutes."
-                        .to_owned(),
-                );
+                self.account_status = Some("app.si_un_compte_existe_un_e".to_owned());
             }
             AccountTaskResult::PasswordResetConfirmed(Ok(())) => {
                 self.account_proof.zeroize();
                 self.account_password.zeroize();
                 self.account_stage = pages::AccountStage::Login;
-                self.account_status =
-                    Some("Mot de passe modifié. Reconnecte-toi avec le nouveau.".to_owned());
+                self.account_status = Some("app.mot_de_passe_modifie_reconnecte_toi".to_owned());
             }
             AccountTaskResult::PasswordResetRequested(Err(error))
             | AccountTaskResult::PasswordResetConfirmed(Err(error))
@@ -3139,8 +3149,7 @@ impl App {
                     self.update_receiver = None;
                     if self.update_busy {
                         self.update_busy = false;
-                        self.update_status =
-                            "La tâche de mise à jour s'est interrompue.".to_owned();
+                        self.update_status = "app.la_tache_de_mise_a_jour".to_owned();
                         dirty = true;
                     }
                     break;
@@ -3151,7 +3160,10 @@ impl App {
             match message {
                 UpdateTaskResult::Checked(Ok(Some(manifest))) => {
                     self.update_version = Some(manifest.version.clone());
-                    self.update_status = format!("La version {} est disponible.", manifest.version);
+                    self.update_status = crate::locale::tf(
+                        "app.la_version_est_disponible",
+                        &[("n1", &(manifest.version).to_string())],
+                    );
                     self.update_manifest = Some(manifest);
                     self.update_busy = false;
                     self.update_downloaded = false;
@@ -3160,29 +3172,38 @@ impl App {
                 UpdateTaskResult::Checked(Ok(None)) => {
                     self.update_version = None;
                     self.update_manifest = None;
-                    self.update_status = "Amethys est à jour.".to_owned();
+                    self.update_status = "app.amethys_is_up_to_date".to_owned();
                     self.update_busy = false;
                     self.update_downloaded = false;
                     self.update_download = None;
                 }
                 UpdateTaskResult::Checked(Err(error)) => {
-                    self.update_status = format!("Vérification impossible : {error}");
+                    self.update_status = crate::locale::tf(
+                        "app.verification_impossible",
+                        &[("error", &(error).to_string())],
+                    );
                     self.update_busy = false;
                 }
                 UpdateTaskResult::Progress(received, total) => {
                     let percent = received.saturating_mul(100).checked_div(total).unwrap_or(0);
-                    self.update_status = format!("Téléchargement : {percent}%");
+                    self.update_status = crate::locale::tf(
+                        "app.telechargement",
+                        &[("percent", &(percent).to_string())],
+                    );
                 }
                 UpdateTaskResult::Downloaded(Ok(path)) => {
                     self.update_download = Some(path);
                     self.update_downloaded = true;
                     self.update_busy = false;
                     self.update_status =
-                        "Téléchargement terminé et empreinte SHA-256 vérifiée.".to_owned();
+                        "app.telechargement_termine_et_empreinte_sha_256".to_owned();
                 }
                 UpdateTaskResult::Downloaded(Err(error)) => {
                     self.update_busy = false;
-                    self.update_status = format!("Téléchargement rejeté : {error}");
+                    self.update_status = crate::locale::tf(
+                        "app.telechargement_rejete",
+                        &[("error", &(error).to_string())],
+                    );
                 }
             }
         }
@@ -3214,14 +3235,17 @@ impl App {
             self.accent_hex_draft = format!("{:06X}", self.desktop_settings.accent_color);
             self.notify(
                 ToastKind::Error,
-                "Le stockage local est indisponible : le réglage n'a pas été appliqué.",
+                "app.le_stockage_local_est_indisponible_le",
             );
             return false;
         };
         let path = store.root().join(DESKTOP_SETTINGS_FILE);
         match save_desktop_settings(&path, &self.desktop_settings) {
             Ok(()) => {
-                self.notify(ToastKind::Success, "Paramètre enregistré sur cet appareil.");
+                self.notify(
+                    ToastKind::Success,
+                    "app.parametre_enregistre_sur_cet_appareil",
+                );
                 true
             }
             Err(error) => {
@@ -3232,7 +3256,10 @@ impl App {
                 self.accent_hex_draft = format!("{:06X}", self.desktop_settings.accent_color);
                 self.notify(
                     ToastKind::Error,
-                    format!("Impossible d'enregistrer le paramètre : {error}"),
+                    crate::locale::tf(
+                        "app.impossible_d_enregistrer_le_parametre",
+                        &[("error", &(error).to_string())],
+                    ),
                 );
                 false
             }
@@ -3376,8 +3403,7 @@ impl App {
                     return;
                 }
                 if self.page == Page::Store || self.page == Page::StoreProduct {
-                    self.store_error =
-                        Some("La requête du catalogue s'est interrompue.".to_owned());
+                    self.store_error = Some("app.la_requete_du_catalogue_s_est".to_owned());
                 } else {
                     self.store_error = None;
                 }
@@ -3460,7 +3486,10 @@ impl App {
                     {
                         self.notify(
                             ToastKind::Info,
-                            format!("Jaquette du catalogue indisponible : {error}"),
+                            crate::locale::tf(
+                                "app.jaquette_du_catalogue_indisponible",
+                                &[("error", &(error).to_string())],
+                            ),
                         );
                     }
                 }
@@ -3485,7 +3514,10 @@ impl App {
                 self.store_error = None;
                 self.notify(
                     ToastKind::Success,
-                    format!("Catalogue synchronisé : {count} jeux."),
+                    crate::locale::tf(
+                        "app.catalogue_synchronise_jeux",
+                        &[("count", &(count).to_string())],
+                    ),
                 );
                 // Re-run the current query, now using the freshly synchronized index.
                 self.store_refresh_pending = false;
@@ -3518,16 +3550,20 @@ impl App {
                     if self.page == Page::Store {
                         self.notify(
                             ToastKind::Info,
-                            "Connexion indisponible : catalogue local affiché hors ligne.",
+                            "app.connexion_indisponible_catalogue_local_affiche_hors",
                         );
                     }
                 }
                 Err(cache_error) => {
                     self.store_results.clear();
                     if self.page == Page::Store {
-                        self.store_error = Some(format!(
-                                "Synchronisation impossible ({sync_error}). Aucun catalogue local utilisable : {cache_error}"
-                            ));
+                        self.store_error = Some(crate::locale::tf(
+                            "app.synchronisation_impossible_aucun_catalogue_local_utilisable",
+                            &[
+                                ("sync_error", &(sync_error).to_string()),
+                                ("cache_error", &(cache_error).to_string()),
+                            ],
+                        ));
                     } else {
                         self.store_error = None;
                     }
@@ -3554,10 +3590,7 @@ impl App {
     /// Runs a Core write operation away from the window thread.
     fn start_core_mutation(&mut self, task: CoreMutationTask) {
         if self.mutation_in_progress {
-            self.notify(
-                ToastKind::Info,
-                "Une opération sur la bibliothèque est déjà en cours.",
-            );
+            self.notify(ToastKind::Info, "app.une_operation_sur_la_bibliotheque_est");
             self.render(false);
             return;
         }
@@ -3605,7 +3638,7 @@ impl App {
         });
         self.mutation_receiver = Some(receiver);
         self.mutation_in_progress = true;
-        self.notify(ToastKind::Info, "Opération transmise à Amethys Core…");
+        self.notify(ToastKind::Info, "app.operation_transmise_a_amethys_core");
         self.render(false);
     }
 
@@ -3620,10 +3653,7 @@ impl App {
             Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
                 self.mutation_receiver = None;
                 self.mutation_in_progress = false;
-                self.notify(
-                    ToastKind::Error,
-                    "L'opération Amethys Core s'est interrompue de manière inattendue.",
-                );
+                self.notify(ToastKind::Error, "app.l_operation_amethys_core_s_est");
                 self.render(false);
                 return;
             }
@@ -3647,18 +3677,27 @@ impl App {
                     }
                     self.notify(
                         ToastKind::Success,
-                        format!("{name} ({platform}) a été ajouté à votre bibliothèque."),
+                        crate::locale::tf(
+                            "app.a_ete_ajoute_a_votre_bibliotheque",
+                            &[
+                                ("name", &(name).to_string()),
+                                ("platform", &(platform).to_string()),
+                            ],
+                        ),
                     );
                     self.start_library_refresh();
                 }
                 Err(error) => {
                     self.notify(
                         ToastKind::Error,
-                        format!(
-                            "Import de {} ({}) impossible depuis {} : {error}",
-                            context.0,
-                            context.1,
-                            context.2.display()
+                        crate::locale::tf(
+                            "app.import_de_impossible_depuis",
+                            &[
+                                ("n1", &(context.0).to_string()),
+                                ("n2", &(context.1).to_string()),
+                                ("n3", &(context.2.display()).to_string()),
+                                ("error", &(error).to_string()),
+                            ],
                         ),
                     );
                 }
@@ -3678,12 +3717,18 @@ impl App {
                 let imported_count = imported.len();
                 if imported_count > 0 {
                     let summary = if failed.is_empty() {
-                        format!("{imported_count} installation(s) importée(s), aucun échec.")
+                        crate::locale::tf(
+                            "app.installation_s_importee_s_aucun_echec",
+                            &[("imported_count", &(imported_count).to_string())],
+                        )
                     } else {
-                        format!(
-                            "{imported_count} installation(s) importée(s), {} échec(s) : {}",
-                            failed.len(),
-                            bulk_import_failure_summary(&failed),
+                        crate::locale::tf(
+                            "app.installation_s_importee_s_echec_s",
+                            &[
+                                ("imported_count", &(imported_count).to_string()),
+                                ("n1", &(failed.len()).to_string()),
+                                ("n2", &(bulk_import_failure_summary(&failed)).to_string()),
+                            ],
                         )
                     };
                     self.notify(
@@ -3697,13 +3742,16 @@ impl App {
                     self.start_library_refresh();
                 } else {
                     let detail = if failed.is_empty() {
-                        "Aucune installation importée.".to_owned()
+                        "app.aucune_installation_importee".to_owned()
                     } else {
                         bulk_import_failure_summary(&failed)
                     };
                     self.notify(
                         ToastKind::Error,
-                        format!("Import groupé impossible : {detail}"),
+                        crate::locale::tf(
+                            "app.import_groupe_impossible",
+                            &[("detail", &(detail).to_string())],
+                        ),
                     );
                 }
             }
@@ -3714,24 +3762,21 @@ impl App {
                     self.selected_game = None;
                     self.pending_remove = None;
                     self.start_page_fade();
-                    self.notify(
-                        ToastKind::Success,
-                        "Jeu retiré de la bibliothèque. Ses fichiers n'ont pas été supprimés.",
-                    );
+                    self.notify(ToastKind::Success, "app.jeu_retire_de_la_bibliotheque_ses");
                     self.start_library_refresh();
                 }
                 Ok(false) => {
                     self.pending_remove = None;
-                    self.notify(
-                        ToastKind::Info,
-                        "Le jeu n'était déjà plus présent dans la bibliothèque.",
-                    );
+                    self.notify(ToastKind::Info, "app.le_jeu_n_etait_deja_plus");
                 }
                 Err(error) => {
                     self.pending_remove = None;
                     self.notify(
                         ToastKind::Error,
-                        format!("Impossible de retirer le jeu : {error}"),
+                        crate::locale::tf(
+                            "app.impossible_de_retirer_le_jeu",
+                            &[("error", &(error).to_string())],
+                        ),
                     );
                 }
             },
@@ -3752,27 +3797,32 @@ impl App {
                         Some(store) => save_install_choice(store.root(), &id, &selected)
                             .err()
                             .map(|error| error.to_string()),
-                        None => {
-                            Some("Le stockage local des préférences est indisponible.".to_owned())
-                        }
+                        None => Some("app.le_stockage_local_des_preferences_est".to_owned()),
                     };
                     if let Some(error) = preference_error {
                         self.notify(
                             ToastKind::Info,
-                            format!(
-                                "Installation retirée, mais le choix de lancement n'a pas pu être mémorisé : {error}"
+                            crate::locale::tf(
+                                "app.installation_retiree_mais_le_choix_de",
+                                &[("error", &(error).to_string())],
                             ),
                         );
                     } else {
                         self.notify(
                             ToastKind::Success,
-                            format!("Installation secondaire retirée pour {}.", updated.name),
+                            crate::locale::tf(
+                                "app.installation_secondaire_retiree_pour",
+                                &[("n1", &(updated.name).to_string())],
+                            ),
                         );
                     }
                 }
                 Err(error) => self.notify(
                     ToastKind::Error,
-                    format!("Impossible de retirer cette installation : {error}"),
+                    crate::locale::tf(
+                        "app.impossible_de_retirer_cette_installation",
+                        &[("error", &(error).to_string())],
+                    ),
                 ),
             },
             CoreMutationResult::PrimaryLocationUpdated { id, path, result } => match result {
@@ -3791,29 +3841,32 @@ impl App {
                         Some(store) => save_install_choice(store.root(), &id, &selected)
                             .err()
                             .map(|error| error.to_string()),
-                        None => {
-                            Some("Le stockage local des préférences est indisponible.".to_owned())
-                        }
+                        None => Some("app.le_stockage_local_des_preferences_est".to_owned()),
                     };
                     if let Some(error) = preference_error {
                         self.notify(
                             ToastKind::Info,
-                            format!(
-                                "Installation principale mise à jour, mais le choix de lancement n'a pas pu être mémorisé : {error}"
+                            crate::locale::tf(
+                                "app.installation_principale_mise_a_jour_mais",
+                                &[("error", &(error).to_string())],
                             ),
                         );
                     } else {
                         self.notify(
                             ToastKind::Success,
-                            format!("{} utilise maintenant cette installation comme emplacement principal.", updated.name),
+                            crate::locale::tf(
+                                "app.utilise_maintenant_cette_installation_comme_emplacement",
+                                &[("n1", &(updated.name).to_string())],
+                            ),
                         );
                     }
                 }
                 Err(error) => {
                     self.notify(
                         ToastKind::Error,
-                        format!(
-                            "Impossible de définir cette installation comme principale : {error}"
+                        crate::locale::tf(
+                            "app.impossible_de_definir_cette_installation_comme",
+                            &[("error", &(error).to_string())],
                         ),
                     );
                 }
@@ -3837,7 +3890,7 @@ impl App {
                     self.keyboard_focus = None;
                     self.notify(
                         ToastKind::Success,
-                        "Chemin de l'exécutable enregistré dans Amethys Core.",
+                        "app.chemin_de_l_executable_enregistre_dans",
                     );
                 }
                 Err(error) => {
@@ -3845,7 +3898,10 @@ impl App {
                     self.executable_focused = true;
                     self.notify(
                         ToastKind::Error,
-                        format!("Impossible d'enregistrer l'exécutable : {error}"),
+                        crate::locale::tf(
+                            "app.impossible_d_enregistrer_l_executable",
+                            &[("error", &(error).to_string())],
+                        ),
                     );
                 }
             },
@@ -3861,9 +3917,9 @@ impl App {
             .map(|receiver| receiver.try_recv())
         {
             Some(Ok(result)) => Some(result),
-            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => Some(Err(
-                "La requête de bibliothèque s'est interrompue.".to_owned(),
-            )),
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+                Some(Err("app.la_requete_de_bibliotheque_s_est".to_owned()))
+            }
             Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => None,
         };
         if let Some(result) = result {
@@ -3878,7 +3934,7 @@ impl App {
                     self.set_games(games);
                     self.core_error = None;
                     if refreshing && !silent_refresh {
-                        self.notify(ToastKind::Success, "Bibliothèque actualisée.");
+                        self.notify(ToastKind::Success, "app.bibliotheque_actualisee");
                     }
                 }
                 Err(error) => {
@@ -3886,7 +3942,10 @@ impl App {
                     if refreshing && !silent_refresh {
                         self.notify(
                             ToastKind::Error,
-                            format!("Actualisation impossible : {error}"),
+                            crate::locale::tf(
+                                "app.actualisation_impossible",
+                                &[("error", &(error).to_string())],
+                            ),
                         );
                     }
                 }
@@ -3928,10 +3987,7 @@ impl App {
             self.executable_focused = false;
             self.keyboard_focus = None;
             self.start_page_fade();
-            self.notify(
-                ToastKind::Info,
-                "Ce jeu n'est plus présent dans la bibliothèque. La fiche a été fermée.",
-            );
+            self.notify(ToastKind::Info, "app.ce_jeu_n_est_plus_present");
         }
         self.selected_install_locations
             .retain(|id, _| self.games.iter().any(|game| &game.id == id));
@@ -4104,12 +4160,12 @@ impl App {
             account_name: if self.account_tokens.is_some() {
                 self.account_summary().name()
             } else {
-                "Se connecter".to_owned()
+                "app.se_connecter".to_owned()
             },
             account_sub: match (self.account_tokens.is_some(), &self.account_social_profile) {
                 (true, Some(profile)) => format!("@{}", profile.handle),
                 (true, None) => self.account_email.clone(),
-                (false, _) => "Compte Amethys".to_owned(),
+                (false, _) => "app.compte_amethys".to_owned(),
             },
             account_menu_open: self.account_menu_open,
         };
@@ -4310,7 +4366,7 @@ impl App {
             let name = self
                 .games
                 .get(index)
-                .map_or("ce jeu", |game| game.name.as_str());
+                .map_or("app.ce_jeu", |game| game.name.as_str());
             pages::remove_dialog(
                 &mut p,
                 &lay,
@@ -4475,7 +4531,7 @@ impl App {
             .as_ref()
             .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
         else {
-            self.account_error = Some("Connecte-toi pour modifier ton profil.".to_owned());
+            self.account_error = Some("app.connecte_toi_pour_modifier_ton_profil".to_owned());
             return;
         };
         match crate::file_dialog::pick_image() {
@@ -4556,10 +4612,7 @@ impl App {
                     | Action::ViewTypedProfile
             )
         {
-            self.account_error = Some(
-                "Une opération de compte est déjà en cours. Attends sa fin avant de réessayer."
-                    .to_owned(),
-            );
+            self.account_error = Some("app.une_operation_de_compte_est_deja".to_owned());
             self.render(false);
             return;
         }
@@ -4602,8 +4655,10 @@ impl App {
             Action::OpenUpdateNotes => {
                 if let Some(manifest) = &self.update_manifest {
                     if let Err(error) = open_external_url(&manifest.release_notes_url) {
-                        self.update_status =
-                            format!("Impossible d'ouvrir les notes de version : {error}");
+                        self.update_status = crate::locale::tf(
+                            "app.impossible_d_ouvrir_les_notes_de",
+                            &[("error", &(error).to_string())],
+                        );
                         self.render(false);
                     }
                 }
@@ -4625,13 +4680,14 @@ impl App {
                             self.quit_requested = true;
                         }
                         Ok(false) => {
-                            self.update_status =
-                                "Le paquet Debian a été ouvert dans le gestionnaire de logiciels."
-                                    .to_owned();
+                            self.update_status = "app.le_paquet_debian_a_ete_ouvert".to_owned();
                             self.render(false);
                         }
                         Err(error) => {
-                            self.update_status = format!("Installation impossible : {error}");
+                            self.update_status = crate::locale::tf(
+                                "app.installation_impossible",
+                                &[("error", &(error).to_string())],
+                            );
                             self.render(false);
                         }
                     }
@@ -4787,7 +4843,10 @@ impl App {
                     if let Err(error) = open_external_url(url) {
                         self.notify(
                             ToastKind::Error,
-                            format!("Impossible d'ouvrir la boutique : {error}"),
+                            crate::locale::tf(
+                                "app.impossible_d_ouvrir_la_boutique",
+                                &[("error", &(error).to_string())],
+                            ),
                         );
                     }
                 }
@@ -4804,14 +4863,14 @@ impl App {
                         if let Err(error) = open_external_url(url) {
                             self.notify(
                                 ToastKind::Error,
-                                format!("Impossible d'ouvrir l'offre officielle : {error}"),
+                                crate::locale::tf(
+                                    "app.impossible_d_ouvrir_l_offre_officielle",
+                                    &[("error", &(error).to_string())],
+                                ),
                             );
                         }
                     }
-                    None => self.notify(
-                        ToastKind::Info,
-                        "Cette offre n'est plus disponible dans la fiche actuelle.",
-                    ),
+                    None => self.notify(ToastKind::Info, "app.cette_offre_n_est_plus_disponible"),
                 }
                 self.render(false);
             }
@@ -4870,13 +4929,16 @@ impl App {
                     ) {
                         self.notify(
                             ToastKind::Error,
-                            format!("Filtre de disponibilité non enregistré : {error}"),
+                            crate::locale::tf(
+                                "app.filtre_de_disponibilite_non_enregistre",
+                                &[("error", &(error).to_string())],
+                            ),
                         );
                     }
                 } else {
                     self.notify(
                         ToastKind::Error,
-                        "Stockage des préférences indisponible : le filtre ne sera pas conservé.",
+                        "app.stockage_des_preferences_indisponible_le_filtre",
                     );
                 }
                 self.render(false);
@@ -4964,13 +5026,13 @@ impl App {
                         .bytes()
                         .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
                 if !valid {
-                    self.account_error = Some("Le pseudo doit contenir 3 à 24 caractères : lettres, chiffres ou _ uniquement.".to_owned());
+                    self.account_error = Some("app.le_pseudo_doit_contenir_3_a".to_owned());
                 } else {
                     self.account_social_handle = handle.to_owned();
                     self.account_stage = pages::AccountStage::SetupPasskey;
                     self.account_error = None;
                     self.account_status =
-                        Some("Pseudo choisi. Crée maintenant ta première passkey.".to_owned());
+                        Some("app.pseudo_choisi_cree_maintenant_ta_premiere".to_owned());
                 }
                 self.render(false);
             }
@@ -5008,7 +5070,8 @@ impl App {
                     .as_ref()
                     .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 else {
-                    self.account_error = Some("Connecte-toi pour modifier ton profil.".to_owned());
+                    self.account_error =
+                        Some("app.connecte_toi_pour_modifier_ton_profil".to_owned());
                     self.render(false);
                     return;
                 };
@@ -5026,13 +5089,14 @@ impl App {
                     .as_ref()
                     .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 else {
-                    self.account_error = Some("Connecte-toi pour modifier ton profil.".to_owned());
+                    self.account_error =
+                        Some("app.connecte_toi_pour_modifier_ton_profil".to_owned());
                     self.render(false);
                     return;
                 };
                 if self.account_social_handle.trim().len() < 3 {
                     self.account_error =
-                        Some("Le pseudonyme doit contenir au moins trois caractères.".to_owned());
+                        Some("app.le_pseudonyme_doit_contenir_au_moins".to_owned());
                     self.render(false);
                     return;
                 }
@@ -5050,8 +5114,7 @@ impl App {
             Action::AccountRequestFriend => {
                 let handle = self.account_friend_handle.trim().to_owned();
                 if handle.is_empty() {
-                    self.account_error =
-                        Some("Saisis le pseudonyme de la personne à ajouter.".to_owned());
+                    self.account_error = Some("app.saisis_le_pseudonyme_de_la_personne".to_owned());
                     self.render(false);
                     return;
                 }
@@ -5133,13 +5196,12 @@ impl App {
             Action::AccountChangePassword => {
                 if !self.account_mfa_fresh() {
                     self.account_error =
-                        Some("Confirme d'abord ton authentificateur TOTP.".to_owned());
+                        Some("app.confirme_d_abord_ton_authentificateur_totp".to_owned());
                     self.render(false);
                     return;
                 }
                 if self.account_password.is_empty() || self.account_proof.is_empty() {
-                    self.account_error =
-                        Some("Renseigne le mot de passe actuel et le nouveau.".to_owned());
+                    self.account_error = Some("app.renseigne_le_mot_de_passe_actuel".to_owned());
                     self.render(false);
                     return;
                 }
@@ -5148,7 +5210,7 @@ impl App {
                     .as_ref()
                     .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 else {
-                    self.account_error = Some("Aucune session active.".to_owned());
+                    self.account_error = Some("app.aucune_session_active".to_owned());
                     self.render(false);
                     return;
                 };
@@ -5184,8 +5246,7 @@ impl App {
                     .trim_start_matches('@')
                     .to_owned();
                 if handle.is_empty() {
-                    self.account_error =
-                        Some("Saisis le pseudonyme du profil à ouvrir.".to_owned());
+                    self.account_error = Some("app.saisis_le_pseudonyme_du_profil_a".to_owned());
                     self.render(false);
                 } else {
                     self.open_other_profile(handle);
@@ -5209,8 +5270,7 @@ impl App {
                     self.account_code.zeroize();
                     self.account_error = None;
                 } else {
-                    self.account_error =
-                        Some("Aucun code de secours n'est disponible pour ce compte.".to_owned());
+                    self.account_error = Some("app.aucun_code_de_secours_n_est".to_owned());
                 }
                 self.render(false);
             }
@@ -5222,14 +5282,13 @@ impl App {
             }
             Action::AccountSubmitRecoveryLogin => {
                 let Some(challenge) = self.account_challenge.as_ref().cloned() else {
-                    self.account_error =
-                        Some("La demande de connexion a expiré. Recommence.".to_owned());
+                    self.account_error = Some("app.la_demande_de_connexion_a_expire".to_owned());
                     self.account_stage = pages::AccountStage::Login;
                     self.render(false);
                     return;
                 };
                 if self.account_code.trim().is_empty() {
-                    self.account_error = Some("Saisis un code de secours.".to_owned());
+                    self.account_error = Some("app.saisis_un_code_de_secours".to_owned());
                     self.render(false);
                 } else {
                     let code = std::mem::take(&mut self.account_code);
@@ -5253,7 +5312,7 @@ impl App {
             }
             Action::AccountSendReset => {
                 if self.account_email.trim().is_empty() {
-                    self.account_error = Some("Renseigne ton adresse e-mail.".to_owned());
+                    self.account_error = Some("app.renseigne_ton_adresse_e_mail".to_owned());
                     self.render(false);
                 } else {
                     let email = self.account_email.trim().to_owned();
@@ -5269,11 +5328,10 @@ impl App {
                 let token = fragment.strip_prefix("token=").unwrap_or(fragment).trim();
                 let length = self.account_password.chars().count();
                 if token.is_empty() {
-                    self.account_error = Some("Colle le lien reçu par e-mail.".to_owned());
+                    self.account_error = Some("app.colle_le_lien_recu_par_e".to_owned());
                     self.render(false);
                 } else if !(12..=128).contains(&length) {
-                    self.account_error =
-                        Some("Le mot de passe doit faire de 12 à 128 caractères.".to_owned());
+                    self.account_error = Some("app.le_mot_de_passe_doit_faire".to_owned());
                     self.render(false);
                 } else {
                     let token = Zeroizing::new(token.to_owned());
@@ -5288,7 +5346,8 @@ impl App {
             Action::AccountCopyRecoveryCodes => {
                 if let Some(codes) = self.account_recovery_codes.as_ref() {
                     self.account_clipboard_request = Some(Zeroizing::new(codes.codes.join("\n")));
-                    self.account_status = Some("Codes copiés dans le presse-papiers.".to_owned());
+                    self.account_status =
+                        Some("app.codes_copies_dans_le_presse_papiers".to_owned());
                 }
                 self.render(false);
             }
@@ -5329,8 +5388,7 @@ impl App {
                         .next()
                         .is_some_and(|domain| domain.contains('.'))
                 {
-                    self.account_error =
-                        Some("Saisis une adresse e-mail valide pour continuer.".to_owned());
+                    self.account_error = Some("app.saisis_une_adresse_e_mail_valide".to_owned());
                 } else {
                     self.account_stage = pages::AccountStage::RegisterPassword;
                     self.account_password.zeroize();
@@ -5354,8 +5412,7 @@ impl App {
             }
             Action::AccountSubmitLogin => {
                 if self.account_email.trim().is_empty() || self.account_password.is_empty() {
-                    self.account_error =
-                        Some("Renseigne ton adresse e-mail et ton mot de passe.".to_owned());
+                    self.account_error = Some("app.renseigne_ton_adresse_e_mail_et".to_owned());
                     self.render(false);
                 } else {
                     let email = self.account_email.trim().to_owned();
@@ -5366,16 +5423,13 @@ impl App {
             Action::AccountSubmitRegistration => {
                 let password_length = self.account_password.chars().count();
                 if self.account_email.trim().is_empty() || self.account_password.is_empty() {
-                    self.account_error =
-                        Some("Renseigne ton adresse e-mail et un mot de passe.".to_owned());
+                    self.account_error = Some("app.renseigne_ton_adresse_e_mail_et_2".to_owned());
                     self.render(false);
                 } else if !(12..=128).contains(&password_length) {
-                    self.account_error =
-                        Some("Le mot de passe doit faire de 12 à 128 caractères.".to_owned());
+                    self.account_error = Some("app.le_mot_de_passe_doit_faire".to_owned());
                     self.render(false);
                 } else if self.account_password.as_str() != self.account_code.as_str() {
-                    self.account_error =
-                        Some("Les deux mots de passe ne correspondent pas.".to_owned());
+                    self.account_error = Some("app.les_deux_mots_de_passe_ne".to_owned());
                     self.render(false);
                 } else {
                     let email = self.account_email.trim().to_owned();
@@ -5388,8 +5442,7 @@ impl App {
             Action::AccountVerifyEmail => {
                 let code = self.account_proof.trim();
                 if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
-                    self.account_error =
-                        Some("Saisis le code à 6 chiffres reçu par e-mail.".to_owned());
+                    self.account_error = Some("app.saisis_le_code_a_6_chiffres".to_owned());
                     self.render(false);
                 } else {
                     self.start_account_task(AccountTask::VerifyEmail {
@@ -5401,7 +5454,7 @@ impl App {
             Action::AccountResendVerification => {
                 if self.account_email.trim().is_empty() {
                     self.account_error =
-                        Some("Renseigne l'adresse utilisée lors de l'inscription.".to_owned());
+                        Some("app.renseigne_l_adresse_utilisee_lors_de".to_owned());
                     self.render(false);
                 } else {
                     self.start_account_task(AccountTask::ResendVerification {
@@ -5423,15 +5476,13 @@ impl App {
                 } else {
                     self.account_onboarding = None;
                     self.account_totp = None;
-                    self.account_error = Some("Le jeton de configuration a expiré. Récupère l'accès avec ton mot de passe.".to_owned());
+                    self.account_error = Some("app.le_jeton_de_configuration_a_expire".to_owned());
                     self.render(false);
                 }
             }
             Action::AccountRecoverTotp => {
                 if self.account_email.trim().is_empty() || self.account_password.is_empty() {
-                    self.account_error = Some(
-                        "Renseigne ton mot de passe pour reprendre la configuration.".to_owned(),
-                    );
+                    self.account_error = Some("app.renseigne_ton_mot_de_passe_pour".to_owned());
                     self.render(false);
                 } else {
                     let email = self.account_email.trim().to_owned();
@@ -5443,8 +5494,7 @@ impl App {
                 if let Some(totp) = self.account_totp.as_ref() {
                     self.account_clipboard_request = Some(Zeroizing::new(totp.otpauth_uri.clone()));
                 } else {
-                    self.account_error =
-                        Some("La configuration TOTP n'est plus disponible.".to_owned());
+                    self.account_error = Some("app.la_configuration_totp_n_est_plus".to_owned());
                     self.render(false);
                 }
             }
@@ -5455,21 +5505,20 @@ impl App {
             }
             Action::AccountConfirmTotp => {
                 let Some(onboarding) = self.account_onboarding.as_ref() else {
-                    self.account_error =
-                        Some("Le jeton de configuration TOTP est indisponible.".to_owned());
+                    self.account_error = Some("app.le_jeton_de_configuration_totp_est".to_owned());
                     self.render(false);
                     return;
                 };
                 let Some(totp) = self.account_totp.as_ref() else {
-                    self.account_error = Some("Génère d'abord la configuration TOTP.".to_owned());
+                    self.account_error =
+                        Some("app.genere_d_abord_la_configuration_totp".to_owned());
                     self.render(false);
                     return;
                 };
                 if self.account_code.len() != 6
                     || !self.account_code.chars().all(|c| c.is_ascii_digit())
                 {
-                    self.account_error =
-                        Some("Saisis le code à six chiffres de ton application.".to_owned());
+                    self.account_error = Some("app.saisis_le_code_a_six_chiffres".to_owned());
                     self.render(false);
                 } else {
                     let onboarding_token = Zeroizing::new(onboarding.onboarding_token.clone());
@@ -5490,23 +5539,22 @@ impl App {
             }
             Action::AccountSubmitTotpLogin => {
                 let Some(challenge) = self.account_challenge.as_ref().cloned() else {
-                    self.account_error =
-                        Some("La demande de connexion a expiré. Recommence.".to_owned());
+                    self.account_error = Some("app.la_demande_de_connexion_a_expire".to_owned());
                     self.account_stage = pages::AccountStage::Login;
                     self.render(false);
                     return;
                 };
                 let Some((factor_id, _)) = self.account_factors.get(self.account_selected_factor)
                 else {
-                    self.account_error = Some("Aucun authentificateur TOTP disponible.".to_owned());
+                    self.account_error =
+                        Some("app.aucun_authentificateur_totp_disponible".to_owned());
                     self.render(false);
                     return;
                 };
                 if self.account_code.len() != 6
                     || !self.account_code.chars().all(|c| c.is_ascii_digit())
                 {
-                    self.account_error =
-                        Some("Saisis le code à six chiffres de ton application.".to_owned());
+                    self.account_error = Some("app.saisis_le_code_a_six_chiffres".to_owned());
                     self.render(false);
                 } else {
                     let factor_id = factor_id.clone();
@@ -5522,21 +5570,20 @@ impl App {
             }
             Action::AccountReauthenticate => {
                 let Some(tokens) = self.account_tokens.as_ref() else {
-                    self.account_error = Some("Aucune session active.".to_owned());
+                    self.account_error = Some("app.aucune_session_active".to_owned());
                     self.render(false);
                     return;
                 };
                 let Some((factor_id, _)) = self.account_factors.get(self.account_selected_factor)
                 else {
-                    self.account_error = Some("Aucun facteur MFA disponible.".to_owned());
+                    self.account_error = Some("app.aucun_facteur_mfa_disponible".to_owned());
                     self.render(false);
                     return;
                 };
                 if self.account_code.len() != 6
                     || !self.account_code.chars().all(|c| c.is_ascii_digit())
                 {
-                    self.account_error =
-                        Some("Saisis le code à six chiffres de ton application.".to_owned());
+                    self.account_error = Some("app.saisis_le_code_a_six_chiffres".to_owned());
                     self.render(false);
                 } else {
                     let access_token = Zeroizing::new(tokens.access_token.clone());
@@ -5552,7 +5599,7 @@ impl App {
             Action::AccountRevokeSession(index) => {
                 if !self.account_mfa_fresh() {
                     self.account_error =
-                        Some("Confirme d'abord ton authentificateur TOTP.".to_owned());
+                        Some("app.confirme_d_abord_ton_authentificateur_totp".to_owned());
                     self.render(false);
                     return;
                 }
@@ -5582,8 +5629,7 @@ impl App {
                     .as_ref()
                     .map(|token| Zeroizing::new(token.onboarding_token.clone()))
                 else {
-                    self.account_error =
-                        Some("Le jeton d'activation a expiré. Recommence la vérification de l'adresse e-mail.".to_owned());
+                    self.account_error = Some("app.le_jeton_d_activation_a_expire".to_owned());
                     self.render(false);
                     return;
                 };
@@ -5594,14 +5640,13 @@ impl App {
             // desktop client completes the challenge and owns the resulting session.
             Action::AccountUsePasskey => {
                 let Some(challenge) = self.account_challenge.clone() else {
-                    self.account_error =
-                        Some("La demande de connexion a expiré. Recommence.".to_owned());
+                    self.account_error = Some("app.la_demande_de_connexion_a_expire".to_owned());
                     self.render(false);
                     return;
                 };
                 if !challenge.passkey_available {
                     self.account_error =
-                        Some("Aucune passkey n'est enregistrée pour ce compte.".to_owned());
+                        Some("app.aucune_passkey_n_est_enregistree_pour".to_owned());
                     self.render(false);
                     return;
                 }
@@ -5614,8 +5659,7 @@ impl App {
             }
             Action::AccountAddPasskey => {
                 if !self.account_mfa_fresh() {
-                    self.account_error =
-                        Some("Reconnecte-toi avec une passkey ou un facteur MFA récent avant d'en ajouter une.".to_owned());
+                    self.account_error = Some("app.reconnecte_toi_avec_une_passkey_ou".to_owned());
                     self.render(false);
                     return;
                 }
@@ -5631,10 +5675,8 @@ impl App {
             }
             Action::AccountRevokePasskey(index) => {
                 if !self.account_mfa_fresh() {
-                    self.account_error = Some(
-                        "Une authentification récente est nécessaire pour révoquer une passkey."
-                            .to_owned(),
-                    );
+                    self.account_error =
+                        Some("app.une_authentification_recente_est_necessaire_pour".to_owned());
                     self.render(false);
                     return;
                 }
@@ -5660,7 +5702,7 @@ impl App {
             Action::AccountRevokeOthers => {
                 if !self.account_mfa_fresh() {
                     self.account_error =
-                        Some("Confirme d'abord ton authentificateur TOTP.".to_owned());
+                        Some("app.confirme_d_abord_ton_authentificateur_totp".to_owned());
                     self.render(false);
                     return;
                 }
@@ -5787,20 +5829,20 @@ impl App {
                     match save_library_preferences(&path, next_sort, self.library_status_filter) {
                         Ok(()) => {
                             self.library_sort = next_sort;
-                            self.notify(
-                                ToastKind::Success,
-                                "Ordre de tri enregistré sur cet appareil.",
-                            );
+                            self.notify(ToastKind::Success, "app.ordre_de_tri_enregistre_sur_cet");
                         }
                         Err(error) => self.notify(
                             ToastKind::Error,
-                            format!("Préférence de tri non enregistrée : {error}"),
+                            crate::locale::tf(
+                                "app.preference_de_tri_non_enregistree",
+                                &[("error", &(error).to_string())],
+                            ),
                         ),
                     }
                 } else {
                     self.notify(
                         ToastKind::Error,
-                        "Stockage des préférences indisponible : le tri n'a pas été modifié.",
+                        "app.stockage_des_preferences_indisponible_le_tri",
                     );
                 }
                 self.render(false);
@@ -5831,7 +5873,10 @@ impl App {
                     if let Err(error) = save_library_preferences(&path, self.library_sort, 0) {
                         self.notify(
                             ToastKind::Error,
-                            format!("Filtres réinitialisés, mais non enregistrés : {error}"),
+                            crate::locale::tf(
+                                "app.filtres_reinitialises_mais_non_enregistres",
+                                &[("error", &(error).to_string())],
+                            ),
                         );
                     }
                 }
@@ -5843,10 +5888,14 @@ impl App {
                         Ok(Some(source)) => {
                             let result = self.covers.validate_image(&source).and_then(|()| {
                                 let store = self.media_store.ok_or_else(|| {
-                                    "Le dossier de données local d'Amethys n'est pas disponible.".to_owned()
+                                    "app.le_dossier_de_donnees_local_d".to_owned()
                                 })?;
                                 let imported = store
-                                    .import_library_asset(&game_id, amethys_media::MediaKind::Cover, &source)
+                                    .import_library_asset(
+                                        &game_id,
+                                        amethys_media::MediaKind::Cover,
+                                        &source,
+                                    )
                                     .map_err(|error| error.to_string())?;
                                 self.covers.load_library_cover(&game_id, &imported)?;
                                 Ok(())
@@ -5854,43 +5903,68 @@ impl App {
                             match result {
                                 Ok(()) => self.notify_always(
                                     ToastKind::Success,
-                                    format!("Jaquette personnalisée enregistrée pour {game_name}."),
+                                    crate::locale::tf(
+                                        "app.jaquette_personnalisee_enregistree_pour",
+                                        &[("game_name", &(game_name).to_string())],
+                                    ),
                                 ),
                                 Err(error) => self.notify_always(
                                     ToastKind::Error,
-                                    format!("Impossible d'importer la jaquette : {error}"),
+                                    crate::locale::tf(
+                                        "app.impossible_d_importer_la_jaquette",
+                                        &[("error", &(error).to_string())],
+                                    ),
                                 ),
                             }
                         }
-                        Ok(None) => self.notify_always(
-                            ToastKind::Info,
-                            "Aucune image n'a été transmise par le sélecteur Windows (sélection annulée).",
-                        ),
+                        Ok(None) => self
+                            .notify_always(ToastKind::Info, "app.aucune_image_n_a_ete_transmise"),
                         Err(error) => self.notify_always(
                             ToastKind::Error,
-                            format!("Sélecteur d'image indisponible : {error}"),
+                            crate::locale::tf(
+                                "app.selecteur_d_image_indisponible",
+                                &[("error", &(error).to_string())],
+                            ),
                         ),
                     },
-                    None => self.notify_always(ToastKind::Error, "Aucun jeu n'est sélectionné."),
+                    None => self.notify_always(ToastKind::Error, "app.aucun_jeu_n_est_selectionne"),
                 }
                 self.render(false);
             }
             Action::ResetGameCover => {
                 let result = self
                     .selected_artwork()
-                    .ok_or_else(|| "Aucun jeu n'est sélectionné.".to_owned())
+                    .ok_or_else(|| "app.aucun_jeu_n_est_selectionne".to_owned())
                     .and_then(|(game_id, game_name)| {
-                        let store = self.media_store.ok_or_else(|| {
-                            "Le dossier de données local d'Amethys n'est pas disponible.".to_owned()
-                        })?;
+                        let store = self
+                            .media_store
+                            .ok_or_else(|| "app.le_dossier_de_donnees_local_d".to_owned())?;
                         self.covers
                             .reset_library_cover(&game_id, &store.library_root())
                             .map(|removed| (game_name, removed))
                     });
                 match result {
-                    Ok((name, true)) => self.notify_always(ToastKind::Success, format!("Jaquette personnalisée supprimée pour {name}. L'image par défaut est rétablie.")),
-                    Ok((name, false)) => self.notify_always(ToastKind::Info, format!("{name} utilise déjà son image par défaut.")),
-                    Err(error) => self.notify_always(ToastKind::Error, format!("Impossible de rétablir l'image par défaut : {error}")),
+                    Ok((name, true)) => self.notify_always(
+                        ToastKind::Success,
+                        crate::locale::tf(
+                            "app.jaquette_personnalisee_supprimee_pour_l_image",
+                            &[("name", &(name).to_string())],
+                        ),
+                    ),
+                    Ok((name, false)) => self.notify_always(
+                        ToastKind::Info,
+                        crate::locale::tf(
+                            "app.utilise_deja_son_image_par_defaut",
+                            &[("name", &(name).to_string())],
+                        ),
+                    ),
+                    Err(error) => self.notify_always(
+                        ToastKind::Error,
+                        crate::locale::tf(
+                            "app.impossible_de_retablir_l_image_par",
+                            &[("error", &(error).to_string())],
+                        ),
+                    ),
                 }
                 self.render(false);
             }
@@ -5901,18 +5975,12 @@ impl App {
             }
             Action::SaveExecutable => {
                 if self.mutation_in_progress {
-                    self.notify(
-                        ToastKind::Info,
-                        "Attendez la fin de l'opération Core en cours.",
-                    );
+                    self.notify(ToastKind::Info, "app.attendez_la_fin_de_l_operation");
                     self.render(false);
                 } else if self.executable_draft.trim().is_empty() {
                     self.editing_executable = true;
                     self.executable_focused = true;
-                    self.notify(
-                        ToastKind::Error,
-                        "Indiquez le chemin de l'exécutable avant de l'enregistrer.",
-                    );
+                    self.notify(ToastKind::Error, "app.indiquez_le_chemin_de_l_executable");
                     self.render(false);
                 } else if let Some(game) =
                     self.selected_game.and_then(|index| self.games.get(index))
@@ -5926,7 +5994,7 @@ impl App {
                 } else {
                     self.editing_executable = true;
                     self.executable_focused = true;
-                    self.notify(ToastKind::Error, "Aucun jeu n'est sélectionné.");
+                    self.notify(ToastKind::Error, "app.aucun_jeu_n_est_selectionne");
                     self.render(false);
                 }
             }
@@ -5967,21 +6035,21 @@ impl App {
             Action::CancelScan => {
                 if let Some(cancel) = &self.scan_cancel {
                     cancel.store(true, Ordering::Relaxed);
-                    self.notify(ToastKind::Info, "Annulation demandée : le fournisseur en cours termine son analyse avant l'arrêt.");
+                    self.notify(
+                        ToastKind::Info,
+                        "app.annulation_demandee_le_fournisseur_en_cours",
+                    );
                     self.render(false);
                 }
             }
             Action::ImportAllDetectedGames => {
                 if self.mutation_in_progress {
-                    self.notify(
-                        ToastKind::Info,
-                        "Attendez la fin de l'opération Core en cours.",
-                    );
+                    self.notify(ToastKind::Info, "app.attendez_la_fin_de_l_operation");
                     self.render(false);
                     return;
                 }
                 if self.detected_games.is_empty() {
-                    self.notify(ToastKind::Info, "Aucune installation à importer.");
+                    self.notify(ToastKind::Info, "app.aucune_installation_a_importer");
                     self.render(false);
                     return;
                 }
@@ -5989,17 +6057,14 @@ impl App {
             }
             Action::ImportDetectedGame(index) => {
                 if self.mutation_in_progress {
-                    self.notify(
-                        ToastKind::Info,
-                        "Attendez la fin de l'opération Core en cours.",
-                    );
+                    self.notify(ToastKind::Info, "app.attendez_la_fin_de_l_operation");
                     self.render(false);
                     return;
                 }
                 let Some(detected) = self.detected_games.get(index).cloned() else {
                     self.notify(
                         ToastKind::Error,
-                        "Cette installation détectée n'est plus disponible.",
+                        "app.cette_installation_detectee_n_est_plus",
                     );
                     self.render(false);
                     return;
@@ -6016,23 +6081,17 @@ impl App {
             }
             Action::SetPrimaryInstallLocation(location_index) => {
                 if self.mutation_in_progress {
-                    self.notify(
-                        ToastKind::Info,
-                        "Attendez la fin de l'opération Core en cours.",
-                    );
+                    self.notify(ToastKind::Info, "app.attendez_la_fin_de_l_operation");
                     self.render(false);
                     return;
                 }
                 let Some(game_index) = self.selected_game else {
-                    self.notify(ToastKind::Error, "Aucun jeu n'est sélectionné.");
+                    self.notify(ToastKind::Error, "app.aucun_jeu_n_est_selectionne");
                     self.render(false);
                     return;
                 };
                 let Some(game) = self.games.get(game_index).cloned() else {
-                    self.notify(
-                        ToastKind::Error,
-                        "Ce jeu n'existe plus dans la bibliothèque chargée.",
-                    );
+                    self.notify(ToastKind::Error, "app.ce_jeu_n_existe_plus_dans");
                     self.render(false);
                     return;
                 };
@@ -6040,7 +6099,7 @@ impl App {
                 let Some(path) = locations.get(location_index).cloned() else {
                     self.notify(
                         ToastKind::Error,
-                        "Cette installation n'est plus disponible.",
+                        "app.cette_installation_n_est_plus_disponible",
                     );
                     self.render(false);
                     return;
@@ -6048,7 +6107,7 @@ impl App {
                 if status::same_install_path(&game.install_path, &path) {
                     self.notify(
                         ToastKind::Info,
-                        "Cette installation est déjà l'emplacement principal.",
+                        "app.cette_installation_est_deja_l_emplacement",
                     );
                     self.render(false);
                     return;
@@ -6060,36 +6119,33 @@ impl App {
             }
             Action::RemoveSecondaryInstallLocation(location_index) => {
                 if self.mutation_in_progress {
-                    self.notify(
-                        ToastKind::Info,
-                        "Attendez la fin de l'opération Core en cours.",
-                    );
+                    self.notify(ToastKind::Info, "app.attendez_la_fin_de_l_operation");
                     self.render(false);
                     return;
                 }
                 let Some(game_index) = self.selected_game else {
-                    self.notify(ToastKind::Error, "Aucun jeu n'est sélectionné.");
+                    self.notify(ToastKind::Error, "app.aucun_jeu_n_est_selectionne");
                     self.render(false);
                     return;
                 };
                 let Some(game) = self.games.get(game_index) else {
-                    self.notify(
-                        ToastKind::Error,
-                        "Ce jeu n'existe plus dans la bibliothèque chargée.",
-                    );
+                    self.notify(ToastKind::Error, "app.ce_jeu_n_existe_plus_dans");
                     self.render(false);
                     return;
                 };
                 let Some(path) = game.install_locations.get(location_index) else {
                     self.notify(
                         ToastKind::Error,
-                        "Cette installation n'est plus enregistrée.",
+                        "app.cette_installation_n_est_plus_enregistree",
                     );
                     self.render(false);
                     return;
                 };
                 if status::same_install_path(path, &game.install_path) {
-                    self.notify(ToastKind::Error, "L'installation principale ne peut pas être retirée comme copie secondaire.");
+                    self.notify(
+                        ToastKind::Error,
+                        "app.l_installation_principale_ne_peut_pas",
+                    );
                     self.render(false);
                     return;
                 }
@@ -6105,10 +6161,7 @@ impl App {
             }
             Action::ConfirmRemoveSecondaryLocation => {
                 if self.mutation_in_progress {
-                    self.notify(
-                        ToastKind::Info,
-                        "Attendez la fin de l'opération Core en cours.",
-                    );
+                    self.notify(ToastKind::Info, "app.attendez_la_fin_de_l_operation");
                     self.render(false);
                     return;
                 }
@@ -6116,7 +6169,7 @@ impl App {
                 let Some((id, _, path)) = self.pending_remove_location.take() else {
                     self.notify(
                         ToastKind::Error,
-                        "Aucune installation secondaire à retirer.",
+                        "app.aucune_installation_secondaire_a_retirer",
                     );
                     self.render(false);
                     return;
@@ -6125,15 +6178,12 @@ impl App {
             }
             Action::SelectInstallLocation(location_index) => {
                 let Some(game_index) = self.selected_game else {
-                    self.notify(ToastKind::Error, "Aucun jeu n'est sélectionné.");
+                    self.notify(ToastKind::Error, "app.aucun_jeu_n_est_selectionne");
                     self.render(false);
                     return;
                 };
                 let Some(game) = self.games.get(game_index).cloned() else {
-                    self.notify(
-                        ToastKind::Error,
-                        "Ce jeu n'existe plus dans la bibliothèque chargée.",
-                    );
+                    self.notify(ToastKind::Error, "app.ce_jeu_n_existe_plus_dans");
                     self.render(false);
                     return;
                 };
@@ -6141,7 +6191,7 @@ impl App {
                 let Some(path) = locations.get(location_index).cloned() else {
                     self.notify(
                         ToastKind::Error,
-                        "Cette installation n'est plus disponible.",
+                        "app.cette_installation_n_est_plus_disponible",
                     );
                     self.render(false);
                     return;
@@ -6156,16 +6206,22 @@ impl App {
                         self.statuses[game_index] = status::status_for_installation(&game, &path);
                         self.notify(
                             ToastKind::Success,
-                            format!("Installation sélectionnée pour {}.", game.name),
+                            crate::locale::tf(
+                                "app.installation_selectionnee_pour",
+                                &[("n1", &(game.name).to_string())],
+                            ),
                         );
                     }
                     Some(Err(error)) => self.notify(
                         ToastKind::Error,
-                        format!("Impossible d'enregistrer ce choix : {error}"),
+                        crate::locale::tf(
+                            "app.impossible_d_enregistrer_ce_choix",
+                            &[("error", &(error).to_string())],
+                        ),
                     ),
                     None => self.notify(
                         ToastKind::Error,
-                        "Le stockage des préférences est indisponible : sélection non enregistrée.",
+                        "app.le_stockage_des_preferences_est_indisponible",
                     ),
                 }
                 self.render(false);
@@ -6178,21 +6234,22 @@ impl App {
                             selected.install_path = path.clone();
                         }
                         crate::core_client::launch_game(&selected).map(|outcome| match outcome {
-                            crate::core_client::LaunchOutcome::Steam => {
-                                format!(
-                                    "Demande de lancement transmise à Steam pour {}.",
-                                    game.name
-                                )
-                            }
+                            crate::core_client::LaunchOutcome::Steam => crate::locale::tf(
+                                "app.demande_de_lancement_transmise_a_steam",
+                                &[("n1", &(game.name).to_string())],
+                            ),
                             crate::core_client::LaunchOutcome::Executable { process_id } => {
-                                format!(
-                                    "Démarrage demandé : {} (processus {process_id}).",
-                                    game.name
+                                crate::locale::tf(
+                                    "app.demarrage_demande_processus",
+                                    &[
+                                        ("n1", &(game.name).to_string()),
+                                        ("process_id", &(process_id).to_string()),
+                                    ],
                                 )
                             }
                         })
                     }
-                    None => Err("Ce jeu n'existe plus dans la bibliothèque chargée.".to_owned()),
+                    None => Err("app.ce_jeu_n_existe_plus_dans".to_owned()),
                 };
                 match result {
                     Ok(message) => {
@@ -6201,9 +6258,13 @@ impl App {
                             self.quit_requested = true;
                         }
                     }
-                    Err(error) => {
-                        self.notify(ToastKind::Error, format!("Échec du lancement : {error}"))
-                    }
+                    Err(error) => self.notify(
+                        ToastKind::Error,
+                        crate::locale::tf(
+                            "app.echec_du_lancement",
+                            &[("error", &(error).to_string())],
+                        ),
+                    ),
                 }
                 self.render(false);
             }
@@ -6220,29 +6281,20 @@ impl App {
                             self.notify(ToastKind::Error, error);
                         }
                     }
-                    None => self.notify(
-                        ToastKind::Info,
-                        "Ce jeu n'est plus présent dans la bibliothèque.",
-                    ),
+                    None => self.notify(ToastKind::Info, "app.ce_jeu_n_est_plus_present_2"),
                 }
                 self.render(false);
             }
             Action::RemoveGame(index) => {
                 if self.games.get(index).is_none() {
-                    self.notify(
-                        ToastKind::Error,
-                        "Ce jeu n'existe plus dans la bibliothèque chargée.",
-                    );
+                    self.notify(ToastKind::Error, "app.ce_jeu_n_existe_plus_dans");
                 } else if self.desktop_settings.confirm_before_remove {
                     self.pending_remove = Some(index);
                     // A destructive dialog must never inherit focus from the page
                     // behind it. The dialog renderer will place focus on Cancel.
                     self.keyboard_focus = None;
                 } else if self.mutation_in_progress {
-                    self.notify(
-                        ToastKind::Info,
-                        "Attendez la fin de l'opération Core en cours.",
-                    );
+                    self.notify(ToastKind::Info, "app.attendez_la_fin_de_l_operation");
                 } else if let Some(id) = self.games.get(index).map(|game| game.id.clone()) {
                     self.start_core_mutation(CoreMutationTask::Remove { id });
                 }
@@ -6255,10 +6307,7 @@ impl App {
             }
             Action::ConfirmRemoveGame => {
                 if self.mutation_in_progress {
-                    self.notify(
-                        ToastKind::Info,
-                        "Attendez la fin de l'opération Core en cours.",
-                    );
+                    self.notify(ToastKind::Info, "app.attendez_la_fin_de_l_operation");
                     self.render(false);
                     return;
                 }
@@ -6268,10 +6317,7 @@ impl App {
                     .take()
                     .and_then(|index| self.games.get(index).map(|game| game.id.clone()))
                 else {
-                    self.notify(
-                        ToastKind::Error,
-                        "Ce jeu n'existe plus dans la bibliothèque chargée.",
-                    );
+                    self.notify(ToastKind::Error, "app.ce_jeu_n_existe_plus_dans");
                     self.render(false);
                     return;
                 };
@@ -6841,7 +6887,7 @@ impl App {
         let fps_text = if avg > 0.0 {
             format!("{:.0} FPS", 1000.0 / avg)
         } else {
-            crate::locale::translate("Au repos", self.desktop_settings.locale)
+            crate::locale::translate("app.idle", self.desktop_settings.locale)
         };
         let chip = self.chip_rect();
         let label = format!("GhostEngine · {:.1} ms · {fps_text}", self.work_ms);
@@ -6869,20 +6915,17 @@ impl App {
         let fps = if avg > 0.0 { 1000.0 / avg } else { 0.0 };
         let rows = [
             (
-                "Cadence en animation (moy. 60 frames)",
+                "app.animation_frame_time_60_frame",
                 if avg > 0.0 {
                     format!("{avg:.2} ms · {fps:.0} FPS")
                 } else {
-                    "aucune animation en cours".to_owned()
+                    "app.no_animation_running".to_owned()
                 },
             ),
+            ("app.last_frame_workload", format!("{:.2} ms", self.work_ms)),
+            ("app.last_page_render", format!("{:.0} ms", self.page_ms)),
             (
-                "Travail de la dernière frame",
-                format!("{:.2} ms", self.work_ms),
-            ),
-            ("Dernier rendu de page", format!("{:.0} ms", self.page_ms)),
-            (
-                "Framebuffer",
+                "app.framebuffer",
                 format!(
                     "{}×{} RGBA · {:.1} MB",
                     self.win_w,
@@ -6891,27 +6934,21 @@ impl App {
                 ),
             ),
             (
-                "Images décodées",
-                crate::locale::translate(
-                    "{count} fichiers · {time} ms",
-                    self.desktop_settings.locale,
-                )
-                .replace("{count}", &self.covers.files.to_string())
-                .replace("{time}", &format!("{:.0}", self.covers.decode_ms)),
+                "app.decoded_images",
+                crate::locale::translate("app.files_ms", self.desktop_settings.locale)
+                    .replace("{count}", &self.covers.files.to_string())
+                    .replace("{time}", &format!("{:.0}", self.covers.decode_ms)),
             ),
             (
-                "Cache de textures",
-                crate::locale::translate(
-                    "{count} entrées · {size} MB",
-                    self.desktop_settings.locale,
-                )
-                .replace("{count}", &stats.entries.to_string())
-                .replace(
-                    "{size}",
-                    &format!("{:.1}", stats.used_bytes as f64 / 1_048_576.0),
-                ),
+                "app.texture_cache",
+                crate::locale::translate("app.entries_mb", self.desktop_settings.locale)
+                    .replace("{count}", &stats.entries.to_string())
+                    .replace(
+                        "{size}",
+                        &format!("{:.1}", stats.used_bytes as f64 / 1_048_576.0),
+                    ),
             ),
-            ("Threads CPU disponibles", format!("{threads}")),
+            ("app.available_cpu_threads", format!("{threads}")),
         ];
         let bench_label = self.bench;
         let panel = self.panel_rect();
@@ -6936,7 +6973,7 @@ impl App {
                     20,
                     16,
                     28,
-                    "GhostEngine — mesures en direct",
+                    "app.ghostengine_live_metrics",
                     17.0,
                     W::Disp,
                     gfx::TXT,
@@ -6953,24 +6990,24 @@ impl App {
                     20,
                     y,
                     18,
-                    "FONCTIONS DU MOTEUR UTILISÉES ICI",
+                    "app.engine_features_used_here",
                     11.0,
                     W::Semi,
                     gfx::MUT,
                 );
                 y += 22;
                 for line in [
-                    "Rectangles arrondis anti-aliasés, cercles, polygones",
-                    "Dégradés linéaires/radiaux, flou gaussien, ombres à alpha",
-                    "Décodage PNG/JPEG + TextureCache + mipmaps",
-                    "Texte OpenType (shaping) en 5 graisses",
-                    "ScrollViewport, UiInteraction, DesktopHost / HostRunControl",
+                    "app.anti_aliased_rounded_rectangles_circles",
+                    "app.linear_radial_gradients_gaussian_blur",
+                    "app.png_jpeg_decoding_texturecache_mipmaps",
+                    "app.opentype_text_shaping_in_5",
+                    "app.scrollviewport_uiinteraction_desktophost_hostruncontrol",
                 ] {
                     p.text(20, y, 18, line, 12.0, W::Reg, gfx::SOFT);
                     y += 19;
                 }
                 p.rrect(20, by, 200, 44, 12, gfx::VIO);
-                let label = "Lancer le benchmark";
+                let label = "app.run_benchmark";
                 let tw = p.width(label, 14.0, W::Semi).round() as i32;
                 p.text(
                     20 + (200 - tw) / 2,
@@ -6984,7 +7021,7 @@ impl App {
                 let (l1, l2) = match bench_label {
                     Some(b) => (
                         crate::locale::translate(
-                            "Rendu de page : {avg} ms (min {min}, max {max}, {count} mesures)",
+                            "app.page_render_ms_min_max",
                             self.desktop_settings.locale,
                         )
                         .replace("{avg}", &format!("{:.0}", b.page_avg))
@@ -6992,7 +7029,7 @@ impl App {
                         .replace("{max}", &format!("{:.0}", b.page_max))
                         .replace("{count}", &b.page_n.to_string()),
                         crate::locale::translate(
-                            "Frame complète : {ms} ms soit {fps} FPS ({frames} frames)",
+                            "app.full_frame_ms_fps_frames",
                             self.desktop_settings.locale,
                         )
                         .replace("{ms}", &format!("{:.2}", b.frame_avg))
@@ -7000,7 +7037,7 @@ impl App {
                         .replace("{frames}", &b.frame_n.to_string()),
                     ),
                     None => (
-                        "Mesure le rendu sur cette machine (≈ 1 à 3 s).".to_owned(),
+                        "app.measure_rendering_on_this_machine".to_owned(),
                         String::new(),
                     ),
                 };
@@ -7017,7 +7054,7 @@ impl App {
             .as_ref()
             .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
         else {
-            self.account_error = Some("Connecte-toi pour gérer tes amis.".to_owned());
+            self.account_error = Some("app.connecte_toi_pour_gerer_tes_amis".to_owned());
             self.render(false);
             return;
         };
@@ -7303,10 +7340,7 @@ impl App {
                 Some(Ok(message)) => message,
                 Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
                     self.finish_scan_state();
-                    self.notify(
-                        ToastKind::Error,
-                        "La détection des jeux s'est interrompue de manière inattendue.",
-                    );
+                    self.notify(ToastKind::Error, "app.la_detection_des_jeux_s_est");
                     dirty = true;
                     break;
                 }
@@ -7324,16 +7358,25 @@ impl App {
                     self.detected_games = detected;
                     self.scan_found = Some(count);
                     if outcome.cancelled {
-                        self.notify(ToastKind::Info, format!("Détection annulée. {count} installation(s) trouvée(s) avant l'annulation."));
+                        self.notify(
+                            ToastKind::Info,
+                            crate::locale::tf(
+                                "app.detection_annulee_installation_s_trouvee_s",
+                                &[("count", &(count).to_string())],
+                            ),
+                        );
                     } else if count == 0 {
                         self.notify(
                             ToastKind::Info,
-                            "Détection terminée : aucune nouvelle installation.",
+                            "app.detection_terminee_aucune_nouvelle_installation",
                         );
                     } else {
                         self.notify(
                             ToastKind::Success,
-                            format!("{count} installation(s) détectée(s) à importer."),
+                            crate::locale::tf(
+                                "app.installation_s_detectee_s_a_importer",
+                                &[("count", &(count).to_string())],
+                            ),
                         );
                     }
                     break;
@@ -7362,15 +7405,14 @@ impl App {
     /// Reports native clipboard delivery without exposing the provisioning secret in logs.
     pub fn report_account_clipboard_result(&mut self, result: Result<(), String>) {
         self.account_status = Some(match result {
-            Ok(()) => {
-                "URI TOTP copiée dans le presse-papiers. Traite-la comme un secret.".to_owned()
-            }
-            Err(_) => "Copie impossible : le presse-papiers système est indisponible.".to_owned(),
+            Ok(()) => "app.uri_totp_copiee_dans_le_presse".to_owned(),
+            Err(_) => "app.copie_impossible_le_presse_papiers_systeme".to_owned(),
         });
         self.render(false);
     }
 
     pub fn frame(&mut self, fb: &mut Framebuffer, input: &InputState) -> FrameOutcome {
+        crate::locale::set_current(self.desktop_settings.locale);
         let start = Instant::now();
         let dt = self.last_frame.map_or(0.016, |last| {
             start.duration_since(last).as_secs_f32().min(0.1)
@@ -7428,7 +7470,7 @@ impl App {
             if self.scan_in_progress {
                 if let Some(cancel) = &self.scan_cancel {
                     cancel.store(true, Ordering::Relaxed);
-                    self.notify(ToastKind::Info, "Annulation de la détection demandée…");
+                    self.notify(ToastKind::Info, "app.annulation_de_la_detection_demandee");
                 }
             } else if self.login_prompt_open {
                 self.dismiss_login_prompt();

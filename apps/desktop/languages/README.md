@@ -10,20 +10,23 @@ Les traductions et les régions disponibles sont configurées dans ces fichiers 
 
 ## Modifier une traduction
 
-Chaque fichier de langue contient un objet `translations`. La clé doit correspondre exactement au texte source français utilisé par l'interface.
+Aucun texte d'interface n'est écrit dans le code Rust : le code n'utilise que des identifiants (`ui.library`, `core.timeout`…). Chaque fichier de langue contient un objet `translations` qui associe un identifiant à son texte. `fr.json` est la référence : il définit tous les identifiants.
 
 ```json
 {
   "schema": 1,
   "language": "en",
   "translations": {
-    "Bibliothèque": "Library",
-    "Paramètres": "Settings"
+    "ui.library": "Library",
+    "ui.settings": "Settings"
   }
 }
 ```
 
-Ajoute ou modifie une entrée sans changer sa clé source. Une clé absente ou une valeur invalide retombe sur le texte source français. Les noms de jeux, de plateformes, les chemins et les métadonnées fournies par les boutiques ne sont pas traduits automatiquement.
+- Les valeurs peuvent contenir des paramètres nommés, par exemple `{count}` ou `{error}`. Ne les renommez pas : ils sont remplis par le code.
+- Chaque langue doit contenir exactement les mêmes identifiants que `fr.json` : le test `every_language_file_matches_the_french_ids` échoue sinon.
+- Si un identifiant manque malgré tout au lancement, le texte de `fr.json` est affiché ; un identifiant absent de `fr.json` s'affiche tel quel.
+- Les noms de jeux, de plateformes, les chemins et les métadonnées fournies par les boutiques ne sont pas traduits.
 
 ## Ajouter une langue ou une région
 

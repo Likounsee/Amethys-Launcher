@@ -34,19 +34,19 @@ fn resolve_snapshot_dir(args: &[String]) -> Result<Option<PathBuf>, String> {
         return Ok(None);
     };
     if snapshot_flags.next().is_some() {
-        return Err("Option --snapshot fournie plusieurs fois.".to_owned());
+        return Err(amethys_desktop::locale::t(
+            "launcher.snapshot_option_repeated",
+        ));
     }
     let Some(value) = args.get(index + 1) else {
-        return Err(
-            "Valeur manquante après --snapshot. Indiquez le dossier de sortie des captures."
-                .to_owned(),
-        );
+        return Err(amethys_desktop::locale::t(
+            "launcher.valeur_manquante_apres_snapshot_indiquez_le",
+        ));
     };
     if value.is_empty() || value.starts_with("--") {
-        return Err(
-            "Valeur invalide après --snapshot. Indiquez un dossier de sortie des captures."
-                .to_owned(),
-        );
+        return Err(amethys_desktop::locale::t(
+            "launcher.valeur_invalide_apres_snapshot_indiquez_un",
+        ));
     }
     Ok(Some(PathBuf::from(value)))
 }
@@ -60,14 +60,21 @@ fn resolve_font_dir(args: &[String]) -> Result<Option<PathBuf>, String> {
                 index += 2;
             }
             argument if argument.starts_with("--") => {
-                return Err(format!("Option inconnue : {argument}."));
+                return Err(amethys_desktop::locale::tf(
+                    "launcher.option_inconnue",
+                    &[("argument", &(argument).to_string())],
+                ));
             }
             value => {
                 if value.is_empty() {
-                    return Err("Le chemin des polices ne peut pas être vide.".to_owned());
+                    return Err(amethys_desktop::locale::t(
+                        "launcher.le_chemin_des_polices_ne_peut",
+                    ));
                 }
                 if font_dir.replace(PathBuf::from(value)).is_some() {
-                    return Err("Un seul chemin de polices peut être fourni.".to_owned());
+                    return Err(amethys_desktop::locale::t(
+                        "launcher.un_seul_chemin_de_polices_peut",
+                    ));
                 }
                 index += 1;
             }
@@ -95,16 +102,17 @@ fn resolve_size(args: &[String]) -> Result<(u32, u32), String> {
         return Ok((WIN_W, WIN_H));
     };
     if size_flags.next().is_some() {
-        return Err("Option --size fournie plusieurs fois.".to_owned());
+        return Err("launcher.option_size_fournie_plusieurs_fois".to_owned());
     }
     let Some(value) = args.get(index + 1) else {
-        return Err(
-            "Valeur manquante après --size. Format attendu : largeur x hauteur.".to_owned(),
-        );
+        return Err(amethys_desktop::locale::t(
+            "launcher.valeur_manquante_apres_size_format_attendu",
+        ));
     };
     parse_size(value).ok_or_else(|| {
-        format!(
-            "Dimension invalide pour --size : {value:?}. Format attendu : largeur x hauteur, deux valeurs strictement positives."
+        amethys_desktop::locale::tf(
+            "launcher.dimension_invalide_pour_size_format_attendu",
+            &[("value", &(format!("{:?}", value)).to_string())],
         )
     })
 }
@@ -157,7 +165,13 @@ fn main() {
 
     if let Err(error) = run() {
         write_snapshot_error(&args, &format!("{error:#}"));
-        eprintln!("Amethys Launcher failed to start: {error:#}");
+        eprintln!(
+            "{}",
+            amethys_desktop::locale::tf(
+                "launcher.failed_to_start",
+                &[("error", &format!("{error:#}"))]
+            )
+        );
         std::process::exit(1);
     }
 }
@@ -189,7 +203,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         });
     if let Some(store) = media_store {
         if let Err(error) = store.prepare() {
-            eprintln!("Could not prepare Amethys media directories: {error}");
+            eprintln!(
+                "{}",
+                amethys_desktop::locale::tf(
+                    "launcher.media_dirs_failed",
+                    &[("error", &error.to_string())]
+                )
+            );
         }
     }
     let media_library_dir = media_store.map(|store| store.library_root());
