@@ -7263,14 +7263,15 @@ mod tests {
     }
 
     #[test]
-    fn settings_exposes_only_active_compact_categories() {
-        assert_eq!(SETTINGS_CATEGORIES.len(), 3);
+    fn settings_exposes_account_management_alongside_desktop_preferences() {
+        assert_eq!(SETTINGS_CATEGORIES.len(), 4);
         assert_eq!(SETTINGS_CATEGORIES[0].title, "ui.general");
         assert_eq!(SETTINGS_CATEGORIES[1].title, "ui.appearance_and_language");
         assert_eq!(SETTINGS_CATEGORIES[2].title, "ui.games_library");
+        assert_eq!(SETTINGS_CATEGORIES[3].title, "account.mon_compte");
         assert_eq!(settings_category_index(0), 0);
         assert_eq!(settings_category_index(1), 1);
-        assert_eq!(settings_category_index(99), 2);
+        assert_eq!(settings_category_index(99), 3);
     }
 
     #[test]
