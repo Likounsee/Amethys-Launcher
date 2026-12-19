@@ -3831,7 +3831,7 @@ struct SettingsCategory {
     icon: Icon,
 }
 
-const SETTINGS_CATEGORIES: [SettingsCategory; 3] = [
+const SETTINGS_CATEGORIES: [SettingsCategory; 4] = [
     SettingsCategory {
         title: "ui.general",
         nav_label: "ui.general",
@@ -3849,6 +3849,12 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 3] = [
         nav_label: "ui.games_library_2",
         description: "ui.local_library",
         icon: Icon::Library,
+    },
+    SettingsCategory {
+        title: "account.mon_compte",
+        nav_label: "account.mon_compte",
+        description: "account.parametres_de_ton_compte",
+        icon: Icon::Gem,
     },
 ];
 
@@ -6757,7 +6763,12 @@ pub fn account_page(p: &mut Painter, lay: &Layout, view: &AccountView<'_>) -> i3
     (y + card_h + 40).max(lay.h)
 }
 
-pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
+pub fn settings(
+    p: &mut Painter,
+    lay: &Layout,
+    view: &SettingsView,
+    account: &AccountView<'_>,
+) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
     let selected = settings_category_index(view.selected_category);
@@ -6789,8 +6800,13 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
             );
         }
         let gap = 24;
+        let content_x = mx + SETTINGS_NAV_W + gap;
         let content_w = (mw - SETTINGS_NAV_W - gap).min(SETTINGS_CONTENT_MAX_W);
-        let bottom = settings_content(p, mx + SETTINGS_NAV_W + gap, y, content_w, lay.h, view);
+        if selected == 3 {
+            let (bottom, _) = account_settings_content(p, content_x, y, content_w, account, None);
+            return bottom.max(y + nav_h + 20);
+        }
+        let bottom = settings_content(p, content_x, y, content_w, lay.h, view);
         return bottom.max(y + nav_h + 20);
     }
 
@@ -6810,14 +6826,26 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
             selected == index,
         );
     }
-    settings_content(
-        p,
-        mx,
-        y + nav_h + GAP,
-        mw.min(SETTINGS_CONTENT_MAX_W),
-        lay.h,
-        view,
-    )
+    if selected == 3 {
+        let (bottom, _) = account_settings_content(
+            p,
+            mx,
+            y + nav_h + GAP,
+            mw.min(SETTINGS_CONTENT_MAX_W),
+            account,
+            None,
+        );
+        bottom
+    } else {
+        settings_content(
+            p,
+            mx,
+            y + nav_h + GAP,
+            mw.min(SETTINGS_CONTENT_MAX_W),
+            lay.h,
+            view,
+        )
+    }
 }
 
 // ------------------------------------------------------------------ dialog
