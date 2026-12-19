@@ -6583,16 +6583,25 @@ fn account_settings_content(
                 false,
                 view.mfa_fresh && !view.loading,
             );
-            account_button(
-                p,
+            // Destructive account action is visually separated from the
+            // session-management controls and uses the launcher danger palette.
+            let logout_bg = if view.loading { PANEL } else { RED_DARK };
+            p.rrect(inner_x, cy, inner_w, 44, 12, logout_bg);
+            p.rrect_line(inner_x, cy, inner_w, 44, 12, alpha(RED, 110));
+            p.text_center(
                 inner_x,
-                cy,
                 inner_w,
+                cy + 11,
+                22,
                 "account.se_deconnecter",
-                Action::AccountLogout,
-                false,
-                !view.loading,
+                12.5,
+                W::Semi,
+                if view.loading { FAINT } else { RED },
             );
+            if !view.loading {
+                p.hit(inner_x, cy, inner_w, 44, 12, Action::AccountLogout, false);
+            }
+            cy += 56;
         }
     }
     let content_end = cy;
