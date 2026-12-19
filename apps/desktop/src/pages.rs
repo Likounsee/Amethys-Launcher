@@ -6655,7 +6655,9 @@ fn account_settings_content(
         }
     }
     let content_end = cy;
-    let status_y = y + panel_height - 42;
+    // Keep feedback below the final control instead of pinning it to the
+    // panel footer, where long friend/session lists could be painted over.
+    let status_y = content_end + 10;
     if view.loading {
         p.text(
             inner_x,
