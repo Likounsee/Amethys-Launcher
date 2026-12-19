@@ -675,6 +675,44 @@ impl<'a> Painter<'a> {
         true
     }
 
+    /// Draws a decoded texture into a destination rectangle using centred
+    /// aspect-fill cropping. The destination is clipped to the framebuffer.
+    pub fn draw_profile_texture(
+        &mut self,
+        texture: &ghostengine::Texture,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+    ) {
+        if w <= 0 || h <= 0 || texture.width() == 0 || texture.height() == 0 {
+            return;
+        }
+        let bw = texture.width() as i64;
+        let bh = texture.height() as i64;
+        let (sw, sh) = if bw * h as i64 > bh * w as i64 {
+            (bh * w as i64 / h as i64, bh)
+        } else {
+            (bw, bw * h as i64 / w as i64)
+        };
+        let src = Rect::new(
+            ((bw - sw) / 2) as u32,
+            ((bh - sh) / 2) as u32,
+            sw.max(1) as u32,
+            sh.max(1) as u32,
+        );
+        let (px_x, px_y) = (self.px(x), self.px(y));
+        let dest = rect(px_x, px_y, self.px(x + w) - px_x, self.px(y + h) - px_y);
+        draw_texture_region_clipped(
+            &mut self.fb,
+            texture,
+            src,
+            dest,
+            TextureFilter::Bilinear,
+            dest,
+        );
+    }
+
     /// Original generated artwork used when a game has no cover of its own.
     pub fn placeholder_cover(&mut self, title: &str, x: i32, y: i32, w: i32, h: i32) {
         let (top, bottom) = placeholder_colors(title);
