@@ -4,12 +4,15 @@
 //! The desktop persists the rotating refresh token and its stable retry ID in the OS credential vault;
 //! passwords, access tokens, MFA proofs and onboarding secrets remain transient.
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::{io::Read, time::Duration};
+
+#[cfg(not(target_os = "windows"))]
 use std::{
-    io::{Read, Write},
+    io::Write,
     net::{TcpListener, TcpStream},
     process::Command,
     thread,
-    time::{Duration, Instant},
+    time::Instant,
 };
 use url::{Host, Url};
 use uuid::Uuid;
@@ -1929,7 +1932,12 @@ fn perform_windows_native_webauthn(
     // construct clientDataJSON and is not a URL that Windows needs to visit.
     let origin_text = std::env::var("AMETHYS_PASSKEY_WEB_ORIGIN")
         .or_else(|_| std::env::var("WEBAUTHN_RP_ORIGIN"))
-        .unwrap_or_else(|_| "https://amethys-launcher.likounsee.com".to_owned());
+        .map_err(|_| {
+            error(
+                None,
+                "Configure AMETHYS_PASSKEY_WEB_ORIGIN avec la valeur exacte de WEBAUTHN_RP_ORIGIN du serveur.",
+            )
+        })?;
     let origin = Url::parse(&origin_text)
         .map_err(|_| error(None, "L'origine WebAuthn configurée est invalide."))?;
     if !origin.username().is_empty()
@@ -1987,6 +1995,7 @@ fn perform_windows_native_webauthn(
 
 /// Runs a WebAuthn ceremony in the system browser and receives the credential over
 /// a one-shot loopback callback. The callback validates the configured RP origin and nonce.
+#[cfg(not(target_os = "windows"))]
 fn perform_browser_webauthn_bridge(
     mode: &str,
     options: &serde_json::Value,
@@ -2098,6 +2107,7 @@ fn perform_browser_webauthn_bridge(
     ))
 }
 
+#[cfg(not(target_os = "windows"))]
 fn open_system_browser(url: &str) -> Result<(), AccountApiError> {
     #[cfg(target_os = "windows")]
     let result = Command::new("cmd")
@@ -2114,6 +2124,7 @@ fn open_system_browser(url: &str) -> Result<(), AccountApiError> {
         .map_err(|_| error(None, "Impossible d'ouvrir le navigateur par défaut."))
 }
 
+#[cfg(not(target_os = "windows"))]
 struct LoopbackRequest {
     method: String,
     path: String,
@@ -2121,6 +2132,7 @@ struct LoopbackRequest {
     body: Vec<u8>,
 }
 
+#[cfg(not(target_os = "windows"))]
 fn read_loopback_request(stream: &mut TcpStream) -> std::io::Result<LoopbackRequest> {
     const HEADER_LIMIT: usize = 8192;
     const BODY_LIMIT: usize = 64 * 1024;
@@ -2192,6 +2204,7 @@ fn read_loopback_request(stream: &mut TcpStream) -> std::io::Result<LoopbackRequ
     })
 }
 
+#[cfg(not(target_os = "windows"))]
 fn handle_loopback_request(
     stream: &mut TcpStream,
     request: LoopbackRequest,
@@ -2234,6 +2247,7 @@ fn handle_loopback_request(
     Some(credential)
 }
 
+#[cfg(not(target_os = "windows"))]
 fn write_loopback_preflight(stream: &mut TcpStream, origin: &str) -> std::io::Result<()> {
     write!(
         stream,
@@ -2241,6 +2255,7 @@ fn write_loopback_preflight(stream: &mut TcpStream, origin: &str) -> std::io::Re
     )
 }
 
+#[cfg(not(target_os = "windows"))]
 fn write_loopback_response(
     stream: &mut TcpStream,
     status: u16,
@@ -2261,7 +2276,7 @@ fn write_loopback_response(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "windows")))]
 mod browser_webauthn_bridge_tests {
     use super::*;
     use std::net::TcpListener;
