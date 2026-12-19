@@ -1891,14 +1891,9 @@ mod tests {
     }
 }
 
-/// Runs a WebAuthn ceremony in the user's trusted system browser and receives
-/// the credential over a one-shot loopback callback. Only the ceremony options
-/// and a random callback nonce enter the browser URL; account bearer tokens
-/// never leave the desktop process. The callback validates both RP origin and nonce.
-/// Runs passkey ceremonies through the native Windows WebAuthn API on Windows.
-///
-/// Windows Hello displays its own trusted system UI; no browser or hosted bridge page
-/// is opened. Other desktop platforms retain the browser bridge.
+/// Runs a passkey ceremony using the native Windows WebAuthn API on Windows.
+/// Windows Hello displays its trusted system UI; no browser or hosted bridge page
+/// is opened. Other desktop platforms continue to use the protected browser bridge.
 #[cfg(target_os = "windows")]
 pub fn perform_browser_webauthn(
     mode: &str,
@@ -1990,6 +1985,8 @@ fn perform_windows_native_webauthn(
     Ok(credential)
 }
 
+/// Runs a WebAuthn ceremony in the system browser and receives the credential over
+/// a one-shot loopback callback. The callback validates the configured RP origin and nonce.
 fn perform_browser_webauthn_bridge(
     mode: &str,
     options: &serde_json::Value,
