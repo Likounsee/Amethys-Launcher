@@ -60,3 +60,6 @@ uuid = { version = "1", features = ["v4"] }
 name = "account_vault_native"
 path = "tests/account_vault_native.rs"
 required-features = ["native-vault-tests"]
+
+[target.'cfg(target_os = "windows")'.dependencies]
+webauthn-authenticator-rs = { version = "=0.5.5", default-features = false, features = ["win10"] }
