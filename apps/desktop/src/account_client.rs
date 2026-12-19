@@ -950,6 +950,49 @@ impl AccountClient {
         self.get(&format!("profiles/{handle}"), Some(access_token))
     }
 
+    /// Downloads a public profile image through the visibility-checked asset route.
+    /// The server authorizes the owner/friend/public viewer before returning PNG bytes.
+    pub fn public_profile_asset(
+        &self,
+        access_token: Option<&str>,
+        handle: &str,
+        kind: ProfileAssetKind,
+    ) -> Result<Vec<u8>, AccountApiError> {
+        validate_social_handle(handle)?;
+        let url = self.endpoint(&format!(
+            "profiles/{handle}/assets/{}",
+            kind.as_str()
+        ))?;
+        let mut request = self.agent.get(&url)
+            .set("Accept", "image/png")
+            .set("User-Agent", concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")));
+        let authorization = access_token.map(|token| Zeroizing::new(format!("Bearer {token}")));
+        if let Some(value) = authorization.as_ref() {
+            request = request.set("Authorization", value.as_str());
+        }
+        let response = match request.call() {
+            Ok(response) => response,
+            Err(ureq::Error::Status(status, _)) if status == 404 => {
+                return Err(error(Some(404), "account_api.image_de_profil_introuvable"));
+            }
+            Err(ureq::Error::Status(status, _)) => {
+                return Err(error(Some(status), "account_api.le_service_de_compte_a_renvoye"));
+            }
+            Err(_) => return Err(error(None, "account_api.impossible_de_joindre_le_service_de")),
+        };
+        if response.status() != 200 {
+            return Err(error(Some(response.status()), "account_api.le_service_de_compte_a_renvoye"));
+        }
+        let mut bytes = Vec::new();
+        response.into_reader().take(32 * 1024 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| error(None, "account_api.impossible_de_lire_la_reponse_du"))?;
+        if bytes.is_empty() || bytes.len() > 32 * 1024 * 1024 {
+            return Err(error(None, "account_api.la_reponse_du_service_de_compte"));
+        }
+        Ok(bytes)
+    }
+
     pub fn public_profile_gaming(
         &self,
         access_token: Option<&str>,
