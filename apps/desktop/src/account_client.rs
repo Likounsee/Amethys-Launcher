@@ -1947,7 +1947,10 @@ fn perform_windows_native_webauthn(
         ));
     }
 
-    let mut authenticator = WebauthnAuthenticator::new(Win10::default());
+    // In webauthn-authenticator-rs 0.6, WebauthnAuthenticator is a
+    // security-checking trait implemented by authenticator backends.
+    // Win10 itself is the concrete backend; call the trait methods on it.
+    let mut authenticator = Win10::default();
     let credential = match mode {
         "create" => {
             let ceremony: CreationChallengeResponse =
