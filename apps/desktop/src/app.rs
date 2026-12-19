@@ -2598,9 +2598,17 @@ impl App {
                         // Recovery codes remain an explicit fallback from this screen.
                         pages::AccountStage::LoginTotp
                     };
+                let use_passkey_now = challenge.passkey_available;
                 self.account_challenge = Some(challenge);
                 self.account_password.zeroize();
                 self.account_status = None;
+                if use_passkey_now {
+                    // Start the native Windows Hello ceremony immediately when
+                    // the account advertises a passkey. Recovery/TOTP remain
+                    // available if the user cancels or the platform is unavailable.
+                    self.apply(Action::AccountUsePasskey);
+                    return;
+                }
             }
             AccountTaskResult::EmailVerified(Ok(onboarding)) => {
                 self.account_onboarding = Some(onboarding);
