@@ -783,6 +783,8 @@
     "ui.continuer": "Continuer",
     "ui.bloquer": "Bloquer",
     "ui.fermer": "Fermer",
-    "account.parametres_de_ton_compte": "Gère ton profil, ta sécurité et tes sessions."
+    "account.parametres_de_ton_compte": "Gère ton profil, ta sécurité et tes sessions.",
+    "account.informations_du_compte": "Informations du compte",
+    "account.profil_et_personnalisation": "Profil et personnalisation"
   }
 }
