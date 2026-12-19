@@ -5587,6 +5587,18 @@ fn account_settings_content(
             }
         }
         AccountStage::ConfirmTotp | AccountStage::LoginTotp => {
+            if view.stage == AccountStage::LoginTotp && view.passkey_available {
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "ui.se_connecter_avec_une_passkey",
+                    Action::AccountUsePasskey,
+                    true,
+                    !view.loading,
+                );
+            }
             if view.stage == AccountStage::LoginTotp && !view.factors.is_empty() {
                 p.text(inner_x, cy, 18, "AUTHENTIFICATEUR", 11.5, W::Semi, SOFT);
                 cy += 24;
@@ -5650,19 +5662,7 @@ fn account_settings_content(
                     } else {
                         Action::AccountConfirmTotp
                     },
-                    true,
-                    !view.loading,
-                );
-            }
-            if view.stage == AccountStage::LoginTotp && view.passkey_available {
-                cy += account_button(
-                    p,
-                    inner_x,
-                    cy,
-                    inner_w,
-                    "ui.se_connecter_avec_une_passkey",
-                    Action::AccountUsePasskey,
-                    true,
+                    !view.passkey_available,
                     !view.loading,
                 );
             }
