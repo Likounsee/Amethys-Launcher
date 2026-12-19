@@ -4379,6 +4379,7 @@ impl App {
                     update_available: self.update_manifest.is_some(),
                     update_downloaded: self.update_downloaded,
                 },
+                &self.account_view(),
             ),
         };
         let remove_dialog_open =
@@ -4760,7 +4761,8 @@ impl App {
             }
             Action::OpenAccountSettings => {
                 self.account_menu_open = false;
-                self.open_account_window(None);
+                self.settings_category = 3;
+                self.apply(Action::Go(Page::Settings));
             }
             Action::CloseAccountWindow => {
                 self.account_input = None;
