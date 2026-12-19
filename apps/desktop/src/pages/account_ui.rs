@@ -11,10 +11,10 @@ pub const SNOOZE_DAYS: [i64; 4] = [7, 14, 30, 0];
 
 pub fn snooze_label(index: usize) -> &'static str {
     match SNOOZE_DAYS[index % SNOOZE_DAYS.len()] {
-        7 => "7 jours",
-        14 => "14 jours",
-        30 => "30 jours",
-        _ => "Toujours",
+        7 => "account.7_jours",
+        14 => "account.14_jours",
+        30 => "account.30_jours",
+        _ => "account.toujours",
     }
 }
 
@@ -91,15 +91,35 @@ pub fn account_menu(p: &mut Painter, lay: &Layout, acc: &AccountSummary<'_>, off
     let w = 260.min(lay.w - x - 12);
     let rows: Vec<(&str, Icon, Action, bool)> = if acc.signed_in {
         vec![
-            ("Mon profil", Icon::Gem, Action::Go(Page::Profile), false),
-            ("Mon compte", Icon::Gear, Action::OpenAccountSettings, false),
-            ("Se déconnecter", Icon::Close, Action::AccountLogout, true),
+            (
+                "account.mon_profil",
+                Icon::Gem,
+                Action::Go(Page::Profile),
+                false,
+            ),
+            (
+                "account.mon_compte",
+                Icon::Gear,
+                Action::OpenAccountSettings,
+                false,
+            ),
+            (
+                "account.se_deconnecter",
+                Icon::Close,
+                Action::AccountLogout,
+                true,
+            ),
         ]
     } else {
         vec![
-            ("Se connecter", Icon::Gem, Action::LoginPromptSignIn, false),
             (
-                "Créer un compte",
+                "app.se_connecter",
+                Icon::Gem,
+                Action::LoginPromptSignIn,
+                false,
+            ),
+            (
+                "account.creer_un_compte",
                 Icon::Edit,
                 Action::LoginPromptRegister,
                 false,
@@ -136,7 +156,7 @@ pub fn account_menu(p: &mut Painter, lay: &Layout, acc: &AccountSummary<'_>, off
             x + 18,
             y + 12,
             20,
-            "Pas connecté",
+            "account.pas_connecte",
             14.0,
             W::Semi,
             TXT,
@@ -146,7 +166,7 @@ pub fn account_menu(p: &mut Painter, lay: &Layout, acc: &AccountSummary<'_>, off
             x + 18,
             y + 32,
             18,
-            "Connecte-toi pour synchroniser ton profil.",
+            "account.connecte_toi_pour_synchroniser_ton_profil",
             11.0,
             W::Reg,
             MUT,
@@ -202,7 +222,7 @@ pub fn login_prompt(p: &mut Painter, lay: &Layout, view: &LoginPromptView, offse
         Color::rgba(5, 4, 9, 140),
     );
     let mw = 420.min(lay.w - 24);
-    let mh = 388;
+    let mh = 346;
     // Centered on the whole window, not on the content column.
     let mx = (lay.w - mw) / 2;
     let my = offset + ((lay.h - mh) / 2).max(8);
@@ -211,34 +231,14 @@ pub fn login_prompt(p: &mut Painter, lay: &Layout, view: &LoginPromptView, offse
     p.rrect(mx, my, mw, mh, 20, bg);
     p.rrect_line(mx, my, mw, mh, 20, alpha(Color::WHITE, 28));
     icon_badge(p, mx + (mw - 56) / 2, my + 28, 56, Icon::Gem, VIO, ACT);
-    p.text_center(
-        mx,
-        mw,
-        my + 98,
-        28,
-        "Connecte-toi à Amethys",
-        19.0,
-        W::Semi,
-        TXT,
-    );
-    p.paragraph(
-        mx + 32,
-        my + 132,
-        mw - 64,
-        19,
-        "Synchronise ta bibliothèque, ton profil et tes amis sur tous tes appareils.",
-        12.5,
-        W::Reg,
-        MUT,
-        2,
-    );
+    p.text_center(mx, mw, my + 98, 28, "account.sign_in", 19.0, W::Semi, TXT);
     let bw = mw - 64;
     button(
         p,
         mx + 32,
-        my + 182,
+        my + 148,
         Some(bw),
-        "Se connecter",
+        "app.se_connecter",
         None,
         Btn::Primary,
         bg,
@@ -247,15 +247,15 @@ pub fn login_prompt(p: &mut Painter, lay: &Layout, view: &LoginPromptView, offse
     button(
         p,
         mx + 32,
-        my + 182 + BTN_H + 10,
+        my + 148 + BTN_H + 10,
         Some(bw),
-        "Créer un compte",
+        "account.creer_un_compte",
         None,
         Btn::Secondary,
         bg,
         Some(Action::LoginPromptRegister),
     );
-    let sep = my + 182 + 2 * BTN_H + 26;
+    let sep = my + 148 + 2 * BTN_H + 26;
     p.fill(mx + 32, sep, bw, 1, alpha(Color::WHITE, 18));
     // Checkbox row.
     let ry = sep + 16;
@@ -270,7 +270,7 @@ pub fn login_prompt(p: &mut Painter, lay: &Layout, view: &LoginPromptView, offse
         mx + 60,
         ry + 1,
         20,
-        "Ne plus me demander pendant",
+        "account.ne_plus_me_demander_pendant",
         12.5,
         W::Reg,
         SOFT,
@@ -303,7 +303,16 @@ pub fn login_prompt(p: &mut Painter, lay: &Layout, view: &LoginPromptView, offse
     );
     // Dismiss without signing in.
     let ly = my + mh - 46;
-    p.text_center(mx, mw, ly + 8, 20, "Plus tard", 12.5, W::Semi, FAINT);
+    p.text_center(
+        mx,
+        mw,
+        ly + 8,
+        20,
+        "account.plus_tard",
+        12.5,
+        W::Semi,
+        FAINT,
+    );
     p.hit_with(
         mx + mw / 2 - 60,
         ly,
@@ -354,7 +363,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
     backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
     if !view.account.signed_in {
-        p.text(mx, 28, 42, "Profil", 34.0, W::Disp, TXT);
+        p.text(mx, 28, 42, "account.profil", 34.0, W::Disp, TXT);
         let y = 110;
         p.rrect(mx, y, mw, 190, 18, PANEL);
         p.rrect_line(mx, y, mw, 190, 18, LINE);
@@ -362,7 +371,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
             mx + 28,
             y + 26,
             26,
-            "Tu n'es pas connecté",
+            "account.tu_n_es_pas_connecte",
             18.0,
             W::Semi,
             TXT,
@@ -372,7 +381,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
             y + 60,
             mw - 56,
             20,
-            "Connecte-toi pour retrouver ton profil, tes amis et tes jeux.",
+            "account.sign_in_to_see_your",
             13.0,
             W::Reg,
             MUT,
@@ -383,7 +392,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
             mx + 28,
             y + 120,
             None,
-            "Se connecter",
+            "app.se_connecter",
             None,
             Btn::Primary,
             PANEL,
@@ -455,7 +464,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
             mx + mw - 170,
             name_y,
             Some(170),
-            "Modifier le profil",
+            "account.modifier_le_profil",
             Some(Icon::Edit),
             Btn::Secondary,
             BG,
@@ -465,7 +474,15 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
     let mut y = by + banner_h + ar + 36;
     let bio = view.account.profile.map(|p| p.bio.trim()).unwrap_or("");
     if bio.is_empty() {
-        p.text(mx, y, 20, "Aucune bio pour l'instant.", 13.0, W::Reg, FAINT);
+        p.text(
+            mx,
+            y,
+            20,
+            "account.aucune_bio_pour_l_instant",
+            13.0,
+            W::Reg,
+            FAINT,
+        );
         y += 30;
     } else {
         let lines = p.paragraph_height(mw.min(640), 20, bio, 13.5, W::Reg, 4);
@@ -478,7 +495,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
             mx,
             y,
             None,
-            "Modifier le profil",
+            "account.modifier_le_profil",
             Some(Icon::Edit),
             Btn::Secondary,
             BG,
@@ -494,10 +511,14 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
     let (hours, played, trophies) = gaming_figures(view.gaming);
     let friends = view.friends.len().to_string();
     let cards: [(&str, &str, bool); 4] = [
-        (&hours, "Temps de jeu", view.gaming.is_none()),
-        (&played, "Jeux joués avec Amethys", view.gaming.is_none()),
-        (&trophies, "Succès débloqués", view.gaming.is_none()),
-        (&friends, "Amis", false),
+        (&hours, "account.temps_de_jeu", view.gaming.is_none()),
+        (
+            &played,
+            "account.jeux_joues_avec_amethys",
+            view.gaming.is_none(),
+        ),
+        (&trophies, "account.succes_debloques", view.gaming.is_none()),
+        (&friends, "account.amis", false),
     ];
     for (i, (value, label, muted)) in cards.iter().enumerate() {
         let col = i as i32 % cols;
@@ -518,8 +539,8 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
         p,
         mx,
         y,
-        "Bibliothèque",
-        "visible uniquement par toi pour l'instant",
+        "account.library",
+        "account.visible_uniquement_par_toi_pour_l",
     );
     y += 38;
     if view.game_names.is_empty() {
@@ -529,7 +550,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
             mx + 20,
             y + 24,
             22,
-            "Ajoute des jeux à ta bibliothèque pour les voir ici.",
+            "account.no_games_yet",
             13.0,
             W::Reg,
             MUT,
@@ -550,13 +571,13 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
     match view.gaming {
         Some(gaming) => y = gaming_lists(p, mx, mw, y, gaming, view.now),
         None => {
-            section_title(p, mx, y, "Activité récente", "");
+            section_title(p, mx, y, "account.activite_recente", "");
             y += 38;
-            y += empty_panel(p, mx, y, mw, "Chargement de ton activité de jeu…");
+            y += empty_panel(p, mx, y, mw, "account.chargement_de_ton_activite_de_jeu");
         }
     }
     // Friends.
-    section_title(p, mx, y, "Amis", &format!("{}", view.friends.len()));
+    section_title(p, mx, y, "account.amis", &format!("{}", view.friends.len()));
     y += 38;
     if view.friends.is_empty() {
         p.rrect(mx, y, mw, 70, 14, PANEL);
@@ -565,7 +586,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
             mx + 20,
             y + 24,
             22,
-            "Aucun ami pour l'instant. Ajoute-en depuis Paramètres, Compte.",
+            "account.aucun_ami_pour_l_instant_ajoute",
             13.0,
             W::Reg,
             MUT,
@@ -623,7 +644,7 @@ fn duration_label(seconds: i64) -> String {
     if minutes >= 60 {
         format!("{} h {:02}", minutes / 60, minutes % 60)
     } else {
-        format!("{minutes} min")
+        crate::locale::tf("account.min", &[("minutes", &(minutes).to_string())])
     }
 }
 
@@ -631,11 +652,11 @@ fn duration_label(seconds: i64) -> String {
 fn ago_label(now: i64, then: i64) -> String {
     let days = (now - then).max(0) / 86_400;
     match days {
-        0 => "Aujourd'hui".to_owned(),
-        1 => "Hier".to_owned(),
-        2..=6 => format!("Il y a {days} jours"),
+        0 => "account.aujourd_hui".to_owned(),
+        1 => "account.hier".to_owned(),
+        2..=6 => crate::locale::tf("account.il_y_a_jours", &[("days", &(days).to_string())]),
         7..=59 => format!("Il y a {} sem.", days / 7),
-        _ => format!("Il y a {} mois", days / 30),
+        _ => crate::locale::tf("account.il_y_a_mois", &[("n1", &(days / 30).to_string())]),
     }
 }
 
@@ -677,12 +698,18 @@ fn gaming_lists(
     gaming: &crate::account_client::ProfileGaming,
     now: i64,
 ) -> i32 {
-    section_title(p, mx, y, "Activité récente", "");
+    section_title(p, mx, y, "account.activite_recente", "");
     y += 38;
     let mut activity: Vec<_> = gaming.game_activity.iter().collect();
     activity.sort_by_key(|e| std::cmp::Reverse(e.last_played_at_unix.unwrap_or(0)));
     if activity.is_empty() {
-        y += empty_panel(p, mx, y, mw, "Aucune activité enregistrée pour l'instant.");
+        y += empty_panel(
+            p,
+            mx,
+            y,
+            mw,
+            "account.aucune_activite_enregistree_pour_l_instant",
+        );
     }
     for entry in activity.into_iter().take(5) {
         p.rrect(mx, y, mw, 52, 14, PANEL);
@@ -706,12 +733,12 @@ fn gaming_lists(
         y += 60;
     }
     y += 12;
-    section_title(p, mx, y, "Succès récents", "");
+    section_title(p, mx, y, "account.succes_recents", "");
     y += 38;
     let mut done: Vec<_> = gaming.achievements.iter().filter(|a| unlocked(a)).collect();
     done.sort_by_key(|a| std::cmp::Reverse(a.unlocked_at_unix.unwrap_or(0)));
     if done.is_empty() {
-        y += empty_panel(p, mx, y, mw, "Aucun succès débloqué pour l'instant.");
+        y += empty_panel(p, mx, y, mw, "account.aucun_succes_debloque_pour_l_instant");
     }
     for entry in done.into_iter().take(5) {
         p.rrect(mx, y, mw, 52, 14, PANEL);
@@ -766,7 +793,7 @@ pub fn other_profile(p: &mut Painter, lay: &Layout, view: &OtherProfileView<'_>)
         mx,
         24,
         None,
-        "Retour à mon profil",
+        "account.retour_a_mon_profil",
         None,
         Btn::Secondary,
         BG,
@@ -775,7 +802,15 @@ pub fn other_profile(p: &mut Painter, lay: &Layout, view: &OtherProfileView<'_>)
     let by = 24 + BTN_H + 16;
     match view.state {
         OtherProfile::Loading => {
-            p.text(mx, by + 20, 24, "Chargement du profil…", 15.0, W::Reg, MUT);
+            p.text(
+                mx,
+                by + 20,
+                24,
+                "account.chargement_du_profil",
+                15.0,
+                W::Reg,
+                MUT,
+            );
             by + 80
         }
         OtherProfile::Unavailable => {
@@ -795,7 +830,7 @@ pub fn other_profile(p: &mut Painter, lay: &Layout, view: &OtherProfileView<'_>)
                 mx + 28,
                 by + 58,
                 24,
-                "Profil indisponible",
+                "account.profil_indisponible",
                 16.0,
                 W::Semi,
                 TXT,
@@ -805,7 +840,7 @@ pub fn other_profile(p: &mut Painter, lay: &Layout, view: &OtherProfileView<'_>)
                 by + 88,
                 mw - 56,
                 19,
-                "Ce profil est privé, réservé à ses amis, ou n'existe pas. Amethys ne fait pas la différence, pour protéger les comptes.",
+                "account.ce_profil_est_prive_reserve_a",
                 12.5,
                 W::Reg,
                 MUT,
@@ -817,7 +852,7 @@ pub fn other_profile(p: &mut Painter, lay: &Layout, view: &OtherProfileView<'_>)
                     mx + 28,
                     by + 140,
                     None,
-                    "Envoyer une demande d'ami",
+                    "account.envoyer_une_demande_d_ami",
                     None,
                     Btn::Primary,
                     PANEL,
@@ -886,9 +921,9 @@ pub fn other_profile(p: &mut Painter, lay: &Layout, view: &OtherProfileView<'_>)
             );
             if view.signed_in {
                 let (label, action) = if view.is_friend {
-                    ("Retirer l'ami", Action::ProfileRemoveFriend)
+                    ("account.retirer_l_ami", Action::ProfileRemoveFriend)
                 } else {
-                    ("Ajouter en ami", Action::ProfileRequestFriend)
+                    ("account.ajouter_en_ami", Action::ProfileRequestFriend)
                 };
                 button(
                     p,
@@ -919,14 +954,14 @@ pub fn other_profile(p: &mut Painter, lay: &Layout, view: &OtherProfileView<'_>)
                     let (hours, played, trophies) = gaming_figures(Some(g));
                     let gap = 14;
                     let cw = (mw - gap * 2) / 3;
-                    stat_card(p, mx, y, cw, &hours, "Temps de jeu", false);
+                    stat_card(p, mx, y, cw, &hours, "account.temps_de_jeu", false);
                     stat_card(
                         p,
                         mx + cw + gap,
                         y,
                         cw,
                         &played,
-                        "Jeux joués avec Amethys",
+                        "account.jeux_joues_avec_amethys",
                         false,
                     );
                     stat_card(
@@ -935,14 +970,14 @@ pub fn other_profile(p: &mut Painter, lay: &Layout, view: &OtherProfileView<'_>)
                         y,
                         cw,
                         &trophies,
-                        "Succès débloqués",
+                        "account.succes_debloques",
                         false,
                     );
                     y += 100;
                     y = gaming_lists(p, mx, mw, y, g, view.now);
                 }
                 None => {
-                    y += empty_panel(p, mx, y, mw, "Activité de jeu non partagée.");
+                    y += empty_panel(p, mx, y, mw, "account.activite_de_jeu_non_partagee");
                 }
             }
             y + 40

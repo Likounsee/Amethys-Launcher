@@ -35,6 +35,8 @@ pub const DEFAULT_LOCALE: usize = 0;
 pub const DEFAULT_PRICING_COUNTRY: &str = "FR";
 
 type TranslationMap = HashMap<String, HashMap<String, String>>;
+static CURRENT_LOCALE: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(DEFAULT_LOCALE);
 static TRANSLATIONS: OnceLock<RwLock<TranslationMap>> = OnceLock::new();
 
 fn language_directories() -> Vec<PathBuf> {
@@ -451,19 +453,61 @@ pub fn format_price_with_exponent(
     }
 }
 
-/// Translates launcher-owned UI copy using the selected language JSON file.
-/// Unknown keys deliberately fall back to their French source string.
+/// Resolves a UI text id to the selected language, then to French (`fr.json`,
+/// the reference catalogue). An unknown id is returned unchanged so a missing
+/// entry is visible instead of blank.
 #[must_use]
-pub fn translate(source: &str, locale_index: usize) -> String {
+pub fn translate(id: &str, locale_index: usize) -> String {
     let language = language(locale_index);
     let catalog = translation_catalog()
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     catalog
         .get(language)
-        .and_then(|translations| translations.get(source))
+        .and_then(|translations| translations.get(id))
+        .or_else(|| {
+            catalog
+                .get("fr")
+                .and_then(|translations| translations.get(id))
+        })
         .cloned()
-        .unwrap_or_else(|| source.to_owned())
+        .unwrap_or_else(|| id.to_owned())
+}
+
+/// Sets the locale used by [`t`] and [`tf`] (called once per frame by the app).
+pub fn set_current(locale_index: usize) {
+    CURRENT_LOCALE.store(locale_index, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Translates `id` in the active UI language.
+#[must_use]
+pub fn t(id: &str) -> String {
+    translate(
+        id,
+        CURRENT_LOCALE.load(std::sync::atomic::Ordering::Relaxed),
+    )
+}
+
+/// Translates `id` in the active UI language and fills `{name}` placeholders.
+#[must_use]
+pub fn tf(id: &str, values: &[(&str, &str)]) -> String {
+    translate_with(
+        id,
+        CURRENT_LOCALE.load(std::sync::atomic::Ordering::Relaxed),
+        values,
+    )
+}
+
+/// Like [`translate`], then replaces each `{name}` with its value.
+#[must_use]
+pub fn translate_with(id: &str, locale_index: usize, values: &[(&str, &str)]) -> String {
+    let mut text = translate(id, locale_index);
+    for (name, value) in values {
+        // A value can itself be a text id (an error message passed on as-is).
+        let value = translate(value, locale_index);
+        text = text.replace(&format!("{{{name}}}"), &value);
+    }
+    text
 }
 
 #[cfg(test)]
@@ -529,13 +573,37 @@ mod tests {
         let en = locale_index("en-US").unwrap();
         let es = locale_index("es-ES").unwrap();
         let de = locale_index("de-DE").unwrap();
-        assert_eq!(translate("Bibliothèque", en), "Library");
-        assert_eq!(translate("Bibliothèque", es), "Biblioteca");
-        assert_eq!(translate("Paramètres", de), "Einstellungen");
+        assert_eq!(translate("account.library", en), "Library");
+        assert_eq!(translate("account.library", es), "Biblioteca");
+        assert_eq!(translate("ui.settings", de), "Einstellungen");
         assert_eq!(
             translate("A key not in the catalogue", en),
             "A key not in the catalogue"
         );
+    }
+
+    #[test]
+    fn every_language_file_matches_the_french_ids() {
+        let languages = ["en", "de", "es", "it", "pt"];
+        let read = |code: &str| -> std::collections::BTreeMap<String, String> {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("languages")
+                .join(format!("{code}.json"));
+            let value: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            serde_json::from_value(value["translations"].clone()).unwrap()
+        };
+        let french = read("fr");
+        assert!(french.values().all(|text| !text.trim().is_empty()));
+        for code in languages {
+            let translated = read(code);
+            for id in translated.keys() {
+                assert!(french.contains_key(id), "{code}.json: unknown id {id}");
+            }
+            for id in french.keys() {
+                assert!(translated.contains_key(id), "{code}.json: missing id {id}");
+            }
+        }
     }
 
     #[test]

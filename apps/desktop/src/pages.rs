@@ -105,7 +105,7 @@ pub struct SidebarInfo {
 
 // ------------------------------------------------------------- small helpers
 fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n > 1 { many } else { one })
+    format!("{n} {}", crate::locale::t(if n > 1 { many } else { one }))
 }
 
 fn tone(kind: StatusKind) -> (Color, Color) {
@@ -547,12 +547,12 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
 
     p.icon(Icon::Gem, 24, 24, 30, VIO, SIDE);
     p.text(64, 24, 30, "Amethys", 21.0, W::Disp, TXT);
-    p.text(28, 84, 16, "NAVIGATION", 10.5, W::Semi, FAINT);
+    p.text(28, 84, 16, "ui.navigation", 10.5, W::Semi, FAINT);
     let count = info.game_count.to_string();
     nav_item(
         p,
         106,
-        "Bibliothèque",
+        "account.library",
         Icon::Library,
         active == Active::Library,
         Some((&count, true)),
@@ -561,7 +561,7 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
     nav_item(
         p,
         156,
-        "Boutique",
+        "ui.store",
         Icon::Bag,
         active == Active::Store,
         None,
@@ -571,7 +571,7 @@ pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo
     nav_item(
         p,
         vh - 68,
-        "Paramètres",
+        "ui.settings",
         Icon::Gear,
         active == Active::Settings,
         None,
@@ -599,7 +599,15 @@ fn search_field(p: &mut Painter, x: i32, y: i32, w: i32, query: &str, focused: b
     let reserve = if query.is_empty() { 0 } else { 34 };
     let max_w = w - 44 - 14 - reserve;
     if query.is_empty() {
-        p.text(x + 42, y, BTN_H, "Rechercher un jeu…", 13.5, W::Reg, FAINT);
+        p.text(
+            x + 42,
+            y,
+            BTN_H,
+            "ui.search_for_a_game",
+            13.5,
+            W::Reg,
+            FAINT,
+        );
         if focused {
             p.rrect(x + 42, y + 11, 2, 18, 1, VIO_HI);
         }
@@ -636,15 +644,15 @@ fn search_field(p: &mut Painter, x: i32, y: i32, w: i32, query: &str, focused: b
 }
 
 fn sort_control(p: &mut Painter, right: i32, y: i32, active: usize) {
-    let labels = ["Nom", "Plateforme"];
+    let labels = ["ui.name", "ui.platform"];
     let widths: Vec<i32> = labels
         .iter()
         .map(|l| p.width(l, 12.5, W::Semi).round() as i32 + 26)
         .collect();
     let total: i32 = widths.iter().sum::<i32>() + 8;
     let x0 = right - total;
-    let cap_w = p.width("Trier par", 12.5, W::Reg).round() as i32;
-    p.text(x0 - cap_w - 12, y, 34, "Trier par", 12.5, W::Reg, FAINT);
+    let cap_w = p.width("ui.sort_by", 12.5, W::Reg).round() as i32;
+    p.text(x0 - cap_w - 12, y, 34, "ui.sort_by", 12.5, W::Reg, FAINT);
     p.rrect(x0, y, total, 34, 17, PANEL);
     p.rrect_line(x0, y, total, 34, 17, alpha(Color::WHITE, 18));
     let mut sx = x0 + 4;
@@ -678,12 +686,12 @@ fn sort_control(p: &mut Painter, right: i32, y: i32, active: usize) {
 }
 
 fn sort_width(p: &mut Painter) -> i32 {
-    let labels = ["Nom", "Plateforme"];
+    let labels = ["ui.name", "ui.platform"];
     let inner: i32 = labels
         .iter()
         .map(|l| p.width(l, 12.5, W::Semi).round() as i32 + 26)
         .sum();
-    inner + 8 + p.width("Trier par", 12.5, W::Reg).round() as i32 + 12
+    inner + 8 + p.width("ui.sort_by", 12.5, W::Reg).round() as i32 + 12
 }
 
 // ------------------------------------------------------------- library data
@@ -823,7 +831,7 @@ fn game_card(
     if !has_cover {
         // Make it clear that this is an original temporary placeholder, not
         // a provider-supplied game image.
-        chip(p, x + 10, y + 38, "VISUEL TEMPORAIRE", cw - 20);
+        chip(p, x + 10, y + 38, "ui.visuel_temporaire", cw - 20);
     }
 
     chip(p, x + 10, y + 10, &game.platform, cw - 60);
@@ -899,13 +907,13 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
     let selected_statuses = view.statuses;
 
     // ---- header
-    p.text(mx, 28, 42, "Bibliothèque", 34.0, W::Disp, TXT);
+    p.text(mx, 28, 42, "account.library", 34.0, W::Disp, TXT);
     // ---- toolbar: search, refresh, detect
-    let refresh_w = button_width(p, "Actualiser", Some(Icon::Refresh));
+    let refresh_w = button_width(p, "ui.refresh", Some(Icon::Refresh));
     let scan_label = if view.scanning {
-        "Annuler"
+        "ui.cancel"
     } else {
-        "Détecter les jeux"
+        "ui.detect_games"
     };
     let scan_icon = if view.scanning {
         Icon::Close
@@ -944,9 +952,9 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
             actions_x,
             actions_y,
             if view.mutating {
-                "Opération…"
+                "ui.working"
             } else {
-                "Actualiser"
+                "ui.refresh"
             },
             Some(Icon::Refresh),
         );
@@ -956,7 +964,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
             actions_x,
             actions_y,
             Some(refresh_w),
-            "Actualiser",
+            "ui.refresh",
             Some(Icon::Refresh),
             Btn::Secondary,
             BG,
@@ -981,7 +989,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
             scan_x,
             scan_y,
             if view.mutating {
-                "Opération en cours"
+                "ui.operation_in_progress"
             } else {
                 scan_label
             },
@@ -1009,16 +1017,21 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
             mx + 22,
             y + 14,
             22,
-            "Détection des jeux installés",
+            "ui.scanning_for_installed_games",
             14.0,
             W::Semi,
             TXT,
         );
         let (label, ratio) = match view.progress {
             Some(pr) => (
-                format!(
-                    "{} · {}/{} sources · {} trouvé(s)",
-                    pr.source, pr.completed, pr.total, pr.found
+                crate::locale::tf(
+                    "ui.sources_trouve_s",
+                    &[
+                        ("n1", &(pr.source).to_string()),
+                        ("n2", &(pr.completed).to_string()),
+                        ("n3", &(pr.total).to_string()),
+                        ("n4", &(pr.found).to_string()),
+                    ],
                 ),
                 if pr.total > 0 {
                     pr.completed as f32 / pr.total as f32
@@ -1026,7 +1039,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
                     0.0
                 },
             ),
-            None => ("Préparation de l'analyse…".to_owned(), 0.0),
+            None => ("ui.preparing_scan".to_owned(), 0.0),
         };
         let label = p.ellipsize(&label, 12.0, W::Reg, mw - 44);
         p.text(mx + 22, y + 36, 18, &label, 12.0, W::Reg, MUT);
@@ -1062,14 +1075,22 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         panel(p, mx, y, mw, h, 16);
         icon_badge(p, mx + 20, y + 20, 44, Icon::Alert, AMBER, AMBER_DARK);
         if narrow_error {
-            p.text(mx + 76, y + 16, 24, "Core indisponible", 15.0, W::Semi, TXT);
+            p.text(
+                mx + 76,
+                y + 16,
+                24,
+                "ui.core_unavailable",
+                15.0,
+                W::Semi,
+                TXT,
+            );
             p.paragraph(mx + 20, y + 72, msg_w, 19, error, 12.5, W::Reg, MUT, 3);
             if view.loading {
                 button_disabled(
                     p,
                     mx + 20,
                     y + h - 20 - BTN_H,
-                    "Réessayer",
+                    "ui.retry",
                     Some(Icon::Refresh),
                 );
             } else {
@@ -1078,7 +1099,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
                     mx + 20,
                     y + h - 20 - BTN_H,
                     Some(120),
-                    "Réessayer",
+                    "ui.retry",
                     Some(Icon::Refresh),
                     Btn::Secondary,
                     PANEL,
@@ -1090,7 +1111,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
                 mx + 80,
                 y + 16,
                 24,
-                "Connexion à Amethys Core impossible",
+                "ui.unable_to_connect_to_amethys",
                 16.0,
                 W::Semi,
                 TXT,
@@ -1101,7 +1122,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
                     p,
                     mx + mw - 20 - 120,
                     y + (h - BTN_H) / 2,
-                    "Réessayer",
+                    "ui.retry",
                     Some(Icon::Refresh),
                 );
             } else {
@@ -1110,7 +1131,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
                     mx + mw - 20 - 120,
                     y + (h - BTN_H) / 2,
                     Some(120),
-                    "Réessayer",
+                    "ui.retry",
                     Some(Icon::Refresh),
                     Btn::Secondary,
                     PANEL,
@@ -1129,7 +1150,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
             mx + 82,
             y + 22,
             24,
-            "Chargement de la bibliothèque",
+            "ui.loading_library",
             16.0,
             W::Semi,
             TXT,
@@ -1140,7 +1161,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
             y + 52,
             mw - 106,
             42,
-            "Connexion au service local et récupération de vos jeux. Cette opération ne bloque pas l'ouverture du launcher.",
+            "ui.connecting_to_amethys_core",
             12.5,
             W::Reg,
             MUT,
@@ -1175,7 +1196,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
             p,
             fx,
             fy,
-            "Tous",
+            "ui.all",
             Some(games.len()),
             active == 0,
             Action::LibFilter(0),
@@ -1220,23 +1241,32 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         let cta = if view.scanning {
             None
         } else {
-            Some(("Détecter les jeux", Action::ScanGames, Btn::Primary))
+            Some(("ui.detect_games", Action::ScanGames, Btn::Primary))
         };
-        y += empty_state(p, mx, y, mw, Icon::Gem, "Votre bibliothèque est vide", "Lancez la détection pour retrouver les jeux déjà installés sur vos plateformes prises en charge. Rien n'est modifié sur votre disque.", cta) + GAP;
+        y += empty_state(
+            p,
+            mx,
+            y,
+            mw,
+            Icon::Gem,
+            "ui.library_empty",
+            "ui.run_detection_to_import_your",
+            cta,
+        ) + GAP;
     } else if !games.is_empty() && visible.is_empty() {
         let filters_active =
             !view.query.trim().is_empty() || view.status_filter != 0 || view.filter != 0;
         let (title, desc, cta) = if filters_active {
             (
-                "Aucun résultat",
-                "Aucun jeu ne correspond à l'ensemble de vos critères. Réinitialisez la recherche et les filtres pour retrouver toute votre bibliothèque.",
-                ("Réinitialiser les filtres", Action::ClearLibraryFilters),
+                "ui.no_results",
+                "ui.no_games_match_these_filters",
+                ("ui.reset_filters", Action::ClearLibraryFilters),
             )
         } else {
             (
-                "Aucun jeu pour ce filtre",
-                "Aucun jeu enregistré ne correspond à cette sélection.",
-                ("Afficher tous les jeux", Action::LibFilter(0)),
+                "ui.no_games_for_this_filter",
+                "ui.no_saved_games_match_this",
+                ("ui.show_all_games", Action::LibFilter(0)),
             )
         };
         y += empty_state(
@@ -1255,10 +1285,16 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
                 mx,
                 y - 8,
                 22,
-                &format!(
-                    "{} sur {} affichés",
-                    visible.len(),
-                    plural(games.len(), "jeu", "jeux")
+                &crate::locale::tf(
+                    "ui.sur_affiches",
+                    &[
+                        ("n1", &(visible.len()).to_string()),
+                        (
+                            "n2",
+                            &(plural(games.len(), "ui.games_word_one", "ui.games_word_other"))
+                                .to_string(),
+                        ),
+                    ],
                 ),
                 12.5,
                 W::Reg,
@@ -1295,7 +1331,13 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
         y += rows * row_h + 6;
         if visible.len() > shown {
             let more = (visible.len() - shown).min(48);
-            let label = format!("Afficher {} de plus", plural(more, "jeu", "jeux"));
+            let label = crate::locale::tf(
+                "ui.show_more_2",
+                &[(
+                    "count",
+                    &plural(more, "ui.games_word_one", "ui.games_word_other"),
+                )],
+            );
             let bw = button_width(p, &label, None) + 24;
             button(
                 p,
@@ -1313,7 +1355,13 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
                 mw,
                 y + BTN_H + 8,
                 18,
-                &format!("{shown} affichés sur {}", visible.len()),
+                &crate::locale::tf(
+                    "ui.affiches_sur",
+                    &[
+                        ("shown", &(shown).to_string()),
+                        ("n1", &(visible.len()).to_string()),
+                    ],
+                ),
                 12.0,
                 W::Reg,
                 FAINT,
@@ -1325,18 +1373,24 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
     // ---- detected installations
     if !view.detected.is_empty() {
         y += 14;
-        p.text(mx, y, 30, "Installations détectées", 22.0, W::Disp, TXT);
+        p.text(mx, y, 30, "ui.detected_installations", 22.0, W::Disp, TXT);
         p.text_right(
             mx + mw,
             y,
             30,
-            &format!("{} à importer", view.detected.len()),
+            &crate::locale::tf(
+                "ui.a_importer",
+                &[("n1", &(view.detected.len()).to_string())],
+            ),
             13.0,
             W::Reg,
             MUT,
         );
         y += 42;
-        let bulk_label = format!("Tout importer ({})", view.detected.len());
+        let bulk_label = crate::locale::tf(
+            "ui.import_all_2",
+            &[("count", &view.detected.len().to_string())],
+        );
         let bulk_width = button_width(p, &bulk_label, Some(Icon::Check));
         if view.mutating {
             button_disabled(p, mx, y, &bulk_label, Some(Icon::Check));
@@ -1361,14 +1415,14 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
                 p.rrect(mx + 18, y + 10, pw, 22, 11, ACT);
                 p.text(mx + 28, y + 10, 22, game.platform, 11.5, W::Semi, VIO_HI);
                 if view.mutating {
-                    button_disabled(p, mx + mw - 18 - 92, y + 8, "En cours…", None);
+                    button_disabled(p, mx + mw - 18 - 92, y + 8, "ui.in_progress", None);
                 } else {
                     button(
                         p,
                         mx + mw - 18 - 92,
                         y + 8,
                         Some(92),
-                        "Importer",
+                        "ui.import",
                         None,
                         Btn::Primary,
                         PANEL,
@@ -1392,14 +1446,14 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
                     p.ellipsize_path(&game.install_path.to_string_lossy(), 11.5, W::Reg, max_w);
                 p.text(text_x, y + 34, 18, &path, 11.5, W::Reg, FAINT);
                 if view.mutating {
-                    button_disabled(p, mx + mw - 18 - 112, y + 13, "En cours…", None);
+                    button_disabled(p, mx + mw - 18 - 112, y + 13, "ui.in_progress", None);
                 } else {
                     button(
                         p,
                         mx + mw - 18 - 112,
                         y + 13,
                         Some(112),
-                        "Importer",
+                        "ui.import",
                         None,
                         Btn::Primary,
                         PANEL,
@@ -1410,7 +1464,21 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
             }
         }
         if view.detected.len() > DETECTED_LIMIT {
-            p.text(mx, y + 2, 20, &format!("{DETECTED_LIMIT} premières installations affichées sur {}. Importez-les pour faire apparaître les suivantes.", view.detected.len()), 12.0, W::Reg, MUT);
+            p.text(
+                mx,
+                y + 2,
+                20,
+                &crate::locale::tf(
+                    "ui.premieres_installations_affichees_sur_importez_les",
+                    &[
+                        ("DETECTED_LIMIT", &(DETECTED_LIMIT).to_string()),
+                        ("n1", &(view.detected.len()).to_string()),
+                    ],
+                ),
+                12.0,
+                W::Reg,
+                MUT,
+            );
             y += 28;
         }
     } else if view.scan_found == Some(0) {
@@ -1421,7 +1489,7 @@ pub fn library(p: &mut Painter, lay: &Layout, view: &LibraryView) -> i32 {
             mx + 72,
             y,
             72,
-            "Aucune nouvelle installation à importer.",
+            "ui.no_new_installations_to_import",
             14.0,
             W::Med,
             TXT,
@@ -1517,7 +1585,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
         mx,
         26,
         None,
-        "Bibliothèque",
+        "account.library",
         Some(Icon::Back),
         Btn::Ghost,
         BG,
@@ -1531,10 +1599,10 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             100,
             mw,
             Icon::Info,
-            "Aucun jeu sélectionné",
-            "Retournez à la bibliothèque pour choisir un jeu.",
+            "ui.no_game_selected",
+            "ui.return_to_the_library_to",
             Some((
-                "Retour à la bibliothèque",
+                "ui.back_to_library",
                 Action::Go(Page::Library),
                 Btn::Secondary,
             )),
@@ -1579,45 +1647,45 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
     let acts = [
         if ready {
             Act {
-                label: "Lancer",
+                label: "ui.play",
                 icon: Icon::Play,
                 kind: Btn::Primary,
                 action: Some(Action::LaunchGame(view.index)),
             }
         } else {
             Act {
-                label: "Lancer indisponible",
+                label: "ui.launch_unavailable",
                 icon: Icon::Play,
                 kind: Btn::Secondary,
                 action: None,
             }
         },
         Act {
-            label: "Exécutable",
+            label: "ui.executable",
             icon: Icon::Edit,
             kind: Btn::Secondary,
             action: Some(Action::EditExecutable),
         },
         Act {
-            label: "Ouvrir le dossier",
+            label: "ui.open_folder",
             icon: Icon::Folder,
             kind: Btn::Ghost,
             action: Some(Action::OpenGameFolder(view.index)),
         },
         Act {
-            label: "Jaquette",
+            label: "ui.cover",
             icon: Icon::Image,
             kind: Btn::Ghost,
             action: Some(Action::ChangeGameCover),
         },
         Act {
-            label: "Par défaut",
+            label: "ui.default",
             icon: Icon::Refresh,
             kind: Btn::Ghost,
             action: Some(Action::ResetGameCover),
         },
         Act {
-            label: "Retirer",
+            label: "ui.remove",
             icon: Icon::Trash,
             kind: Btn::Danger,
             action: Some(Action::RemoveGame(view.index)),
@@ -1742,12 +1810,21 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             mx + 24,
             y + 18,
             24,
-            "Configurer l'exécutable",
+            "ui.configure_executable",
             16.0,
             W::Semi,
             TXT,
         );
-        p.text_fit(mx + 24, y + 44, 20, "Chemin relatif au dossier du jeu (ex. bin/game.exe), ou chemin absolu situé dans ce dossier.", 12.5, W::Reg, MUT, mw - 48);
+        p.text_fit(
+            mx + 24,
+            y + 44,
+            20,
+            "ui.path_relative_to_the_game",
+            12.5,
+            W::Reg,
+            MUT,
+            mw - 48,
+        );
         let (fx, fy, fw) = (mx + 24, y + 74, mw - 48);
         p.rrect(fx, fy, fw, BTN_H, 12, PANEL_HI);
         p.rrect_line(fx, fy, fw, BTN_H, 12, VIO);
@@ -1770,7 +1847,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 mx + 24,
                 by,
                 Some(120),
-                "Enregistrer",
+                "ui.save",
                 Some(Icon::Check),
                 Btn::Primary,
                 PANEL,
@@ -1781,7 +1858,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 mx + 24,
                 by + BTN_H + 8,
                 Some(110),
-                "Annuler",
+                "ui.cancel",
                 None,
                 Btn::Ghost,
                 PANEL,
@@ -1793,7 +1870,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 mx + mw - 24 - bw,
                 y + 74 + BTN_H + 14,
                 Some(bw),
-                "Enregistrer",
+                "ui.save",
                 Some(Icon::Check),
                 Btn::Primary,
                 PANEL,
@@ -1804,7 +1881,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 mx + mw - 24 - bw - 10 - 110,
                 y + 74 + BTN_H + 14,
                 Some(110),
-                "Annuler",
+                "ui.cancel",
                 None,
                 Btn::Ghost,
                 PANEL,
@@ -1825,17 +1902,17 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
         let inner = main_w - 48;
         let (exec_text, exec_color) = match game.executable.as_deref() {
             Some(e) => (e.to_owned(), TXT),
-            None => ("Non configuré".to_owned(), AMBER),
+            None => ("ui.not_configured".to_owned(), AMBER),
         };
         let (avail_text, avail_color, avail_icon) = match &status.block_reason {
-            None => ("Prêt à lancer".to_owned(), GREEN, Icon::Check),
+            None => ("ui.ready_to_launch".to_owned(), GREEN, Icon::Check),
             Some(reason) => (reason.clone(), AMBER, Icon::Alert),
         };
         let (dir_text, dir_color, dir_icon) = if status.directory_exists {
-            ("Présent sur le disque", GREEN, Icon::Check)
+            ("ui.present_on_disk", GREEN, Icon::Check)
         } else {
             (
-                "Indisponible — disque déconnecté, déplacé ou accès refusé",
+                "ui.unavailable_disk_disconnected_moved_or",
                 RED,
                 Icon::Alert,
             )
@@ -1858,7 +1935,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
         );
         let h = 58 + rows_h + 8;
         panel(p, lx, ly, main_w, h, 18);
-        p.text(lx + 24, ly + 18, 24, "Installation", 16.0, W::Semi, TXT);
+        p.text(lx + 24, ly + 18, 24, "ui.installation", 16.0, W::Semi, TXT);
         let mut ry = ly + 54;
         ry += info_row(
             p,
@@ -1866,7 +1943,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             ry,
             inner,
             true,
-            "Dossier d'installation",
+            "ui.installation_folder",
             &game.install_path,
             TXT,
             Some(Icon::Folder),
@@ -1877,7 +1954,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             ry,
             inner,
             false,
-            "État du dossier",
+            "ui.folder_status",
             dir_text,
             dir_color,
             Some(dir_icon),
@@ -1888,7 +1965,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             ry,
             inner,
             false,
-            "Exécutable configuré",
+            "ui.configured_executable",
             &exec_text,
             exec_color,
             None,
@@ -1899,7 +1976,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             ry,
             inner,
             false,
-            "Disponibilité",
+            "ui.availability",
             &avail_text,
             avail_color,
             Some(avail_icon),
@@ -1937,7 +2014,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             lx + 24,
             ly + 18,
             24,
-            "Autres installations détectées",
+            "ui.other_detected_installations",
             16.0,
             W::Semi,
             TXT,
@@ -1954,7 +2031,10 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 row_y,
                 inner,
                 index == 0,
-                &format!("Emplacement secondaire {}", index + 1),
+                &crate::locale::tf(
+                    "ui.secondary_location",
+                    &[("index", &(index + 1).to_string())],
+                ),
                 path,
                 SOFT,
                 Some(Icon::Folder),
@@ -1970,7 +2050,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 row_y,
                 inner,
                 false,
-                "État de cette copie",
+                "ui.status_of_this_copy",
                 install_status.kind.label(),
                 color,
                 Some(icon),
@@ -1985,7 +2065,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                     lx + 24,
                     row_y + 8,
                     Some(116),
-                    "Retirer",
+                    "ui.remove",
                     Some(Icon::Trash),
                     Btn::Danger,
                     PANEL,
@@ -2023,7 +2103,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             lx + 24,
             ly + 18,
             24,
-            "Choisir l'installation à lancer",
+            "ui.choose_installation_to_launch",
             16.0,
             W::Semi,
             TXT,
@@ -2037,11 +2117,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 lx + 24,
                 row_y + 30,
                 Some(112),
-                if selected {
-                    "Sélectionnée"
-                } else {
-                    "Utiliser"
-                },
+                if selected { "ui.selected" } else { "ui.use" },
                 if selected {
                     Some(Icon::Check)
                 } else {
@@ -2066,7 +2142,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                         if narrow_locations { lx + 24 } else { lx + 144 },
                         row_y + if narrow_locations { 62 } else { 30 },
                         Some(154),
-                        "Définir principale",
+                        "ui.set_as_primary",
                         Some(Icon::Check),
                         Btn::Ghost,
                         PANEL,
@@ -2077,7 +2153,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                         p,
                         if narrow_locations { lx + 24 } else { lx + 144 },
                         row_y + if narrow_locations { 62 } else { 30 },
-                        "Dossier absent",
+                        "ui.folder_missing",
                         None,
                     );
                 }
@@ -2109,7 +2185,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             h += 56;
         }
         panel(p, lx, ly, main_w, h, 18);
-        p.text(lx + 24, ly + 18, 24, "À propos", 16.0, W::Semi, TXT);
+        p.text(lx + 24, ly + 18, 24, "ui.about", 16.0, W::Semi, TXT);
         let mut ay = ly + 54;
         if let Some(m) = metadata {
             ay += info_row(
@@ -2118,8 +2194,8 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 ay,
                 inner,
                 true,
-                "Développeur",
-                m.developer.as_deref().unwrap_or("Non renseigné"),
+                "ui.developer",
+                m.developer.as_deref().unwrap_or("ui.not_provided"),
                 if m.developer.is_some() { TXT } else { FAINT },
                 None,
             )
@@ -2130,8 +2206,8 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 ay,
                 inner,
                 false,
-                "Éditeur",
-                m.publisher.as_deref().unwrap_or("Non renseigné"),
+                "ui.publisher",
+                m.publisher.as_deref().unwrap_or("ui.not_provided"),
                 if m.publisher.is_some() { TXT } else { FAINT },
                 None,
             )
@@ -2142,8 +2218,8 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 ay,
                 inner,
                 false,
-                "Date de sortie",
-                m.release_date.as_deref().unwrap_or("Non renseignée"),
+                "ui.release_date",
+                m.release_date.as_deref().unwrap_or("ui.not_provided_2"),
                 if m.release_date.is_some() { TXT } else { FAINT },
                 None,
             )
@@ -2173,7 +2249,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
                 lx + 52,
                 ay,
                 30,
-                "Aucune métadonnée catalogue n'est encore associée à ce jeu.",
+                "ui.no_catalogue_metadata_is_associated",
                 13.0,
                 W::Reg,
                 MUT,
@@ -2189,17 +2265,17 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
         let inner = tech_w - 48;
         let rows: [(&str, String); 3] = [
             (
-                "Game ID Amethys",
+                "ui.amethys_game_id",
                 game.catalogue_game_id
                     .clone()
-                    .unwrap_or_else(|| "Non attribué".to_owned()),
+                    .unwrap_or_else(|| "ui.not_assigned".to_owned()),
             ),
-            ("ID d'installation locale", game.id.clone()),
+            ("ui.local_installation_id", game.id.clone()),
             (
-                "Identifiant de plateforme",
+                "ui.platform_identifier",
                 game.platform_id
                     .clone()
-                    .unwrap_or_else(|| "Non fourni".to_owned()),
+                    .unwrap_or_else(|| "ui.not_provided_3".to_owned()),
             ),
         ];
         let h = 80 + rows.len() as i32 * 54 + 10;
@@ -2208,7 +2284,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             rx + 24,
             ry + 18,
             24,
-            "Détails techniques",
+            "ui.technical_details",
             16.0,
             W::Semi,
             TXT,
@@ -2217,7 +2293,7 @@ pub fn game_detail(p: &mut Painter, lay: &Layout, view: &DetailView) -> i32 {
             rx + 24,
             ry + 42,
             18,
-            "Pour le diagnostic et le support",
+            "ui.for_diagnostics_and_support",
             12.0,
             W::Reg,
             FAINT,
@@ -2285,7 +2361,7 @@ pub const STORE_GENRE_FILTERS: [&str; 8] = [
     "Indie",
     "Puzzle",
     "Racing",
-    "Role-playing (RPG)",
+    "ui.role_playing_rpg",
     "Shooter",
     "Strategy",
 ];
@@ -2319,24 +2395,18 @@ fn store_empty_state_labels(
     genre_filter: usize,
 ) -> (&'static str, &'static str) {
     if !query.trim().is_empty() {
-        (
-            "Aucun jeu trouvé",
-            "Essayez un autre titre ou vérifiez l’orthographe de votre recherche.",
-        )
+        ("ui.no_games_found", "ui.try_another_title")
     } else if genre_filter != 0 {
-        (
-            "Aucun jeu dans ce genre",
-            "Essayez un autre genre ou utilisez « Effacer » pour retirer les filtres.",
-        )
+        ("ui.no_games_in_this_genre", "ui.try_another_genre_or_clear")
     } else if recommended {
         (
-            "Aucune recommandation personnalisée",
-            "Essayez une recherche pour explorer les autres jeux du catalogue.",
+            "ui.no_personalised_recommendations",
+            "ui.search_to_browse_the_catalogue",
         )
     } else {
         (
-            "Le catalogue est prêt à explorer",
-            "Synchronisez le catalogue pour charger les jeux disponibles.",
+            "ui.the_catalogue_is_ready_to",
+            "ui.sync_the_catalogue_to_load",
         )
     }
 }
@@ -2350,22 +2420,20 @@ fn store_status_label(
 ) -> String {
     let translate = |key: &str| crate::locale::translate(key, locale);
     if loading {
-        translate("Mise à jour de la boutique…")
+        translate("ui.updating_the_store")
     } else if offline {
         match (catalog_version, game_count) {
-            (Some(version), Some(count)) => {
-                translate("Catalogue local hors ligne · version {version} · {count} jeux")
-                    .replace("{version}", version)
-                    .replace("{count}", &count.to_string())
-            }
-            _ => translate("Catalogue local hors ligne"),
+            (Some(version), Some(count)) => translate("ui.local_catalogue_offline_version_games")
+                .replace("{version}", version)
+                .replace("{count}", &count.to_string()),
+            _ => translate("ui.local_catalogue_offline"),
         }
     } else if let (Some(version), Some(count)) = (catalog_version, game_count) {
-        translate("Découvrez des jeux PC · Catalogue {version} · {count} jeux")
+        translate("ui.catalogue_games")
             .replace("{version}", version)
             .replace("{count}", &count.to_string())
     } else {
-        translate("Découvrez des jeux PC et explorez le catalogue Amethys")
+        translate("ui.amethys_catalogue")
     }
 }
 
@@ -2405,7 +2473,15 @@ pub fn redraw_store_search(p: &mut Painter, lay: &Layout, query: &str, focused: 
         PANEL_HI,
     );
     if query.is_empty() {
-        p.text(x + 42, y, BTN_H, "Rechercher un jeu…", 13.5, W::Reg, FAINT);
+        p.text(
+            x + 42,
+            y,
+            BTN_H,
+            "ui.search_for_a_game",
+            13.5,
+            W::Reg,
+            FAINT,
+        );
         if focused {
             p.rrect(x + 42, y + 11, 2, 18, 1, VIO_HI);
         }
@@ -2469,12 +2545,12 @@ fn render_store_genre_shelves(
         }
 
         if rendered == 0 {
-            p.text(mx, y, 24, "Collections à explorer", 19.0, W::Semi, TXT);
+            p.text(mx, y, 24, "ui.collections", 19.0, W::Semi, TXT);
             y += 34;
         }
         p.text(mx, y, 22, genre, 15.0, W::Semi, SOFT);
         let game_count =
-            crate::locale::translate("{} jeux", locale).replace("{}", &games.len().to_string());
+            crate::locale::translate("ui.games", locale).replace("{}", &games.len().to_string());
         p.text_right(mx + mw, y, 22, &game_count, 11.5, W::Med, MUT);
         y += 30;
 
@@ -2542,7 +2618,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
 
     // Storefront header: the catalogue is the primary destination; offers are
     // a separate destination, not a mode hidden inside a product page.
-    p.text(mx, 24, 42, "Boutique", 34.0, W::Disp, TXT);
+    p.text(mx, 24, 42, "ui.store", 34.0, W::Disp, TXT);
     let status = store_status_label(
         view.loading,
         view.offline,
@@ -2637,7 +2713,11 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 );
             }
 
-            let cta_label = if compact { "Découvrir" } else { "Voir le jeu" };
+            let cta_label = if compact {
+                "ui.discover"
+            } else {
+                "ui.view_game"
+            };
             let cta_width = button_width(p, cta_label, Some(Icon::Search));
             let slot = crate::prices::best_price_with_regional(
                 featured.amethys_id,
@@ -2650,7 +2730,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             let price_text = if slot.is_available() {
                 price_label(&slot, view.locale)
             } else {
-                "Prix bientôt disponible".to_owned()
+                "ui.price_coming_soon".to_owned()
             };
             let price_w = p.width(&price_text, 12.5, W::Semi).round() as i32 + 26;
             let actions_w = cta_width + 12 + price_w;
@@ -2674,9 +2754,9 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 text_x,
                 text_y,
                 if view.recommended {
-                    "CHOISI POUR VOUS"
+                    "ui.picked_for_you"
                 } else {
-                    "À LA UNE"
+                    "ui.featured"
                 },
                 text_w.min(170),
             );
@@ -2705,9 +2785,9 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 text_w,
                 20,
                 if view.recommended {
-                    "Une découverte basée sur les genres de votre bibliothèque."
+                    "ui.based_on_the_genres_in"
                 } else {
-                    "Explorez le catalogue Amethys et retrouvez les boutiques officielles."
+                    "ui.catalogue_and_official_stores"
                 },
                 12.5,
                 W::Reg,
@@ -2792,14 +2872,14 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         // A proper discovery landing page has an editorial section heading
         // before the catalogue controls; search results use a leaner layout.
         let heading = if view.recommended {
-            "Recommandés pour vous"
+            "ui.recommended_for_you"
         } else {
-            "Explorer les jeux PC"
+            "ui.pc_games"
         };
         let subtitle = if view.recommended {
-            "Des suggestions calculées à partir de votre bibliothèque"
+            "ui.based_on_your_library"
         } else {
-            "Parcourez les jeux disponibles dans le catalogue Amethys"
+            "ui.amethys_catalogue_games"
         };
         // Heading and subtitle share one line so a full row of games stays
         // visible under the hero on 16:9 / 16:10 screens.
@@ -2820,7 +2900,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         }
         y += if compact { 58 } else { 46 };
     } else {
-        p.text(mx, y, 25, "Résultats de recherche", 20.0, W::Semi, TXT);
+        p.text(mx, y, 25, "ui.search_results", 20.0, W::Semi, TXT);
         p.text(
             mx,
             y + 28,
@@ -2830,9 +2910,9 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
                 view.results.len(),
                 crate::locale::translate(
                     if view.results.len() > 1 {
-                        "jeux trouvés"
+                        "ui.games_found"
                     } else {
-                        "jeu trouvé"
+                        "ui.game_found"
                     },
                     view.locale,
                 ),
@@ -2852,12 +2932,12 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     let sort_label = if view.sort_by_name {
         "A–Z"
     } else {
-        "Pertinence"
+        "ui.relevance"
     };
     let sort_w = button_width(p, sort_label, None);
     let has_filters = view.genre_filter != 0 || view.sort_by_name;
     let clear_w = if has_filters {
-        button_width(p, "Effacer", None) + 8
+        button_width(p, "ui.clear", None) + 8
     } else {
         0
     };
@@ -2865,7 +2945,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
     let first_row_end = mx + mw - controls_w - 12;
     let mut genre_x = mx;
     let mut genre_y = y;
-    let filters = std::iter::once(("Tous les jeux", 0usize)).chain(
+    let filters = std::iter::once(("ui.all_games", 0usize)).chain(
         STORE_GENRE_FILTERS
             .iter()
             .enumerate()
@@ -2894,7 +2974,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             mx + mw - controls_w,
             y,
             Some(clear_w - 8),
-            "Effacer",
+            "ui.clear",
             None,
             Btn::Ghost,
             PANEL,
@@ -2920,7 +3000,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             mx + 20,
             y + 14,
             22,
-            "Catalogue indisponible",
+            "ui.catalogue_unavailable",
             16.0,
             W::Semi,
             AMBER,
@@ -2931,7 +3011,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             mx + mw - 144,
             y + 108,
             Some(124),
-            "Réessayer",
+            "ui.retry",
             Some(Icon::Refresh),
             Btn::Secondary,
             PANEL,
@@ -3005,7 +3085,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         let ty = cy + pad + art_h + 10;
         p.text_fit(tx, ty, 20, &game.name, 14.0, W::Semi, TXT, tw);
         let subtitle = if game.genres.is_empty() {
-            "Jeu PC".to_owned()
+            "ui.pc_game".to_owned()
         } else {
             game.genres
                 .iter()
@@ -3037,15 +3117,17 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             if slot.is_available() { TXT } else { FAINT },
         );
         let tag = match (slot.discount_percent(), slot.region_country.as_deref()) {
-            (Some(percent), _) => format!("-{percent} %"),
+            (Some(percent), _) => {
+                crate::locale::tf("ui.text_2", &[("percent", &(percent).to_string())])
+            }
             (None, Some(country)) if slot.is_available() => {
-                crate::locale::translate("prix vérifié · {country}", view.locale)
+                crate::locale::translate("ui.verified_price_3", view.locale)
                     .replace("{country}", country)
             }
             (None, _) if slot.is_available() => {
-                crate::locale::translate("offre vérifiée", view.locale)
+                crate::locale::translate("ui.verified_offer", view.locale)
             }
-            (None, _) => "prix à venir".to_owned(),
+            (None, _) => "ui.price_coming_soon_2".to_owned(),
         };
         let tag_w = p.width(&tag, 10.5, W::Med).round() as i32 + 14;
         let tag_x = tx + tw - tag_w;
@@ -3078,14 +3160,14 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
         let button_w = 184;
         let button_x = mx + (mw - button_w) / 2;
         if view.loading {
-            button_disabled(p, button_x, y, "Chargement…", None);
+            button_disabled(p, button_x, y, "ui.loading", None);
         } else {
             button(
                 p,
                 button_x,
                 y,
                 Some(button_w),
-                "Charger plus de jeux",
+                "ui.load_more_games",
                 None,
                 Btn::Secondary,
                 PANEL,
@@ -3098,7 +3180,7 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
             mx,
             y,
             20,
-            "Affichage limité à 500 jeux. Affinez votre recherche pour trouver un jeu précis.",
+            "ui.display_limited_to_500_games",
             12.0,
             W::Reg,
             MUT,
@@ -3117,11 +3199,11 @@ pub fn store(p: &mut Painter, lay: &Layout, view: &StoreView<'_>) -> i32 {
 /// It deliberately does not use the local-installation detail view.
 fn product_store_cta_label(has_store_records: bool, has_valid_url: bool) -> &'static str {
     if has_valid_url {
-        "Retrouver le jeu"
+        "ui.find_game"
     } else if has_store_records {
-        "Aucun lien officiel disponible"
+        "ui.no_official_link_available"
     } else {
-        "Aucune boutique référencée"
+        "ui.no_stores_listed"
     }
 }
 
@@ -3170,7 +3252,7 @@ fn store_display_name(key: &str) -> String {
 /// Text shown in a price area: the formatted price, or an empty-slot dash.
 fn price_label(slot: &crate::prices::PriceSlot, locale: usize) -> String {
     let value = if slot.is_free() {
-        "Gratuit".to_owned()
+        "ui.free".to_owned()
     } else {
         match slot.current_minor.filter(|_| slot.is_available()) {
             Some(minor) => crate::locale::format_price_with_exponent(
@@ -3188,7 +3270,7 @@ fn price_label(slot: &crate::prices::PriceSlot, locale: usize) -> String {
         }
     };
     if slot.simulated {
-        format!("SIMULATION · {value}")
+        crate::locale::tf("ui.simulation", &[("value", &(value).to_string())])
     } else {
         value
     }
@@ -3232,14 +3314,20 @@ fn best_price_card(
     let ix = x + 26;
     let iw = w - 52;
     let price_heading = if slot.region_country.is_some() {
-        "PRIX RÉGIONAL VÉRIFIÉ"
+        "ui.verified_regional_price"
     } else {
-        "OFFRE DISPONIBLE"
+        "ui.available_offer"
     };
     p.text(ix, y + 22, 18, price_heading, 11.0, W::Semi, MUT);
     let locale_label = match slot.region_country.as_deref() {
-        Some(country) => format!("{country} · {}", slot.currency),
-        None => format!("{} · offre non régionale", preferences.country),
+        Some(country) => crate::locale::tf(
+            "ui.text",
+            &[("country", country), ("currency", &slot.currency)],
+        ),
+        None => crate::locale::tf(
+            "ui.offre_non_regionale",
+            &[("n1", &(preferences.country).to_string())],
+        ),
     };
     let chip_w = (p.width(&locale_label, 11.0, W::Med).round() as i32 + 22).min(iw - 130);
     p.rrect_line(x + w - 26 - chip_w, y + 18, chip_w, 26, 7, LINE);
@@ -3280,7 +3368,7 @@ fn best_price_card(
         after += struck_text(p, after, y + 80, 24, &regular, 15.0, MUT) + 12;
     }
     if let Some(percent) = slot.discount_percent() {
-        let label = format!("-{percent} %");
+        let label = crate::locale::tf("ui.text_2", &[("percent", &(percent).to_string())]);
         let lw = p.width(&label, 12.5, W::Semi).round() as i32 + 18;
         p.rrect(after, y + 80, lw, 26, 7, GREEN_DARK);
         p.text_center(after, lw, y + 80, 26, &label, 12.5, W::Semi, GREEN);
@@ -3295,7 +3383,7 @@ fn best_price_card(
             cy + 9,
             iw - 56,
             18,
-            "Aucun tarif vérifié pour ce pays et cette devise. Les prix apparaîtront dès qu'une source fiable sera disponible.",
+            "ui.no_verified_price_is_available",
             12.0,
             W::Reg,
             SOFT,
@@ -3313,11 +3401,11 @@ fn best_price_card(
     };
     for (index, (label, value)) in [
         (
-            "Boutique",
+            "ui.store",
             slot.store.clone().unwrap_or_else(|| "—".to_owned()),
         ),
-        ("Vérifié le", date(&slot.checked_at)),
-        ("Fin de promo", date(&slot.valid_until)),
+        ("ui.verified_on", date(&slot.checked_at)),
+        ("ui.deal_ends", date(&slot.valid_until)),
     ]
     .into_iter()
     .enumerate()
@@ -3351,10 +3439,10 @@ fn best_price_card(
         store_action_index(&detail.stores, slot.store.as_deref()).map(Action::OpenCatalogStore);
     let (label, action) = match (promotion_index, store_action) {
         (Some(index), _) => (
-            "Voir l'offre sur la boutique",
+            "ui.view_offer_in_store",
             Some(Action::OpenCatalogDetailPromotion(index)),
         ),
-        (None, Some(action)) => ("Retrouver le jeu sur la boutique", Some(action)),
+        (None, Some(action)) => ("ui.find_game_in_store", Some(action)),
         (None, None) => (
             product_store_cta_label(!detail.stores.is_empty(), false),
             None,
@@ -3428,20 +3516,12 @@ fn compare_stores_panel(
     let row_h = 58;
     let h = 92 + rows.max(1) as i32 * row_h;
     panel(p, x, y, w, h, 18);
-    p.text(
-        x + 22,
-        y + 18,
-        24,
-        "Comparer les boutiques",
-        17.0,
-        W::Semi,
-        TXT,
-    );
+    p.text(x + 22, y + 18, 24, "ui.compare_stores", 17.0, W::Semi, TXT);
     p.text_fit(
         x + 22,
         y + 46,
         18,
-        "Boutiques officielles où ce jeu est proposé, d'après le catalogue.",
+        "ui.official_stores_listing_this_game",
         11.5,
         W::Reg,
         MUT,
@@ -3452,7 +3532,7 @@ fn compare_stores_panel(
             x + 22,
             y + 82,
             20,
-            "Aucune boutique officielle ne propose ce jeu dans le catalogue.",
+            "ui.no_official_store_lists_this",
             12.5,
             W::Reg,
             MUT,
@@ -3503,17 +3583,21 @@ fn compare_stores_panel(
         let name_w = w - 20 - 34 - 14 - price_w - 60;
         p.text_fit(x + 68, ry + 4, 22, &name, 13.5, W::Semi, TXT, name_w);
         let mut sub = match (slot.discount_percent(), slot.region_country.is_some()) {
-            (Some(percent), true) => format!("Promotion régionale vérifiée · -{percent} %"),
-            (Some(percent), false) => {
-                format!("Promotion vérifiée · -{percent} % · non régionale")
-            }
-            (None, _) if slot.is_free() => "Gratuit sur cette boutique".to_owned(),
-            (None, true) if slot.is_available() => "Prix vérifié".to_owned(),
-            (None, false) if slot.is_available() => "Prix vérifié · non régional".to_owned(),
-            (None, _) => "Prix bientôt disponible".to_owned(),
+            (Some(percent), true) => crate::locale::tf(
+                "ui.verified_regional_sale",
+                &[("percent", &(percent).to_string())],
+            ),
+            (Some(percent), false) => crate::locale::tf(
+                "ui.verified_sale_non_regional",
+                &[("percent", &(percent).to_string())],
+            ),
+            (None, _) if slot.is_free() => "ui.free_on_this_store".to_owned(),
+            (None, true) if slot.is_available() => "ui.verified_price".to_owned(),
+            (None, false) if slot.is_available() => "ui.verified_price_non_regional".to_owned(),
+            (None, _) => "ui.price_coming_soon".to_owned(),
         };
         if slot.simulated {
-            sub = format!("Simulation — prix fictifs · {sub}");
+            sub = crate::locale::tf("ui.simulation_prices", &[("detail", &sub)]);
         }
         p.text_fit(
             x + 68,
@@ -3564,7 +3648,7 @@ pub fn store_product(
             mx,
             24,
             None,
-            "Retour à la boutique",
+            "ui.back_to_store",
             Some(Icon::Back),
             Btn::Secondary,
             PANEL,
@@ -3574,13 +3658,13 @@ pub fn store_product(
         panel(p, mx, y, mw, 150, 18);
         let (title, body) = if loading {
             (
-                "Chargement de la fiche produit…",
-                "Récupération des informations du catalogue.",
+                "ui.loading_product_page",
+                "ui.retrieving_catalogue_information",
             )
         } else {
             (
-                "Fiche produit indisponible",
-                error.unwrap_or("Impossible de récupérer les informations de ce jeu."),
+                "ui.product_page_unavailable",
+                error.unwrap_or("ui.unable_to_retrieve_this_game"),
             )
         };
         p.text(mx + 22, y + 22, 26, title, 19.0, W::Semi, TXT);
@@ -3613,7 +3697,7 @@ pub fn store_product(
         mx + 18,
         banner_y + 18,
         None,
-        "Boutique",
+        "ui.store",
         Some(Icon::Back),
         Btn::Secondary,
         PANEL,
@@ -3673,7 +3757,7 @@ pub fn store_product(
     );
     ty += title_h + 4;
     let meta_line = if meta.is_empty() {
-        "Informations de publication non renseignées".to_owned()
+        "ui.publication_information_not_provided".to_owned()
     } else {
         meta.join(" · ")
     };
@@ -3715,7 +3799,7 @@ pub fn store_product(
         let desc_h =
             (p.paragraph_height(col_w - 48, 22, summary, 13.5, W::Reg, max_lines) + 70).max(120);
         panel(p, mx, left_y, col_w, desc_h, 18);
-        p.text(mx + 24, left_y + 18, 24, "À propos", 17.0, W::Semi, TXT);
+        p.text(mx + 24, left_y + 18, 24, "ui.about", 17.0, W::Semi, TXT);
         p.paragraph(
             mx + 24,
             left_y + 52,
@@ -3749,21 +3833,21 @@ struct SettingsCategory {
 
 const SETTINGS_CATEGORIES: [SettingsCategory; 3] = [
     SettingsCategory {
-        title: "Général",
-        nav_label: "Général",
-        description: "Démarrage, notifications et mises à jour du launcher.",
+        title: "ui.general",
+        nav_label: "ui.general",
+        description: "ui.startup_notifications_updates",
         icon: Icon::Sliders,
     },
     SettingsCategory {
-        title: "Apparence et langue",
-        nav_label: "Apparence et langue",
-        description: "Couleur d'accentuation, langue de l'interface et devise des prix.",
+        title: "ui.appearance_and_language",
+        nav_label: "ui.appearance_and_language",
+        description: "ui.colour_language_currency",
         icon: Icon::Contrast,
     },
     SettingsCategory {
-        title: "Jeux & bibliothèque",
-        nav_label: "Jeux & biblio.",
-        description: "Organisation et gestion de ta bibliothèque locale.",
+        title: "ui.games_library",
+        nav_label: "ui.games_library_2",
+        description: "ui.local_library",
         icon: Icon::Library,
     },
 ];
@@ -3898,35 +3982,35 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
     match category {
         0 => vec![
             SettingRow {
-                title: "Page au démarrage",
-                description: "Choisis la page ouverte au lancement d'Amethys.",
+                title: "ui.startup_page",
+                description: "ui.page_shown_at_startup",
                 control: SettingControl::Choice(
                     [
-                        ("Bibliothèque", Action::SetStartupPage(0)),
-                        ("Boutique", Action::SetStartupPage(1)),
+                        ("account.library", Action::SetStartupPage(0)),
+                        ("ui.store", Action::SetStartupPage(1)),
                     ],
                     view.startup_page,
                 ),
             },
             SettingRow {
-                title: "Après le lancement d'un jeu",
-                description: "Fermer automatiquement Amethys lorsque le jeu démarre.",
+                title: "ui.after_launching_a_game",
+                description: "ui.automatically_close_amethys_when_the",
                 control: SettingControl::Switch(
                     view.close_after_launch,
                     Action::ToggleCloseAfterLaunch,
                 ),
             },
             SettingRow {
-                title: "Laisser Amethys Core actif après fermeture",
-                description: "Si désactivé, amethys-agent.exe s'arrête avec le launcher.",
+                title: "ui.keep_amethys_core_running_after",
+                description: "ui.when_disabled_amethys_agent_exe",
                 control: SettingControl::Switch(
                     view.keep_agent_running_on_close,
                     Action::ToggleKeepAgentRunningOnClose,
                 ),
             },
             SettingRow {
-                title: "Notifications dans le launcher",
-                description: "Afficher les confirmations. Les erreurs restent toujours visibles.",
+                title: "ui.launcher_notifications",
+                description: "ui.show_confirmations_errors_are_always",
                 control: SettingControl::Switch(
                     view.notifications_enabled,
                     Action::ToggleNotifications,
@@ -3935,9 +4019,8 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
         ],
         1 => vec![
             SettingRow {
-                title: "Couleur d'accentuation",
-                description:
-                    "Choisis une teinte dans la palette ou saisis une couleur personnalisée.",
+                title: "ui.accent_colour",
+                description: "ui.palette_or_custom_colour",
                 control: SettingControl::AccentPicker(
                     view.accent_color,
                     view.accent_hex.clone(),
@@ -3947,16 +4030,16 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
                 ),
             },
             SettingRow {
-                title: "Langue de l'interface",
-                description: "Modifie la langue des menus et des textes d'Amethys.",
+                title: "ui.interface_language",
+                description: "ui.language_of_menus_and_text",
                 control: SettingControl::LanguageSelect(
                     view.language_locale,
                     view.language_menu_open,
                 ),
             },
             SettingRow {
-                title: "Devise des prix",
-                description: "Affiche en priorité les prix réellement publiés dans cette devise.",
+                title: "ui.price_currency",
+                description: "ui.prices_shown_in_this_currency",
                 control: SettingControl::CurrencySelect(
                     view.currency_index,
                     view.currency_menu_open,
@@ -3965,19 +4048,19 @@ fn setting_rows(category: usize, view: &SettingsView) -> Vec<SettingRow> {
         ],
         2 => vec![
             SettingRow {
-                title: "Tri par défaut",
-                description: "Ordre utilisé dans la bibliothèque.",
+                title: "ui.default_sorting",
+                description: "ui.order_used_in_the_library",
                 control: SettingControl::Choice(
                     [
-                        ("Nom", Action::SetLibrarySort(0)),
-                        ("Plateforme", Action::SetLibrarySort(1)),
+                        ("ui.name", Action::SetLibrarySort(0)),
+                        ("ui.platform", Action::SetLibrarySort(1)),
                     ],
                     view.library_sort,
                 ),
             },
             SettingRow {
-                title: "Confirmation avant retrait",
-                description: "Demander une confirmation avant de retirer un jeu.",
+                title: "ui.confirm_before_removal",
+                description: "ui.ask_for_confirmation_before_removing",
                 control: SettingControl::Switch(
                     view.confirm_before_remove,
                     Action::ToggleConfirmBeforeRemove,
@@ -4335,7 +4418,7 @@ fn accent_picker(
     let mut y = ry + 72;
 
     // Presets.
-    p.text(px, y, 16, "COULEURS PRÉDÉFINIES", 9.5, W::Semi, FAINT);
+    p.text(px, y, 16, "ui.preset_colours", 9.5, W::Semi, FAINT);
     let cols = accent_preset_columns(w);
     for (i, rgb) in ACCENT_PRESETS.iter().copied().enumerate() {
         let sx = px + 3 + (i as i32 % cols) * PRESET_STEP;
@@ -4353,7 +4436,7 @@ fn accent_picker(
     y += accent_preset_block_h(w) + 14;
 
     // Free colour picker.
-    p.text(px, y, 16, "COULEUR PERSONNALISÉE", 9.5, W::Semi, FAINT);
+    p.text(px, y, 16, "ui.custom_colour", 9.5, W::Semi, FAINT);
     y += 22;
     let plane_w = if wide {
         (w - 36 - 28 - 330).clamp(220, 400)
@@ -4470,7 +4553,7 @@ fn accent_picker(
     );
     let (sx, sy) = (cx + field_w + 8, cy);
     p.rrect(sx, sy, 124, 36, 10, ACT);
-    p.text_center(sx, 124, sy, 36, "Enregistrer", 12.0, W::Semi, VIO_HI);
+    p.text_center(sx, 124, sy, 36, "ui.save", 12.0, W::Semi, VIO_HI);
     p.hit_with(
         sx,
         sy,
@@ -4483,7 +4566,7 @@ fn accent_picker(
     );
 
     cy += 52;
-    p.text(cx, cy, 16, "COULEURS ENREGISTRÉES", 9.5, W::Semi, FAINT);
+    p.text(cx, cy, 16, "ui.saved_colours", 9.5, W::Semi, FAINT);
     for (index, color) in custom_colors.iter().copied().enumerate() {
         let col = if wide { 4 } else { 8 };
         let ox = cx + (index as i32 % col) * 36;
@@ -4613,7 +4696,7 @@ fn settings_card(
                     .into_iter()
                     .find(|(index, _)| *index == selected)
                     .map(|(_, label)| label)
-                    .unwrap_or_else(|| "Français".to_owned());
+                    .unwrap_or_else(|| "ui.francais".to_owned());
                 option_select_box(
                     p,
                     cx,
@@ -4686,27 +4769,27 @@ fn settings_card(
 /// Version and update controls: identity on the left, actions on the right
 /// (stacked underneath on narrow windows). Returns the card height.
 fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView) -> i32 {
-    let version = format!("Amethys Launcher {}", env!("CARGO_PKG_VERSION"));
+    let version = crate::locale::tf("ui.amethys_launcher", &[("n1", env!("CARGO_PKG_VERSION"))]);
     let mut buttons: Vec<(&str, Option<Icon>, Btn, Action)> = Vec::new();
     if !view.update_busy {
         if view.update_available {
             buttons.push((
-                "Notes de version",
+                "ui.notes_de_version",
                 None,
                 Btn::Secondary,
                 Action::OpenUpdateNotes,
             ));
         }
         buttons.push((
-            "Rechercher",
+            "ui.check_for_updates",
             Some(Icon::Refresh),
             Btn::Secondary,
             Action::CheckForUpdates,
         ));
         if view.update_available && !view.update_downloaded {
-            buttons.push(("Télécharger", None, Btn::Primary, Action::DownloadUpdate));
+            buttons.push(("ui.telecharger", None, Btn::Primary, Action::DownloadUpdate));
         } else if view.update_downloaded {
-            buttons.push(("Installer", None, Btn::Primary, Action::InstallUpdate));
+            buttons.push(("ui.installer", None, Btn::Primary, Action::InstallUpdate));
         }
     }
     let widths: Vec<i32> = buttons
@@ -4714,7 +4797,7 @@ fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView) -> 
         .map(|(label, icon, _, _)| button_width(p, label, *icon))
         .collect();
     let buttons_w: i32 = widths.iter().sum::<i32>() + 10 * (widths.len() as i32 - 1).max(0);
-    let busy_w = p.width("Opération en cours…", 12.5, W::Semi).round() as i32;
+    let busy_w = p.width("ui.operation_en_cours", 12.5, W::Semi).round() as i32;
     let actions_w = if view.update_busy { busy_w } else { buttons_w };
     let inline = w >= 560 && actions_w + 84 + 220 <= w - 20;
     let has_version = view.update_version.is_some();
@@ -4769,7 +4852,7 @@ fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView) -> 
             x + 84,
             y + 46 + status_h + 6,
             20,
-            &format!("Disponible : {v}"),
+            &crate::locale::tf("ui.disponible", &[("v", &(v).to_string())]),
             12.0,
             W::Semi,
             VIO_HI,
@@ -4783,7 +4866,7 @@ fn update_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &SettingsView) -> 
         } else {
             (x + 20, y + h - 40)
         };
-        p.text(bx, by, 24, "Opération en cours…", 12.5, W::Semi, VIO_HI);
+        p.text(bx, by, 24, "ui.operation_en_cours", 12.5, W::Semi, VIO_HI);
     } else if inline {
         let mut bx = x + w - 20 - buttons_w;
         let by = y + (h - BTN_H) / 2;
@@ -4855,7 +4938,7 @@ fn account_password_input(
         x + input_w + 8,
         y + 24,
         Some((w - input_w - 8).max(66)),
-        if visible { "Masquer" } else { "Afficher" },
+        if visible { "ui.masquer" } else { "ui.afficher" },
         None,
         Btn::Secondary,
         PANEL_HI,
@@ -4931,65 +5014,53 @@ fn account_settings_content(
     let inner_w = card_w - 48;
     cy += 24;
     let (heading, subtitle) = match view.stage {
-        AccountStage::Login => ("Connexion", "Connecte-toi à ton compte Amethys."),
+        AccountStage::Login => ("account.sign_in", "ui.connecte_toi_a_ton_compte_amethys"),
         AccountStage::Register => (
-            "Créer un compte",
-            "Commence par renseigner ton adresse e-mail.",
+            "account.creer_un_compte",
+            "ui.commence_par_renseigner_ton_adresse_e",
         ),
         AccountStage::RegisterPassword => (
-            "Choisir un mot de passe",
-            "Crée un mot de passe de 12 à 128 caractères et confirme-le.",
+            "ui.choisir_un_mot_de_passe",
+            "ui.password_12_to_128_characters",
         ),
-        AccountStage::VerifyEmail => (
-            "Vérifier ton adresse e-mail",
-            "Saisis le code à 6 chiffres envoyé à ton adresse. Il expire dans 5 minutes.",
-        ),
-        AccountStage::ChooseUsername => (
-            "Choisir ton pseudo",
-            "Choisis ton identifiant public Amethys. Tu pourras le retrouver sur ton profil.",
-        ),
+        AccountStage::VerifyEmail => ("ui.verifier_ton_adresse_e_mail", "ui.6_digit_code_sent_by"),
+        AccountStage::ChooseUsername => ("ui.choisir_ton_pseudo", "ui.public_username"),
         AccountStage::SetupPasskey => (
-            "Créer ta première passkey",
-            "Utilise Windows Hello, Touch ID, ton gestionnaire de passkeys ou une clé de sécurité. Les applications TOTP ne sont plus nécessaires.",
+            "ui.creer_ta_premiere_passkey",
+            "ui.utilise_windows_hello_touch_id_ton",
         ),
         AccountStage::SetupTotp => (
-            "Configurer la double authentification",
-            "Ajoute Amethys à ton application d'authentification.",
+            "ui.configurer_la_double_authentification",
+            "ui.ajoute_amethys_a_ton_application_d",
         ),
         AccountStage::ConfirmTotp => (
-            "Confirmer l'authentificateur",
-            "Saisis le code à six chiffres affiché par ton application.",
+            "ui.confirmer_l_authentificateur",
+            "ui.6_digit_code_from_your",
         ),
         AccountStage::LoginTotp => {
             if view.factors.is_empty() && view.passkey_available {
                 (
-                    "Connexion par passkey",
-                    "Valide ta passkey dans ton navigateur pour terminer la connexion.",
+                    "ui.connexion_par_passkey",
+                    "ui.valide_ta_passkey_dans_ton_navigateur",
                 )
             } else {
                 (
-                    "Vérification en deux étapes",
-                    "Saisis le code de ton application ou utilise une passkey.",
+                    "ui.verification_en_deux_etapes",
+                    "ui.saisis_le_code_de_ton_application",
                 )
             }
-        },
-        AccountStage::LoginRecovery => (
-            "Code de secours",
-            "Saisis l'un de tes codes de secours. Il ne fonctionne qu'une seule fois.",
-        ),
+        }
+        AccountStage::LoginRecovery => ("ui.code_de_secours", "ui.recovery_code_single_use"),
         AccountStage::RecoveryCodes => (
-            "Tes codes de secours",
-            "Enregistre-les maintenant : ils ne seront plus affichés. Chaque code ne fonctionne qu'une seule fois.",
+            "ui.tes_codes_de_secours",
+            "ui.enregistre_les_maintenant_ils_ne_seront",
         ),
         AccountStage::ForgotPassword => (
-            "Mot de passe oublié",
-            "Si un compte existe pour cette adresse, un lien valable 30 minutes y sera envoyé.",
+            "ui.mot_de_passe_oublie",
+            "ui.si_un_compte_existe_pour_cette",
         ),
-        AccountStage::ResetPassword => (
-            "Nouveau mot de passe",
-            "Colle le lien reçu par e-mail, puis choisis un mot de passe de 12 à 128 caractères.",
-        ),
-        AccountStage::SignedIn => ("Compte connecté", "Ta session est active sur cet appareil."),
+        AccountStage::ResetPassword => ("ui.nouveau_mot_de_passe", "ui.colle_le_lien_recu_par_e"),
+        AccountStage::SignedIn => ("ui.compte_connecte", "ui.ta_session_est_active_sur_cet"),
     };
     let password_mask = "•".repeat(view.password.chars().count());
     let confirmation_mask = "•".repeat(view.confirmation.chars().count());
@@ -5007,7 +5078,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "ADRESSE E-MAIL",
+                    "ui.adresse_e_mail",
                     view.email,
                     "nom@exemple.fr",
                     view.focused == Some(AccountField::Email),
@@ -5023,7 +5094,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "MOT DE PASSE",
+                    "ui.mot_de_passe",
                     if view.password.is_empty() {
                         ""
                     } else if view.password_visible {
@@ -5031,7 +5102,7 @@ fn account_settings_content(
                     } else {
                         &password_mask
                     },
-                    "Ton mot de passe",
+                    "ui.ton_mot_de_passe",
                     view.focused == Some(AccountField::Password),
                     Action::FocusAccountPassword,
                     view.password_visible,
@@ -5043,7 +5114,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "CONFIRME TON MOT DE PASSE",
+                    "ui.confirme_ton_mot_de_passe",
                     if view.confirmation.is_empty() {
                         ""
                     } else if view.password_visible {
@@ -5051,7 +5122,7 @@ fn account_settings_content(
                     } else {
                         &confirmation_mask
                     },
-                    "Répète ton mot de passe",
+                    "ui.repete_ton_mot_de_passe",
                     view.focused == Some(AccountField::PasswordConfirm),
                     Action::FocusAccountPasswordConfirm,
                     view.password_visible,
@@ -5074,7 +5145,7 @@ fn account_settings_content(
                     inner_x + 26,
                     cy + 2,
                     18,
-                    "Rester connecté sur cet appareil",
+                    "ui.rester_connecte_sur_cet_appareil",
                     10.5,
                     W::Med,
                     SOFT,
@@ -5083,7 +5154,7 @@ fn account_settings_content(
                     inner_x + 26,
                     cy + 19,
                     16,
-                    "Jeton stocké dans le coffre-fort sécurisé du système.",
+                    "ui.jeton_stocke_dans_le_coffre_fort",
                     9.0,
                     W::Reg,
                     MUT,
@@ -5105,7 +5176,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Se connecter",
+                    "app.se_connecter",
                     Action::AccountSubmitLogin,
                     true,
                     !view.loading,
@@ -5115,7 +5186,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Créer un compte",
+                    "account.creer_un_compte",
                     Action::AccountSwitchRegistration,
                     false,
                     !view.loading,
@@ -5125,7 +5196,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Mot de passe oublié ?",
+                    "ui.mot_de_passe_oublie_2",
                     Action::AccountForgotPassword,
                     false,
                     !view.loading,
@@ -5136,7 +5207,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Continuer",
+                    "ui.continuer",
                     Action::AccountContinueRegistration,
                     true,
                     !view.loading,
@@ -5146,7 +5217,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "J'ai déjà un compte",
+                    "ui.j_ai_deja_un_compte",
                     Action::AccountSwitchLogin,
                     false,
                     !view.loading,
@@ -5157,7 +5228,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Créer mon compte",
+                    "ui.creer_mon_compte",
                     Action::AccountSubmitRegistration,
                     true,
                     !view.loading,
@@ -5167,7 +5238,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Retour à l'e-mail",
+                    "ui.retour_a_l_e_mail",
                     Action::AccountSwitchRegistration,
                     false,
                     !view.loading,
@@ -5179,7 +5250,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 36,
-                "Vérifie ta boîte de réception.",
+                "ui.verifie_ta_boite_de_reception",
                 13.0,
                 W::Semi,
                 SOFT,
@@ -5191,7 +5262,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "CODE DE VÉRIFICATION",
+                "ui.code_de_verification",
                 if view.proof.is_empty() {
                     ""
                 } else {
@@ -5206,7 +5277,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Vérifier mon adresse",
+                "ui.verifier_mon_adresse",
                 Action::AccountVerifyEmail,
                 true,
                 !view.loading,
@@ -5216,7 +5287,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Renvoyer l'e-mail",
+                "ui.renvoyer_l_e_mail",
                 Action::AccountResendVerification,
                 false,
                 !view.loading,
@@ -5230,7 +5301,7 @@ fn account_settings_content(
                 inner_w,
                 "PSEUDO",
                 view.social_handle,
-                "Ex. LunarFox",
+                "ui.ex_lunarfox",
                 view.focused == Some(AccountField::SocialHandle),
                 Action::FocusSocialHandle,
             );
@@ -5238,7 +5309,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 20,
-                &format!("Identifiant public : @{}", view.social_handle),
+                &crate::locale::tf("ui.identifiant_public", &[("n1", &view.social_handle)]),
                 11.5,
                 W::Semi,
                 VIO_HI,
@@ -5249,7 +5320,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 18,
-                "OU CHOISIS UNE SUGGESTION",
+                "ui.ou_choisis_une_suggestion",
                 10.5,
                 W::Semi,
                 SOFT,
@@ -5291,7 +5362,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Continuer",
+                "ui.continuer",
                 Action::AccountContinueUsername,
                 true,
                 !view.loading,
@@ -5304,7 +5375,7 @@ fn account_settings_content(
                     cy,
                     inner_w,
                     18,
-                    "Ton adresse e-mail est vérifiée. Crée une passkey pour activer ton compte, puis sauvegarde les dix codes de récupération affichés une seule fois.",
+                    "ui.ton_adresse_e_mail_est_verifiee",
                     11.5,
                     W::Reg,
                     SOFT,
@@ -5316,7 +5387,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Créer ma première passkey",
+                    "ui.creer_ma_premiere_passkey",
                     Action::AccountBeginPasskey,
                     true,
                     !view.loading,
@@ -5327,7 +5398,7 @@ fn account_settings_content(
                     cy,
                     inner_w,
                     18,
-                    "Le jeton d'activation a expiré. Renseigne ton mot de passe pour en générer un nouveau et reprendre la création de ta passkey.",
+                    "ui.le_jeton_d_activation_a_expire",
                     11.5,
                     W::Reg,
                     SOFT,
@@ -5339,7 +5410,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "MOT DE PASSE DU COMPTE",
+                    "ui.mot_de_passe_du_compte",
                     if view.password.is_empty() {
                         ""
                     } else if view.password_visible {
@@ -5347,7 +5418,7 @@ fn account_settings_content(
                     } else {
                         &password_mask
                     },
-                    "Ton mot de passe",
+                    "ui.ton_mot_de_passe",
                     view.focused == Some(AccountField::Password),
                     Action::FocusAccountPassword,
                     view.password_visible,
@@ -5357,7 +5428,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Reprendre l'activation par passkey",
+                    "ui.reprendre_l_activation_par_passkey",
                     Action::AccountRecoverTotp,
                     true,
                     !view.loading && view.password_present,
@@ -5370,7 +5441,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     24,
-                    "Scanne ce QR code avec ton application TOTP :",
+                    "ui.scanne_ce_qr_code_avec_ton",
                     11.5,
                     W::Semi,
                     SOFT,
@@ -5405,7 +5476,17 @@ fn account_settings_content(
                         }
                     }
                     Err(_) => {
-                        p.paragraph(inner_x, qr_y + 24, inner_w, 18, "Impossible de générer le QR code. Utilise le bouton de copie de l'URI.", 10.5, W::Reg, AMBER, 3);
+                        p.paragraph(
+                            inner_x,
+                            qr_y + 24,
+                            inner_w,
+                            18,
+                            "ui.impossible_de_generer_le_qr_code",
+                            10.5,
+                            W::Reg,
+                            AMBER,
+                            3,
+                        );
                     }
                 }
                 cy += qr_size + 8;
@@ -5414,7 +5495,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Copier l'URI de configuration",
+                    "ui.copier_l_uri_de_configuration",
                     Action::AccountCopyTotpUri,
                     false,
                     !view.loading,
@@ -5423,7 +5504,7 @@ fn account_settings_content(
                     inner_x,
                     cy + 2,
                     36,
-                    "Garde cette clé privée. Ne la partage jamais.",
+                    "ui.garde_cette_cle_privee_ne_la",
                     10.5,
                     W::Semi,
                     AMBER,
@@ -5435,33 +5516,53 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "J'ai ajouté le compte",
+                    "ui.j_ai_ajoute_le_compte",
                     Action::AccountProceedTotpConfirm,
                     true,
                     !view.loading,
                 );
             } else if view.onboarding_available {
-                p.paragraph(inner_x, cy, inner_w, 18, "L'adresse e-mail est vérifiée. Génère maintenant le secret TOTP pour activer ton compte.", 12.0, W::Reg, SOFT, 3);
+                p.paragraph(
+                    inner_x,
+                    cy,
+                    inner_w,
+                    18,
+                    "ui.email_verified_generate_the_totp",
+                    12.0,
+                    W::Reg,
+                    SOFT,
+                    3,
+                );
                 cy += 76;
                 cy += account_button(
                     p,
                     inner_x,
                     cy,
                     inner_w,
-                    "Générer la configuration TOTP",
+                    "ui.generer_la_configuration_totp",
                     Action::AccountBeginTotp,
                     true,
                     !view.loading,
                 );
             } else {
-                p.paragraph(inner_x, cy, inner_w, 18, "Le jeton de configuration a expiré ou a été perdu. Renseigne ton mot de passe pour reprendre l'activation.", 11.5, W::Reg, SOFT, 3);
+                p.paragraph(
+                    inner_x,
+                    cy,
+                    inner_w,
+                    18,
+                    "ui.le_jeton_de_configuration_a_expire",
+                    11.5,
+                    W::Reg,
+                    SOFT,
+                    3,
+                );
                 cy += 72;
                 cy += account_input(
                     p,
                     inner_x,
                     cy,
                     inner_w,
-                    "MOT DE PASSE DU COMPTE",
+                    "ui.mot_de_passe_du_compte",
                     if view.password.is_empty() {
                         ""
                     } else if view.password_visible {
@@ -5469,7 +5570,7 @@ fn account_settings_content(
                     } else {
                         &password_mask
                     },
-                    "Ton mot de passe",
+                    "ui.ton_mot_de_passe",
                     view.focused == Some(AccountField::Password),
                     Action::FocusAccountPassword,
                 );
@@ -5478,7 +5579,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Reprendre la configuration TOTP",
+                    "ui.reprendre_la_configuration_totp",
                     Action::AccountRecoverTotp,
                     true,
                     !view.loading,
@@ -5528,7 +5629,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "CODE À SIX CHIFFRES",
+                    "ui.code_a_six_chiffres",
                     if view.code.is_empty() { "" } else { &code_mask },
                     "000000",
                     view.focused == Some(AccountField::Code),
@@ -5540,9 +5641,9 @@ fn account_settings_content(
                     cy,
                     inner_w,
                     if view.stage == AccountStage::LoginTotp {
-                        "Valider et se connecter"
+                        "ui.valider_et_se_connecter"
                     } else {
-                        "Activer mon compte"
+                        "ui.activer_mon_compte"
                     },
                     if view.stage == AccountStage::LoginTotp {
                         Action::AccountSubmitTotpLogin
@@ -5559,7 +5660,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Utiliser un code de secours",
+                    "ui.utiliser_un_code_de_secours",
                     Action::AccountUseRecoveryCode,
                     false,
                     !view.loading,
@@ -5571,7 +5672,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Se connecter avec une passkey",
+                    "ui.se_connecter_avec_une_passkey",
                     Action::AccountUsePasskey,
                     false,
                     !view.loading,
@@ -5584,9 +5685,9 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "CODE DE SECOURS",
+                "ui.code_de_secours_2",
                 if view.code.is_empty() { "" } else { &code_mask },
-                "Un code de secours",
+                "ui.un_code_de_secours",
                 view.focused == Some(AccountField::Code),
                 Action::FocusAccountCode,
             );
@@ -5595,7 +5696,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Valider et se connecter",
+                "ui.valider_et_se_connecter",
                 Action::AccountSubmitRecoveryLogin,
                 true,
                 !view.loading,
@@ -5606,7 +5707,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Se connecter avec une passkey",
+                    "ui.se_connecter_avec_une_passkey",
                     Action::AccountUsePasskey,
                     false,
                     !view.loading,
@@ -5618,7 +5719,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Revenir au code de l'application",
+                    "ui.revenir_au_code_de_l_application",
                     Action::AccountBackToTotp,
                     false,
                     !view.loading,
@@ -5647,7 +5748,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Copier les codes",
+                "ui.copier_les_codes",
                 Action::AccountCopyRecoveryCodes,
                 false,
                 !view.loading,
@@ -5657,7 +5758,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "J'ai sauvegardé mes codes",
+                "ui.j_ai_sauvegarde_mes_codes",
                 Action::AccountFinishRecoveryCodes,
                 true,
                 !view.loading,
@@ -5669,7 +5770,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "ADRESSE E-MAIL",
+                "ui.adresse_e_mail",
                 view.email,
                 "nom@exemple.fr",
                 view.focused == Some(AccountField::Email),
@@ -5680,7 +5781,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Envoyer le lien",
+                "ui.envoyer_le_lien",
                 Action::AccountSendReset,
                 true,
                 !view.loading,
@@ -5690,7 +5791,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Retour à la connexion",
+                "ui.retour_a_la_connexion",
                 Action::AccountSwitchLogin,
                 false,
                 !view.loading,
@@ -5702,13 +5803,13 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "LIEN OU JETON REÇU PAR E-MAIL",
+                "ui.lien_ou_jeton_recu_par_e",
                 if view.proof.is_empty() {
                     ""
                 } else {
                     &proof_mask
                 },
-                "Colle le lien reçu par e-mail",
+                "ui.colle_le_lien_recu_par_e_2",
                 view.focused == Some(AccountField::Proof),
                 Action::FocusAccountProof,
             );
@@ -5717,7 +5818,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "NOUVEAU MOT DE PASSE",
+                "ui.nouveau_mot_de_passe_2",
                 if view.password.is_empty() {
                     ""
                 } else if view.password_visible {
@@ -5725,7 +5826,7 @@ fn account_settings_content(
                 } else {
                     &password_mask
                 },
-                "12 à 128 caractères",
+                "ui.12_a_128_caracteres",
                 view.focused == Some(AccountField::Password),
                 Action::FocusAccountPassword,
             );
@@ -5734,7 +5835,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Changer le mot de passe",
+                "ui.changer_le_mot_de_passe",
                 Action::AccountConfirmReset,
                 true,
                 !view.loading,
@@ -5744,7 +5845,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Retour à la connexion",
+                "ui.retour_a_la_connexion",
                 Action::AccountSwitchLogin,
                 false,
                 !view.loading,
@@ -5756,7 +5857,7 @@ fn account_settings_content(
                 inner_x + 16,
                 cy + 12,
                 18,
-                "Session authentifiée",
+                "ui.session_authentifiee",
                 13.0,
                 W::Semi,
                 GREEN,
@@ -5779,7 +5880,7 @@ fn account_settings_content(
                     inner_x + 14,
                     cy + 10,
                     18,
-                    "PROFIL AMETHYS",
+                    "ui.profil_amethys",
                     10.5,
                     W::Semi,
                     ACT,
@@ -5811,7 +5912,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     18,
-                    "Chargement du profil Amethys…",
+                    "ui.chargement_du_profil_amethys",
                     10.0,
                     W::Reg,
                     MUT,
@@ -5823,7 +5924,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 20,
-                "PROFIL SOCIAL AMETHYS",
+                "ui.profil_social_amethys",
                 12.5,
                 W::Semi,
                 SOFT,
@@ -5834,7 +5935,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "PSEUDONYME PUBLIC",
+                "ui.pseudonyme_public",
                 view.social_handle,
                 "MonPseudo",
                 view.focused == Some(AccountField::SocialHandle),
@@ -5847,7 +5948,7 @@ fn account_settings_content(
                 inner_w,
                 "BIOGRAPHIE",
                 view.social_bio,
-                "Quelques mots sur moi…",
+                "ui.quelques_mots_sur_moi",
                 view.focused == Some(AccountField::SocialBio),
                 Action::FocusSocialBio,
             );
@@ -5866,7 +5967,10 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                &format!("Visibilité du profil : {}", view.profile_visibility),
+                &crate::locale::tf(
+                    "ui.visibilite_du_profil",
+                    &[("n1", &(view.profile_visibility).to_string())],
+                ),
                 Action::SetSocialProfileVisibility(profile_visibility_next),
                 false,
                 !view.loading,
@@ -5876,7 +5980,10 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                &format!("Visibilité de l'activité : {}", view.activity_visibility),
+                &crate::locale::tf(
+                    "ui.visibilite_de_l_activite",
+                    &[("n1", &(view.activity_visibility).to_string())],
+                ),
                 Action::SetSocialActivityVisibility(activity_visibility_next),
                 false,
                 !view.loading,
@@ -5887,9 +5994,9 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 if view.show_presence {
-                    "Présence visible : oui"
+                    "ui.presence_visible_oui"
                 } else {
-                    "Présence visible : non"
+                    "ui.presence_visible_non"
                 },
                 Action::ToggleSocialPresence,
                 false,
@@ -5901,9 +6008,9 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 if view.show_game_activity {
-                    "Activité de jeu visible : oui"
+                    "ui.activite_de_jeu_visible_oui"
                 } else {
-                    "Activité de jeu visible : non"
+                    "ui.activite_de_jeu_visible_non"
                 },
                 Action::ToggleSocialGameActivity,
                 false,
@@ -5914,7 +6021,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Enregistrer le profil",
+                "ui.enregistrer_le_profil",
                 Action::AccountSaveSocialProfile,
                 true,
                 !view.loading,
@@ -5924,7 +6031,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Importer un avatar (PNG/JPEG)",
+                "ui.importer_un_avatar_png_jpeg",
                 Action::AccountUploadAvatar,
                 false,
                 !view.loading,
@@ -5934,7 +6041,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Importer une bannière (PNG/JPEG)",
+                "ui.importer_une_banniere_png_jpeg",
                 Action::AccountUploadBanner,
                 false,
                 !view.loading,
@@ -5948,7 +6055,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Supprimer l’avatar",
+                    "ui.supprimer_lavatar",
                     Action::AccountDeleteAvatar,
                     false,
                     !view.loading,
@@ -5963,7 +6070,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Supprimer la bannière",
+                    "ui.supprimer_la_banniere",
                     Action::AccountDeleteBanner,
                     false,
                     !view.loading,
@@ -5977,9 +6084,9 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "AJOUTER UN AMI",
+                "ui.ajouter_un_ami",
                 view.friend_handle,
-                "Pseudonyme Amethys",
+                "ui.pseudonyme_amethys",
                 view.focused == Some(AccountField::FriendHandle),
                 Action::FocusFriendHandle,
             );
@@ -5988,7 +6095,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Envoyer une demande d'ami",
+                "account.envoyer_une_demande_d_ami",
                 Action::AccountRequestFriend,
                 true,
                 !view.loading,
@@ -5998,7 +6105,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Voir son profil",
+                "ui.voir_son_profil",
                 Action::ViewTypedProfile,
                 false,
                 !view.loading,
@@ -6007,12 +6114,17 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 18,
-                &format!(
-                    "Demandes reçues ({})",
-                    view.friend_requests
-                        .iter()
-                        .filter(|r| !r.requested_by_me)
-                        .count()
+                &crate::locale::tf(
+                    "ui.demandes_recues",
+                    &[(
+                        "n1",
+                        &(view
+                            .friend_requests
+                            .iter()
+                            .filter(|r| !r.requested_by_me)
+                            .count())
+                        .to_string(),
+                    )],
                 ),
                 10.5,
                 W::Semi,
@@ -6051,7 +6163,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Accepter la demande",
+                    "ui.accepter_la_demande",
                     Action::AccountAcceptFriendRequest(index),
                     false,
                     !view.loading,
@@ -6061,7 +6173,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Refuser la demande",
+                    "ui.refuser_la_demande",
                     Action::AccountDeclineFriendRequest(index),
                     false,
                     !view.loading,
@@ -6071,12 +6183,17 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 18,
-                &format!(
-                    "Demandes envoyées ({})",
-                    view.friend_requests
-                        .iter()
-                        .filter(|r| r.requested_by_me)
-                        .count()
+                &crate::locale::tf(
+                    "ui.demandes_envoyees",
+                    &[(
+                        "n1",
+                        &(view
+                            .friend_requests
+                            .iter()
+                            .filter(|r| r.requested_by_me)
+                            .count())
+                        .to_string(),
+                    )],
                 ),
                 10.5,
                 W::Semi,
@@ -6093,7 +6210,7 @@ fn account_settings_content(
                     inner_x + 8,
                     cy,
                     18,
-                    &format!("@{} · en attente", request.handle),
+                    &crate::locale::tf("ui.en_attente", &[("n1", &request.handle)]),
                     10.0,
                     W::Reg,
                     MUT,
@@ -6104,7 +6221,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Annuler la demande",
+                    "ui.annuler_la_demande",
                     Action::AccountCancelFriendRequest(index),
                     false,
                     !view.loading,
@@ -6114,7 +6231,10 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 18,
-                &format!("Liste d'amis ({})", view.friends.len()),
+                &crate::locale::tf(
+                    "ui.liste_d_amis",
+                    &[("n1", &(view.friends.len()).to_string())],
+                ),
                 10.5,
                 W::Semi,
                 SOFT,
@@ -6138,7 +6258,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Retirer cet ami",
+                    "ui.retirer_cet_ami",
                     Action::AccountRemoveFriend(index),
                     false,
                     !view.loading,
@@ -6148,7 +6268,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "Bloquer",
+                    "ui.bloquer",
                     Action::AccountBlockFriend(index),
                     false,
                     !view.loading,
@@ -6160,7 +6280,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 18,
-                "CONFIRMER TON IDENTITÉ",
+                "ui.confirmer_ton_identite",
                 11.0,
                 W::Semi,
                 SOFT,
@@ -6207,7 +6327,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "CODE TOTP À SIX CHIFFRES",
+                "ui.code_totp_a_six_chiffres",
                 if view.code.is_empty() { "" } else { &code_mask },
                 "000000",
                 view.focused == Some(AccountField::Code),
@@ -6218,7 +6338,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Confirmer le code MFA",
+                "ui.confirmer_le_code_mfa",
                 Action::AccountReauthenticate,
                 false,
                 !view.loading,
@@ -6228,9 +6348,9 @@ fn account_settings_content(
                 cy,
                 18,
                 if view.mfa_fresh {
-                    "Authentification récente : gestion des sessions autorisée."
+                    "ui.authentification_recente_gestion_des_sessions_autorisee"
                 } else {
-                    "La révocation des sessions nécessite une confirmation MFA récente."
+                    "ui.la_revocation_des_sessions_necessite_une"
                 },
                 10.5,
                 W::Reg,
@@ -6243,7 +6363,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 20,
-                "CHANGER LE MOT DE PASSE",
+                "ui.changer_le_mot_de_passe_2",
                 12.0,
                 W::Semi,
                 SOFT,
@@ -6254,7 +6374,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "MOT DE PASSE ACTUEL",
+                "ui.mot_de_passe_actuel",
                 if view.password.is_empty() {
                     ""
                 } else if view.password_visible {
@@ -6262,7 +6382,7 @@ fn account_settings_content(
                 } else {
                     &password_mask
                 },
-                "Mot de passe actuel",
+                "ui.mot_de_passe_actuel_2",
                 view.focused == Some(AccountField::Password),
                 Action::FocusAccountPassword,
             );
@@ -6271,7 +6391,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "NOUVEAU MOT DE PASSE",
+                "ui.nouveau_mot_de_passe_2",
                 if view.proof.is_empty() {
                     ""
                 } else if view.password_visible {
@@ -6279,7 +6399,7 @@ fn account_settings_content(
                 } else {
                     &proof_mask
                 },
-                "Nouveau mot de passe",
+                "ui.nouveau_mot_de_passe",
                 view.focused == Some(AccountField::Proof),
                 Action::FocusAccountProof,
             );
@@ -6288,7 +6408,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Enregistrer le nouveau mot de passe",
+                "ui.enregistrer_le_nouveau_mot_de_passe",
                 Action::AccountChangePassword,
                 true,
                 view.mfa_fresh && !view.loading && view.password_present && view.proof_present,
@@ -6298,7 +6418,7 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 16,
-                "Une confirmation TOTP récente est obligatoire. Les autres sessions seront révoquées.",
+                "ui.une_confirmation_totp_recente_est_obligatoire",
                 10.0,
                 W::Reg,
                 MUT,
@@ -6310,7 +6430,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 20,
-                "PASSKEYS ET CLÉS DE SÉCURITÉ",
+                "ui.passkeys_et_cles_de_securite",
                 12.0,
                 W::Semi,
                 SOFT,
@@ -6321,7 +6441,7 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 16,
-                "Plusieurs passkeys peuvent être enregistrées sur le même compte. La révocation nécessite une authentification récente.",
+                "ui.plusieurs_passkeys_peuvent_etre_enregistrees_sur",
                 9.5,
                 W::Reg,
                 MUT,
@@ -6333,7 +6453,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     18,
-                    "Aucune passkey enregistrée ou liste indisponible.",
+                    "ui.aucune_passkey_enregistree_ou_liste_indisponible",
                     10.0,
                     W::Reg,
                     MUT,
@@ -6366,7 +6486,7 @@ fn account_settings_content(
                         86,
                         cy + 12,
                         14,
-                        "Révoquer",
+                        "ui.revoquer",
                         9.0,
                         W::Semi,
                         if view.mfa_fresh { RED } else { MUT },
@@ -6390,7 +6510,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Ajouter une passkey",
+                "ui.ajouter_une_passkey",
                 Action::AccountAddPasskey,
                 true,
                 view.mfa_fresh && !view.loading,
@@ -6400,7 +6520,7 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     18,
-                    "Reconnecte-toi avec un facteur MFA pour ajouter ou révoquer une passkey.",
+                    "ui.reconnecte_toi_avec_un_facteur_mfa",
                     9.5,
                     W::Reg,
                     MUT,
@@ -6409,14 +6529,22 @@ fn account_settings_content(
                 cy += 22;
             }
             cy += 12;
-            p.text(inner_x, cy, 20, "APPAREILS CONNECTÉS", 12.0, W::Semi, SOFT);
+            p.text(
+                inner_x,
+                cy,
+                20,
+                "ui.appareils_connectes",
+                12.0,
+                W::Semi,
+                SOFT,
+            );
             cy += 26;
             if view.sessions.is_empty() {
                 p.text(
                     inner_x,
                     cy,
                     18,
-                    "Chargement des sessions ou aucune session disponible.",
+                    "ui.chargement_des_sessions_ou_aucune_session",
                     10.5,
                     W::Reg,
                     MUT,
@@ -6430,9 +6558,9 @@ fn account_settings_content(
                         .as_deref()
                         .filter(|name| !name.is_empty())
                         .unwrap_or(if session.is_current {
-                            "Cet appareil"
+                            "ui.cet_appareil"
                         } else {
-                            "Autre appareil"
+                            "ui.autre_appareil"
                         });
                     p.text_fit(
                         inner_x + 10,
@@ -6449,9 +6577,9 @@ fn account_settings_content(
                         cy + 25,
                         14,
                         if session.is_current {
-                            "Session actuelle"
+                            "ui.session_actuelle"
                         } else {
-                            "Session active"
+                            "ui.session_active"
                         },
                         9.0,
                         W::Reg,
@@ -6472,7 +6600,7 @@ fn account_settings_content(
                             90,
                             cy + 15,
                             14,
-                            "Révoquer",
+                            "ui.revoquer",
                             9.0,
                             W::Semi,
                             if view.mfa_fresh { RED } else { MUT },
@@ -6496,7 +6624,7 @@ fn account_settings_content(
                         inner_x,
                         cy,
                         18,
-                        "La liste est limitée aux cinq sessions les plus récentes.",
+                        "ui.la_liste_est_limitee_aux_cinq",
                         9.5,
                         W::Reg,
                         MUT,
@@ -6509,7 +6637,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Révoquer toutes les autres sessions",
+                "ui.revoquer_toutes_les_autres_sessions",
                 Action::AccountRevokeOthers,
                 false,
                 view.mfa_fresh && !view.loading,
@@ -6519,7 +6647,7 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "Se déconnecter",
+                "account.se_deconnecter",
                 Action::AccountLogout,
                 false,
                 !view.loading,
@@ -6533,7 +6661,7 @@ fn account_settings_content(
             inner_x,
             status_y,
             18,
-            "Communication avec le service de compte…",
+            "ui.communication_avec_le_service_de_compte",
             10.5,
             W::Reg,
             MUT,
@@ -6573,11 +6701,11 @@ fn settings_content(
 
     let rows = setting_rows(selected, view);
     if !rows.is_empty() {
-        cy += settings_heading(p, x, cy, "PRÉFÉRENCES");
+        cy += settings_heading(p, x, cy, "ui.preferences");
         cy += settings_card(p, x, cy, w, view_h, rows) + 20;
     }
     if selected == 0 {
-        cy += settings_heading(p, x, cy, "MISES À JOUR");
+        cy += settings_heading(p, x, cy, "ui.updates");
         cy += update_card(p, x, cy, w, view);
     }
     cy + 20
@@ -6603,7 +6731,7 @@ pub fn account_page(p: &mut Painter, lay: &Layout, view: &AccountView<'_>) -> i3
         w - 16 - 120,
         22,
         Some(120),
-        "Fermer",
+        "ui.fermer",
         Some(Icon::Close),
         Btn::Secondary,
         BG,
@@ -6632,12 +6760,12 @@ pub fn settings(p: &mut Painter, lay: &Layout, view: &SettingsView) -> i32 {
     let (mx, mw) = (lay.mx, lay.mw);
     let selected = settings_category_index(view.selected_category);
 
-    p.text(mx, 28, 42, "Paramètres", 34.0, W::Disp, TXT);
+    p.text(mx, 28, 42, "ui.settings", 34.0, W::Disp, TXT);
     p.text_fit(
         mx,
         72,
         22,
-        "Configure Amethys selon tes préférences",
+        "ui.configure_amethys_to_your_preferences",
         13.5,
         W::Reg,
         MUT,
@@ -6720,7 +6848,7 @@ pub fn remove_secondary_location_dialog(
         mx + 84,
         my + 24,
         24,
-        "Retirer cette installation ?",
+        "ui.remove_this_installation",
         17.0,
         W::Semi,
         TXT,
@@ -6728,9 +6856,17 @@ pub fn remove_secondary_location_dialog(
     );
     let name = p.ellipsize(game_name, 13.5, W::Med, mw - 108);
     p.text(mx + 84, my + 50, 20, &name, 13.5, W::Med, VIO_HI);
-    p.paragraph(mx + 24, my + 88, mw - 48, 20,
-        "Seul cet emplacement secondaire sera retiré de la bibliothèque. Les fichiers du jeu resteront sur le disque.",
-        13.0, W::Reg, MUT, 4);
+    p.paragraph(
+        mx + 24,
+        my + 88,
+        mw - 48,
+        20,
+        "ui.only_this_secondary_location_will",
+        13.0,
+        W::Reg,
+        MUT,
+        4,
+    );
     let shown_path = p.ellipsize_path(path, 11.5, W::Reg, mw - 48);
     p.text(mx + 24, my + 180, 18, &shown_path, 11.5, W::Reg, SOFT);
     let dialog_bg = Color::rgb(0x17, 0x14, 0x21);
@@ -6743,7 +6879,7 @@ pub fn remove_secondary_location_dialog(
             mx + 24,
             confirm_y,
             Some(bw),
-            "Retirer",
+            "ui.remove",
             Some(Icon::Trash),
             Btn::Danger,
             dialog_bg,
@@ -6754,7 +6890,7 @@ pub fn remove_secondary_location_dialog(
             mx + 24,
             cancel_y,
             Some(bw),
-            "Annuler",
+            "ui.cancel",
             None,
             Btn::Ghost,
             dialog_bg,
@@ -6782,14 +6918,14 @@ pub fn remove_secondary_location_dialog(
         );
     } else {
         let by = my + mh - 24 - BTN_H;
-        let rw = button_width(p, "Retirer", Some(Icon::Trash)) + 8;
+        let rw = button_width(p, "ui.remove", Some(Icon::Trash)) + 8;
         let cancel_w = 120;
         let confirm = button(
             p,
             mx + mw - 24 - rw,
             by,
             Some(rw),
-            "Retirer",
+            "ui.remove",
             Some(Icon::Trash),
             Btn::Danger,
             dialog_bg,
@@ -6800,7 +6936,7 @@ pub fn remove_secondary_location_dialog(
             mx + mw - 24 - rw - 10 - cancel_w,
             by,
             Some(cancel_w),
-            "Annuler",
+            "ui.cancel",
             None,
             Btn::Ghost,
             dialog_bg,
@@ -6851,7 +6987,7 @@ pub fn remove_dialog(p: &mut Painter, lay: &Layout, game_name: &str, offset: i32
         mx + 84,
         my + 24,
         24,
-        "Retirer de la bibliothèque ?",
+        "ui.remove_from_library",
         17.0,
         W::Semi,
         TXT,
@@ -6864,7 +7000,7 @@ pub fn remove_dialog(p: &mut Painter, lay: &Layout, game_name: &str, offset: i32
         my + 88,
         mw - 48,
         20,
-        "Seule l'entrée Amethys est retirée. Les fichiers du jeu sur le disque ne sont pas supprimés.",
+        "ui.only_the_amethys_entry_is",
         13.0,
         W::Reg,
         MUT,
@@ -6880,7 +7016,7 @@ pub fn remove_dialog(p: &mut Painter, lay: &Layout, game_name: &str, offset: i32
             mx + 24,
             confirm_y,
             Some(bw),
-            "Retirer",
+            "ui.remove",
             Some(Icon::Trash),
             Btn::Danger,
             dialog_bg,
@@ -6891,7 +7027,7 @@ pub fn remove_dialog(p: &mut Painter, lay: &Layout, game_name: &str, offset: i32
             mx + 24,
             cancel_y,
             Some(bw),
-            "Annuler",
+            "ui.cancel",
             None,
             Btn::Ghost,
             dialog_bg,
@@ -6919,14 +7055,14 @@ pub fn remove_dialog(p: &mut Painter, lay: &Layout, game_name: &str, offset: i32
         );
     } else {
         let by = my + mh - 24 - BTN_H;
-        let rw = button_width(p, "Retirer", Some(Icon::Trash)) + 8;
+        let rw = button_width(p, "ui.remove", Some(Icon::Trash)) + 8;
         let cancel_w = 120;
         let confirm = button(
             p,
             mx + mw - 24 - rw,
             by,
             Some(rw),
-            "Retirer",
+            "ui.remove",
             Some(Icon::Trash),
             Btn::Danger,
             dialog_bg,
@@ -6937,7 +7073,7 @@ pub fn remove_dialog(p: &mut Painter, lay: &Layout, game_name: &str, offset: i32
             mx + mw - 24 - rw - 10 - cancel_w,
             by,
             Some(cancel_w),
-            "Annuler",
+            "ui.cancel",
             None,
             Btn::Ghost,
             dialog_bg,
@@ -7099,9 +7235,9 @@ mod tests {
     #[test]
     fn settings_exposes_only_active_compact_categories() {
         assert_eq!(SETTINGS_CATEGORIES.len(), 3);
-        assert_eq!(SETTINGS_CATEGORIES[0].title, "Général");
-        assert_eq!(SETTINGS_CATEGORIES[1].title, "Apparence et langue");
-        assert_eq!(SETTINGS_CATEGORIES[2].title, "Jeux & bibliothèque");
+        assert_eq!(SETTINGS_CATEGORIES[0].title, "ui.general");
+        assert_eq!(SETTINGS_CATEGORIES[1].title, "ui.appearance_and_language");
+        assert_eq!(SETTINGS_CATEGORIES[2].title, "ui.games_library");
         assert_eq!(settings_category_index(0), 0);
         assert_eq!(settings_category_index(1), 1);
         assert_eq!(settings_category_index(99), 2);
@@ -7169,15 +7305,12 @@ mod tests {
 
     #[test]
     fn product_store_button_is_disabled_when_no_official_url_exists() {
-        assert_eq!(
-            product_store_cta_label(false, false),
-            "Aucune boutique référencée"
-        );
+        assert_eq!(product_store_cta_label(false, false), "ui.no_stores_listed");
         assert_eq!(
             product_store_cta_label(true, false),
-            "Aucun lien officiel disponible"
+            "ui.no_official_link_available"
         );
-        assert_eq!(product_store_cta_label(true, true), "Retrouver le jeu");
+        assert_eq!(product_store_cta_label(true, true), "ui.find_game");
     }
 
     #[test]
@@ -7441,12 +7574,12 @@ mod tests {
                 Some(100),
                 crate::locale::DEFAULT_LOCALE
             ),
-            "Découvrez des jeux PC · Catalogue v3 · 100 jeux",
+            "Catalogue v3 · 100 jeux",
         );
         let english = crate::locale::locale_index("en-US").expect("English locale");
         assert_eq!(
             store_status_label(false, false, Some("v3"), Some(100), english),
-            "Discover PC games · Catalogue v3 · 100 games",
+            "Catalogue v3 · 100 games",
         );
         assert_eq!(
             store_status_label(false, true, Some("v3"), Some(100), english),
@@ -7514,10 +7647,7 @@ mod tests {
     fn store_empty_state_explains_active_genre_filters() {
         assert_eq!(
             store_empty_state_labels("", false, 1),
-            (
-                "Aucun jeu dans ce genre",
-                "Essayez un autre genre ou utilisez « Effacer » pour retirer les filtres.",
-            ),
+            ("ui.no_games_in_this_genre", "ui.try_another_genre_or_clear",),
         );
     }
 
@@ -7525,32 +7655,41 @@ mod tests {
     fn store_empty_state_prioritizes_search_and_recommendation_context() {
         assert_eq!(
             store_empty_state_labels("  hollow knight  ", false, 1).0,
-            "Aucun jeu trouvé",
+            "ui.no_games_found",
         );
         assert_eq!(
             store_empty_state_labels("  hollow knight  ", true, 0).0,
-            "Aucun jeu trouvé",
+            "ui.no_games_found",
             "an active search must take precedence over a stale recommendation flag",
         );
         assert_eq!(
             store_empty_state_labels("", true, 1).0,
-            "Aucun jeu dans ce genre",
+            "ui.no_games_in_this_genre",
             "an explicit genre filter must take precedence over recommendation context",
         );
         assert_eq!(
             store_empty_state_labels("", true, 0).0,
-            "Aucune recommandation personnalisée",
+            "ui.no_personalised_recommendations",
         );
         assert_eq!(
             store_empty_state_labels("", false, 0).0,
-            "Le catalogue est prêt à explorer",
+            "ui.the_catalogue_is_ready_to",
         );
     }
 
     #[test]
     fn plural_follows_french_rules() {
-        assert_eq!(plural(0, "jeu", "jeux"), "0 jeu");
-        assert_eq!(plural(1, "jeu", "jeux"), "1 jeu");
-        assert_eq!(plural(2, "jeu", "jeux"), "2 jeux");
+        assert_eq!(
+            plural(0, "ui.games_word_one", "ui.games_word_other"),
+            "0 jeu"
+        );
+        assert_eq!(
+            plural(1, "ui.games_word_one", "ui.games_word_other"),
+            "1 jeu"
+        );
+        assert_eq!(
+            plural(2, "ui.games_word_one", "ui.games_word_other"),
+            "2 jeux"
+        );
     }
 }
