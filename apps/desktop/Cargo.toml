@@ -62,4 +62,4 @@ path = "tests/account_vault_native.rs"
 required-features = ["native-vault-tests"]
 
 [target.'cfg(target_os = "windows")'.dependencies]
-webauthn-authenticator-rs = { version = "=0.6.3", default-features = false, features = ["win10"] }
+webauthn-authenticator-rs = { version = "=0.6.2", default-features = false, features = ["win10"] }
