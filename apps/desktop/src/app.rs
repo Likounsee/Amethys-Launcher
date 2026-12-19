@@ -342,12 +342,12 @@ enum AccountTaskResult {
         Result<crate::account_client::RecoveryCodes, crate::account_client::AccountApiError>,
     ),
     SocialProfileLoaded(
-        Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>,
+        Result<(crate::account_client::SocialProfile, Option<ghostengine::Texture>, Option<ghostengine::Texture>), crate::account_client::AccountApiError>,
     ),
     SocialProfileSaved(
-        Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>,
+        Result<(crate::account_client::SocialProfile, Option<ghostengine::Texture>, Option<ghostengine::Texture>), crate::account_client::AccountApiError>,
     ),
-    ProfileAssetChanged(Result<crate::account_client::SocialProfile, String>),
+    ProfileAssetChanged(Result<(crate::account_client::SocialProfile, Option<ghostengine::Texture>, Option<ghostengine::Texture>), String>),
     FriendsLoaded(
         Result<
             (
@@ -1438,6 +1438,8 @@ pub struct App {
     account_factors: Vec<(String, String)>,
     account_passkeys: Vec<crate::account_client::PasskeyFactor>,
     account_social_profile: Option<crate::account_client::SocialProfile>,
+    account_avatar_texture: Option<ghostengine::Texture>,
+    account_banner_texture: Option<ghostengine::Texture>,
     account_social_handle: String,
     account_social_bio: String,
     account_friend_handle: String,
@@ -1746,6 +1748,8 @@ impl App {
             account_factors: Vec::new(),
             account_passkeys: Vec::new(),
             account_social_profile: None,
+            account_avatar_texture: None,
+            account_banner_texture: None,
             account_social_handle: String::new(),
             account_social_bio: String::new(),
             account_friend_handle: String::new(),
@@ -2296,10 +2300,16 @@ impl App {
                     |client| client.revoke_passkey_factor(&access_token, &credential_id),
                 )),
                 AccountTask::LoadSocialProfile { access_token } => {
-                    AccountTaskResult::SocialProfileLoaded(
-                        AccountClient::from_env()
-                            .and_then(|client| client.social_profile(&access_token)),
-                    )
+                    AccountTaskResult::SocialProfileLoaded(AccountClient::from_env().and_then(|client| {
+                        let profile = client.social_profile(&access_token)?;
+                        let avatar = profile.avatar_asset_key.as_ref()
+                            .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Avatar).ok())
+                            .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
+                        let banner = profile.banner_asset_key.as_ref()
+                            .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Banner).ok())
+                            .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
+                        Ok((profile, avatar, banner))
+                    }))
                 }
                 AccountTask::SaveSocialProfile {
                     access_token,
@@ -2322,7 +2332,14 @@ impl App {
                                 show_game_activity,
                             },
                         )?;
-                        client.social_profile(&access_token)
+                        let profile = client.social_profile(&access_token)?;
+                        let avatar = profile.avatar_asset_key.as_ref()
+                            .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Avatar).ok())
+                            .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
+                        let banner = profile.banner_asset_key.as_ref()
+                            .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Banner).ok())
+                            .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
+                        Ok((profile, avatar, banner))
                     },
                 )),
                 AccountTask::UploadProfileAsset {
@@ -2368,9 +2385,14 @@ impl App {
                             client
                                 .upload_profile_asset(&access_token, kind, content_type, &bytes)
                                 .map_err(|error| error.message)?;
-                            client
-                                .social_profile(&access_token)
-                                .map_err(|error| error.message)
+                            let profile = client.social_profile(&access_token).map_err(|error| error.message)?;
+                            let avatar = profile.avatar_asset_key.as_ref()
+                                .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Avatar).ok())
+                                .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
+                            let banner = profile.banner_asset_key.as_ref()
+                                .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Banner).ok())
+                                .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
+                            Ok((profile, avatar, banner))
                         })(),
                     };
                     AccountTaskResult::ProfileAssetChanged(result)
@@ -2379,7 +2401,14 @@ impl App {
                     let result = AccountClient::from_env()
                         .and_then(|client| {
                             client.delete_profile_asset(&access_token, kind)?;
-                            client.social_profile(&access_token)
+                            let profile = client.social_profile(&access_token)?;
+                            let avatar = profile.avatar_asset_key.as_ref()
+                                .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Avatar).ok())
+                                .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
+                            let banner = profile.banner_asset_key.as_ref()
+                                .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Banner).ok())
+                                .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
+                            Ok((profile, avatar, banner))
                         })
                         .map_err(|error| error.message);
                     AccountTaskResult::ProfileAssetChanged(result)
@@ -2899,7 +2928,9 @@ impl App {
             AccountTaskResult::InitialPasskeyCompleted(Err(error)) => {
                 self.account_error = Some(error.message);
             }
-            AccountTaskResult::SocialProfileLoaded(Ok(profile)) => {
+            AccountTaskResult::SocialProfileLoaded(Ok((profile, avatar, banner))) => {
+                self.account_avatar_texture = avatar;
+                self.account_banner_texture = banner;
                 self.account_social_handle = profile.handle.clone();
                 self.account_social_bio = profile.bio.clone();
                 self.account_profile_visibility = profile.profile_visibility.clone();
@@ -2922,7 +2953,9 @@ impl App {
             AccountTaskResult::SocialProfileLoaded(Err(error)) => {
                 self.account_error = Some(error.message);
             }
-            AccountTaskResult::SocialProfileSaved(Ok(profile)) => {
+            AccountTaskResult::SocialProfileSaved(Ok((profile, avatar, banner))) => {
+                self.account_avatar_texture = avatar;
+                self.account_banner_texture = banner;
                 self.account_social_handle = profile.handle.clone();
                 self.account_social_bio = profile.bio.clone();
                 self.account_profile_visibility = profile.profile_visibility.clone();
@@ -2968,7 +3001,9 @@ impl App {
                     }
                 }
             }
-            AccountTaskResult::ProfileAssetChanged(Ok(profile)) => {
+            AccountTaskResult::ProfileAssetChanged(Ok((profile, avatar, banner))) => {
+                self.account_avatar_texture = avatar;
+                self.account_banner_texture = banner;
                 self.account_social_profile = Some(profile);
                 self.account_status = Some("app.image_de_profil_mise_a_jour".to_owned());
             }
@@ -4216,6 +4251,8 @@ impl App {
                     now: unix_now(),
                     gaming: self.account_gaming.as_ref(),
                     account: self.account_summary(),
+                    avatar: self.account_avatar_texture.as_ref(),
+                    banner: self.account_banner_texture.as_ref(),
                     game_count: self.games.len(),
                     game_names: self
                         .games
