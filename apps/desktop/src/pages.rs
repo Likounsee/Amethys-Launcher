@@ -4994,7 +4994,7 @@ fn account_settings_content(
     forced_height: Option<i32>,
 ) -> (i32, i32) {
     let card_w = w.min(match view.stage {
-        AccountStage::SignedIn => 620,
+        AccountStage::SignedIn => 860,
         AccountStage::RecoveryCodes => 560,
         AccountStage::ChooseUsername => 500,
         AccountStage::SetupPasskey => 520,
@@ -5017,7 +5017,7 @@ fn account_settings_content(
         0
     };
     let panel_height = forced_height.unwrap_or(if view.stage == AccountStage::SignedIn {
-        measured_content_height.max(1050)
+        measured_content_height
     } else {
         520
     });
@@ -5077,7 +5077,7 @@ fn account_settings_content(
             "ui.si_un_compte_existe_pour_cette",
         ),
         AccountStage::ResetPassword => ("ui.nouveau_mot_de_passe", "ui.colle_le_lien_recu_par_e"),
-        AccountStage::SignedIn => ("ui.compte_connecte", "ui.ta_session_est_active_sur_cet"),
+        AccountStage::SignedIn => ("account.mon_compte", "account.parametres_de_ton_compte"),
     };
     let password_mask = "•".repeat(view.password.chars().count());
     let confirmation_mask = "•".repeat(view.confirmation.chars().count());
@@ -6027,8 +6027,7 @@ fn account_settings_content(
                 );
             }
 
-            p.text(inner_x, cy, 20, "AMIS", 12.5, W::Semi, SOFT);
-            cy += 24;
+            cy += settings_heading(p, inner_x, cy, "account.amis");
             cy += account_input(
                 p,
                 inner_x,
@@ -6226,19 +6225,9 @@ fn account_settings_content(
             }
             cy += 18;
 
-            p.text(
-                inner_x,
-                cy,
-                18,
-                "ui.confirmer_ton_identite",
-                11.0,
-                W::Semi,
-                SOFT,
-            );
-            cy += 24;
+            cy += settings_heading(p, inner_x, cy, "ui.confirmer_ton_identite");
             if view.factors.len() > 1 {
-                p.text(inner_x, cy, 18, "AUTHENTIFICATEUR", 10.5, W::Semi, SOFT);
-                cy += 22;
+                cy += settings_heading(p, inner_x, cy, "ui.authentificateur");
                 for (index, (_, name)) in view.factors.iter().enumerate() {
                     let selected = index == view.selected_factor;
                     p.rrect(
@@ -6309,16 +6298,7 @@ fn account_settings_content(
             );
             cy += 28;
 
-            p.text(
-                inner_x,
-                cy,
-                20,
-                "ui.changer_le_mot_de_passe_2",
-                12.0,
-                W::Semi,
-                SOFT,
-            );
-            cy += 24;
+            cy += settings_heading(p, inner_x, cy, "ui.changer_le_mot_de_passe_2");
             cy += account_input(
                 p,
                 inner_x,
@@ -6376,16 +6356,7 @@ fn account_settings_content(
             );
             cy += 42;
 
-            p.text(
-                inner_x,
-                cy,
-                20,
-                "ui.passkeys_et_cles_de_securite",
-                12.0,
-                W::Semi,
-                SOFT,
-            );
-            cy += 24;
+            cy += settings_heading(p, inner_x, cy, "ui.passkeys_et_cles_de_securite");
             p.paragraph(
                 inner_x,
                 cy,
@@ -6479,16 +6450,7 @@ fn account_settings_content(
                 cy += 22;
             }
             cy += 12;
-            p.text(
-                inner_x,
-                cy,
-                20,
-                "ui.appareils_connectes",
-                12.0,
-                W::Semi,
-                SOFT,
-            );
-            cy += 26;
+            cy += settings_heading(p, inner_x, cy, "ui.appareils_connectes");
             if view.sessions.is_empty() {
                 p.text(
                     inner_x,
