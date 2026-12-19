@@ -5007,13 +5007,17 @@ fn account_settings_content(
     // The signed-in settings view contains profile, friends, MFA, passkeys,
     // sessions and sign-out. Size the surface for the complete content so the
     // final actions never fall outside the card or become visually clipped.
+    let measured_content_height = if forced_height.is_none()
+        && view.stage == AccountStage::SignedIn
+    {
+        let (_, content_end) =
+            account_settings_content(&mut p.scratch(), 0, 0, w, view, Some(8000));
+        content_end + 48
+    } else {
+        0
+    };
     let panel_height = forced_height.unwrap_or(if view.stage == AccountStage::SignedIn {
-        2200
-            + visible_sessions as i32 * 52
-            + view.passkeys.len() as i32 * 48
-            + view.friends.len().min(100) as i32 * 64
-            + view.friend_requests.len().min(50) as i32 * 64
-            + view.factors.len() as i32 * 42
+        measured_content_height.max(1050)
     } else {
         520
     });
