@@ -48,6 +48,8 @@ The account window connects to the production account API at `https://api.likoun
 
 The desktop flow supports registration, email verification, first-factor TOTP setup and recovery after an expired/lost onboarding token, password + TOTP login, TOTP step-up authentication, active-session listing, individual/other-session revocation and logout. HTTP work runs on worker threads and does not block GhostEngine's frame loop.
 
+On Windows 10 version 1903 and later, passkey enrollment and authentication use the native Windows WebAuthn API. Windows Hello (or a configured Windows FIDO2 authenticator) opens its own trusted system UI directly from the Launcher; no browser window or hosted `passkey-bridge.html` page is opened. The native client uses the server-issued WebAuthn ceremony options and returns the authenticator response unchanged to the existing account API verifier. The configured `AMETHYS_PASSKEY_WEB_ORIGIN` (or `WEBAUTHN_RP_ORIGIN`) must exactly match the account server's `WEBAUTHN_RP_ORIGIN`; it is used in WebAuthn client data and does not need to resolve in DNS for the native Windows flow. Other desktop platforms continue to use the browser bridge.
+
 “Rester connecté” is opt-in and disabled by default. When enabled, only the rotating refresh token and account email are stored in the operating system credential vault. The access token stays in memory; refresh rotation runs in the background before expiry. Logout removes the saved credential. If the OS vault is unavailable, normal non-persistent login remains usable and the UI reports that persistent storage could not be enabled.
 
 The account UI also exposes the server-backed recovery and profile flows:
