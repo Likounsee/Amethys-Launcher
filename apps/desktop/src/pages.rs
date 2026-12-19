@@ -5021,7 +5021,12 @@ fn account_settings_content(
     } else {
         520
     });
-    panel(p, x, cy, card_w, panel_height, 24);
+    // Match the settings categories: a small section label sits above the
+    // same restrained, full-width settings surface.
+    if view.stage == AccountStage::SignedIn {
+        cy += settings_heading(p, x, cy, "ui.preferences");
+    }
+    panel(p, x, cy, card_w, panel_height, 16);
     let inner_x = x + 24;
     let inner_w = card_w - 48;
     cy += 24;
