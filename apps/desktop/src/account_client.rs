@@ -1895,7 +1895,102 @@ mod tests {
 /// the credential over a one-shot loopback callback. Only the ceremony options
 /// and a random callback nonce enter the browser URL; account bearer tokens
 /// never leave the desktop process. The callback validates both RP origin and nonce.
+/// Runs passkey ceremonies through the native Windows WebAuthn API on Windows.
+///
+/// Windows Hello displays its own trusted system UI; no browser or hosted bridge page
+/// is opened. Other desktop platforms retain the browser bridge.
+#[cfg(target_os = "windows")]
 pub fn perform_browser_webauthn(
+    mode: &str,
+    options: &serde_json::Value,
+) -> Result<serde_json::Value, AccountApiError> {
+    perform_windows_native_webauthn(mode, options)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn perform_browser_webauthn(
+    mode: &str,
+    options: &serde_json::Value,
+) -> Result<serde_json::Value, AccountApiError> {
+    perform_browser_webauthn_bridge(mode, options)
+}
+
+#[cfg(target_os = "windows")]
+fn perform_windows_native_webauthn(
+    mode: &str,
+    options: &serde_json::Value,
+) -> Result<serde_json::Value, AccountApiError> {
+    use webauthn_authenticator_rs::{
+        prelude::{CreationChallengeResponse, RequestChallengeResponse},
+        win10::Win10,
+        WebauthnAuthenticator,
+    };
+
+    if !matches!(mode, "get" | "create") {
+        return Err(error(None, "Le type de cérémonie passkey est invalide."));
+    }
+
+    // This must match WEBAUTHN_RP_ORIGIN on the account server. It is used to
+    // construct clientDataJSON and is not a URL that Windows needs to visit.
+    let origin_text = std::env::var("AMETHYS_PASSKEY_WEB_ORIGIN")
+        .or_else(|_| std::env::var("WEBAUTHN_RP_ORIGIN"))
+        .unwrap_or_else(|_| "https://amethys-launcher.likounsee.com".to_owned());
+    let origin = Url::parse(&origin_text)
+        .map_err(|_| error(None, "L'origine WebAuthn configurée est invalide."))?;
+    if !origin.username().is_empty()
+        || origin.password().is_some()
+        || origin.query().is_some()
+        || origin.fragment().is_some()
+        || origin.path() != "/"
+        || !(origin.scheme() == "https"
+            || (origin.scheme() == "http"
+                && matches!(
+                    origin.host_str(),
+                    Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
+                )))
+    {
+        return Err(error(
+            None,
+            "L'origine WebAuthn doit être une origine HTTPS valide.",
+        ));
+    }
+
+    let mut authenticator = WebauthnAuthenticator::new(Win10::default());
+    let credential = match mode {
+        "create" => {
+            let ceremony: CreationChallengeResponse =
+                serde_json::from_value(options.clone()).map_err(|_| {
+                    error(None, "Les options d'inscription passkey reçues du serveur sont invalides.")
+                })?;
+            let result = authenticator.do_registration(origin, ceremony).map_err(|_| {
+                error(
+                    None,
+                    "Windows Hello n'a pas pu créer la passkey. Vérifie Windows Hello ou recommence.",
+                )
+            })?;
+            serde_json::to_value(result)
+        }
+        "get" => {
+            let ceremony: RequestChallengeResponse =
+                serde_json::from_value(options.clone()).map_err(|_| {
+                    error(None, "Les options de connexion passkey reçues du serveur sont invalides.")
+                })?;
+            let result = authenticator.do_authentication(origin, ceremony).map_err(|_| {
+                error(
+                    None,
+                    "Windows Hello n'a pas pu vérifier la passkey. Vérifie Windows Hello ou recommence.",
+                )
+            })?;
+            serde_json::to_value(result)
+        }
+        _ => unreachable!(),
+    }
+    .map_err(|_| error(None, "Impossible de préparer la réponse WebAuthn native."))?;
+
+    Ok(credential)
+}
+
+fn perform_browser_webauthn_bridge(
     mode: &str,
     options: &serde_json::Value,
 ) -> Result<serde_json::Value, AccountApiError> {
