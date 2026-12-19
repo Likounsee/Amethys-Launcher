@@ -103,12 +103,6 @@ pub fn account_menu(p: &mut Painter, lay: &Layout, acc: &AccountSummary<'_>, off
                 Action::OpenAccountSettings,
                 false,
             ),
-            (
-                "account.se_deconnecter",
-                Icon::Close,
-                Action::AccountLogout,
-                true,
-            ),
         ]
     } else {
         vec![
