@@ -5654,18 +5654,6 @@ fn account_settings_content(
                     !view.loading,
                 );
             }
-            if view.stage == AccountStage::LoginTotp && view.recovery_available {
-                cy += account_button(
-                    p,
-                    inner_x,
-                    cy,
-                    inner_w,
-                    "ui.utiliser_un_code_de_secours",
-                    Action::AccountUseRecoveryCode,
-                    false,
-                    !view.loading,
-                );
-            }
             if view.stage == AccountStage::LoginTotp && view.passkey_available {
                 cy += account_button(
                     p,
@@ -5674,6 +5662,18 @@ fn account_settings_content(
                     inner_w,
                     "ui.se_connecter_avec_une_passkey",
                     Action::AccountUsePasskey,
+                    true,
+                    !view.loading,
+                );
+            }
+            if view.stage == AccountStage::LoginTotp && view.recovery_available {
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "ui.utiliser_un_code_de_secours",
+                    Action::AccountUseRecoveryCode,
                     false,
                     !view.loading,
                 );
