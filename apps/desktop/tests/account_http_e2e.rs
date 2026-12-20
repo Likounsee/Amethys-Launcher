@@ -26,6 +26,7 @@ use zeroize::Zeroizing;
 #[derive(Default)]
 struct CapturingMailer {
     messages: Mutex<Vec<(String, String)>>,
+    notifications: Mutex<Vec<(String, String)>>,
 }
 
 impl CapturingMailer {
@@ -74,6 +75,7 @@ impl AccountMailDelivery for CapturingMailer {
     async fn send_verification(
         &self,
         recipient: &str,
+        _locale: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
         self.messages
@@ -86,6 +88,7 @@ impl AccountMailDelivery for CapturingMailer {
     async fn send_password_reset(
         &self,
         recipient: &str,
+        _locale: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
         self.messages
@@ -98,12 +101,26 @@ impl AccountMailDelivery for CapturingMailer {
     async fn send_email_change(
         &self,
         recipient: &str,
+        _locale: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
         self.messages
             .lock()
             .expect("lock captured mail")
             .push((recipient.to_owned(), token.as_str().to_owned()));
+        Ok(())
+    }
+
+    async fn send_notification(
+        &self,
+        recipient: &str,
+        _locale: &str,
+        kind: &str,
+    ) -> Result<(), MailerError> {
+        self.notifications
+            .lock()
+            .expect("lock captured notifications")
+            .push((recipient.to_owned(), kind.to_owned()));
         Ok(())
     }
 }
@@ -390,6 +407,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
                 activity_visibility: "friends",
                 show_presence: true,
                 show_game_activity: true,
+                preferred_locale: Some("en-GB"),
             },
         )
         .expect("update the Amethys-native social profile");
@@ -601,6 +619,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
                 activity_visibility: "friends",
                 show_presence: true,
                 show_game_activity: true,
+                preferred_locale: None,
             },
         )
         .expect_err("a second handle change inside 30 days must be rejected");
@@ -616,6 +635,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
                 activity_visibility: "private",
                 show_presence: false,
                 show_game_activity: false,
+                preferred_locale: None,
             },
         )
         .expect("update privacy without changing the handle");
@@ -689,6 +709,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
                 activity_visibility: "friends",
                 show_presence: true,
                 show_game_activity: true,
+                preferred_locale: None,
             },
         )
         .expect("set first profile visibility to friends");
@@ -1024,7 +1045,42 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .logout(&reset_session.access_token)
         .expect("logout after password recovery");
 
+    // Reusing a rotated refresh token with a different request ID revokes the
+    // session and must enqueue a security alert without exposing token material.
+    wait_for_next_totp_step();
+    let replay_challenge = client
+        .login(
+            &email,
+            password.as_str(),
+            Some("Amethys replay-detection E2E"),
+        )
+        .expect("start a session for refresh-reuse detection");
+    let replay_session = client
+        .verify_login_totp(
+            &replay_challenge,
+            &factor_id,
+            &totp_code(&enrollment.otpauth_uri, 1),
+            Some("Amethys replay-detection E2E"),
+        )
+        .expect("complete MFA for refresh-reuse detection");
+    client
+        .refresh(
+            &replay_session.refresh_token,
+            replay_session.refresh_request_id,
+        )
+        .expect("rotate the replay-detection refresh token");
+    let replayed_refresh = client.refresh(&replay_session.refresh_token, Uuid::new_v4());
+    let replayed_refresh = match replayed_refresh {
+        Err(error) => error,
+        Ok(_) => panic!("a different request ID must trigger refresh-token reuse detection"),
+    };
+    assert_eq!(replayed_refresh.status, Some(401));
+
     runtime.block_on(async {
+        amethys_account_server::mail_outbox::deliver_notification_batch(&pool, mailer.as_ref())
+            .await
+            .expect("deliver queued account notifications through the durable outbox");
+
         let account_id =
             sqlx::query_scalar::<_, Uuid>("SELECT id FROM accounts WHERE email_normalized = $1")
                 .bind(&email)
@@ -1045,6 +1101,31 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             "verification, email-change and reset mail must be acknowledged"
         );
         assert_eq!(pending, 0, "all test mail must leave the pending queue");
+
+        let mut delivered_notifications = Vec::new();
+        for _ in 0..100 {
+            delivered_notifications = sqlx::query_scalar::<_, String>(
+                "SELECT notification_kind FROM account_notification_outbox \
+                 WHERE account_id = $1 AND status = 'delivered'",
+            )
+            .bind(account_id)
+            .fetch_all(&pool)
+            .await
+            .expect("inspect delivered account notifications");
+            if delivered_notifications.iter().any(|kind| kind == "device")
+                && delivered_notifications.iter().any(|kind| kind == "security")
+                && delivered_notifications.iter().any(|kind| kind == "notice")
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        for kind in ["device", "security", "notice"] {
+            assert!(
+                delivered_notifications.iter().any(|delivered| delivered == kind),
+                "the {kind} notification must be delivered through the durable outbox"
+            );
+        }
 
         let rotation_id = Uuid::new_v4();
         let rotation_context = format!("amethys/account/mail-outbox/v1/{rotation_id}");
