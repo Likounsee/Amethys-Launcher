@@ -1060,7 +1060,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         )
         .expect("complete MFA for refresh-reuse detection");
     client
-        .refresh(&replay_session.refresh_token, replay_session.refresh_request_id)
+        .refresh(
+            &replay_session.refresh_token,
+            replay_session.refresh_request_id,
+        )
         .expect("rotate the replay-detection refresh token");
     let replayed_refresh = client
         .refresh(&replay_session.refresh_token, Uuid::new_v4())
