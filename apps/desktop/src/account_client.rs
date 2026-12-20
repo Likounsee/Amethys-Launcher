@@ -46,6 +46,12 @@ pub struct Accepted {
     pub message_key: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct HandleAvailability {
+    pub available: bool,
+    pub suggestions: Vec<String>,
+}
+
 #[derive(Deserialize)]
 pub struct OnboardingToken {
     pub onboarding_token: String,
@@ -297,6 +303,30 @@ struct ReauthenticationResponse {
 struct Credentials<'a> {
     email: &'a str,
     password: &'a str,
+}
+
+#[derive(Serialize)]
+struct Registration<'a> {
+    email: &'a str,
+    password: &'a str,
+    display_name: &'a str,
+    handle: &'a str,
+}
+
+#[derive(Serialize)]
+struct RegistrationWithPersonalProfile<'a> {
+    email: &'a str,
+    password: &'a str,
+    display_name: &'a str,
+    handle: &'a str,
+    first_name: &'a str,
+    last_name: &'a str,
+    age_band: &'a str,
+}
+
+#[derive(Serialize)]
+struct HandleCheck<'a> {
+    handle: &'a str,
 }
 
 #[derive(Serialize)]
@@ -567,6 +597,56 @@ impl AccountClient {
 
     pub fn register(&self, email: &str, password: &str) -> Result<Accepted, AccountApiError> {
         self.post("accounts", &Credentials { email, password }, None)
+    }
+
+    pub fn check_handle(&self, handle: &str) -> Result<HandleAvailability, AccountApiError> {
+        self.post("accounts/handles/check", &HandleCheck { handle }, None)
+    }
+
+    pub fn register_with_profile(
+        &self,
+        email: &str,
+        password: &str,
+        display_name: &str,
+        handle: &str,
+    ) -> Result<Accepted, AccountApiError> {
+        self.post(
+            "accounts",
+            &Registration {
+                email,
+                password,
+                display_name,
+                handle,
+            },
+            None,
+        )
+    }
+
+    /// The server stores only an age band, never a birth date.
+    #[allow(clippy::too_many_arguments)]
+    pub fn register_with_personal_profile(
+        &self,
+        email: &str,
+        password: &str,
+        display_name: &str,
+        handle: &str,
+        first_name: &str,
+        last_name: &str,
+        age_band: &str,
+    ) -> Result<Accepted, AccountApiError> {
+        self.post(
+            "accounts",
+            &RegistrationWithPersonalProfile {
+                email,
+                password,
+                display_name,
+                handle,
+                first_name,
+                last_name,
+                age_band,
+            },
+            None,
+        )
     }
 
     pub fn resend_verification(&self, email: &str) -> Result<Accepted, AccountApiError> {
