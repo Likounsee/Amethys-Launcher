@@ -29,6 +29,7 @@ pub trait AccountMailDelivery: Send + Sync {
     async fn send_verification(
         &self,
         recipient: &str,
+        locale: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError>;
 
@@ -58,10 +59,26 @@ fn html_escape(value: &str) -> String {
         .replace('"', "&quot;").replace("'", "&#39;")
 }
 
-fn html_email(title: &str, lead: &str, detail: &str) -> String {
-    format!(r#"<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:32px 12px;background:#0D0A11;color:#f5eff8;font-family:Arial,Helvetica,sans-serif"><table role="presentation" width="100%"><tr><td align="center"><table role="presentation" width="100%" style="max-width:560px;background:#191420;border:1px solid #34283d;border-radius:16px"><tr><td style="padding:30px 32px"><div style="font-size:13px;font-weight:bold;letter-spacing:2px;color:#E45BD4">◆ AMETHYS LAUNCHER</div><h1 style="font-size:25px;color:#fff">{}</h1><p style="color:#d4cbdc;line-height:1.65">{}</p><div style="padding:20px;background:#211829;border:1px solid #493453;border-radius:12px;color:#fff;line-height:1.7">{}</div><p style="margin-top:22px;color:#9e91a8;font-size:12px">Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail.</p></td></tr></table></td></tr></table></body></html>"#,
-        html_escape(title), html_escape(lead), detail)
+fn email_copy(locale: &str, kind: &str, field: &str) -> String {
+    let catalog: serde_json::Value = serde_json::from_str(include_str!("../templates/email/catalog.json"))
+        .expect("bundled email catalog is valid JSON");
+    let base = catalog["locales"][locale].as_str().unwrap_or("fr");
+    catalog["messages"][base][kind][field].as_str()
+        .or_else(|| catalog["messages"]["fr"][kind][field].as_str())
+        .unwrap_or("Amethys Launcher")
+        .to_owned()
 }
+
+fn html_email(locale: &str, kind: &str, detail: &str) -> String {
+    let title = email_copy(locale, kind, "title");
+    let intro = email_copy(locale, kind, "intro");
+    let expiry = email_copy(locale, kind, "expiry");
+    let warning = email_copy(locale, kind, "warning");
+    let lang = if locale.len() == 5 { locale } else { "fr-FR" };
+    format!(r#"<!doctype html><html lang="{}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:32px 12px;background:#0D0A11;color:#f5eff8;font-family:Arial,Helvetica,sans-serif"><table role="presentation" width="100%"><tr><td align="center"><table role="presentation" width="100%" style="max-width:560px;background:#191420;border:1px solid #34283d;border-radius:16px"><tr><td style="padding:30px 32px"><div style="font-size:13px;font-weight:bold;letter-spacing:2px;color:#E45BD4">◆ AMETHYS LAUNCHER</div><h1 style="font-size:25px;color:#fff">{}</h1><p style="color:#d4cbdc;line-height:1.65">{}</p><div style="padding:20px;background:#211829;border:1px solid #493453;border-radius:12px;color:#fff;line-height:1.7">{}</div><p style="color:#c9bdcf;line-height:1.6">{}</p><p style="margin-top:22px;color:#9e91a8;font-size:12px">{}</p></td></tr></table></td></tr></table></body></html>"#,
+        html_escape(lang), html_escape(&title), html_escape(&intro), detail, html_escape(&expiry), html_escape(&warning))
+}
+
 
 fn alternative(sender: &Mailbox, recipient: Mailbox, subject: &str, text: String, html: String) -> Result<Message, MailerError> {
     Message::builder().from(sender.clone()).to(recipient).subject(subject)
@@ -127,33 +144,39 @@ impl AccountMailer {
         }))
     }
 
-    pub async fn send_password_reset(&self, recipient: &str, token: &Zeroizing<String>) -> Result<(), MailerError> {
+    pub async fn send_password_reset(&self, recipient: &str, locale: &str, token: &Zeroizing<String>) -> Result<(), MailerError> {
         let recipient = recipient.parse::<Mailbox>().map_err(|_| MailerError::InvalidMessage)?;
         let url = format!("{}/reset-password.html#token={}", self.public_base_url, token.as_str());
-        let text = format!("Une réinitialisation du mot de passe de votre compte Amethys Launcher a été demandée.\n\nLien sécurisé :\n{url}\n\nCe lien expire dans 30 minutes et ne peut être utilisé qu’une seule fois.\n");
-        let detail = format!(r#"<p>Utilisez ce lien sécurisé pour choisir un nouveau mot de passe.</p><p><a href="{}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#E45BD4;color:#160f1c;text-decoration:none;font-weight:bold">Réinitialiser le mot de passe</a></p><p>Expiration : 30 minutes.</p>"#, html_escape(&url));
-        let html = html_email("Réinitialiser votre mot de passe", "Une demande de réinitialisation a été effectuée pour votre compte.", &detail);
-        let message = alternative(&self.sender, recipient, "Réinitialiser votre mot de passe Amethys Launcher", text, html)?;
+        let label = email_copy(locale, "reset", "label");
+        let subject = email_copy(locale, "reset", "subject");
+        let detail = format!(r#"<p><a href="{}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#E45BD4;color:#160f1c;text-decoration:none;font-weight:bold">{}</a></p>"#, html_escape(&url), html_escape(&label));
+        let html = html_email(locale, "reset", &detail);
+        let text = format!("{}\\n\\n{}\\n{}\\n\\n{}\\n", email_copy(locale,"reset","intro"), label, url, email_copy(locale,"reset","expiry"));
+        let message = alternative(&self.sender, recipient, &subject, text, html)?;
         self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
     }
 
-    pub async fn send_email_change(&self, recipient: &str, token: &Zeroizing<String>) -> Result<(), MailerError> {
+    pub async fn send_email_change(&self, recipient: &str, locale: &str, token: &Zeroizing<String>) -> Result<(), MailerError> {
         let recipient = recipient.parse::<Mailbox>().map_err(|_| MailerError::InvalidMessage)?;
-        let text = format!("Une modification de l’adresse e-mail de votre compte Amethys Launcher a été demandée.\n\nSaisissez ce code dans les paramètres du compte :\n{}\n\nLe code expire dans 30 minutes.\n", token.as_str());
-        let detail = format!(r#"<div style="text-align:center;font-size:32px;font-weight:bold;letter-spacing:9px;color:#E45BD4">{}</div><p style="text-align:center">Ce code expire dans 30 minutes.</p>"#, html_escape(token.as_str()));
-        let html = html_email("Confirmer votre adresse e-mail", "Saisissez ce code dans les paramètres de votre compte Amethys Launcher.", &detail);
-        let message = alternative(&self.sender, recipient, "Confirmer votre adresse e-mail Amethys Launcher", text, html)?;
+        let subject = email_copy(locale, "change", "subject");
+        let detail = format!(r#"<div style="text-align:center;font-size:32px;font-weight:bold;letter-spacing:9px;color:#E45BD4">{}</div>"#, html_escape(token.as_str()));
+        let html = html_email(locale, "change", &detail);
+        let text = format!("{}\\n\\n{}\\n\\n{}\\n\\n{}\\n", email_copy(locale,"change","intro"), email_copy(locale,"change","label"), token.as_str(), email_copy(locale,"change","expiry"));
+        let message = alternative(&self.sender, recipient, &subject, text, html)?;
         self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
     }
 
-    pub async fn send_verification(&self, recipient: &str, token: &Zeroizing<String>) -> Result<(), MailerError> {
+    pub async fn send_verification(&self, recipient: &str, locale: &str, token: &Zeroizing<String>) -> Result<(), MailerError> {
         let recipient = recipient.parse::<Mailbox>().map_err(|_| MailerError::InvalidMessage)?;
-        let text = format!("Bienvenue sur Amethys Launcher.\n\nSaisissez ce code à six chiffres dans le Launcher :\n\n{}\n\nLe code expire dans 5 minutes et ne peut être utilisé qu’une seule fois. Ne le partagez avec personne.\n", token.as_str());
-        let detail = format!(r#"<div style="text-align:center;font-size:36px;font-weight:bold;letter-spacing:10px;color:#E45BD4">{}</div><p style="text-align:center">Valable pendant 5 minutes. Ne partagez jamais ce code.</p>"#, html_escape(token.as_str()));
-        let html = html_email("Vérifiez votre adresse e-mail", "Bienvenue sur Amethys Launcher. Voici votre code de vérification :", &detail);
-        let message = alternative(&self.sender, recipient, "Votre code de vérification Amethys Launcher", text, html)?;
+        let subject = email_copy(locale, "verify", "subject");
+        let detail = format!(r#"<div style="text-align:center;font-size:36px;font-weight:bold;letter-spacing:10px;color:#E45BD4">{}</div>"#, html_escape(token.as_str()));
+        let html = html_email(locale, "verify", &detail);
+        let text = format!("{}\\n\\n{}\\n\\n{}\\n\\n{}\\n", email_copy(locale,"verify","intro"), email_copy(locale,"verify","label"), token.as_str(), email_copy(locale,"verify","expiry"));
+        let message = alternative(&self.sender, recipient, &subject, text, html)?;
         self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
     }
+
+
 
 
 }
@@ -165,7 +188,7 @@ impl AccountMailDelivery for AccountMailer {
         recipient: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
-        AccountMailer::send_verification(self, recipient, token).await
+        AccountMailer::send_verification(self, recipient, locale, token).await
     }
 
     async fn send_password_reset(
@@ -173,7 +196,7 @@ impl AccountMailDelivery for AccountMailer {
         recipient: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
-        AccountMailer::send_password_reset(self, recipient, token).await
+        AccountMailer::send_password_reset(self, recipient, locale, token).await
     }
 
     async fn send_email_change(
@@ -181,7 +204,7 @@ impl AccountMailDelivery for AccountMailer {
         recipient: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
-        AccountMailer::send_email_change(self, recipient, token).await
+        AccountMailer::send_email_change(self, recipient, locale, token).await
     }
 }
 
