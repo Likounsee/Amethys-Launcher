@@ -529,13 +529,23 @@ async fn register_account(
         }
         (Some(display_name), Some(handle), None, None, None) => {
             crate::auth::registration::register_pending_account_with_profile_and_outbox(
-                &state.database, &email, password.as_str(), display_name, handle, keyring,
-            ).await
+                &state.database,
+                &email,
+                password.as_str(),
+                display_name,
+                handle,
+                keyring,
+            )
+            .await
         }
         (None, None, None, None, None) => {
             crate::auth::registration::register_pending_account_with_outbox(
-                &state.database, &email, password.as_str(), keyring,
-            ).await
+                &state.database,
+                &email,
+                password.as_str(),
+                keyring,
+            )
+            .await
         }
         _ => return Err(ApiError::invalid_registration()),
     }
