@@ -287,21 +287,20 @@ impl AccountMailer {
         let recipient = recipient
             .parse::<Mailbox>()
             .map_err(|_| MailerError::InvalidMessage)?;
-        let subject = email_copy(locale, "verify", "subject");
-        let detail = format!(
-            r#"<div style="text-align:center;font-size:36px;font-weight:bold;letter-spacing:10px;color:#E45BD4">{}</div>"#,
-            html_escape(token.as_str())
-        );
-        let html = html_email(locale, "verify", &detail);
-        let text = format!(
-            "{}\n\n{}\n\n{}\n\n{}\n{}\n",
-            email_copy(locale, "verify", "intro"),
-            email_copy(locale, "verify", "label"),
-            token.as_str(),
-            email_copy(locale, "verify", "expiry"),
-            email_copy(locale, "verify", "warning")
-        );
-        let message = alternative(&self.sender, recipient, &subject, text, html)?;
+        if token.len() != 6 || !token.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(MailerError::InvalidMessage);
+        }
+        let message = Message::builder()
+            .from(self.sender.clone())
+            .to(recipient)
+            .subject("Your Amethys verification code")
+            .header(lettre::message::header::ContentType::TEXT_PLAIN)
+            .body(format!(
+                "Welcome to Amethys.\n\nEnter this six-digit code in the Amethys Launcher to verify your email address:\n\n{}\n\nThe code expires in 30 minutes and can only be used once. If you did not request this account, you can ignore this message.\n",
+                token.as_str()
+            ))
+            .map_err(|_| MailerError::InvalidMessage)?;
+
         self.transport
             .send(message)
             .await

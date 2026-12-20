@@ -2,9 +2,9 @@
     admin off
 }
 
-# Cloudflare terminates public HTTPS. The outbound Tunnel forwards both
-# configured hostnames privately to this Caddy listener over HTTP.
-# The presentation website and account API use distinct hostnames.
+# Cloudflare terminates public HTTPS. The outbound Tunnel forwards the site
+# hostname and the single Amethys Launcher API hostname to this Caddy listener.
+# All launcher API modules share AMETHYS_API_DOMAIN and are routed by path.
 
 http://{$AMETHYS_SITE_DOMAIN} {
     encode zstd gzip

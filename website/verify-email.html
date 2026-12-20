@@ -8,7 +8,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="reset-password.css">
-  <title>Verify your Amethys account</title>
+  <title>Amethys email verification</title>
   <script src="verify-email.js" defer></script>
 </head>
 <body class="account-page">
@@ -16,18 +16,14 @@
     <a class="account-brand" href="index.html">amethys</a>
     <p class="account-kicker">ACCOUNT SETUP</p>
     <h1 id="page-title">Verify your email</h1>
-    <p id="status" class="account-status" role="status" aria-live="polite">Checking your one-time email link…</p>
-    <section id="passkey-setup" hidden>
-      <p class="account-description">Create a passkey with Windows Hello, Touch ID, your device PIN, or a security key. You can add more passkeys later from your account settings.</p>
-      <label for="passkey-name">Passkey name</label>
-      <input id="passkey-name" type="text" maxlength="80" value="My first passkey" autocomplete="off">
-      <button id="passkey-button" class="button button-primary" type="button">Create my passkey</button>
-    </section>
-    <section id="recovery-setup" hidden>
-      <p class="account-description">Your account is active. Save these 10 one-time recovery codes somewhere safe. Each code can be used once. They will not be shown again.</p>
-      <ol id="recovery-codes" class="recovery-code-list"></ol>
-      <button id="copy-codes-button" class="button button-primary" type="button">Copy recovery codes</button>
-      <button id="finish-button" class="button button-primary" type="button">I saved my codes</button>
+    <p id="status" class="account-status" role="status" aria-live="polite">Open the Amethys Launcher and enter the six-digit code from your email.</p>
+    <section id="totp-setup" hidden>
+      <p class="account-description">Complete authenticator setup in the Amethys Launcher.</p>
+      <label for="totp-secret">Authenticator secret</label>
+      <input id="totp-secret" type="text" readonly autocomplete="off" spellcheck="false">
+      <label for="totp-code">Six-digit code</label>
+      <input id="totp-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">
+      <button id="confirm-button" class="button button-primary" type="button">Activate account</button>
     </section>
     <a id="back-link" class="account-back" href="index.html">Back to Amethys</a>
   </main>

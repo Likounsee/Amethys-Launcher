@@ -52,7 +52,7 @@ async fn create_active_account(pool: &PgPool) -> Uuid {
 }
 
 fn test_password() -> String {
-    format!("Amethys integration test {}", Uuid::new_v4())
+    format!("Amethys integration test {}!", Uuid::new_v4())
 }
 
 fn test_key_ring() -> TotpKeyRing {

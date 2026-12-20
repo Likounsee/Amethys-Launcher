@@ -67,12 +67,11 @@ valider séparément.
 
 ### B. Configuration du launcher
 
-`AccountClient::from_env()` utilise désormais `https://api.likounsee.com` par
-défaut, domaine dont le DNS, le tunnel, le TLS et la route readiness ont été
-vérifiés. `AMETHYS_ACCOUNT_API_URL` permet toujours de remplacer l'origine pour
-les builds de développement ou de staging. Le client valide strictement l'URL,
-refuse HTTP hors loopback, refuse les redirections et expose `check_connection()`
-pour vérifier `/health/ready` et l'identité `amethys-account-server` sans jeton.
+Le client appelle `AccountClient::from_env()` pour les opérations de compte. Il ne
+faut pas utiliser le domaine du site vitrine comme adresse API par défaut.
+`AMETHYS_ACCOUNT_API_URL` devra pointer vers `https://amethys-launcher-api.likounsee.com` après achat du domaine et configuration du DNS, du tunnel, du TLS et des routes
+`/health/ready` et `/api/v1`. Le client expose désormais `check_connection()` pour
+vérifier la readiness et l'identité `amethys-account-server` sans authentification.
 
 Il reste à ajouter un paramètre persistant visible dans l'interface si des
 utilisateurs doivent pouvoir choisir un serveur non standard sans variable
