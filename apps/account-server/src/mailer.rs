@@ -74,11 +74,12 @@ fn email_copy(locale: &str, kind: &str, field: &str) -> String {
 fn html_email(locale: &str, kind: &str, detail: &str) -> String {
     let title = email_copy(locale, kind, "title");
     let intro = email_copy(locale, kind, "intro");
+    let label = email_copy(locale, kind, "label");
     let expiry = email_copy(locale, kind, "expiry");
     let warning = email_copy(locale, kind, "warning");
     let lang = if locale.len() == 5 { locale } else { "fr-FR" };
-    format!(r#"<!doctype html><html lang="{}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:32px 12px;background:#0D0A11;color:#f5eff8;font-family:Arial,Helvetica,sans-serif"><table role="presentation" width="100%"><tr><td align="center"><table role="presentation" width="100%" style="max-width:560px;background:#191420;border:1px solid #34283d;border-radius:16px"><tr><td style="padding:30px 32px"><div style="font-size:13px;font-weight:bold;letter-spacing:2px;color:#E45BD4">◆ AMETHYS LAUNCHER</div><h1 style="font-size:25px;color:#fff">{}</h1><p style="color:#d4cbdc;line-height:1.65">{}</p><div style="padding:20px;background:#211829;border:1px solid #493453;border-radius:12px;color:#fff;line-height:1.7">{}</div><p style="color:#c9bdcf;line-height:1.6">{}</p><p style="margin-top:22px;color:#9e91a8;font-size:12px">{}</p></td></tr></table></td></tr></table></body></html>"#,
-        html_escape(lang), html_escape(&title), html_escape(&intro), detail, html_escape(&expiry), html_escape(&warning))
+    format!(r#"<!doctype html><html lang="{}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:32px 12px;background:#0D0A11;color:#f5eff8;font-family:Arial,Helvetica,sans-serif"><table role="presentation" width="100%"><tr><td align="center"><table role="presentation" width="100%" style="max-width:560px;background:#191420;border:1px solid #34283d;border-radius:16px"><tr><td style="padding:30px 32px"><div style="font-size:13px;font-weight:bold;letter-spacing:2px;color:#E45BD4">◆ AMETHYS LAUNCHER</div><h1 style="font-size:25px;color:#fff">{}</h1><p style="color:#d4cbdc;line-height:1.65">{}</p><p style="color:#c9bdcf;font-size:13px">{}</p><div style="padding:20px;background:#211829;border:1px solid #493453;border-radius:12px;color:#fff;line-height:1.7">{}</div><p style="color:#c9bdcf;line-height:1.6">{}</p><p style="margin-top:22px;color:#9e91a8;font-size:12px">{}</p></td></tr></table></td></tr></table></body></html>"#,
+        html_escape(lang), html_escape(&title), html_escape(&intro), html_escape(&label), detail, html_escape(&expiry), html_escape(&warning))
 }
 
 
