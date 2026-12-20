@@ -1077,6 +1077,10 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     assert_eq!(replayed_refresh.status, Some(401));
 
     runtime.block_on(async {
+        amethys_account_server::mail_outbox::deliver_notification_batch(&pool, mailer.as_ref())
+            .await
+            .expect("deliver queued account notifications through the durable outbox");
+
         let account_id =
             sqlx::query_scalar::<_, Uuid>("SELECT id FROM accounts WHERE email_normalized = $1")
                 .bind(&email)
