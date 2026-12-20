@@ -47,6 +47,13 @@ pub trait AccountMailDelivery: Send + Sync {
         locale: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError>;
+
+    async fn send_notification(
+        &self,
+        recipient: &str,
+        locale: &str,
+        kind: &str,
+    ) -> Result<(), MailerError>;
 }
 
 #[derive(Clone)]
@@ -195,6 +202,34 @@ impl AccountMailer {
         self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
     }
 
+    pub async fn send_notification(
+        &self,
+        recipient: &str,
+        locale: &str,
+        kind: &str,
+    ) -> Result<(), MailerError> {
+        if !matches!(kind, "device" | "security" | "notice") {
+            return Err(MailerError::InvalidMessage);
+        }
+        let recipient = recipient
+            .parse::<Mailbox>()
+            .map_err(|_| MailerError::InvalidMessage)?;
+        let subject = email_copy(locale, kind, "subject");
+        let intro = email_copy(locale, kind, "intro");
+        let label = email_copy(locale, kind, "label");
+        let expiry = email_copy(locale, kind, "expiry");
+        let warning = email_copy(locale, kind, "warning");
+        let detail = format!("<p>{}</p>", html_escape(&label));
+        let html = html_email(locale, kind, &detail);
+        let text = format!("{intro}\n\n{label}\n\n{expiry}\n\n{warning}\n");
+        let message = alternative(&self.sender, recipient, &subject, text, html)?;
+        self.transport
+            .send(message)
+            .await
+            .map_err(|_| MailerError::Delivery)?;
+        Ok(())
+    }
+
     pub async fn send_verification(&self, recipient: &str, locale: &str, token: &Zeroizing<String>) -> Result<(), MailerError> {
         let recipient = recipient.parse::<Mailbox>().map_err(|_| MailerError::InvalidMessage)?;
         let subject = email_copy(locale, "verify", "subject");
@@ -236,6 +271,15 @@ impl AccountMailDelivery for AccountMailer {
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
         AccountMailer::send_email_change(self, recipient, locale, token).await
+    }
+    
+    async fn send_notification(
+        &self,
+        recipient: &str,
+        locale: &str,
+        kind: &str,
+    ) -> Result<(), MailerError> {
+        AccountMailer::send_notification(self, recipient, locale, kind).await
     }
 }
 
