@@ -1355,7 +1355,22 @@ struct UpdateSocialProfileRequest {
 }
 
 fn valid_email_locale(value: &str) -> bool {
-    matches!(value, "fr-FR" | "fr-BE" | "fr-CH" | "fr-CA" | "en-US" | "en-GB" | "en-CA" | "es-ES" | "es-MX" | "de-DE" | "de-CH" | "it-IT" | "pt-BR")
+    matches!(
+        value,
+        "fr-FR"
+            | "fr-BE"
+            | "fr-CH"
+            | "fr-CA"
+            | "en-US"
+            | "en-GB"
+            | "en-CA"
+            | "es-ES"
+            | "es-MX"
+            | "de-DE"
+            | "de-CH"
+            | "it-IT"
+            | "pt-BR"
+    )
 }
 
 fn valid_social_handle(handle: &str) -> bool {
@@ -1417,7 +1432,10 @@ async fn get_social_profile(
         show_game_activity: row
             .try_get("show_game_activity")
             .map_err(|_| ApiError::internal())?,
-        preferred_locale: Some(row.try_get("preferred_locale").map_err(|_| ApiError::internal())?),
+        preferred_locale: Some(
+            row.try_get("preferred_locale")
+                .map_err(|_| ApiError::internal())?,
+        ),
         created_at_unix: row
             .try_get("created_at_unix")
             .map_err(|_| ApiError::internal())?,
@@ -1439,7 +1457,10 @@ async fn update_social_profile(
         || request.bio.chars().any(char::is_control)
         || !valid_visibility(&request.profile_visibility)
         || !valid_visibility(&request.activity_visibility)
-        || request.preferred_locale.as_deref().is_some_and(|locale| !valid_email_locale(locale))
+        || request
+            .preferred_locale
+            .as_deref()
+            .is_some_and(|locale| !valid_email_locale(locale))
     {
         return Err(ApiError::invalid_registration());
     }
