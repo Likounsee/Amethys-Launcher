@@ -48,7 +48,8 @@
         "intro": "Une connexion à votre compte Amethys Launcher a été détectée depuis un nouvel appareil.",
         "label": "Détails de la connexion",
         "expiry": "Si cette connexion est de vous, aucune action n’est nécessaire.",
-        "warning": "Si vous ne reconnaissez pas cette activité, sécurisez votre compte et modifiez votre mot de passe."
+        "warning": "Si vous ne reconnaissez pas cette activité, sécurisez votre compte et modifiez votre mot de passe.",
+        "detail": "Un nouvel appareil a été détecté lors d’une connexion à votre compte."
       },
       "security": {
         "subject": "Alerte de sécurité Amethys Launcher",
@@ -56,7 +57,8 @@
         "intro": "Un événement lié à la sécurité de votre compte Amethys Launcher nécessite votre attention.",
         "label": "Détails de l’événement",
         "expiry": "Consultez les informations ci-dessous et vérifiez que cette activité est légitime.",
-        "warning": "Si vous ne reconnaissez pas cette activité, sécurisez votre compte immédiatement."
+        "warning": "Si vous ne reconnaissez pas cette activité, sécurisez votre compte immédiatement.",
+        "detail": "Un ancien jeton de session a été réutilisé. La session concernée a été révoquée."
       },
       "notice": {
         "subject": "Notification Amethys Launcher",
@@ -64,7 +66,8 @@
         "intro": "Vous recevez cette notification concernant votre compte Amethys Launcher.",
         "label": "À retenir",
         "expiry": "Consultez les informations ci-dessous.",
-        "warning": "Pour toute question, contactez l’assistance Amethys Launcher."
+        "warning": "Pour toute question, contactez l’assistance Amethys Launcher.",
+        "detail": "Une modification importante a été effectuée sur votre compte."
       }
     },
     "en": {
@@ -98,7 +101,8 @@
         "intro": "A sign-in to your Amethys Launcher account was detected from a new device.",
         "label": "Sign-in details",
         "expiry": "If this was you, no action is needed.",
-        "warning": "If you do not recognise this activity, secure your account and change your password."
+        "warning": "If you do not recognise this activity, secure your account and change your password.",
+        "detail": "A new device was detected during a sign-in to your account."
       },
       "security": {
         "subject": "Amethys Launcher security alert",
@@ -106,7 +110,8 @@
         "intro": "An event related to the security of your Amethys Launcher account needs your attention.",
         "label": "Event details",
         "expiry": "Review the information below and make sure this activity is legitimate.",
-        "warning": "If you do not recognise this activity, secure your account immediately."
+        "warning": "If you do not recognise this activity, secure your account immediately.",
+        "detail": "A previously used session token was presented again. The affected session has been revoked."
       },
       "notice": {
         "subject": "Amethys Launcher notification",
@@ -114,7 +119,8 @@
         "intro": "You are receiving this notification about your Amethys Launcher account.",
         "label": "What you need to know",
         "expiry": "Please review the information below.",
-        "warning": "If you have questions, contact Amethys Launcher support."
+        "warning": "If you have questions, contact Amethys Launcher support.",
+        "detail": "An important change has been made to your account."
       }
     },
     "es": {
@@ -148,7 +154,8 @@
         "intro": "Se ha detectado un acceso a tu cuenta de Amethys Launcher desde un nuevo dispositivo.",
         "label": "Detalles del acceso",
         "expiry": "Si has sido tú, no necesitas hacer nada.",
-        "warning": "Si no reconoces esta actividad, protege tu cuenta y cambia tu contraseña."
+        "warning": "Si no reconoces esta actividad, protege tu cuenta y cambia tu contraseña.",
+        "detail": "Se ha detectado un nuevo dispositivo al iniciar sesión en tu cuenta."
       },
       "security": {
         "subject": "Alerta de seguridad de Amethys Launcher",
@@ -156,7 +163,8 @@
         "intro": "Un evento relacionado con la seguridad de tu cuenta de Amethys Launcher requiere tu atención.",
         "label": "Detalles del evento",
         "expiry": "Revisa la información siguiente y comprueba que la actividad sea legítima.",
-        "warning": "Si no reconoces esta actividad, protege tu cuenta inmediatamente."
+        "warning": "Si no reconoces esta actividad, protege tu cuenta inmediatamente.",
+        "detail": "Se ha vuelto a presentar un token de sesión usado anteriormente. La sesión afectada ha sido revocada."
       },
       "notice": {
         "subject": "Notificación de Amethys Launcher",
@@ -164,7 +172,8 @@
         "intro": "Recibes esta notificación relacionada con tu cuenta de Amethys Launcher.",
         "label": "Información importante",
         "expiry": "Consulta la información siguiente.",
-        "warning": "Si tienes alguna pregunta, contacta con el soporte de Amethys Launcher."
+        "warning": "Si tienes alguna pregunta, contacta con el soporte de Amethys Launcher.",
+        "detail": "Se ha realizado un cambio importante en tu cuenta."
       }
     },
     "de": {
@@ -198,7 +207,8 @@
         "intro": "Eine Anmeldung bei deinem Amethys-Launcher-Konto wurde von einem neuen Gerät erkannt.",
         "label": "Anmeldedetails",
         "expiry": "Wenn du das warst, musst du nichts unternehmen.",
-        "warning": "Wenn du diese Aktivität nicht erkennst, sichere dein Konto und ändere dein Passwort."
+        "warning": "Wenn du diese Aktivität nicht erkennst, sichere dein Konto und ändere dein Passwort.",
+        "detail": "Bei einer Anmeldung wurde ein neues Gerät für dein Konto erkannt."
       },
       "security": {
         "subject": "Sicherheitswarnung von Amethys Launcher",
@@ -206,7 +216,8 @@
         "intro": "Ein sicherheitsrelevantes Ereignis für dein Amethys-Launcher-Konto erfordert deine Aufmerksamkeit.",
         "label": "Ereignisdetails",
         "expiry": "Prüfe die folgenden Informationen und stelle sicher, dass diese Aktivität legitim ist.",
-        "warning": "Wenn du diese Aktivität nicht erkennst, sichere dein Konto umgehend."
+        "warning": "Wenn du diese Aktivität nicht erkennst, sichere dein Konto umgehend.",
+        "detail": "Ein bereits verwendetes Sitzungstoken wurde erneut vorgelegt. Die betroffene Sitzung wurde widerrufen."
       },
       "notice": {
         "subject": "Benachrichtigung von Amethys Launcher",
@@ -214,7 +225,8 @@
         "intro": "Du erhältst diese Benachrichtigung zu deinem Amethys-Launcher-Konto.",
         "label": "Wichtige Informationen",
         "expiry": "Bitte lies die folgenden Informationen.",
-        "warning": "Bei Fragen wende dich bitte an den Amethys-Launcher-Support."
+        "warning": "Bei Fragen wende dich bitte an den Amethys-Launcher-Support.",
+        "detail": "Eine wichtige Änderung wurde an deinem Konto vorgenommen."
       }
     },
     "it": {
@@ -248,7 +260,8 @@
         "intro": "È stato rilevato un accesso al tuo account Amethys Launcher da un nuovo dispositivo.",
         "label": "Dettagli dell’accesso",
         "expiry": "Se sei stato tu, non è necessaria alcuna azione.",
-        "warning": "Se non riconosci questa attività, proteggi il tuo account e cambia la password."
+        "warning": "Se non riconosci questa attività, proteggi il tuo account e cambia la password.",
+        "detail": "È stato rilevato un nuovo dispositivo durante l’accesso al tuo account."
       },
       "security": {
         "subject": "Avviso di sicurezza Amethys Launcher",
@@ -256,7 +269,8 @@
         "intro": "Un evento relativo alla sicurezza del tuo account Amethys Launcher richiede la tua attenzione.",
         "label": "Dettagli dell’evento",
         "expiry": "Controlla le informazioni seguenti e verifica che l’attività sia legittima.",
-        "warning": "Se non riconosci questa attività, proteggi subito il tuo account."
+        "warning": "Se non riconosci questa attività, proteggi subito il tuo account.",
+        "detail": "È stato presentato nuovamente un token di sessione già utilizzato. La sessione interessata è stata revocata."
       },
       "notice": {
         "subject": "Notifica Amethys Launcher",
@@ -264,7 +278,8 @@
         "intro": "Ricevi questa notifica relativa al tuo account Amethys Launcher.",
         "label": "Informazioni importanti",
         "expiry": "Consulta le informazioni riportate di seguito.",
-        "warning": "Per qualsiasi domanda, contatta il supporto Amethys Launcher."
+        "warning": "Per qualsiasi domanda, contatta il supporto Amethys Launcher.",
+        "detail": "È stata apportata una modifica importante al tuo account."
       }
     },
     "pt": {
@@ -298,7 +313,8 @@
         "intro": "Foi detectado um acesso à sua conta Amethys Launcher a partir de um novo dispositivo.",
         "label": "Detalhes do acesso",
         "expiry": "Se foi você, nenhuma ação é necessária.",
-        "warning": "Se você não reconhece esta atividade, proteja sua conta e altere sua senha."
+        "warning": "Se você não reconhece esta atividade, proteja sua conta e altere sua senha.",
+        "detail": "Um novo dispositivo foi detetado durante uma entrada na tua conta."
       },
       "security": {
         "subject": "Alerta de segurança do Amethys Launcher",
@@ -306,7 +322,8 @@
         "intro": "Um evento relacionado à segurança da sua conta Amethys Launcher precisa da sua atenção.",
         "label": "Detalhes do evento",
         "expiry": "Revise as informações abaixo e confirme se a atividade é legítima.",
-        "warning": "Se você não reconhece esta atividade, proteja sua conta imediatamente."
+        "warning": "Se você não reconhece esta atividade, proteja sua conta imediatamente.",
+        "detail": "Um token de sessão já utilizado foi apresentado novamente. A sessão afetada foi revogada."
       },
       "notice": {
         "subject": "Notificação do Amethys Launcher",
@@ -314,7 +331,8 @@
         "intro": "Você está recebendo esta notificação sobre sua conta Amethys Launcher.",
         "label": "Informações importantes",
         "expiry": "Confira as informações abaixo.",
-        "warning": "Se tiver dúvidas, entre em contato com o suporte do Amethys Launcher."
+        "warning": "Se tiver dúvidas, entre em contato com o suporte do Amethys Launcher.",
+        "detail": "Foi efetuada uma alteração importante na tua conta."
       }
     }
   },
