@@ -11,6 +11,7 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::mail_outbox::{NotificationKind, enqueue_notification_in_transaction};
 use crate::{
     auth::password::{PasswordError, hash_password, verify_password},
     mail_outbox::{MailKind, MailOutboxError, enqueue_in_transaction},
@@ -259,6 +260,13 @@ pub async fn reset_password(
     .bind(Uuid::new_v4())
     .bind(account_id)
     .execute(&mut *transaction)
+    .await?;
+    enqueue_notification_in_transaction(
+        &mut transaction,
+        account_id,
+        NotificationKind::ImportantNotice,
+        None,
+    )
     .await?;
 
     transaction.commit().await?;
