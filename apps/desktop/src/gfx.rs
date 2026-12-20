@@ -174,8 +174,6 @@ pub enum Action {
     AccountUseHandleSuggestion(usize),
     AccountToggleRemember,
     AccountTogglePasswordVisibility,
-    AccountPickUsername(usize),
-    AccountContinueUsername,
     AccountSubmitLogin,
     AccountSubmitRegistration,
     AccountVerifyEmail,

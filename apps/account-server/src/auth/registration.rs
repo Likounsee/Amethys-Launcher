@@ -484,10 +484,7 @@ pub async fn verify_email_token(
     let email = normalize_email(email)?;
     let Some(token_hash) = parse_and_hash_code(code, keyring) else {
         return Ok(None);
-    }
-    let token_hash = proof_digest(Some(keyring), code.as_bytes())?;
-    // Accept a still-live legacy proof for one five-minute deployment window.
-    let legacy_token_hash = legacy_hash_verification_code(&email, code.as_bytes());
+    };
 
     let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
@@ -498,13 +495,12 @@ pub async fn verify_email_token(
     let onboarding_hash = Sha256::digest(onboarding_token.as_bytes());
 
     let mut transaction = pool.begin().await?;
-    let account_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT proof.account_id FROM account_email_verification_tokens AS proof \
-         INNER JOIN accounts AS account ON account.id = proof.account_id \
-         WHERE account.email_normalized = $2 AND proof.token_hash = $1 \
+    let matched_proof = sqlx::query_as::<_, (Uuid, Vec<u8>)>(
+        "SELECT proof.account_id, proof.token_hash FROM account_email_verification_tokens AS proof \\
+         INNER JOIN accounts AS account ON account.id = proof.account_id \\
+         WHERE proof.token_hash = $1 AND account.email_normalized = $2 \\
            AND proof.consumed_at IS NULL AND proof.expires_at > NOW() FOR UPDATE OF proof",
     )
-    .bind(&email)
     .bind(token_hash.as_slice())
     .bind(&email)
     .fetch_optional(&mut *transaction)
