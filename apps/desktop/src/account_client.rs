@@ -22,6 +22,8 @@ use zeroize::{Zeroize, Zeroizing};
 /// Developers and test environments can override it with AMETHYS_ACCOUNT_API_URL.
 const DEFAULT_ACCOUNT_API_URL: &str = "https://api.likounsee.com";
 const API_PREFIX: &str = "api/v1/";
+/// Public Amethys Launcher API origin. Override for local/staging deployments.
+const DEFAULT_ACCOUNT_API_URL: &str = "https://amethys-launcher-api.likounsee.com/";
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
@@ -524,8 +526,8 @@ pub struct AccountClient {
 }
 
 impl AccountClient {
-    /// Uses the configured API origin, falling back to the verified production service.
-    /// The environment override remains available for local development and staging.
+    /// Reads AMETHYS_ACCOUNT_API_URL, defaulting to the planned public Amethys
+    /// Launcher API origin. Local and staging environments can override it.
     pub fn from_env() -> Result<Self, AccountApiError> {
         let value = std::env::var("AMETHYS_ACCOUNT_API_URL")
             .unwrap_or_else(|_| DEFAULT_ACCOUNT_API_URL.to_owned());
@@ -642,7 +644,8 @@ impl AccountClient {
         )
     }
 
-    /// The server stores only an age band, never a birth date.
+    /// Register with personal details collected during the account onboarding flow.
+    /// The server stores only the selected age band, not a birth date.
     #[allow(clippy::too_many_arguments)]
     pub fn register_with_personal_profile(
         &self,
@@ -1755,7 +1758,7 @@ mod tests {
     }
 
     fn test_password() -> String {
-        format!("Amethys desktop test {}", uuid::Uuid::new_v4())
+        format!("Amethys desktop test {}!", uuid::Uuid::new_v4())
     }
 
     fn json_body(request: &str) -> serde_json::Value {

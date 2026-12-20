@@ -1,8 +1,8 @@
 //! Pending account registration and one-time email ownership proofs.
 //!
 //! The delivery layer receives a six-digit verification code exactly once.
-//! Production registration persists only a server-keyed HMAC digest. Email
-//! verification does not activate an account: initial MFA enrollment is separate.
+//! Only a server-keyed HMAC digest is persisted. Email verification deliberately does
+//! not activate an account: initial MFA enrollment must be completed separately.
 
 use data_encoding::BASE64URL_NOPAD;
 use sha2::{Digest, Sha256};
@@ -60,6 +60,10 @@ pub struct EmailVerification {
 /// Create a pending account and its first password credential atomically.
 /// Returns None when the normalized address is already registered; callers
 /// should return the same public response for both outcomes.
+/// Legacy entry point retained for source compatibility. Registration must
+/// use the durable encrypted outbox and a configured proof key; fail before
+/// hashing the password or touching the database when that configuration is
+/// absent.
 #[deprecated(note = "use register_pending_account_with_outbox with a configured key ring")]
 pub async fn register_pending_account(
     _pool: &PgPool,
@@ -78,6 +82,8 @@ pub async fn register_pending_account_with_outbox(
     register_pending_account_inner(pool, email, password, Some(keyring), None, None).await
 }
 
+/// Register an account and reserve its public identity in the same transaction.
+/// Display names may repeat; account handles are unique case-insensitively.
 /// Register a pending account with a public identity and minimal personal details.
 pub async fn register_pending_account_with_personal_profile_and_outbox(
     pool: &PgPool,
@@ -103,7 +109,6 @@ pub async fn register_pending_account_with_personal_profile_and_outbox(
     .await
 }
 
-/// Register a pending account with a display name and unique public handle.
 pub async fn register_pending_account_with_profile_and_outbox(
     pool: &PgPool,
     email: &str,
@@ -167,7 +172,7 @@ async fn register_pending_account_inner(
     let password_hash = hash_password(password)?;
     let account_id = Uuid::new_v4();
 
-    let token = new_verification_code()?;
+    let token = generate_email_code()?;
     let token_hash = proof_digest(mail_keyring, token.as_bytes())?;
 
     let mut transaction = pool.begin().await?;
@@ -295,6 +300,8 @@ async fn register_pending_account_inner(
 
 /// Issue a fresh verification proof for an existing, still-pending account.
 /// Previous unconsumed proofs are invalidated in the same transaction.
+/// Legacy entry point retained for source compatibility. Resends require
+/// durable encrypted outbox delivery and a configured proof key.
 #[deprecated(note = "use resend_email_verification_with_outbox with a configured key ring")]
 pub async fn resend_email_verification(
     _pool: &PgPool,
@@ -317,7 +324,7 @@ async fn resend_email_verification_inner(
     mail_keyring: Option<&TotpKeyRing>,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
     let email = normalize_email(email)?;
-    let token = new_verification_code()?;
+    let token = generate_email_code()?;
     let token_hash = proof_digest(mail_keyring, token.as_bytes())?;
 
     let mut transaction = pool.begin().await?;
@@ -468,23 +475,14 @@ pub async fn renew_initial_mfa_onboarding(
 
 /// Consume an email proof once and issue a separate, short-lived token
 /// restricted to initial MFA enrollment. The account remains pending.
-#[deprecated(note = "use verify_email_code_with_outbox with a configured key ring")]
-pub async fn verify_email_code(
-    _pool: &PgPool,
-    _email: &str,
-    _code: &str,
-) -> Result<Option<EmailVerification>, RegistrationError> {
-    Err(RegistrationError::MissingProofKey)
-}
-
-pub async fn verify_email_code_with_outbox(
+pub async fn verify_email_token(
     pool: &PgPool,
     email: &str,
     code: &str,
     keyring: &TotpKeyRing,
 ) -> Result<Option<EmailVerification>, RegistrationError> {
     let email = normalize_email(email)?;
-    if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+    let Some(token_hash) = parse_and_hash_code(code, keyring) else {
         return Ok(None);
     }
     let token_hash = proof_digest(Some(keyring), code.as_bytes())?;
@@ -500,15 +498,15 @@ pub async fn verify_email_code_with_outbox(
     let onboarding_hash = Sha256::digest(onboarding_token.as_bytes());
 
     let mut transaction = pool.begin().await?;
-    let matched_proof = sqlx::query_as::<_, (Uuid, Vec<u8>)>(
-        "SELECT v.account_id, v.token_hash FROM account_email_verification_tokens AS v \
-         INNER JOIN accounts AS a ON a.id = v.account_id \
-         WHERE a.email_normalized = $1 AND v.token_hash IN ($2, $3) \
-           AND v.consumed_at IS NULL AND v.expires_at > NOW() FOR UPDATE OF v",
+    let account_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT proof.account_id FROM account_email_verification_tokens AS proof \
+         INNER JOIN accounts AS account ON account.id = proof.account_id \
+         WHERE account.email_normalized = $2 AND proof.token_hash = $1 \
+           AND proof.consumed_at IS NULL AND proof.expires_at > NOW() FOR UPDATE OF proof",
     )
     .bind(&email)
     .bind(token_hash.as_slice())
-    .bind(legacy_token_hash.as_slice())
+    .bind(&email)
     .fetch_optional(&mut *transaction)
     .await?;
 
@@ -590,40 +588,39 @@ fn normalize_email(email: &str) -> Result<String, RegistrationError> {
     Ok(normalized)
 }
 
-fn new_verification_code() -> Result<Zeroizing<String>, RegistrationError> {
+fn generate_email_code() -> Result<Zeroizing<String>, RegistrationError> {
     loop {
-        let mut random = [0_u8; 4];
-        getrandom::fill(&mut random).map_err(|_| RegistrationError::RandomFailure)?;
-        let value = u32::from_be_bytes(random);
+        let mut bytes = [0_u8; 4];
+        getrandom::fill(&mut bytes).map_err(|_| RegistrationError::RandomFailure)?;
+        let value = u32::from_be_bytes(bytes);
         if value < 4_294_000_000 {
             return Ok(Zeroizing::new(format!("{:06}", value % 1_000_000)));
         }
     }
 }
 
-fn proof_digest(
-    keyring: Option<&TotpKeyRing>,
-    code: &[u8],
-) -> Result<[u8; 32], RegistrationError> {
-    keyring
-        .ok_or(RegistrationError::MissingProofKey)?
-        .mac_with_context(EMAIL_CODE_CONTEXT, code)
-        .map_err(|_| RegistrationError::RandomFailure)
+fn proof_digest(keyring: Option<&TotpKeyRing>, code: &[u8]) -> Result<[u8; 32], RegistrationError> {
+    match keyring {
+        Some(keyring) => keyring
+            .mac_with_context(EMAIL_CODE_CONTEXT, code)
+            .map_err(|_| RegistrationError::RandomFailure),
+        None => Err(RegistrationError::MissingProofKey),
+    }
 }
 
-fn legacy_hash_verification_code(email: &str, code: &[u8]) -> [u8; 32] {
-    let mut digest = Sha256::new();
-    digest.update(email.as_bytes());
-    digest.update([0]);
-    digest.update(code);
-    digest.finalize().into()
+fn parse_and_hash_code(code: &str, keyring: &TotpKeyRing) -> Option<[u8; 32]> {
+    if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    keyring
+        .mac_with_context(EMAIL_CODE_CONTEXT, code.as_bytes())
+        .ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        legacy_hash_verification_code, new_verification_code, normalize_email,
-        validate_personal_profile,
+        generate_email_code, normalize_email, parse_and_hash_code, validate_personal_profile,
     };
     use crate::mfa::secret::{TotpKeyRing, TotpSecretKey};
 
@@ -639,7 +636,7 @@ mod tests {
     }
 
     #[test]
-    fn personal_profile_trims_names_and_accepts_supported_age_bands() {
+    fn personal_profile_accepts_supported_age_bands_and_trims_names() {
         assert_eq!(
             validate_personal_profile(" Ada ", " Lovelace ", "18_plus").unwrap(),
             ("Ada", "Lovelace", "18_plus")
@@ -650,33 +647,23 @@ mod tests {
     }
 
     #[test]
-    fn personal_profile_rejects_invalid_names_and_age_bands() {
+    fn personal_profile_rejects_empty_control_or_oversized_names_and_unknown_age() {
         assert!(validate_personal_profile("", "Smith", "18_plus").is_err());
-        assert!(validate_personal_profile("Ada\\n", "Smith", "18_plus").is_err());
+        assert!(validate_personal_profile("Ada\n", "Smith", "18_plus").is_err());
         assert!(validate_personal_profile("A".repeat(81).as_str(), "Smith", "18_plus").is_err());
-        assert!(validate_personal_profile("Ada", "Smith", "unknown").is_err());
+        assert!(validate_personal_profile("Ada", "Smith", "exact_birth_date").is_err());
     }
 
     #[test]
-    fn verification_codes_are_six_digits_and_scoped_to_email() {
-        let code = new_verification_code().expect("secure random code");
+    fn email_verification_codes_are_six_digits_and_require_a_keyed_digest() {
+        let ring = TotpKeyRing::new("test-v1", [TotpSecretKey::new("test-v1", [7; 32])])
+            .expect("construct test email proof key ring");
+        let code = generate_email_code().unwrap();
         assert_eq!(code.len(), 6);
         assert!(code.bytes().all(|byte| byte.is_ascii_digit()));
-        let ring = TotpKeyRing::new(
-            "test-v1",
-            [TotpSecretKey::new("test-v1", [7; 32])],
-        )
-        .expect("construct test email proof key ring");
-        let proof = ring
-            .mac_with_context(EMAIL_CODE_CONTEXT, code.as_bytes())
-            .expect("keyed email proof digest");
-        assert_ne!(
-            proof,
-            legacy_hash_verification_code("one@example.test", code.as_bytes())
-        );
-        assert_ne!(
-            legacy_hash_verification_code("one@example.test", code.as_bytes()),
-            legacy_hash_verification_code("two@example.test", code.as_bytes())
-        );
+        assert!(parse_and_hash_code(code.as_str(), &ring).is_some());
+        assert!(parse_and_hash_code("12345", &ring).is_none());
+        assert!(parse_and_hash_code("1234567", &ring).is_none());
+        assert!(parse_and_hash_code("12a456", &ring).is_none());
     }
 }
