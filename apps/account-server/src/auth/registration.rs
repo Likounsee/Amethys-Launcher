@@ -315,7 +315,7 @@ async fn resend_email_verification_inner(
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
     let email = normalize_email(email)?;
     let token = new_verification_code()?;
-    let token_hash = hash_verification_code(token.as_bytes(), mail_keyring)?;
+    let token_hash = hash_verification_code(&email, token.as_bytes(), mail_keyring)?;
 
     let mut transaction = pool.begin().await?;
     let account_id = sqlx::query_scalar::<_, Uuid>(
