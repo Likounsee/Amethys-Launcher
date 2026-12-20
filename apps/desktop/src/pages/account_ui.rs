@@ -358,9 +358,9 @@ fn section_title(p: &mut Painter, x: i32, y: i32, title: &str, note: &str) {
 /// Own profile page. Shows only data the launcher really has; what the server
 /// does not provide yet is displayed as an explicit empty state.
 pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
-    backdrop(p, lay);
     let (mx, mw) = (lay.mx, lay.mw);
     if !view.account.signed_in {
+        backdrop(p, lay);
         p.text(mx, 28, 42, "account.profil", 34.0, W::Disp, TXT);
         let y = 110;
         p.rrect(mx, y, mw, 190, 18, PANEL);
@@ -403,7 +403,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
     // Full-bleed cover: the banner fills the top of the page and melts into
     // the page background, like the library's game pages.
     let (hx, hw) = (lay.side_w, lay.w - lay.side_w);
-    let hero_h = by + banner_h + 70;
+    let hero_h = by + banner_h + 190;
     let top = p.accent_tint(90);
     p.gradient(
         hx,
@@ -423,11 +423,15 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
         hero_h,
         180.0,
         &[
-            (0.0, Color::rgba(11, 10, 17, 40)),
-            (0.55, Color::rgba(11, 10, 17, 110)),
+            (0.0, Color::rgba(11, 10, 17, 30)),
+            (0.35, Color::rgba(11, 10, 17, 70)),
+            (0.60, Color::rgba(11, 10, 17, 150)),
+            (0.80, Color::rgba(11, 10, 17, 225)),
             (1.0, Color::rgba(11, 10, 17, 255)),
         ],
     );
+    // The page's own glow is laid over the cover so both melt together.
+    backdrop(p, lay);
     // Avatar straddling the banner edge.
     let ar = 44;
     let ax = mx + 28 + ar;
@@ -609,7 +613,24 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
     section_title(p, mx, y, "account.amis", &format!("{}", view.friends.len()));
     y += 38;
     if view.account.signed_in {
-        y += super::account_settings::friends_card(p, mx, y, mw, view.full, false) + 16;
+        let pending = view.full.friend_requests.iter().filter(|r| !r.requested_by_me).count();
+        let label = if pending > 0 {
+            crate::locale::tf("account.manage_friends_n", &[("n1", &pending.to_string())])
+        } else {
+            "account.manage_friends".to_owned()
+        };
+        button(
+            p,
+            mx,
+            y,
+            None,
+            &label,
+            None,
+            Btn::Secondary,
+            BG,
+            Some(Action::Go(Page::Friends)),
+        );
+        y += BTN_H + 14;
     }
     if view.friends.is_empty() {
         p.rrect(mx, y, mw, 70, 14, PANEL);

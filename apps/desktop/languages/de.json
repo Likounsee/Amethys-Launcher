@@ -843,6 +843,8 @@
     "account.section_connected": "VERKNÜPFTE KONTEN",
     "account.connected_desc": "Verknüpfe dieses Konto, um deine Spiele zu finden.",
     "account.coming_soon": "Demnächst verfügbar",
-    "account.remove_key": "Schlüssel entfernen"
+    "account.remove_key": "Schlüssel entfernen",
+    "account.manage_friends": "Freunde verwalten",
+    "account.manage_friends_n": "Freunde verwalten ({n1} Anfrage(n))"
   }
 }
