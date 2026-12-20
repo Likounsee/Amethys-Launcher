@@ -842,6 +842,7 @@
     "account.change": "Change",
     "account.section_connected": "CONNECTED ACCOUNTS",
     "account.connected_desc": "Link this account to find your games.",
-    "account.coming_soon": "Coming soon"
+    "account.coming_soon": "Coming soon",
+    "account.remove_key": "Remove key"
   }
 }

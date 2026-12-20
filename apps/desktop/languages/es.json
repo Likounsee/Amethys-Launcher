@@ -842,6 +842,7 @@
     "account.change": "Cambiar",
     "account.section_connected": "CUENTAS CONECTADAS",
     "account.connected_desc": "Vincula esta cuenta para encontrar tus juegos.",
-    "account.coming_soon": "Próximamente"
+    "account.coming_soon": "Próximamente",
+    "account.remove_key": "Quitar clave"
   }
 }
