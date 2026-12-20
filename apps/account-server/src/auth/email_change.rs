@@ -6,6 +6,7 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::mail_outbox::{NotificationKind, enqueue_notification_in_transaction};
 use crate::{
     mail_outbox::{MailKind, MailOutboxError, enqueue_in_transaction},
     mfa::{has_recent_mfa_reauthentication, secret::TotpKeyRing},
@@ -210,16 +211,16 @@ pub async fn confirm_email_change(
         return Ok(false);
     };
     let mut tx = pool.begin().await?;
-    let active_account = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+    let old_email = sqlx::query_scalar::<_, String>(
+        "SELECT email_normalized FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
     )
     .bind(account_id)
     .fetch_optional(&mut *tx)
     .await?;
-    if active_account.is_none() {
+    let Some(old_email) = old_email else {
         tx.rollback().await?;
         return Ok(false);
-    }
+    };
     let session_mfa_time = sqlx::query_scalar::<_, i64>(
         "SELECT FLOOR(EXTRACT(EPOCH FROM mfa_authenticated_at))::BIGINT \
          FROM account_sessions WHERE id = $1 AND account_id = $2 \
@@ -347,6 +348,21 @@ pub async fn confirm_email_change(
     .bind(account_id)
     .bind(&email)
     .execute(&mut *tx)
+    .await?;
+    // Notify both the new address and the address that was just replaced.
+    enqueue_notification_in_transaction(
+        &mut tx,
+        account_id,
+        NotificationKind::ImportantNotice,
+        None,
+    )
+    .await?;
+    enqueue_notification_in_transaction(
+        &mut tx,
+        account_id,
+        NotificationKind::ImportantNotice,
+        Some(&old_email),
+    )
     .await?;
     tx.commit().await?;
     Ok(true)
