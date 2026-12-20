@@ -414,7 +414,7 @@ async fn claim_notification_batch(
         .collect()
 }
 
-async fn deliver_notifications(
+pub async fn deliver_notification_batch(
     pool: &PgPool,
     mailer: &dyn AccountMailDelivery,
 ) -> Result<usize, MailOutboxError> {
@@ -481,7 +481,7 @@ pub async fn run_worker(
     loop {
         interval.tick().await;
         let proof_result = deliver_pending_batch(&pool, &keyring, mailer.as_ref()).await;
-        let notification_result = deliver_notifications(&pool, mailer.as_ref()).await;
+        let notification_result = deliver_notification_batch(&pool, mailer.as_ref()).await;
         match (proof_result, notification_result) {
             (Ok(proofs), Ok(notifications)) if proofs + notifications > 0 => {
                 tracing::info!(
