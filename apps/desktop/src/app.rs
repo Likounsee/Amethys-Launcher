@@ -228,6 +228,10 @@ enum AccountTask {
     LoadSocialProfile {
         access_token: Zeroizing<String>,
     },
+    SyncAccountLocale {
+        access_token: Zeroizing<String>,
+        locale: String,
+    },
     SaveSocialProfile {
         access_token: Zeroizing<String>,
         handle: String,
@@ -2294,6 +2298,24 @@ impl App {
                         AccountClient::from_env()
                             .and_then(|client| client.social_profile(&access_token)),
                     )
+                }
+                AccountTask::SyncAccountLocale { access_token, locale } => {
+                    AccountTaskResult::SocialProfileSaved(AccountClient::from_env().and_then(|client| {
+                        let profile = client.social_profile(&access_token)?;
+                        client.update_social_profile(
+                            &access_token,
+                            &crate::account_client::SocialProfileUpdate {
+                                handle: &profile.handle,
+                                bio: &profile.bio,
+                                profile_visibility: &profile.profile_visibility,
+                                activity_visibility: &profile.activity_visibility,
+                                show_presence: profile.show_presence,
+                                show_game_activity: profile.show_game_activity,
+                                preferred_locale: Some(&locale),
+                            },
+                        )?;
+                        client.social_profile(&access_token)
+                    }))
                 }
                 AccountTask::SaveSocialProfile {
                     access_token,
@@ -4908,6 +4930,14 @@ impl App {
                         // A failed save restores the previous durable settings.
                         // Reload its language too, so rendered copy matches state.
                         crate::locale::reload_translations();
+                    }
+                }
+                if let Some(tokens) = self.account_tokens.as_ref() {
+                    if self.account_receiver.is_none() {
+                        self.start_account_task(AccountTask::SyncAccountLocale {
+                            access_token: Zeroizing::new(tokens.access_token.clone()),
+                            locale: crate::locale::locale(self.desktop_settings.locale).tag.clone(),
+                        });
                     }
                 }
                 self.language_menu_open = false;
