@@ -45,6 +45,60 @@ impl MailKind {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum NotificationKind {
+    NewDevice,
+    SecurityAlert,
+    ImportantNotice,
+}
+
+impl NotificationKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::NewDevice => "device",
+            Self::SecurityAlert => "security",
+            Self::ImportantNotice => "notice",
+        }
+    }
+
+    fn parse(value: &str) -> Result<Self, MailOutboxError> {
+        match value {
+            "device" => Ok(Self::NewDevice),
+            "security" => Ok(Self::SecurityAlert),
+            "notice" => Ok(Self::ImportantNotice),
+            _ => Err(MailOutboxError::InvalidMessageKind),
+        }
+    }
+}
+
+struct ClaimedNotification {
+    id: Uuid,
+    kind: NotificationKind,
+    recipient: String,
+    locale: String,
+    attempts: i16,
+}
+
+pub(crate) async fn enqueue_notification_in_transaction(
+    transaction: &mut Transaction<'_, Postgres>,
+    account_id: Uuid,
+    kind: NotificationKind,
+    recipient_override: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO account_notification_outbox \
+         (id, account_id, notification_kind, recipient_override) \
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(kind.as_str())
+    .bind(recipient_override)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
 #[derive(Debug, Error)]
 pub enum MailOutboxError {
     #[error("mail outbox database operation failed")]
@@ -59,6 +113,7 @@ struct ClaimedMessage {
     id: Uuid,
     kind: MailKind,
     recipient: String,
+    locale: String,
     key_version: String,
     ciphertext: Vec<u8>,
     attempts: i16,
@@ -150,7 +205,7 @@ async fn claim_batch(pool: &PgPool) -> Result<Vec<ClaimedMessage>, MailOutboxErr
              lease_until = NOW() + make_interval(secs => $3), last_error_code = NULL \
          FROM candidates WHERE outbox.id = candidates.id \
          RETURNING outbox.id, outbox.message_kind, outbox.recipient_normalized, \
-                   outbox.encryption_key_version, outbox.encrypted_token, outbox.attempts",
+                   (SELECT preferred_locale FROM account_profiles WHERE account_id = outbox.account_id) AS preferred_locale, outbox.encryption_key_version, outbox.encrypted_token, outbox.attempts",
     )
     .bind(MAX_ATTEMPTS)
     .bind(BATCH_SIZE)
@@ -165,6 +220,7 @@ async fn claim_batch(pool: &PgPool) -> Result<Vec<ClaimedMessage>, MailOutboxErr
                 id: row.try_get("id")?,
                 kind: MailKind::parse(&row.try_get::<String, _>("message_kind")?)?,
                 recipient: row.try_get("recipient_normalized")?,
+                locale: row.try_get("preferred_locale")?,
                 key_version: row.try_get("encryption_key_version")?,
                 ciphertext: row.try_get("encrypted_token")?,
                 attempts: row.try_get("attempts")?,
@@ -255,9 +311,21 @@ pub async fn deliver_pending_batch(
             }
         };
         let delivery = match message.kind {
-            MailKind::Verification => mailer.send_verification(&message.recipient, &token).await,
-            MailKind::PasswordReset => mailer.send_password_reset(&message.recipient, &token).await,
-            MailKind::EmailChange => mailer.send_email_change(&message.recipient, &token).await,
+            MailKind::Verification => {
+                mailer
+                    .send_verification(&message.recipient, &message.locale, &token)
+                    .await
+            }
+            MailKind::PasswordReset => {
+                mailer
+                    .send_password_reset(&message.recipient, &message.locale, &token)
+                    .await
+            }
+            MailKind::EmailChange => {
+                mailer
+                    .send_email_change(&message.recipient, &message.locale, &token)
+                    .await
+            }
         };
         match delivery {
             Ok(()) => acknowledge(pool, message.id).await?,
@@ -280,6 +348,130 @@ pub async fn deliver_pending_batch(
 
 /// Start the long-running worker. Multiple instances are safe to run in
 /// parallel; claims are serialized only for each bounded batch.
+async fn claim_notification_batch(
+    pool: &PgPool,
+) -> Result<Vec<ClaimedNotification>, MailOutboxError> {
+    let mut transaction = pool.begin().await?;
+    sqlx::query(
+        "WITH exhausted AS ( \
+            SELECT id FROM account_notification_outbox \
+            WHERE attempts >= $1 \
+              AND (status = 'pending' OR (status = 'processing' AND lease_until < NOW())) \
+            ORDER BY created_at LIMIT 1000 FOR UPDATE SKIP LOCKED \
+         ) \
+         UPDATE account_notification_outbox AS outbox \
+         SET status = 'dead', lease_until = NULL, last_error_code = 'attempts_exhausted' \
+         FROM exhausted WHERE outbox.id = exhausted.id",
+    )
+    .bind(MAX_ATTEMPTS)
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query(
+        "DELETE FROM account_notification_outbox WHERE id IN (\
+            SELECT id FROM account_notification_outbox \
+            WHERE status IN ('delivered', 'dead') AND created_at < NOW() - INTERVAL '30 days' \
+            ORDER BY created_at LIMIT 1000 FOR UPDATE SKIP LOCKED\
+        )",
+    )
+    .execute(&mut *transaction)
+    .await?;
+    let rows = sqlx::query(
+        "WITH candidates AS ( \
+            SELECT outbox.id FROM account_notification_outbox AS outbox \
+            INNER JOIN accounts ON accounts.id = outbox.account_id \
+            WHERE outbox.attempts < $1 AND outbox.available_at <= NOW() \
+              AND (outbox.status = 'pending' OR (outbox.status = 'processing' AND outbox.lease_until < NOW())) \
+              AND accounts.status = 'active' \
+              AND (outbox.recipient_override IS NOT NULL OR accounts.email_verified_at IS NOT NULL) \
+            ORDER BY outbox.available_at, outbox.created_at \
+            LIMIT $2 FOR UPDATE OF outbox SKIP LOCKED \
+         ) \
+         UPDATE account_notification_outbox AS outbox \
+         SET status = 'processing', attempts = attempts + 1, \
+             lease_until = NOW() + make_interval(secs => $3), last_error_code = NULL \
+         FROM candidates WHERE outbox.id = candidates.id \
+         RETURNING outbox.id, outbox.notification_kind, outbox.attempts, \
+                   COALESCE(outbox.recipient_override, \
+                       (SELECT email_normalized FROM accounts WHERE id = outbox.account_id)) AS recipient, \
+                   COALESCE((SELECT preferred_locale FROM account_profiles WHERE account_id = outbox.account_id), 'fr-FR') AS preferred_locale",
+    )
+    .bind(MAX_ATTEMPTS)
+    .bind(BATCH_SIZE)
+    .bind(LEASE_SECONDS as f64)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(ClaimedNotification {
+                id: row.try_get("id")?,
+                kind: NotificationKind::parse(&row.try_get::<String, _>("notification_kind")?)?,
+                recipient: row.try_get("recipient")?,
+                locale: row.try_get("preferred_locale")?,
+                attempts: row.try_get("attempts")?,
+            })
+        })
+        .collect()
+}
+
+pub async fn deliver_notification_batch(
+    pool: &PgPool,
+    mailer: &dyn AccountMailDelivery,
+) -> Result<usize, MailOutboxError> {
+    let notifications = claim_notification_batch(pool).await?;
+    let count = notifications.len();
+    for notification in notifications {
+        match mailer
+            .send_notification(
+                &notification.recipient,
+                &notification.locale,
+                notification.kind.as_str(),
+            )
+            .await
+        {
+            Ok(()) => {
+                sqlx::query(
+                    "UPDATE account_notification_outbox SET status = 'delivered', \
+                     delivered_at = NOW(), lease_until = NULL, last_error_code = NULL \
+                     WHERE id = $1 AND status = 'processing'",
+                )
+                .bind(notification.id)
+                .execute(pool)
+                .await?;
+            }
+            Err(MailerError::InvalidMessage | MailerError::InvalidConfiguration) => {
+                sqlx::query(
+                    "UPDATE account_notification_outbox SET status = 'dead', \
+                     lease_until = NULL, last_error_code = 'permanent_delivery_failure' \
+                     WHERE id = $1 AND status = 'processing'",
+                )
+                .bind(notification.id)
+                .execute(pool)
+                .await?;
+            }
+            Err(MailerError::Delivery) => {
+                let terminal = notification.attempts >= MAX_ATTEMPTS;
+                let delay_seconds = 30_i64
+                    .saturating_mul(1_i64 << notification.attempts.saturating_sub(1).min(10) as u32)
+                    .min(21_600);
+                sqlx::query(
+                    "UPDATE account_notification_outbox SET status = $2, lease_until = NULL, \
+                     available_at = CASE WHEN $2 = 'pending' \
+                         THEN NOW() + make_interval(secs => $3) ELSE available_at END, \
+                     last_error_code = 'delivery_failed' \
+                     WHERE id = $1 AND status = 'processing'",
+                )
+                .bind(notification.id)
+                .bind(if terminal { "dead" } else { "pending" })
+                .bind(delay_seconds as f64)
+                .execute(pool)
+                .await?;
+            }
+        }
+    }
+    Ok(count)
+}
+
 pub async fn run_worker(
     pool: PgPool,
     keyring: Arc<TotpKeyRing>,
@@ -288,12 +480,18 @@ pub async fn run_worker(
     let mut interval = tokio::time::interval(Duration::from_secs(2));
     loop {
         interval.tick().await;
-        match deliver_pending_batch(&pool, &keyring, mailer.as_ref()).await {
-            Ok(count) if count > 0 => {
-                tracing::info!(messages = count, "account mail outbox batch processed")
+        let proof_result = deliver_pending_batch(&pool, &keyring, mailer.as_ref()).await;
+        let notification_result = deliver_notification_batch(&pool, mailer.as_ref()).await;
+        match (proof_result, notification_result) {
+            (Ok(proofs), Ok(notifications)) if proofs + notifications > 0 => {
+                tracing::info!(
+                    proof_messages = proofs,
+                    notification_messages = notifications,
+                    "account email outbox batch processed"
+                )
             }
-            Ok(_) => {}
-            Err(_) => tracing::warn!("account mail outbox worker batch failed"),
+            (Ok(_), Ok(_)) => {}
+            _ => tracing::warn!("account email outbox worker batch failed"),
         }
     }
 }
@@ -343,6 +541,23 @@ mod tests {
                 .is_err(),
             "mail payloads must not be reusable across encryption domains"
         );
+    }
+
+    #[test]
+    fn notification_kind_parser_accepts_only_supported_categories() {
+        assert_eq!(
+            super::NotificationKind::parse("device").unwrap(),
+            super::NotificationKind::NewDevice
+        );
+        assert_eq!(
+            super::NotificationKind::parse("security").unwrap(),
+            super::NotificationKind::SecurityAlert
+        );
+        assert_eq!(
+            super::NotificationKind::parse("notice").unwrap(),
+            super::NotificationKind::ImportantNotice
+        );
+        assert!(super::NotificationKind::parse("arbitrary").is_err());
     }
 
     #[test]
