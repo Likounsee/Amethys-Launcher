@@ -4,6 +4,12 @@ CREATE TABLE account_notification_outbox (
     account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     notification_kind TEXT NOT NULL
         CHECK (notification_kind IN ('device', 'security', 'notice')),
+    recipient_override TEXT CHECK (
+        recipient_override IS NULL OR (
+            length(recipient_override) BETWEEN 3 AND 254
+            AND recipient_override = lower(recipient_override)
+        )
+    ),
     status TEXT NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending', 'processing', 'delivered', 'dead')),
     attempts SMALLINT NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 12),
