@@ -158,6 +158,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
+        .route("/api/v1/accounts/handles/check", post(check_account_handle))
         .route("/api/v1/accounts", post(register_account))
         .route(
             "/api/v1/accounts/email/resend",
@@ -374,6 +375,81 @@ async fn readiness(
 struct RegistrationRequest {
     email: String,
     password: String,
+    #[serde(default)]
+    display_name: Option<String>,
+    #[serde(default)]
+    handle: Option<String>,
+    #[serde(default)]
+    first_name: Option<String>,
+    #[serde(default)]
+    last_name: Option<String>,
+    #[serde(default)]
+    age_band: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct HandleAvailabilityRequest {
+    handle: String,
+}
+
+#[derive(Serialize)]
+struct HandleAvailabilityResponse {
+    available: bool,
+    suggestions: Vec<String>,
+}
+
+/// Public handles are discoverable identities, unlike email addresses.
+/// This endpoint never returns account IDs or private account information.
+async fn check_account_handle(
+    State(state): State<AppState>,
+    Json(request): Json<HandleAvailabilityRequest>,
+) -> Result<Json<HandleAvailabilityResponse>, ApiError> {
+    let handle = request.handle.trim();
+    if !valid_social_handle(handle) {
+        return Err(ApiError::invalid_registration());
+    }
+    let normalized = handle.to_ascii_lowercase();
+    if !state
+        .endpoint_limiter
+        .allow(&format!("handle-check:{normalized}"))
+    {
+        return Err(ApiError::rate_limited());
+    }
+    let available = !sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM account_profiles WHERE lower(handle) = lower($1))",
+    )
+    .bind(handle)
+    .fetch_one(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?;
+
+    let suggestions = if available {
+        Vec::new()
+    } else {
+        sqlx::query_scalar::<_, String>(
+            "SELECT candidate.handle \
+             FROM generate_series(1, 99) AS suffix(value) \
+             CROSS JOIN LATERAL ( \
+                 SELECT left($1, greatest(0, 24 - length('_' || suffix.value::text))) \
+                        || '_' || suffix.value::text AS handle \
+             ) AS candidate \
+             WHERE NOT EXISTS ( \
+                 SELECT 1 FROM account_profiles AS profile \
+                 WHERE lower(profile.handle) = lower(candidate.handle) \
+             ) \
+             ORDER BY suffix.value \
+             LIMIT 3",
+        )
+        .bind(handle)
+        .fetch_all(&state.database)
+        .await
+        .map_err(|_| ApiError::internal())?
+    };
+
+    Ok(Json(HandleAvailabilityResponse {
+        available,
+        suggestions,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -427,13 +503,41 @@ async fn register_account(
     }
 
     let password = Zeroizing::new(request.password);
-    let registration = crate::auth::registration::register_pending_account_with_outbox(
-        &state.database,
-        &email,
-        password.as_str(),
-        keyring,
-    )
-    .await
+    let registration = match (
+        request.display_name.as_deref(),
+        request.handle.as_deref(),
+        request.first_name.as_deref(),
+        request.last_name.as_deref(),
+        request.age_band.as_deref(),
+    ) {
+        (Some(display_name), Some(handle), Some(first_name), Some(last_name), Some(age_band)) => {
+            crate::auth::registration::register_pending_account_with_personal_profile_and_outbox(
+                &state.database,
+                &email,
+                password.as_str(),
+                display_name,
+                handle,
+                first_name,
+                last_name,
+                age_band,
+                keyring,
+            )
+            .await
+        }
+        (Some(display_name), Some(handle), None, None, None) => {
+            crate::auth::registration::register_pending_account_with_profile_and_outbox(
+                &state.database, &email, password.as_str(), display_name, handle, keyring,
+            )
+            .await
+        }
+        (None, None, None, None, None) => {
+            crate::auth::registration::register_pending_account_with_outbox(
+                &state.database, &email, password.as_str(), keyring,
+            )
+            .await
+        }
+        _ => return Err(ApiError::invalid_registration()),
+    }
     .map_err(map_registration_error)?;
 
     let Some(registration) = registration else {
@@ -3484,6 +3588,8 @@ fn map_registration_error(error: crate::auth::registration::RegistrationError) -
     use crate::auth::registration::RegistrationError;
     match error {
         RegistrationError::InvalidEmail
+        | RegistrationError::InvalidProfile
+        | RegistrationError::HandleTaken
         | RegistrationError::Password(PasswordError::InvalidPassword) => {
             ApiError::invalid_registration()
         }
