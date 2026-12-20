@@ -6,7 +6,8 @@
 use std::{sync::Arc, time::Duration};
 
 use lettre::{
-    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::{Mailbox, MultiPart, SinglePart},
+    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
+    message::{Mailbox, MultiPart, SinglePart},
     transport::smtp::authentication::Credentials,
 };
 use thiserror::Error;
@@ -57,15 +58,21 @@ pub struct AccountMailer {
 
 
 fn html_escape(value: &str) -> String {
-    value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-        .replace('"', "&quot;").replace("'", "&#39;")
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace("'", "&#39;")
 }
 
 fn email_copy(locale: &str, kind: &str, field: &str) -> String {
-    let catalog: serde_json::Value = serde_json::from_str(include_str!("../templates/email/catalog.json"))
-        .expect("bundled email catalog is valid JSON");
+    let catalog: serde_json::Value =
+        serde_json::from_str(include_str!("../templates/email/catalog.json"))
+            .expect("bundled email catalog is valid JSON");
     let base = catalog["locales"][locale].as_str().unwrap_or("fr");
-    catalog["messages"][base][kind][field].as_str()
+    catalog["messages"][base][kind][field]
+        .as_str()
         .or_else(|| catalog["messages"]["fr"][kind][field].as_str())
         .unwrap_or("Amethys Launcher")
         .to_owned()
@@ -78,14 +85,34 @@ fn html_email(locale: &str, kind: &str, detail: &str) -> String {
     let expiry = email_copy(locale, kind, "expiry");
     let warning = email_copy(locale, kind, "warning");
     let lang = if locale.len() == 5 { locale } else { "fr-FR" };
-    format!(r#"<!doctype html><html lang="{}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:32px 12px;background:#0D0A11;color:#f5eff8;font-family:Arial,Helvetica,sans-serif"><table role="presentation" width="100%"><tr><td align="center"><table role="presentation" width="100%" style="max-width:560px;background:#191420;border:1px solid #34283d;border-radius:16px"><tr><td style="padding:30px 32px"><div style="font-size:13px;font-weight:bold;letter-spacing:2px;color:#E45BD4">◆ AMETHYS LAUNCHER</div><h1 style="font-size:25px;color:#fff">{}</h1><p style="color:#d4cbdc;line-height:1.65">{}</p><p style="color:#c9bdcf;font-size:13px">{}</p><div style="padding:20px;background:#211829;border:1px solid #493453;border-radius:12px;color:#fff;line-height:1.7">{}</div><p style="color:#c9bdcf;line-height:1.6">{}</p><p style="margin-top:22px;color:#9e91a8;font-size:12px">{}</p></td></tr></table></td></tr></table></body></html>"#,
-        html_escape(lang), html_escape(&title), html_escape(&intro), html_escape(&label), detail, html_escape(&expiry), html_escape(&warning))
+    format!(
+        r#"<!doctype html><html lang="{}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:32px 12px;background:#0D0A11;color:#f5eff8;font-family:Arial,Helvetica,sans-serif"><table role="presentation" width="100%"><tr><td align="center"><table role="presentation" width="100%" style="max-width:560px;background:#191420;border:1px solid #34283d;border-radius:16px"><tr><td style="padding:30px 32px"><div style="font-size:13px;font-weight:bold;letter-spacing:2px;color:#E45BD4">◆ AMETHYS LAUNCHER</div><h1 style="font-size:25px;color:#fff">{}</h1><p style="color:#d4cbdc;line-height:1.65">{}</p><p style="color:#c9bdcf;font-size:13px">{}</p><div style="padding:20px;background:#211829;border:1px solid #493453;border-radius:12px;color:#fff;line-height:1.7">{}</div><p style="color:#c9bdcf;line-height:1.6">{}</p><p style="margin-top:22px;color:#9e91a8;font-size:12px">{}</p></td></tr></table></td></tr></table></body></html>"#,
+        html_escape(lang),
+        html_escape(&title),
+        html_escape(&intro),
+        html_escape(&label),
+        detail,
+        html_escape(&expiry),
+        html_escape(&warning)
+    )
 }
 
-
-fn alternative(sender: &Mailbox, recipient: Mailbox, subject: &str, text: String, html: String) -> Result<Message, MailerError> {
-    Message::builder().from(sender.clone()).to(recipient).subject(subject)
-        .multipart(MultiPart::alternative().singlepart(SinglePart::plain(text)).singlepart(SinglePart::html(html)))
+fn alternative(
+    sender: &Mailbox,
+    recipient: Mailbox,
+    subject: &str,
+    text: String,
+    html: String,
+) -> Result<Message, MailerError> {
+    Message::builder()
+        .from(sender.clone())
+        .to(recipient)
+        .subject(subject)
+        .multipart(
+            MultiPart::alternative()
+                .singlepart(SinglePart::plain(text))
+                .singlepart(SinglePart::html(html)),
+        )
         .map_err(|_| MailerError::InvalidMessage)
 }
 
@@ -181,7 +208,6 @@ impl AccountMailer {
 
 
 
-
 }
 
 #[async_trait::async_trait]
@@ -216,7 +242,7 @@ impl AccountMailDelivery for AccountMailer {
 
 #[cfg(test)]
 mod tests {
-    use super::{AccountMailer, MailerError, email_copy};
+    use super::{email_copy, AccountMailer, MailerError};
     use uuid::Uuid;
 
     #[test]
@@ -296,8 +322,8 @@ mod tests {
     #[test]
     fn email_catalog_resolves_all_supported_regional_locales() {
         for locale in [
-            "fr-FR", "fr-BE", "fr-CH", "fr-CA", "en-US", "en-GB", "en-CA",
-            "es-ES", "es-MX", "de-DE", "de-CH", "it-IT", "pt-BR",
+            "fr-FR", "fr-BE", "fr-CH", "fr-CA", "en-US", "en-GB", "en-CA", "es-ES",
+            "es-MX", "de-DE", "de-CH", "it-IT", "pt-BR",
         ] {
             assert_ne!(email_copy(locale, "verify", "subject"), "Amethys Launcher");
         }
