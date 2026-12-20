@@ -2696,7 +2696,9 @@ impl App {
                         activity_visibility: self.account_activity_visibility.clone(),
                         show_presence: self.account_show_presence,
                         show_game_activity: self.account_show_game_activity,
-                        preferred_locale: crate::locale::locale(self.desktop_settings.locale).tag.clone(),
+                        preferred_locale: crate::locale::locale(self.desktop_settings.locale)
+                            .tag
+                            .clone(),
                     });
                 } else if self.account_first_login {
                     self.account_first_login = false;
@@ -4936,7 +4938,9 @@ impl App {
                     if self.account_receiver.is_none() {
                         self.start_account_task(AccountTask::SyncAccountLocale {
                             access_token: Zeroizing::new(tokens.access_token.clone()),
-                            locale: crate::locale::locale(self.desktop_settings.locale).tag.clone(),
+                            locale: crate::locale::locale(self.desktop_settings.locale)
+                                .tag
+                                .clone(),
                         });
                     }
                 }
@@ -5079,7 +5083,9 @@ impl App {
                     activity_visibility: self.account_activity_visibility.clone(),
                     show_presence: self.account_show_presence,
                     show_game_activity: self.account_show_game_activity,
-                    preferred_locale: crate::locale::locale(self.desktop_settings.locale).tag.clone(),
+                    preferred_locale: crate::locale::locale(self.desktop_settings.locale)
+                        .tag
+                        .clone(),
                 });
             }
             Action::AccountRequestFriend => {
