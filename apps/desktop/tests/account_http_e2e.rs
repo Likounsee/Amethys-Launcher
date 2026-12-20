@@ -74,6 +74,7 @@ impl AccountMailDelivery for CapturingMailer {
     async fn send_verification(
         &self,
         recipient: &str,
+        _locale: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
         self.messages
