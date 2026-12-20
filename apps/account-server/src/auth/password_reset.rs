@@ -265,6 +265,7 @@ pub async fn reset_password(
         &mut transaction,
         account_id,
         NotificationKind::ImportantNotice,
+        None,
     )
     .await?;
 
