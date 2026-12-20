@@ -696,7 +696,7 @@ async fn verify_email(
     }
     let code = Zeroizing::new(request.code);
     let verification =
-        crate::auth::registration::verify_email_code(
+        crate::auth::registration::verify_email_code_with_outbox(
             &state.database,
             &email,
             code.as_str(),
