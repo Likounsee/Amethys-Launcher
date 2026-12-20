@@ -597,14 +597,27 @@ impl AccountClient {
 
     /// Register with personal details collected during the account onboarding flow.
     /// The server stores only the selected age band, not a birth date.
+    #[allow(clippy::too_many_arguments)]
     pub fn register_with_personal_profile(
-        &self, email: &str, password: &str, display_name: &str, handle: &str,
-        first_name: &str, last_name: &str, age_band: &str,
+        &self,
+        email: &str,
+        password: &str,
+        display_name: &str,
+        handle: &str,
+        first_name: &str,
+        last_name: &str,
+        age_band: &str,
     ) -> Result<Accepted, AccountApiError> {
         self.post(
             "accounts",
             &RegistrationWithPersonalProfile {
-                email, password, display_name, handle, first_name, last_name, age_band,
+                email,
+                password,
+                display_name,
+                handle,
+                first_name,
+                last_name,
+                age_band,
             },
             None,
         )
