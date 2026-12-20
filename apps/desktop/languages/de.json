@@ -842,6 +842,7 @@
     "account.change": "Ändern",
     "account.section_connected": "VERKNÜPFTE KONTEN",
     "account.connected_desc": "Verknüpfe dieses Konto, um deine Spiele zu finden.",
-    "account.coming_soon": "Demnächst verfügbar"
+    "account.coming_soon": "Demnächst verfügbar",
+    "account.remove_key": "Schlüssel entfernen"
   }
 }

@@ -599,6 +599,12 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
     // ---- devices, sessions and passkeys -----------------------------------------
     cy += settings_heading(p, x, cy, "account.section_sessions");
     let mut rows = Vec::new();
+    let kind = if cfg!(windows) {
+        "Windows Hello"
+    } else {
+        "Passkey"
+    };
+    let mut used = vec![false; view.passkeys.len()];
     for (index, session) in view.sessions.iter().take(5).enumerate() {
         let device = session
             .device_name
@@ -617,21 +623,48 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
         } else {
             device
         };
-        let row = if session.is_current {
-            Row::new(device, "ui.session_actuelle").ink(GREEN)
+        // The passkey enrolled on this computer sits on the same line.
+        let key = view.passkeys.iter().enumerate().position(|(i, k)| {
+            let name = k.display_name.trim();
+            !used[i]
+                && (name.eq_ignore_ascii_case(device.trim())
+                    || (session.is_current
+                        && (name.is_empty()
+                            || name == "Amethys Desktop"
+                            || name == "Windows Hello")))
+        });
+        let base = if session.is_current {
+            crate::locale::tf("ui.session_actuelle", &[])
         } else {
             let seen = ago_label(view.now, session.last_seen_at_unix);
-            Row::new(
-                device,
-                crate::locale::tf("account.last_seen", &[("n1", &seen)]),
-            )
-            .with(button_ctl(
+            crate::locale::tf("account.last_seen", &[("n1", &seen)])
+        };
+        let desc = if key.is_some() {
+            format!("{base} \u{b7} {kind}")
+        } else {
+            base
+        };
+        let mut row = Row::new(device, desc);
+        if session.is_current {
+            row = row.ink(GREEN);
+        }
+        if let Some(k) = key {
+            used[k] = true;
+            row = row.with(button_ctl(
+                "account.remove_key",
+                Kind::Danger,
+                Action::AccountRevokePasskey(k),
+                enabled && view.mfa_fresh,
+            ));
+        }
+        if !session.is_current {
+            row = row.with(button_ctl(
                 "ui.revoquer",
                 Kind::Danger,
                 Action::AccountRevokeSession(index),
                 enabled && view.mfa_fresh,
-            ))
-        };
+            ));
+        }
         rows.push(row);
     }
     if view.sessions.is_empty() {
@@ -641,22 +674,18 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
         rows.push(Row::new("ui.la_liste_est_limitee_aux_cinq", ""));
     }
     for (index, passkey) in view.passkeys.iter().enumerate() {
+        if used[index] {
+            continue;
+        }
         let added = crate::locale::tf(
             "account.passkey_added",
             &[("n1", &iso_date(passkey.created_at_unix))],
         );
-        // "Windows Hello · PC-DE-LIKOUNSEE": which key belongs to which computer.
         let name = passkey.display_name.trim();
-        let title = if cfg!(windows) {
-            if name.is_empty() || name == "Amethys Desktop" {
-                "Windows Hello".to_owned()
-            } else {
-                format!("Windows Hello \u{b7} {name}")
-            }
-        } else if name.is_empty() {
-            "Passkey".to_owned()
+        let title = if name.is_empty() || name == "Amethys Desktop" {
+            kind.to_owned()
         } else {
-            format!("Passkey \u{b7} {name}")
+            format!("{kind} \u{b7} {name}")
         };
         rows.push(Row::new(title, added).with(button_ctl(
             "ui.revoquer",
