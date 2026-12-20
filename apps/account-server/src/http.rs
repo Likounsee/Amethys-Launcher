@@ -1338,7 +1338,7 @@ struct SocialProfileResponse {
     activity_visibility: String,
     show_presence: bool,
     show_game_activity: bool,
-    preferred_locale: String,
+    preferred_locale: Option<String>,
     created_at_unix: i64,
     updated_at_unix: i64,
 }
@@ -1417,7 +1417,7 @@ async fn get_social_profile(
         show_game_activity: row
             .try_get("show_game_activity")
             .map_err(|_| ApiError::internal())?,
-        preferred_locale: row.try_get("preferred_locale").map_err(|_| ApiError::internal())?,
+        preferred_locale: Some(row.try_get("preferred_locale").map_err(|_| ApiError::internal())?),
         created_at_unix: row
             .try_get("created_at_unix")
             .map_err(|_| ApiError::internal())?,
@@ -1947,6 +1947,7 @@ async fn get_public_social_profile(
         show_game_activity: row
             .try_get("show_game_activity")
             .map_err(|_| ApiError::internal())?,
+        preferred_locale: None,
         created_at_unix: row
             .try_get("created_at_unix")
             .map_err(|_| ApiError::internal())?,
