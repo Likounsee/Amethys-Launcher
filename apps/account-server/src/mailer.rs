@@ -180,9 +180,20 @@ impl AccountMailer {
         }))
     }
 
-    pub async fn send_password_reset(&self, recipient: &str, locale: &str, token: &Zeroizing<String>) -> Result<(), MailerError> {
-        let recipient = recipient.parse::<Mailbox>().map_err(|_| MailerError::InvalidMessage)?;
-        let url = format!("{}/reset-password.html#token={}", self.public_base_url, token.as_str());
+    pub async fn send_password_reset(
+        &self,
+        recipient: &str,
+        locale: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError> {
+        let recipient = recipient
+            .parse::<Mailbox>()
+            .map_err(|_| MailerError::InvalidMessage)?;
+        let url = format!(
+            "{}/reset-password.html#token={}",
+            self.public_base_url,
+            token.as_str()
+        );
         let label = email_copy(locale, "reset", "label");
         let subject = email_copy(locale, "reset", "subject");
         let detail = format!(r#"<p><a href="{}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#E45BD4;color:#160f1c;text-decoration:none;font-weight:bold">{}</a></p>"#, html_escape(&url), html_escape(&label));
@@ -231,8 +242,15 @@ impl AccountMailer {
         Ok(())
     }
 
-    pub async fn send_verification(&self, recipient: &str, locale: &str, token: &Zeroizing<String>) -> Result<(), MailerError> {
-        let recipient = recipient.parse::<Mailbox>().map_err(|_| MailerError::InvalidMessage)?;
+    pub async fn send_verification(
+        &self,
+        recipient: &str,
+        locale: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError> {
+        let recipient = recipient
+            .parse::<Mailbox>()
+            .map_err(|_| MailerError::InvalidMessage)?;
         let subject = email_copy(locale, "verify", "subject");
         let detail = format!(r#"<div style="text-align:center;font-size:36px;font-weight:bold;letter-spacing:10px;color:#E45BD4">{}</div>"#, html_escape(token.as_str()));
         let html = html_email(locale, "verify", &detail);
@@ -273,7 +291,7 @@ impl AccountMailDelivery for AccountMailer {
     ) -> Result<(), MailerError> {
         AccountMailer::send_email_change(self, recipient, locale, token).await
     }
-    
+
     async fn send_notification(
         &self,
         recipient: &str,
@@ -366,8 +384,8 @@ mod tests {
     #[test]
     fn notification_catalog_resolves_all_supported_locales() {
         for locale in [
-            "fr-FR", "fr-BE", "fr-CH", "fr-CA", "en-US", "en-GB", "en-CA", "es-ES",
-            "es-MX", "de-DE", "de-CH", "it-IT", "pt-BR",
+            "fr-FR", "fr-BE", "fr-CH", "fr-CA", "en-US", "en-GB", "en-CA", "es-ES", "es-MX",
+            "de-DE", "de-CH", "it-IT", "pt-BR",
         ] {
             for kind in ["device", "security", "notice"] {
                 assert_ne!(email_copy(locale, kind, "subject"), "Amethys Launcher");
