@@ -6,7 +6,7 @@
 use std::{sync::Arc, time::Duration};
 
 use lettre::{
-    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::Mailbox,
+    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::{Mailbox, MultiPart, SinglePart},
     transport::smtp::authentication::Credentials,
 };
 use thiserror::Error;
@@ -50,6 +50,19 @@ pub struct AccountMailer {
     transport: AsyncSmtpTransport<Tokio1Executor>,
     sender: Mailbox,
     public_base_url: String,
+}
+
+
+fn html_escape(v: &str) -> String {
+    v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\\'', "&#39;")
+}
+fn html_email(title: &str, lead: &str, detail: &str) -> String {
+    format!("<!doctype html><html lang=\\"fr\\"><head><meta charset=\\"utf-8\\"><meta name=\\"viewport\\" content=\\"width=device-width,initial-scale=1\\"></head><body style=\\"margin:0;padding:32px 12px;background:#0D0A11;color:#f5eff8;font-family:Arial,Helvetica,sans-serif\\"><table role=\\"presentation\\" width=\\"100%\\"><tr><td align=\\"center\\"><table role=\\"presentation\\" width=\\"100%\\" style=\\"max-width:560px;background:#191420;border:1px solid #34283d;border-radius:16px\\"><tr><td style=\\"padding:30px 32px\\"><div style=\\"font-size:13px;font-weight:bold;letter-spacing:2px;color:#E45BD4\\">◆ AMETHYS LAUNCHER</div><h1 style=\\"font-size:25px;color:#fff\\">{}</h1><p style=\\"color:#d4cbdc;line-height:1.65\\">{}</p><div style=\\"padding:20px;background:#211829;border:1px solid #493453;border-radius:12px;color:#fff;line-height:1.7\\">{}</div><p style=\\"margin-top:22px;color:#9e91a8;font-size:12px\\">Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail.</p></td></tr></table></td></tr></table></body></html>",html_escape(title),html_escape(lead),detail)
+}
+fn alternative(sender: &Mailbox, recipient: Mailbox, subject: &str, text: String, html: String) -> Result<Message, MailerError> {
+    Message::builder().from(sender.clone()).to(recipient).subject(subject)
+        .multipart(MultiPart::alternative().singlepart(SinglePart::plain(text)).singlepart(SinglePart::html(html)))
+        .map_err(|_| MailerError::InvalidMessage)
 }
 
 impl AccountMailer {
@@ -110,86 +123,35 @@ impl AccountMailer {
         }))
     }
 
-    pub async fn send_password_reset(
-        &self,
-        recipient: &str,
-        token: &Zeroizing<String>,
-    ) -> Result<(), MailerError> {
-        let recipient = recipient
-            .parse::<Mailbox>()
-            .map_err(|_| MailerError::InvalidMessage)?;
-        let url = format!(
-            "{}/reset-password.html#token={}",
-            self.public_base_url,
-            token.as_str()
-        );
-        let message = Message::builder()
-            .from(self.sender.clone())
-            .to(recipient)
-            .subject("Reset your Amethys password")
-            .header(lettre::message::header::ContentType::TEXT_PLAIN)
-            .body(format!(
-                "A password reset was requested for your Amethys account.\n\nOpen this link to choose a new password:\n{url}\n\nThis link expires in 30 minutes and can only be used once. All active sessions will be revoked after a successful reset. If you did not request this, you can ignore this message.\n"
-            ))
-            .map_err(|_| MailerError::InvalidMessage)?;
-
-        self.transport
-            .send(message)
-            .await
-            .map_err(|_| MailerError::Delivery)?;
-        Ok(())
+    pub async fn send_password_reset(&self, recipient: &str, token: &Zeroizing<String>) -> Result<(), MailerError> {
+        let recipient = recipient.parse::<Mailbox>().map_err(|_| MailerError::InvalidMessage)?;
+        let url = format!("{}/reset-password.html#token={}", self.public_base_url, token.as_str());
+        let text = format!("Une réinitialisation du mot de passe de votre compte Amethys Launcher a été demandée.\\n\\nLien sécurisé :\\n{url}\\n\\nCe lien expire dans 30 minutes et ne peut être utilisé qu’une seule fois.\\n");
+        let detail = format!("<p>Utilisez ce lien sécurisé pour choisir un nouveau mot de passe.</p><p><a href=\\"{}\\" style=\\"display:inline-block;padding:12px 18px;border-radius:8px;background:#E45BD4;color:#160f1c;text-decoration:none;font-weight:bold\\">Réinitialiser le mot de passe</a></p><p>Expiration : 30 minutes.</p>",html_escape(&url));
+        let html = html_email("Réinitialiser votre mot de passe", "Une demande de réinitialisation a été effectuée pour votre compte.", &detail);
+        let message = alternative(&self.sender, recipient, "Réinitialiser votre mot de passe Amethys Launcher", text, html)?;
+        self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
     }
 
-    pub async fn send_email_change(
-        &self,
-        recipient: &str,
-        token: &Zeroizing<String>,
-    ) -> Result<(), MailerError> {
-        let recipient = recipient
-            .parse::<Mailbox>()
-            .map_err(|_| MailerError::InvalidMessage)?;
-        let message = Message::builder()
-            .from(self.sender.clone())
-            .to(recipient)
-            .subject("Confirm your Amethys email change")
-            .header(lettre::message::header::ContentType::TEXT_PLAIN)
-            .body(format!(
-                "A change to your Amethys account email was requested.\n\nEnter this one-time code in the Amethys Launcher account settings:\n{}\n\nThe code expires in 30 minutes. If you did not request this change, ignore this message.\n",
-                token.as_str()
-            ))
-            .map_err(|_| MailerError::InvalidMessage)?;
-        self.transport
-            .send(message)
-            .await
-            .map_err(|_| MailerError::Delivery)?;
-        Ok(())
+    pub async fn send_email_change(&self, recipient: &str, token: &Zeroizing<String>) -> Result<(), MailerError> {
+        let recipient = recipient.parse::<Mailbox>().map_err(|_| MailerError::InvalidMessage)?;
+        let text = format!("Une modification de l’adresse e-mail de votre compte Amethys Launcher a été demandée.\\n\\nSaisissez ce code dans les paramètres du compte :\\n{}\\n\\nLe code expire dans 30 minutes.\\n",token.as_str());
+        let detail = format!("<div style=\\"text-align:center;font-size:32px;font-weight:bold;letter-spacing:9px;color:#E45BD4\\">{}</div><p style=\\"text-align:center\\">Ce code expire dans 30 minutes.</p>",html_escape(token.as_str()));
+        let html = html_email("Confirmer votre adresse e-mail", "Saisissez ce code dans les paramètres de votre compte Amethys Launcher.", &detail);
+        let message = alternative(&self.sender, recipient, "Confirmer votre adresse e-mail Amethys Launcher", text, html)?;
+        self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
     }
 
-    pub async fn send_verification(
-        &self,
-        recipient: &str,
-        token: &Zeroizing<String>,
-    ) -> Result<(), MailerError> {
-        let recipient = recipient
-            .parse::<Mailbox>()
-            .map_err(|_| MailerError::InvalidMessage)?;
-        let message = Message::builder()
-            .from(self.sender.clone())
-            .to(recipient)
-            .subject("Your Amethys verification code")
-            .header(lettre::message::header::ContentType::TEXT_PLAIN)
-            .body(format!(
-                "Welcome to Amethys.\n\nEnter this six-digit code in the Amethys Launcher:\n\n{}\n\nThe code expires in 5 minutes and can only be used once. Do not share it with anyone.\n\nIf you did not request this account, you can ignore this message.\n",
-                token.as_str()
-            ))
-            .map_err(|_| MailerError::InvalidMessage)?;
-
-        self.transport
-            .send(message)
-            .await
-            .map_err(|_| MailerError::Delivery)?;
-        Ok(())
+    pub async fn send_verification(&self, recipient: &str, token: &Zeroizing<String>) -> Result<(), MailerError> {
+        let recipient = recipient.parse::<Mailbox>().map_err(|_| MailerError::InvalidMessage)?;
+        let text = format!("Bienvenue sur Amethys Launcher.\\n\\nSaisissez ce code à six chiffres dans le Launcher :\\n\\n{}\\n\\nLe code expire dans 5 minutes et ne peut être utilisé qu’une seule fois. Ne le partagez avec personne.\\n",token.as_str());
+        let detail = format!("<div style=\\"text-align:center;font-size:36px;font-weight:bold;letter-spacing:10px;color:#E45BD4\\">{}</div><p style=\\"text-align:center\\">Valable pendant 5 minutes. Ne partagez jamais ce code.</p>",html_escape(token.as_str()));
+        let html = html_email("Vérifiez votre adresse e-mail", "Bienvenue sur Amethys Launcher. Voici votre code de vérification :", &detail);
+        let message = alternative(&self.sender, recipient, "Votre code de vérification Amethys Launcher", text, html)?;
+        self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
     }
+
+
 }
 
 #[async_trait::async_trait]
