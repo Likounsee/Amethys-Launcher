@@ -264,6 +264,7 @@ pub struct SocialProfileUpdate<'a> {
     pub activity_visibility: &'a str,
     pub show_presence: bool,
     pub show_game_activity: bool,
+    pub preferred_locale: Option<&'a str>,
 }
 
 #[derive(Debug, Deserialize)]
