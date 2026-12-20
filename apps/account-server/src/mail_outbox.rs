@@ -257,9 +257,21 @@ pub async fn deliver_pending_batch(
             }
         };
         let delivery = match message.kind {
-            MailKind::Verification => mailer.send_verification(&message.recipient, &message.locale, &token).await,
-            MailKind::PasswordReset => mailer.send_password_reset(&message.recipient, &message.locale, &token).await,
-            MailKind::EmailChange => mailer.send_email_change(&message.recipient, &message.locale, &token).await,
+            MailKind::Verification => {
+                mailer
+                    .send_verification(&message.recipient, &message.locale, &token)
+                    .await
+            },
+            MailKind::PasswordReset => {
+                mailer
+                    .send_password_reset(&message.recipient, &message.locale, &token)
+                    .await
+            },
+            MailKind::EmailChange => {
+                mailer
+                    .send_email_change(&message.recipient, &message.locale, &token)
+                    .await
+            },
         };
         match delivery {
             Ok(()) => acknowledge(pool, message.id).await?,
