@@ -363,6 +363,19 @@ mod tests {
     }
 
     #[test]
+    fn notification_catalog_resolves_all_supported_locales() {
+        for locale in [
+            "fr-FR", "fr-BE", "fr-CH", "fr-CA", "en-US", "en-GB", "en-CA", "es-ES",
+            "es-MX", "de-DE", "de-CH", "it-IT", "pt-BR",
+        ] {
+            for kind in ["device", "security", "notice"] {
+                assert_ne!(email_copy(locale, kind, "subject"), "Amethys Launcher");
+                assert_ne!(email_copy(locale, kind, "warning"), "Amethys Launcher");
+            }
+        }
+    }
+
+    #[test]
     fn email_catalog_resolves_all_supported_regional_locales() {
         for locale in [
             "fr-FR", "fr-BE", "fr-CH", "fr-CA", "en-US", "en-GB", "en-CA", "es-ES", "es-MX",
