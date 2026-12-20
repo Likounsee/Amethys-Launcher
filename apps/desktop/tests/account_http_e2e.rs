@@ -1045,6 +1045,28 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .logout(&reset_session.access_token)
         .expect("logout after password recovery");
 
+    // Reusing a rotated refresh token with a different request ID revokes the
+    // session and must enqueue a security alert without exposing token material.
+    wait_for_next_totp_step();
+    let replay_challenge = client
+        .login(&email, password.as_str(), Some("Amethys replay-detection E2E"))
+        .expect("start a session for refresh-reuse detection");
+    let replay_session = client
+        .verify_login_totp(
+            &replay_challenge,
+            &factor_id,
+            &totp_code(&enrollment.otpauth_uri, 1),
+            Some("Amethys replay-detection E2E"),
+        )
+        .expect("complete MFA for refresh-reuse detection");
+    client
+        .refresh(&replay_session.refresh_token, replay_session.refresh_request_id)
+        .expect("rotate the replay-detection refresh token");
+    let replayed_refresh = client
+        .refresh(&replay_session.refresh_token, Uuid::new_v4())
+        .expect_err("a different request ID must trigger refresh-token reuse detection");
+    assert_eq!(replayed_refresh.status, Some(401));
+
     runtime.block_on(async {
         let account_id =
             sqlx::query_scalar::<_, Uuid>("SELECT id FROM accounts WHERE email_normalized = $1")
@@ -1066,6 +1088,31 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             "verification, email-change and reset mail must be acknowledged"
         );
         assert_eq!(pending, 0, "all test mail must leave the pending queue");
+
+        let mut delivered_notifications = Vec::new();
+        for _ in 0..100 {
+            delivered_notifications = sqlx::query_scalar::<_, String>(
+                "SELECT notification_kind FROM account_notification_outbox \
+                 WHERE account_id = $1 AND status = 'delivered'",
+            )
+            .bind(account_id)
+            .fetch_all(&pool)
+            .await
+            .expect("inspect delivered account notifications");
+            if delivered_notifications.iter().any(|kind| kind == "device")
+                && delivered_notifications.iter().any(|kind| kind == "security")
+                && delivered_notifications.iter().any(|kind| kind == "notice")
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        for kind in ["device", "security", "notice"] {
+            assert!(
+                delivered_notifications.iter().any(|delivered| delivered == kind),
+                "the {kind} notification must be delivered through the durable outbox"
+            );
+        }
 
         let rotation_id = Uuid::new_v4();
         let rotation_context = format!("amethys/account/mail-outbox/v1/{rotation_id}");
