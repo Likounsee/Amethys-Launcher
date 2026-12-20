@@ -151,8 +151,7 @@ async fn claim_batch(pool: &PgPool) -> Result<Vec<ClaimedMessage>, MailOutboxErr
              lease_until = NOW() + make_interval(secs => $3), last_error_code = NULL \
          FROM candidates WHERE outbox.id = candidates.id \
          RETURNING outbox.id, outbox.message_kind, outbox.recipient_normalized, \
-                   (SELECT preferred_locale FROM account_profiles WHERE account_id = outbox.account_id) AS preferred_locale, \\
-                   outbox.encryption_key_version, outbox.encrypted_token, outbox.attempts",
+                   (SELECT preferred_locale FROM account_profiles WHERE account_id = outbox.account_id) AS preferred_locale, outbox.encryption_key_version, outbox.encrypted_token, outbox.attempts",
     )
     .bind(MAX_ATTEMPTS)
     .bind(BATCH_SIZE)
