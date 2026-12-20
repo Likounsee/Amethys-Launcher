@@ -2299,26 +2299,27 @@ impl App {
                             .and_then(|client| client.social_profile(&access_token)),
                     )
                 }
-                AccountTask::SyncAccountLocale { access_token, locale } => {
-                    AccountTaskResult::SocialProfileSaved(
-                        AccountClient::from_env().and_then(|client| {
-                            let profile = client.social_profile(&access_token)?;
-                            client.update_social_profile(
-                                &access_token,
-                                &crate::account_client::SocialProfileUpdate {
-                                    handle: &profile.handle,
-                                    bio: &profile.bio,
-                                    profile_visibility: &profile.profile_visibility,
-                                    activity_visibility: &profile.activity_visibility,
-                                    show_presence: profile.show_presence,
-                                    show_game_activity: profile.show_game_activity,
-                                    preferred_locale: Some(&locale),
-                                },
-                            )?;
-                            client.social_profile(&access_token)
-                        }),
-                    )
-                }
+                AccountTask::SyncAccountLocale {
+                    access_token,
+                    locale,
+                } => AccountTaskResult::SocialProfileSaved(AccountClient::from_env().and_then(
+                    |client| {
+                        let profile = client.social_profile(&access_token)?;
+                        client.update_social_profile(
+                            &access_token,
+                            &crate::account_client::SocialProfileUpdate {
+                                handle: &profile.handle,
+                                bio: &profile.bio,
+                                profile_visibility: &profile.profile_visibility,
+                                activity_visibility: &profile.activity_visibility,
+                                show_presence: profile.show_presence,
+                                show_game_activity: profile.show_game_activity,
+                                preferred_locale: Some(&locale),
+                            },
+                        )?;
+                        client.social_profile(&access_token)
+                    },
+                )),
                 AccountTask::SaveSocialProfile {
                     access_token,
                     handle,
