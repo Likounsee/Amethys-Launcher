@@ -31,31 +31,35 @@ fn valid_refresh_token(token: &str) -> bool {
 
 fn entry() -> Result<Entry, String> {
     Entry::new(SERVICE, USER)
-        .map_err(|_| "Le coffre-fort sécurisé du système n'est pas disponible.".to_owned())
+        .map_err(|_| crate::locale::t("vault.le_coffre_fort_securise_du_systeme"))
 }
 
 fn optional_entry() -> Result<Option<Entry>, String> {
     match Entry::new(SERVICE, USER) {
         Ok(entry) => Ok(Some(entry)),
         Err(KeyringError::NoDefaultStore | KeyringError::NotSupportedByStore(_)) => Ok(None),
-        Err(_) => Err("Le coffre-fort sécurisé du système est inaccessible.".to_owned()),
+        Err(_) => Err(crate::locale::t(
+            "vault.le_coffre_fort_securise_du_systeme_2",
+        )),
     }
 }
 
 fn validate_session_input<'a>(email: &'a str, refresh_token: &str) -> Result<&'a str, String> {
     let email = email.trim();
     if email.is_empty() || email.len() > 254 || email.chars().any(char::is_control) {
-        return Err("L'adresse e-mail du compte est invalide.".to_owned());
+        return Err(crate::locale::t("vault.l_adresse_e_mail_du_compte"));
     }
     if !valid_refresh_token(refresh_token) {
-        return Err("Le jeton de session à enregistrer est invalide.".to_owned());
+        return Err(crate::locale::t("vault.le_jeton_de_session_a_enregistrer"));
     }
     Ok(email)
 }
 
 pub fn save(email: &str, refresh_token: &str, refresh_request_id: Uuid) -> Result<(), String> {
     if refresh_request_id.is_nil() {
-        return Err("L'identifiant de renouvellement est invalide.".to_owned());
+        return Err(crate::locale::t(
+            "account_api.l_identifiant_de_renouvellement_est_invalide",
+        ));
     }
     let email = validate_session_input(email, refresh_token)?;
 
@@ -66,11 +70,11 @@ pub fn save(email: &str, refresh_token: &str, refresh_request_id: Uuid) -> Resul
     };
     let serialized = Zeroizing::new(
         serde_json::to_string(&stored)
-            .map_err(|_| "Impossible de préparer la session sécurisée.".to_owned())?,
+            .map_err(|_| crate::locale::t("vault.impossible_de_preparer_la_session_securisee"))?,
     );
     entry()?
         .set_password(&serialized)
-        .map_err(|_| "Impossible d'enregistrer la session dans le coffre-fort système.".to_owned())
+        .map_err(|_| crate::locale::t("vault.impossible_d_enregistrer_la_session_dans"))
 }
 
 pub fn load() -> Result<Option<StoredAccountSession>, String> {
@@ -81,18 +85,20 @@ pub fn load() -> Result<Option<StoredAccountSession>, String> {
         Ok(value) => Zeroizing::new(value),
         Err(KeyringError::NoEntry) => return Ok(None),
         Err(_) => {
-            return Err("Impossible de lire le coffre-fort sécurisé du système.".to_owned());
+            return Err(crate::locale::t("vault.impossible_de_lire_le_coffre_fort"));
         }
     };
     let stored: StoredAccountSession = serde_json::from_str(&serialized)
-        .map_err(|_| "La session enregistrée dans le coffre-fort est invalide.".to_owned())?;
+        .map_err(|_| crate::locale::t("vault.la_session_enregistree_dans_le_coffre"))?;
     if stored.email.trim().is_empty()
         || stored.email.len() > 254
         || stored.email.chars().any(char::is_control)
         || !valid_refresh_token(&stored.refresh_token)
         || stored.refresh_request_id.is_nil()
     {
-        return Err("La session enregistrée dans le coffre-fort est invalide.".to_owned());
+        return Err(crate::locale::t(
+            "vault.la_session_enregistree_dans_le_coffre",
+        ));
     }
     Ok(Some(stored))
 }
@@ -107,14 +113,20 @@ pub fn replace_session(
     // Reject malformed replacement data before touching the existing credential.
     validate_session_input(email, refresh_token)?;
     if refresh_request_id.is_nil() {
-        return Err("L'identifiant de renouvellement est invalide.".to_owned());
+        return Err(crate::locale::t(
+            "account_api.l_identifiant_de_renouvellement_est_invalide",
+        ));
     }
     match save(email, refresh_token, refresh_request_id) {
         Ok(()) => Ok(()),
         Err(save_error) => match delete() {
             Ok(()) => Err(save_error),
-            Err(cleanup_error) => Err(format!(
-                "{save_error} L'ancien jeton de renouvellement n'a pas pu être effacé : {cleanup_error}"
+            Err(cleanup_error) => Err(crate::locale::tf(
+                "vault.l_ancien_jeton_de_renouvellement_n",
+                &[
+                    ("save_error", &(save_error).to_string()),
+                    ("cleanup_error", &(cleanup_error).to_string()),
+                ],
             )),
         },
     }
@@ -130,7 +142,9 @@ pub fn replace_after_refresh(
 ) -> Result<(), String> {
     validate_session_input(email, refresh_token)?;
     if refresh_request_id.is_nil() {
-        return Err("L'identifiant de renouvellement est invalide.".to_owned());
+        return Err(crate::locale::t(
+            "account_api.l_identifiant_de_renouvellement_est_invalide",
+        ));
     }
     save(email, refresh_token, refresh_request_id)
 }
@@ -141,7 +155,7 @@ pub fn delete() -> Result<(), String> {
     };
     match entry.delete_credential() {
         Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
-        Err(_) => Err("Impossible d'effacer la session du coffre-fort système.".to_owned()),
+        Err(_) => Err(crate::locale::t("vault.impossible_d_effacer_la_session_du")),
     }
 }
 

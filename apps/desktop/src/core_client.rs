@@ -106,7 +106,12 @@ fn list_games_with_timeouts(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("Impossible de démarrer le client IPC : {error}"))?;
+        .map_err(|error| {
+            crate::locale::tf(
+                "core.impossible_de_demarrer_le_client_ipc",
+                &[("error", &(error).to_string())],
+            )
+        })?;
 
     runtime.block_on(async {
         #[cfg(windows)]
@@ -116,26 +121,36 @@ fn list_games_with_timeouts(
         )
         .await
         .map_err(|_| {
-            format!(
-                "Délai dépassé lors de la connexion à Amethys Core ({:.1} s).",
-                connect_timeout.as_secs_f32()
+            crate::locale::tf(
+                "core.delai_depasse_lors_de_la_connexion",
+                &[(
+                    "n1",
+                    &(format!("{:.1}", connect_timeout.as_secs_f32())).to_string(),
+                )],
             )
         })?
         .map_err(|error| error.to_string())?;
 
         #[cfg(unix)]
         let mut stream = {
-            let directory = amethys_config::data_directory()
-                .map_err(|error| format!("Dossier de données Amethys indisponible : {error}"))?;
+            let directory = amethys_config::data_directory().map_err(|error| {
+                crate::locale::tf(
+                    "core.dossier_de_donnees_amethys_indisponible",
+                    &[("error", &(error).to_string())],
+                )
+            })?;
             tokio::time::timeout(
                 connect_timeout,
                 transport::connect(directory.join("amethys.sock")),
             )
             .await
             .map_err(|_| {
-                format!(
-                    "Délai dépassé lors de la connexion à Amethys Core ({:.1} s).",
-                    connect_timeout.as_secs_f32()
+                crate::locale::tf(
+                    "core.delai_depasse_lors_de_la_connexion",
+                    &[(
+                        "n1",
+                        &(format!("{:.1}", connect_timeout.as_secs_f32())).to_string(),
+                    )],
                 )
             })?
             .map_err(|error| error.to_string())?
@@ -147,16 +162,22 @@ fn list_games_with_timeouts(
         )
         .await
         .map_err(|_| {
-            format!(
-                "Amethys Core n'a pas répondu dans les {:.1} secondes.",
-                request_timeout.as_secs_f32()
+            crate::locale::tf(
+                "core.amethys_core_n_a_pas_repondu",
+                &[(
+                    "n1",
+                    &(format!("{:.1}", request_timeout.as_secs_f32())).to_string(),
+                )],
             )
         })?
         .map_err(|error| error.to_string())?;
 
         match response.result {
             Ok(IpcResponsePayload::Games { games }) => Ok(games),
-            Ok(other) => Err(format!("Réponse IPC inattendue : {other:?}")),
+            Ok(other) => Err(crate::locale::tf(
+                "core.reponse_ipc_inattendue",
+                &[("other", &(format!("{:?}", other)).to_string())],
+            )),
             Err(error) => Err(format!("{} : {}", error.code, error.message)),
         }
     })
@@ -189,9 +210,14 @@ fn executable_relative_to_known_install(
 fn resolve_install_root(install_path: &str) -> Result<std::path::PathBuf, String> {
     let root = std::path::Path::new(install_path)
         .canonicalize()
-        .map_err(|error| format!("Dossier du jeu indisponible : {error}"))?;
+        .map_err(|error| {
+            crate::locale::tf(
+                "core.dossier_du_jeu_indisponible",
+                &[("error", &(error).to_string())],
+            )
+        })?;
     if !root.is_dir() {
-        return Err("Le chemin d'installation n'est pas un dossier.".to_owned());
+        return Err(crate::locale::t("core.le_chemin_d_installation_n_est"));
     }
     Ok(root)
 }
@@ -205,7 +231,7 @@ fn resolve_launch_executable(
     let executable = game
         .executable
         .as_deref()
-        .ok_or_else(|| "Aucun exécutable n'est configuré pour ce jeu.".to_owned())?;
+        .ok_or_else(|| crate::locale::t("core.aucun_executable_n_est_configure_pour"))?;
     let root = resolve_install_root(&game.install_path)?;
 
     let configured = Path::new(executable);
@@ -225,7 +251,7 @@ fn resolve_launch_executable(
         let trimmed = executable.trim();
         let mut components = trimmed.split(['/', '\\']);
         let Some(first) = components.next() else {
-            return Err("Chemin d'exécutable relatif non sûr.".to_owned());
+            return Err(crate::locale::t("core.chemin_d_executable_relatif_non_sur"));
         };
         if trimmed.is_empty()
             || trimmed.starts_with('/')
@@ -234,20 +260,21 @@ fn resolve_launch_executable(
                 .chain(std::iter::once(first))
                 .all(|component| !component.contains(':') && component != "." && component != "..")
         {
-            return Err("Chemin d'exécutable relatif non sûr.".to_owned());
+            return Err(crate::locale::t("core.chemin_d_executable_relatif_non_sur"));
         }
         root.join(trimmed)
     };
-    let resolved = candidate
-        .canonicalize()
-        .map_err(|error| format!("Exécutable introuvable ou inaccessible : {error}"))?;
+    let resolved = candidate.canonicalize().map_err(|error| {
+        crate::locale::tf(
+            "core.executable_introuvable_ou_inaccessible",
+            &[("error", &(error).to_string())],
+        )
+    })?;
     if !resolved.starts_with(&root) {
-        return Err(
-            "L'exécutable se trouve en dehors du dossier du jeu ; démarrage refusé.".to_owned(),
-        );
+        return Err(crate::locale::t("core.l_executable_se_trouve_en_dehors"));
     }
     if !is_executable_file(&resolved)? {
-        return Err("Le fichier configuré n'a pas les droits d'exécution nécessaires.".to_owned());
+        return Err(crate::locale::t("core.le_fichier_configure_n_a_pas"));
     }
     Ok((root, resolved))
 }
@@ -256,8 +283,12 @@ fn resolve_launch_executable(
 /// regular file as launchable. Windows process creation uses its own executable
 /// resolution rules, so the regular-file check above remains authoritative there.
 fn is_executable_file(path: &std::path::Path) -> Result<bool, String> {
-    let metadata = std::fs::metadata(path)
-        .map_err(|error| format!("Impossible de vérifier l'exécutable : {error}"))?;
+    let metadata = std::fs::metadata(path).map_err(|error| {
+        crate::locale::tf(
+            "core.impossible_de_verifier_l_executable",
+            &[("error", &(error).to_string())],
+        )
+    })?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -329,18 +360,22 @@ pub(crate) fn resolve_system_executable(
     trusted_root: &std::path::Path,
 ) -> Result<std::path::PathBuf, String> {
     if !candidate.is_absolute() || !trusted_root.is_absolute() {
-        return Err("Chemin système non absolu.".to_owned());
+        return Err(crate::locale::t("core.chemin_systeme_non_absolu"));
     }
-    let root = trusted_root
-        .canonicalize()
-        .map_err(|error| format!("Dossier système indisponible : {error}"))?;
-    let executable = candidate
-        .canonicalize()
-        .map_err(|error| format!("Exécutable système indisponible : {error}"))?;
+    let root = trusted_root.canonicalize().map_err(|error| {
+        crate::locale::tf(
+            "core.dossier_systeme_indisponible",
+            &[("error", &(error).to_string())],
+        )
+    })?;
+    let executable = candidate.canonicalize().map_err(|error| {
+        crate::locale::tf(
+            "core.executable_systeme_indisponible",
+            &[("error", &(error).to_string())],
+        )
+    })?;
     if !executable.starts_with(&root) || !is_executable_file(&executable)? {
-        return Err(
-            "L'exécutable système ne se trouve pas dans un dossier de confiance.".to_owned(),
-        );
+        return Err(crate::locale::t("core.l_executable_systeme_ne_se_trouve"));
     }
     Ok(executable)
 }
@@ -360,7 +395,7 @@ fn launch_via_steam(app_id: u32) -> Result<(), String> {
         let system_root = std::env::var_os("SystemRoot")
             .or_else(|| std::env::var_os("WINDIR"))
             .map(std::path::PathBuf::from)
-            .ok_or_else(|| "Le dossier système Windows est introuvable.".to_owned())?;
+            .ok_or_else(|| crate::locale::t("core.le_dossier_systeme_windows_est_introuvable"))?;
         let system32 = system_root.join("System32");
         let explorer = resolve_system_executable(&system32.join("explorer.exe"), &system32)?;
         std::process::Command::new(explorer).arg(&uri).spawn()
@@ -400,7 +435,10 @@ fn launch_via_steam(app_id: u32) -> Result<(), String> {
     };
 
     spawn_result.map(|_| ()).map_err(|error| {
-        format!("Impossible de transmettre la demande de lancement à Steam : {error}")
+        crate::locale::tf(
+            "core.impossible_de_transmettre_la_demande_de",
+            &[("error", &(error).to_string())],
+        )
     })
 }
 
@@ -428,7 +466,12 @@ fn core_request(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("Impossible de démarrer le client IPC : {error}"))?;
+        .map_err(|error| {
+            crate::locale::tf(
+                "core.impossible_de_demarrer_le_client_ipc",
+                &[("error", &(error).to_string())],
+            )
+        })?;
     runtime.block_on(async {
         #[cfg(windows)]
         let mut stream = tokio::time::timeout(
@@ -436,25 +479,29 @@ fn core_request(
             transport::connect(r"\\.\pipe\amethys-core"),
         )
         .await
-        .map_err(|_| "Amethys Core ne répond pas.".to_owned())?
+        .map_err(|_| crate::locale::t("core.amethys_core_ne_repond_pas"))?
         .map_err(|error| error.to_string())?;
 
         #[cfg(unix)]
         let mut stream = {
-            let directory = amethys_config::data_directory()
-                .map_err(|error| format!("Dossier de données Amethys indisponible : {error}"))?;
+            let directory = amethys_config::data_directory().map_err(|error| {
+                crate::locale::tf(
+                    "core.dossier_de_donnees_amethys_indisponible",
+                    &[("error", &(error).to_string())],
+                )
+            })?;
             tokio::time::timeout(
                 std::time::Duration::from_secs(5),
                 transport::connect(directory.join("amethys.sock")),
             )
             .await
-            .map_err(|_| "Amethys Core ne répond pas.".to_owned())?
+            .map_err(|_| crate::locale::t("core.amethys_core_ne_repond_pas"))?
             .map_err(|error| error.to_string())?
         };
 
         tokio::time::timeout(request_timeout, send_request(&mut stream, request))
             .await
-            .map_err(|_| "Amethys Core n'a pas répondu dans le délai imparti.".to_owned())?
+            .map_err(|_| crate::locale::t("core.amethys_core_n_a_pas_repondu_2"))?
             .map_err(|error| error.to_string())
     })
 }
@@ -471,7 +518,10 @@ fn launch_game_via_core(game_id: &str, install_path: &str) -> Result<LaunchOutco
         Ok(IpcResponsePayload::GameProcessStarted { process_id, .. }) => {
             Ok(LaunchOutcome::Executable { process_id })
         }
-        Ok(other) => Err(format!("Réponse IPC de lancement inattendue : {other:?}")),
+        Ok(other) => Err(crate::locale::tf(
+            "core.reponse_ipc_de_lancement_inattendue",
+            &[("other", &(format!("{:?}", other)).to_string())],
+        )),
         Err(error) => Err(format!("{} : {}", error.code, error.message)),
     }
 }
@@ -484,7 +534,10 @@ pub fn list_pending_game_sessions(limit: usize) -> Result<Vec<IpcGameSessionEven
     )?;
     match response.result {
         Ok(IpcResponsePayload::PendingGameSessions { sessions }) => Ok(sessions),
-        Ok(other) => Err(format!("Réponse IPC de sessions inattendue : {other:?}")),
+        Ok(other) => Err(crate::locale::tf(
+            "core.reponse_ipc_de_sessions_inattendue",
+            &[("other", &(format!("{:?}", other)).to_string())],
+        )),
         Err(error) => Err(format!("{} : {}", error.code, error.message)),
     }
 }
@@ -503,8 +556,9 @@ pub fn acknowledge_game_session(
     )?;
     match response.result {
         Ok(IpcResponsePayload::GameSessionAcknowledged { acknowledged }) => Ok(acknowledged),
-        Ok(other) => Err(format!(
-            "Réponse IPC d'accusé de session inattendue : {other:?}"
+        Ok(other) => Err(crate::locale::tf(
+            "core.reponse_ipc_d_accuse_de_session",
+            &[("other", &(format!("{:?}", other)).to_string())],
         )),
         Err(error) => Err(format!("{} : {}", error.code, error.message)),
     }
@@ -516,7 +570,12 @@ fn ping_core_with_timeout(timeout: std::time::Duration) -> Result<(), String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("Impossible de démarrer le client IPC : {error}"))?;
+        .map_err(|error| {
+            crate::locale::tf(
+                "core.impossible_de_demarrer_le_client_ipc",
+                &[("error", &(error).to_string())],
+            )
+        })?;
 
     runtime.block_on(async {
         #[cfg(windows)]
@@ -524,23 +583,27 @@ fn ping_core_with_timeout(timeout: std::time::Duration) -> Result<(), String> {
             tokio::time::timeout(timeout, transport::connect(r"\\.\pipe\amethys-core"))
                 .await
                 .map_err(|_| {
-                    format!(
-                        "Délai dépassé lors de la connexion à Amethys Core ({:.1} s).",
-                        timeout.as_secs_f32()
+                    crate::locale::tf(
+                        "core.delai_depasse_lors_de_la_connexion",
+                        &[("n1", &(format!("{:.1}", timeout.as_secs_f32())).to_string())],
                     )
                 })?
                 .map_err(|error| error.to_string())?;
 
         #[cfg(unix)]
         let mut stream = {
-            let directory = amethys_config::data_directory()
-                .map_err(|error| format!("Dossier de données Amethys indisponible : {error}"))?;
+            let directory = amethys_config::data_directory().map_err(|error| {
+                crate::locale::tf(
+                    "core.dossier_de_donnees_amethys_indisponible",
+                    &[("error", &(error).to_string())],
+                )
+            })?;
             tokio::time::timeout(timeout, transport::connect(directory.join("amethys.sock")))
                 .await
                 .map_err(|_| {
-                    format!(
-                        "Délai dépassé lors de la connexion à Amethys Core ({:.1} s).",
-                        timeout.as_secs_f32()
+                    crate::locale::tf(
+                        "core.delai_depasse_lors_de_la_connexion",
+                        &[("n1", &(format!("{:.1}", timeout.as_secs_f32())).to_string())],
                     )
                 })?
                 .map_err(|error| error.to_string())?
@@ -552,16 +615,19 @@ fn ping_core_with_timeout(timeout: std::time::Duration) -> Result<(), String> {
         )
         .await
         .map_err(|_| {
-            format!(
-                "Amethys Core n'a pas répondu au Ping dans {:.1} secondes.",
-                timeout.as_secs_f32()
+            crate::locale::tf(
+                "core.amethys_core_n_a_pas_repondu_3",
+                &[("n1", &(format!("{:.1}", timeout.as_secs_f32())).to_string())],
             )
         })?
         .map_err(|error| error.to_string())?;
 
         match response.result {
             Ok(IpcResponsePayload::Pong) => Ok(()),
-            Ok(other) => Err(format!("Réponse Ping IPC inattendue : {other:?}")),
+            Ok(other) => Err(crate::locale::tf(
+                "core.reponse_ping_ipc_inattendue",
+                &[("other", &(format!("{:?}", other)).to_string())],
+            )),
             Err(error) => Err(format!("{} : {}", error.code, error.message)),
         }
     })
@@ -572,7 +638,12 @@ pub fn remove_game(id: &str) -> Result<bool, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("Impossible de démarrer le client IPC : {error}"))?;
+        .map_err(|error| {
+            crate::locale::tf(
+                "core.impossible_de_demarrer_le_client_ipc",
+                &[("error", &(error).to_string())],
+            )
+        })?;
 
     runtime.block_on(async {
         #[cfg(windows)]
@@ -581,19 +652,23 @@ pub fn remove_game(id: &str) -> Result<bool, String> {
             transport::connect(r"\\.\pipe\amethys-core"),
         )
         .await
-        .map_err(|_| "Délai dépassé lors de la connexion à Amethys Core (5 s).".to_owned())?
+        .map_err(|_| crate::locale::t("core.delai_depasse_lors_de_la_connexion_2"))?
         .map_err(|error| error.to_string())?;
 
         #[cfg(unix)]
         let mut stream = {
-            let directory = amethys_config::data_directory()
-                .map_err(|error| format!("Dossier de données Amethys indisponible : {error}"))?;
+            let directory = amethys_config::data_directory().map_err(|error| {
+                crate::locale::tf(
+                    "core.dossier_de_donnees_amethys_indisponible",
+                    &[("error", &(error).to_string())],
+                )
+            })?;
             tokio::time::timeout(
                 std::time::Duration::from_secs(5),
                 transport::connect(directory.join("amethys.sock")),
             )
             .await
-            .map_err(|_| "Délai dépassé lors de la connexion à Amethys Core (5 s).".to_owned())?
+            .map_err(|_| crate::locale::t("core.delai_depasse_lors_de_la_connexion_2"))?
             .map_err(|error| error.to_string())?
         };
 
@@ -605,12 +680,15 @@ pub fn remove_game(id: &str) -> Result<bool, String> {
             ),
         )
         .await
-        .map_err(|_| "Amethys Core n'a pas répondu dans les 15 secondes.".to_owned())?
+        .map_err(|_| crate::locale::t("core.amethys_core_n_a_pas_repondu_4"))?
         .map_err(|error| error.to_string())?;
 
         match response.result {
             Ok(IpcResponsePayload::GameRemoved { removed }) => Ok(removed),
-            Ok(other) => Err(format!("Réponse IPC inattendue : {other:?}")),
+            Ok(other) => Err(crate::locale::tf(
+                "core.reponse_ipc_inattendue",
+                &[("other", &(format!("{:?}", other)).to_string())],
+            )),
             Err(error) => Err(format!("{} : {}", error.code, error.message)),
         }
     })
@@ -623,7 +701,12 @@ pub fn add_detected_game(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("Impossible de démarrer le client IPC : {error}"))?;
+        .map_err(|error| {
+            crate::locale::tf(
+                "core.impossible_de_demarrer_le_client_ipc",
+                &[("error", &(error).to_string())],
+            )
+        })?;
 
     runtime.block_on(async {
         #[cfg(windows)]
@@ -632,19 +715,23 @@ pub fn add_detected_game(
             transport::connect(r"\\.\pipe\amethys-core"),
         )
         .await
-        .map_err(|_| "Délai dépassé lors de la connexion à Amethys Core.".to_owned())?
+        .map_err(|_| crate::locale::t("core.delai_depasse_lors_de_la_connexion_3"))?
         .map_err(|error| error.to_string())?;
 
         #[cfg(unix)]
         let mut stream = {
-            let directory = amethys_config::data_directory()
-                .map_err(|error| format!("Dossier de données Amethys indisponible : {error}"))?;
+            let directory = amethys_config::data_directory().map_err(|error| {
+                crate::locale::tf(
+                    "core.dossier_de_donnees_amethys_indisponible",
+                    &[("error", &(error).to_string())],
+                )
+            })?;
             tokio::time::timeout(
                 std::time::Duration::from_secs(5),
                 transport::connect(directory.join("amethys.sock")),
             )
             .await
-            .map_err(|_| "Délai dépassé lors de la connexion à Amethys Core.".to_owned())?
+            .map_err(|_| crate::locale::t("core.delai_depasse_lors_de_la_connexion_3"))?
             .map_err(|error| error.to_string())?
         };
 
@@ -663,12 +750,15 @@ pub fn add_detected_game(
             ),
         )
         .await
-        .map_err(|_| "Amethys Core n'a pas répondu dans les 15 secondes.".to_owned())?
+        .map_err(|_| crate::locale::t("core.amethys_core_n_a_pas_repondu_4"))?
         .map_err(|error| error.to_string())?;
 
         match response.result {
             Ok(IpcResponsePayload::GameAdded { game }) => Ok(*game),
-            Ok(other) => Err(format!("Réponse IPC inattendue : {other:?}")),
+            Ok(other) => Err(crate::locale::tf(
+                "core.reponse_ipc_inattendue",
+                &[("other", &(format!("{:?}", other)).to_string())],
+            )),
             Err(error) => Err(format!("{} : {}", error.code, error.message)),
         }
     })
@@ -679,7 +769,12 @@ pub fn set_game_executable(id: &str, executable: &str) -> Result<IpcGameEntry, S
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("Impossible de démarrer le client IPC : {error}"))?;
+        .map_err(|error| {
+            crate::locale::tf(
+                "core.impossible_de_demarrer_le_client_ipc",
+                &[("error", &(error).to_string())],
+            )
+        })?;
 
     runtime.block_on(async {
         #[cfg(windows)]
@@ -688,19 +783,23 @@ pub fn set_game_executable(id: &str, executable: &str) -> Result<IpcGameEntry, S
             transport::connect(r"\\.\pipe\amethys-core"),
         )
         .await
-        .map_err(|_| "Délai dépassé lors de la connexion à Amethys Core (5 s).".to_owned())?
+        .map_err(|_| crate::locale::t("core.delai_depasse_lors_de_la_connexion_2"))?
         .map_err(|error| error.to_string())?;
 
         #[cfg(unix)]
         let mut stream = {
-            let directory = amethys_config::data_directory()
-                .map_err(|error| format!("Dossier de données Amethys indisponible : {error}"))?;
+            let directory = amethys_config::data_directory().map_err(|error| {
+                crate::locale::tf(
+                    "core.dossier_de_donnees_amethys_indisponible",
+                    &[("error", &(error).to_string())],
+                )
+            })?;
             tokio::time::timeout(
                 std::time::Duration::from_secs(5),
                 transport::connect(directory.join("amethys.sock")),
             )
             .await
-            .map_err(|_| "Délai dépassé lors de la connexion à Amethys Core (5 s).".to_owned())?
+            .map_err(|_| crate::locale::t("core.delai_depasse_lors_de_la_connexion_2"))?
             .map_err(|error| error.to_string())?
         };
 
@@ -715,12 +814,15 @@ pub fn set_game_executable(id: &str, executable: &str) -> Result<IpcGameEntry, S
             ),
         )
         .await
-        .map_err(|_| "Amethys Core n'a pas répondu dans les 15 secondes.".to_owned())?
+        .map_err(|_| crate::locale::t("core.amethys_core_n_a_pas_repondu_4"))?
         .map_err(|error| error.to_string())?;
 
         match response.result {
             Ok(IpcResponsePayload::GameAdded { game }) => Ok(*game),
-            Ok(other) => Err(format!("Réponse IPC inattendue : {other:?}")),
+            Ok(other) => Err(crate::locale::tf(
+                "core.reponse_ipc_inattendue",
+                &[("other", &(format!("{:?}", other)).to_string())],
+            )),
             Err(error) => Err(format!("{} : {}", error.code, error.message)),
         }
     })
@@ -843,7 +945,12 @@ fn request_managed_agent_shutdown() -> Result<(), String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("Impossible de démarrer le client IPC : {error}"))?;
+        .map_err(|error| {
+            crate::locale::tf(
+                "core.impossible_de_demarrer_le_client_ipc",
+                &[("error", &(error).to_string())],
+            )
+        })?;
 
     runtime.block_on(async {
         #[cfg(windows)]
@@ -852,19 +959,23 @@ fn request_managed_agent_shutdown() -> Result<(), String> {
             transport::connect(r"\\.\pipe\amethys-core"),
         )
         .await
-        .map_err(|_| "Amethys Core ne répond pas à la demande d'arrêt.".to_owned())?
+        .map_err(|_| crate::locale::t("core.amethys_core_ne_repond_pas_a"))?
         .map_err(|error| error.to_string())?;
 
         #[cfg(unix)]
         let mut stream = {
-            let directory = amethys_config::data_directory()
-                .map_err(|error| format!("Dossier de données Amethys indisponible : {error}"))?;
+            let directory = amethys_config::data_directory().map_err(|error| {
+                crate::locale::tf(
+                    "core.dossier_de_donnees_amethys_indisponible",
+                    &[("error", &(error).to_string())],
+                )
+            })?;
             tokio::time::timeout(
                 std::time::Duration::from_secs(2),
                 transport::connect(directory.join("amethys.sock")),
             )
             .await
-            .map_err(|_| "Amethys Core ne répond pas à la demande d'arrêt.".to_owned())?
+            .map_err(|_| crate::locale::t("core.amethys_core_ne_repond_pas_a"))?
             .map_err(|error| error.to_string())?
         };
 
@@ -873,12 +984,15 @@ fn request_managed_agent_shutdown() -> Result<(), String> {
             send_request(&mut stream, IpcRequest::new(IpcCommand::Shutdown)),
         )
         .await
-        .map_err(|_| "Amethys Core n'a pas confirmé sa fermeture.".to_owned())?
+        .map_err(|_| crate::locale::t("core.amethys_core_n_a_pas_confirme"))?
         .map_err(|error| error.to_string())?;
 
         match response.result {
             Ok(IpcResponsePayload::Pong) => Ok(()),
-            Ok(other) => Err(format!("Réponse d'arrêt IPC inattendue : {other:?}")),
+            Ok(other) => Err(crate::locale::tf(
+                "core.reponse_d_arret_ipc_inattendue",
+                &[("other", &(format!("{:?}", other)).to_string())],
+            )),
             Err(error) => Err(format!("{} : {}", error.code, error.message)),
         }
     })
@@ -926,19 +1040,22 @@ fn terminate_starting_agent(child: &mut std::process::Child) {
 /// Connects to an existing Core or owns the child it starts until the desktop closes.
 pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
     if DESKTOP_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
-        return Err("Fermeture d'Amethys en cours.".to_owned());
+        return Err(crate::locale::t("core.fermeture_d_amethys_en_cours"));
     }
     match ping_core_with_timeout(std::time::Duration::from_secs(5)) {
         Ok(()) => list_games(),
         Err(initial_error) => {
             if DESKTOP_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
-                return Err("Fermeture d'Amethys en cours.".to_owned());
+                return Err(crate::locale::t("core.fermeture_d_amethys_en_cours"));
             }
-            let executable = std::env::current_exe()
-                .map_err(|error| format!("Impossible de localiser le launcher : {error}"))?;
-            let executable = canonical_executable_path(&executable).ok_or_else(|| {
-                "Le chemin du launcher ne désigne pas un exécutable réel et canonique.".to_owned()
+            let executable = std::env::current_exe().map_err(|error| {
+                crate::locale::tf(
+                    "core.impossible_de_localiser_le_launcher",
+                    &[("error", &(error).to_string())],
+                )
             })?;
+            let executable = canonical_executable_path(&executable)
+                .ok_or_else(|| crate::locale::t("core.le_chemin_du_launcher_ne_designe"))?;
             let is_development_workspace = development_workspace_root(
                 &executable,
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
@@ -949,12 +1066,14 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
             // directory or a verified Amethys workspace target directory.
             let agent_path = find_agent_executable(&executable).ok_or_else(|| {
                 if is_development_workspace {
-                    format!(
-                        "Amethys Core est absent du workspace de développement ({initial_error}). Exécutez `cargo build --package amethys-agent` depuis la racine du dépôt, puis relancez le launcher."
+                    crate::locale::tf(
+                        "core.amethys_core_est_absent_du_workspace",
+                        &[("initial_error", &(initial_error).to_string())],
                     )
                 } else {
-                    format!(
-                        "Amethys Core est inaccessible ({initial_error}) et amethys-agent est introuvable. Réinstallez le package complet."
+                    crate::locale::tf(
+                        "core.amethys_core_est_inaccessible_et_amethys",
+                        &[("initial_error", &(initial_error).to_string())],
                     )
                 }
             })?;
@@ -970,9 +1089,12 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
                 command.creation_flags(CREATE_NO_WINDOW);
             }
             let mut child = command.spawn().map_err(|error| {
-                format!(
-                    "Impossible de démarrer Amethys Core depuis {} : {error}",
-                    agent_path.display()
+                crate::locale::tf(
+                    "core.impossible_de_demarrer_amethys_core_depuis",
+                    &[
+                        ("n1", &(agent_path.display()).to_string()),
+                        ("error", &(error).to_string()),
+                    ],
                 )
             })?;
 
@@ -981,24 +1103,27 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
             while std::time::Instant::now() < deadline {
                 if DESKTOP_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
                     terminate_starting_agent(&mut child);
-                    return Err("Fermeture d'Amethys en cours.".to_owned());
+                    return Err(crate::locale::t("core.fermeture_d_amethys_en_cours"));
                 }
                 match child.try_wait() {
                     Ok(Some(status)) => {
                         if ping_core_with_timeout(std::time::Duration::from_secs(2)).is_ok() {
                             return list_games();
                         }
-                        return Err(format!(
-                            "Amethys Core s'est arrêté pendant son démarrage (code : {}). Dernière erreur IPC : {}",
-                            status,
-                            last_error
+                        return Err(crate::locale::tf(
+                            "core.amethys_core_s_est_arrete_pendant",
+                            &[
+                                ("status", &(status).to_string()),
+                                ("last_error", &(last_error).to_string()),
+                            ],
                         ));
                     }
                     Ok(None) => {}
                     Err(error) => {
                         terminate_starting_agent(&mut child);
-                        return Err(format!(
-                            "Impossible de vérifier le processus Amethys Core : {error}"
+                        return Err(crate::locale::tf(
+                            "core.impossible_de_verifier_le_processus_amethys",
+                            &[("error", &(error).to_string())],
                         ));
                     }
                 }
@@ -1011,7 +1136,7 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
                         if DESKTOP_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
                             drop(owned);
                             terminate_starting_agent(&mut child);
-                            return Err("Fermeture d'Amethys en cours.".to_owned());
+                            return Err(crate::locale::t("core.fermeture_d_amethys_en_cours"));
                         }
                         *owned = Some(child);
                         return list_games();
@@ -1021,9 +1146,9 @@ pub fn list_games_or_start_agent() -> Result<Vec<IpcGameEntry>, String> {
                 std::thread::sleep(std::time::Duration::from_millis(250));
             }
             terminate_starting_agent(&mut child);
-            Err(format!(
-                "Amethys Core a démarré mais aucune réponse IPC valide n'a été reçue après 15 secondes. Dernière erreur IPC : {}",
-                last_error
+            Err(crate::locale::tf(
+                "core.amethys_core_a_demarre_mais_aucune",
+                &[("last_error", &(last_error).to_string())],
             ))
         }
     }
@@ -1037,7 +1162,12 @@ fn send_core_command(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("Impossible de démarrer le client IPC : {error}"))?;
+        .map_err(|error| {
+            crate::locale::tf(
+                "core.impossible_de_demarrer_le_client_ipc",
+                &[("error", &(error).to_string())],
+            )
+        })?;
 
     runtime.block_on(async {
         #[cfg(windows)]
@@ -1046,19 +1176,23 @@ fn send_core_command(
             transport::connect(r"\\.\pipe\amethys-core"),
         )
         .await
-        .map_err(|_| "Délai dépassé lors de la connexion à Amethys Core (10 s).".to_owned())?
+        .map_err(|_| crate::locale::t("core.delai_depasse_lors_de_la_connexion_4"))?
         .map_err(|error| error.to_string())?;
 
         #[cfg(unix)]
         let mut stream = {
-            let directory = amethys_config::data_directory()
-                .map_err(|error| format!("Dossier de données Amethys indisponible : {error}"))?;
+            let directory = amethys_config::data_directory().map_err(|error| {
+                crate::locale::tf(
+                    "core.dossier_de_donnees_amethys_indisponible",
+                    &[("error", &(error).to_string())],
+                )
+            })?;
             tokio::time::timeout(
                 std::time::Duration::from_secs(10),
                 transport::connect(directory.join("amethys.sock")),
             )
             .await
-            .map_err(|_| "Délai dépassé lors de la connexion à Amethys Core (10 s).".to_owned())?
+            .map_err(|_| crate::locale::t("core.delai_depasse_lors_de_la_connexion_4"))?
             .map_err(|error| error.to_string())?
         };
 
@@ -1068,9 +1202,12 @@ fn send_core_command(
         )
         .await
         .map_err(|_| {
-            format!(
-                "Amethys Core n'a pas répondu dans les {:.0} secondes.",
-                request_timeout.as_secs_f32()
+            crate::locale::tf(
+                "core.amethys_core_n_a_pas_repondu",
+                &[(
+                    "n1",
+                    &(format!("{:.0}", request_timeout.as_secs_f32())).to_string(),
+                )],
             )
         })?
         .map_err(|error| error.to_string())?;
@@ -1091,7 +1228,10 @@ pub fn set_primary_game_location(id: &str, path: &str) -> Result<IpcGameEntry, S
         std::time::Duration::from_secs(30),
     )? {
         IpcResponsePayload::GameAdded { game } => Ok(*game),
-        other => Err(format!("Réponse IPC inattendue : {other:?}")),
+        other => Err(crate::locale::tf(
+            "core.reponse_ipc_inattendue",
+            &[("other", &(format!("{:?}", other)).to_string())],
+        )),
     }
 }
 
@@ -1105,7 +1245,10 @@ pub fn remove_secondary_game_location(id: &str, path: &str) -> Result<IpcGameEnt
         std::time::Duration::from_secs(30),
     )? {
         IpcResponsePayload::GameAdded { game } => Ok(*game),
-        other => Err(format!("Réponse IPC inattendue : {other:?}")),
+        other => Err(crate::locale::tf(
+            "core.reponse_ipc_inattendue",
+            &[("other", &(format!("{:?}", other)).to_string())],
+        )),
     }
 }
 
@@ -1119,7 +1262,10 @@ pub fn sync_master_catalog() -> Result<(String, u64), String> {
             catalog_version,
             game_count,
         } => Ok((catalog_version, game_count)),
-        other => Err(format!("Réponse IPC inattendue : {other:?}")),
+        other => Err(crate::locale::tf(
+            "core.reponse_ipc_inattendue",
+            &[("other", &(format!("{:?}", other)).to_string())],
+        )),
     }
 }
 
@@ -1128,9 +1274,12 @@ pub fn search_master_catalog(
     query: &str,
     limit: usize,
 ) -> Result<Vec<IpcCatalogSearchEntry>, String> {
-    store_debug_log(&format!(
-        "Envoi recherche catalogue : query={query:?}, limit={}",
-        limit.clamp(1, 500)
+    store_debug_log(&crate::locale::tf(
+        "core.envoi_recherche_catalogue_query_limit",
+        &[
+            ("query", &(format!("{:?}", query)).to_string()),
+            ("n1", &(limit.clamp(1, 500)).to_string()),
+        ],
     ));
     let response = send_core_command(
         IpcCommand::SearchMasterCatalog {
@@ -1141,18 +1290,33 @@ pub fn search_master_catalog(
     );
     match response {
         Ok(IpcResponsePayload::CatalogSearchResults { games }) => {
-            store_debug_log(&format!(
-                "Réponse catalogue : query={query:?}, résultats={}",
-                games.len()
+            store_debug_log(&crate::locale::tf(
+                "core.reponse_catalogue_query_resultats",
+                &[
+                    ("query", &(format!("{:?}", query)).to_string()),
+                    ("n1", &(games.len()).to_string()),
+                ],
             ));
             Ok(games)
         }
         Ok(other) => {
-            store_debug_log(&format!("Réponse IPC inattendue : {other:?}"));
-            Err(format!("Réponse IPC inattendue : {other:?}"))
+            store_debug_log(&crate::locale::tf(
+                "core.reponse_ipc_inattendue",
+                &[("other", &(format!("{:?}", other)).to_string())],
+            ));
+            Err(crate::locale::tf(
+                "core.reponse_ipc_inattendue",
+                &[("other", &(format!("{:?}", other)).to_string())],
+            ))
         }
         Err(error) => {
-            store_debug_log(&format!("Échec recherche query={query:?} : {error}"));
+            store_debug_log(&crate::locale::tf(
+                "core.echec_recherche_query",
+                &[
+                    ("query", &(format!("{:?}", query)).to_string()),
+                    ("error", &(error).to_string()),
+                ],
+            ));
             Err(error)
         }
     }
@@ -1165,9 +1329,14 @@ pub fn search_master_catalog_filtered(
     sort_by_name: bool,
     limit: usize,
 ) -> Result<Vec<IpcCatalogSearchEntry>, String> {
-    store_debug_log(&format!(
-        "Recherche filtrée : query={query:?}, genre={genre:?}, sort_by_name={sort_by_name}, limit={}",
-        limit.clamp(1, 500)
+    store_debug_log(&crate::locale::tf(
+        "core.recherche_filtree_query_genre_sort_by",
+        &[
+            ("query", &(format!("{:?}", query)).to_string()),
+            ("genre", &(format!("{:?}", genre)).to_string()),
+            ("sort_by_name", &(sort_by_name).to_string()),
+            ("n1", &(limit.clamp(1, 500)).to_string()),
+        ],
     ));
     match send_core_command(
         IpcCommand::SearchMasterCatalogFiltered {
@@ -1179,7 +1348,10 @@ pub fn search_master_catalog_filtered(
         std::time::Duration::from_secs(30),
     )? {
         IpcResponsePayload::CatalogSearchResults { games } => Ok(games),
-        other => Err(format!("Réponse IPC inattendue : {other:?}")),
+        other => Err(crate::locale::tf(
+            "core.reponse_ipc_inattendue",
+            &[("other", &(format!("{:?}", other)).to_string())],
+        )),
     }
 }
 
@@ -1200,7 +1372,10 @@ pub fn recommend_master_catalog(
         std::time::Duration::from_secs(30),
     )? {
         IpcResponsePayload::CatalogSearchResults { games } => Ok(games),
-        other => Err(format!("Réponse IPC inattendue : {other:?}")),
+        other => Err(crate::locale::tf(
+            "core.reponse_ipc_inattendue",
+            &[("other", &(format!("{:?}", other)).to_string())],
+        )),
     }
 }
 
@@ -1215,7 +1390,10 @@ pub fn search_master_catalog_promotions(
         std::time::Duration::from_secs(30),
     )? {
         IpcResponsePayload::CatalogSearchResults { games } => Ok(games),
-        other => Err(format!("Réponse IPC inattendue : {other:?}")),
+        other => Err(crate::locale::tf(
+            "core.reponse_ipc_inattendue",
+            &[("other", &(format!("{:?}", other)).to_string())],
+        )),
     }
 }
 
@@ -1226,7 +1404,10 @@ pub fn get_master_catalog_game(amethys_id: u64) -> Result<IpcCatalogGameDetail, 
         std::time::Duration::from_secs(60),
     )? {
         IpcResponsePayload::CatalogGameDetails { game } => Ok(*game),
-        other => Err(format!("Réponse IPC inattendue : {other:?}")),
+        other => Err(crate::locale::tf(
+            "core.reponse_ipc_inattendue",
+            &[("other", &(format!("{:?}", other)).to_string())],
+        )),
     }
 }
 
@@ -1650,7 +1831,7 @@ mod tests {
         game.executable = None;
         assert_eq!(
             launch_block_reason(&game).as_deref(),
-            Some("Aucun exécutable n'est configuré pour ce jeu.")
+            Some(crate::locale::t("core.aucun_executable_n_est_configure_pour").as_str())
         );
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -1661,7 +1842,7 @@ mod tests {
         game.executable = Some("../outside.exe".to_owned());
         assert_eq!(
             launch_block_reason(&game).as_deref(),
-            Some("Chemin d'exécutable relatif non sûr.")
+            Some(crate::locale::t("core.chemin_d_executable_relatif_non_sur").as_str())
         );
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -1722,7 +1903,7 @@ mod tests {
         std::fs::set_permissions(&executable, permissions).unwrap();
 
         let error = launch_block_reason(&game).expect("non-executable file must be rejected");
-        assert!(error.contains("droits d'exécution"));
+        assert!(crate::locale::t(&error).contains("droits d'exécution"));
 
         std::fs::remove_dir_all(root).unwrap();
     }

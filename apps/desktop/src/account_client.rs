@@ -4,12 +4,15 @@
 //! The desktop persists the rotating refresh token and its stable retry ID in the OS credential vault;
 //! passwords, access tokens, MFA proofs and onboarding secrets remain transient.
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::{io::Read, time::Duration};
+
+#[cfg(not(target_os = "windows"))]
 use std::{
-    io::{Read, Write},
+    io::Write,
     net::{TcpListener, TcpStream},
     process::Command,
     thread,
-    time::{Duration, Instant},
+    time::Instant,
 };
 use url::{Host, Url};
 use uuid::Uuid;
@@ -153,6 +156,29 @@ pub struct PasskeyFactor {
     pub id: String,
     pub display_name: String,
     pub created_at_unix: i64,
+}
+
+/// Name of this computer as the user knows it (the "PC name" of the system
+/// settings), sent as the device / passkey label so sessions are recognisable.
+/// Nothing else about the hardware is collected.
+#[must_use]
+pub fn device_label() -> String {
+    let raw = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .ok()
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .unwrap_or_default();
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(60)
+        .collect();
+    if cleaned.is_empty() {
+        "Amethys Desktop".to_owned()
+    } else {
+        cleaned
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -512,13 +538,10 @@ impl AccountClient {
             .and_then(|(_, rest)| rest.split('/').next())
             .is_some_and(|authority| authority.contains('@'));
         if raw_authority_contains_userinfo {
-            return Err(error(
-                None,
-                "L'adresse du service de compte ne doit contenir aucun identifiant.",
-            ));
+            return Err(error(None, "account_api.l_adresse_du_service_de_compte"));
         }
         let base_url = Url::parse(base_url)
-            .map_err(|_| error(None, "L'adresse du service de compte est invalide."))?;
+            .map_err(|_| error(None, "account_api.l_adresse_du_service_de_compte_2"))?;
         validate_base_url(&base_url)?;
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(CONNECT_TIMEOUT)
@@ -538,12 +561,10 @@ impl AccountClient {
             service: String,
         }
 
-        let url = self.base_url.join("health/ready").map_err(|_| {
-            error(
-                None,
-                "Impossible de construire l'adresse du service de compte.",
-            )
-        })?;
+        let url = self
+            .base_url
+            .join("health/ready")
+            .map_err(|_| error(None, "account_api.impossible_de_construire_l_adresse_du"))?;
         let response = match self
             .agent
             .get(url.as_str())
@@ -561,21 +582,23 @@ impl AccountClient {
                     code: None,
                     message_key: None,
                     message: if status == 503 {
-                        "Le serveur de comptes est joignable, mais ses dépendances ne sont pas prêtes.".to_owned()
+                        crate::locale::t("account_api.le_serveur_de_comptes_est_joignable")
                     } else {
                         message_for_status(status)
                     },
                 });
             }
-            Err(_) => return Err(error(
-                None,
-                "Impossible de joindre le serveur de comptes. Vérifie l'adresse et ta connexion.",
-            )),
+            Err(_) => {
+                return Err(error(
+                    None,
+                    "account_api.impossible_de_joindre_le_serveur_de",
+                ))
+            }
         };
         if response.status() != 200 {
             return Err(error(
                 Some(response.status()),
-                "Le serveur de comptes a renvoyé un état inattendu.",
+                "account_api.le_serveur_de_comptes_a_renvoye",
             ));
         }
         let mut body = Vec::new();
@@ -583,14 +606,11 @@ impl AccountClient {
             .into_reader()
             .take(1024)
             .read_to_end(&mut body)
-            .map_err(|_| error(None, "Impossible de lire l'état du serveur de comptes."))?;
+            .map_err(|_| error(None, "account_api.impossible_de_lire_l_etat_du"))?;
         let readiness: Readiness = serde_json::from_slice(&body)
-            .map_err(|_| error(None, "La réponse de disponibilité du serveur est invalide."))?;
+            .map_err(|_| error(None, "account_api.la_reponse_de_disponibilite_du_serveur"))?;
         if readiness.status != "ready" || readiness.service != "amethys-account-server" {
-            return Err(error(
-                None,
-                "Le serveur de comptes n'a pas confirmé son état prêt.",
-            ));
+            return Err(error(None, "account_api.le_serveur_de_comptes_n_a"));
         }
         Ok(())
     }
@@ -818,12 +838,10 @@ impl AccountClient {
         code: &str,
         device_name: Option<&str>,
     ) -> Result<SessionTokens, AccountApiError> {
-        let recovery = challenge.recovery_challenge.as_ref().ok_or_else(|| {
-            error(
-                None,
-                "Aucun code de récupération n'est disponible pour cette connexion.",
-            )
-        })?;
+        let recovery = challenge
+            .recovery_challenge
+            .as_ref()
+            .ok_or_else(|| error(None, "account_api.aucun_code_de_recuperation_n_est"))?;
         self.post(
             "auth/mfa/recovery/verify",
             &RecoveryLoginRequest {
@@ -930,10 +948,7 @@ impl AccountClient {
             || bytes.len() > kind.max_bytes()
             || !matches!(content_type, "image/png" | "image/jpeg")
         {
-            return Err(error(
-                None,
-                "Le fichier image est invalide ou trop volumineux.",
-            ));
+            return Err(error(None, "account_api.le_fichier_image_est_invalide_ou"));
         }
         if access_token.is_empty()
             || access_token.len() > 256
@@ -941,7 +956,7 @@ impl AccountClient {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
         {
-            return Err(error(None, "La session de compte est invalide."));
+            return Err(error(None, "account_api.la_session_de_compte_est_invalide"));
         }
 
         let url = self.endpoint(&format!("account/social-profile/assets/{}", kind.as_str()))?;
@@ -977,11 +992,10 @@ impl AccountClient {
                     message_key: parsed.as_ref().map(|value| value.error.message_key.clone()),
                     message: match parsed.as_ref().map(|value| value.error.code.as_str()) {
                         Some("ACCOUNT_EMAIL_ALREADY_USED") => {
-                            "Cette adresse e-mail est déjà utilisée.".to_owned()
+                            crate::locale::t("account_api.cette_adresse_e_mail_est_deja")
                         }
                         Some("ACCOUNT_REGISTRATION_INVALID") => {
-                            "Adresse e-mail invalide. Vérifie le format, par exemple nom@exemple.fr."
-                                .to_owned()
+                            crate::locale::t("account_api.adresse_e_mail_invalide_verifie_le")
                         }
                         _ => message_for_status(status),
                     },
@@ -990,7 +1004,7 @@ impl AccountClient {
             Err(_) => {
                 return Err(error(
                     None,
-                    "Impossible de joindre le service de compte. Vérifie ta connexion.",
+                    "account_api.impossible_de_joindre_le_service_de",
                 ));
             }
         };
@@ -1000,7 +1014,7 @@ impl AccountClient {
                 status: Some(status),
                 code: None,
                 message_key: None,
-                message: "Le service de compte a tenté une redirection non autorisée.".to_owned(),
+                message: crate::locale::t("account_api.le_service_de_compte_a_tente"),
             });
         }
         let mut body = Zeroizing::new(Vec::new());
@@ -1008,15 +1022,12 @@ impl AccountClient {
             .into_reader()
             .take(MAX_RESPONSE_BYTES + 1)
             .read_to_end(&mut body)
-            .map_err(|_| error(None, "Impossible de lire la réponse du service de compte."))?;
+            .map_err(|_| error(None, "account_api.impossible_de_lire_la_reponse_du"))?;
         if body.len() as u64 > MAX_RESPONSE_BYTES {
-            return Err(error(
-                None,
-                "La réponse du service de compte est trop volumineuse.",
-            ));
+            return Err(error(None, "account_api.la_reponse_du_service_de_compte"));
         }
         let parsed: ProfileAssetUploadResponse = serde_json::from_slice(&body)
-            .map_err(|_| error(None, "La réponse du service de compte est invalide."))?;
+            .map_err(|_| error(None, "account_api.la_reponse_du_service_de_compte_2"))?;
         Ok(parsed.asset_key)
     }
 
@@ -1041,6 +1052,60 @@ impl AccountClient {
     ) -> Result<SocialProfile, AccountApiError> {
         validate_social_handle(handle)?;
         self.get(&format!("profiles/{handle}"), Some(access_token))
+    }
+
+    /// Downloads a public profile image through the visibility-checked asset route.
+    /// The server authorizes the owner/friend/public viewer before returning PNG bytes.
+    pub fn public_profile_asset(
+        &self,
+        access_token: Option<&str>,
+        handle: &str,
+        kind: ProfileAssetKind,
+    ) -> Result<Vec<u8>, AccountApiError> {
+        validate_social_handle(handle)?;
+        let url = self.endpoint(&format!("profiles/{handle}/assets/{}", kind.as_str()))?;
+        let mut request = self.agent.get(&url).set("Accept", "image/png").set(
+            "User-Agent",
+            concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")),
+        );
+        let authorization = access_token.map(|token| Zeroizing::new(format!("Bearer {token}")));
+        if let Some(value) = authorization.as_ref() {
+            request = request.set("Authorization", value.as_str());
+        }
+        let response = match request.call() {
+            Ok(response) => response,
+            Err(ureq::Error::Status(status, _)) if status == 404 => {
+                return Err(error(Some(404), "account_api.image_de_profil_introuvable"));
+            }
+            Err(ureq::Error::Status(status, _)) => {
+                return Err(error(
+                    Some(status),
+                    "account_api.le_service_de_compte_a_renvoye",
+                ));
+            }
+            Err(_) => {
+                return Err(error(
+                    None,
+                    "account_api.impossible_de_joindre_le_service_de",
+                ))
+            }
+        };
+        if response.status() != 200 {
+            return Err(error(
+                Some(response.status()),
+                "account_api.le_service_de_compte_a_renvoye",
+            ));
+        }
+        let mut bytes = Vec::new();
+        response
+            .into_reader()
+            .take(32 * 1024 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| error(None, "account_api.impossible_de_lire_la_reponse_du"))?;
+        if bytes.is_empty() || bytes.len() > 32 * 1024 * 1024 {
+            return Err(error(None, "account_api.la_reponse_du_service_de_compte"));
+        }
+        Ok(bytes)
     }
 
     pub fn public_profile_gaming(
@@ -1082,7 +1147,7 @@ impl AccountClient {
             || ended_at_unix <= started_at_unix
             || ended_at_unix.saturating_sub(started_at_unix) > 86_400
         {
-            return Err(error(None, "La session de jeu est invalide."));
+            return Err(error(None, "account_api.la_session_de_jeu_est_invalide"));
         }
         self.post_empty(
             "account/game-activity/sessions",
@@ -1183,7 +1248,10 @@ impl AccountClient {
         request_id: Uuid,
     ) -> Result<SessionTokens, AccountApiError> {
         if request_id.is_nil() {
-            return Err(error(None, "L'identifiant de renouvellement est invalide."));
+            return Err(error(
+                None,
+                "account_api.l_identifiant_de_renouvellement_est_invalide",
+            ));
         }
         let request_id = request_id.to_string();
         let response = self.send_with_header(
@@ -1194,7 +1262,7 @@ impl AccountClient {
             Some(("Idempotency-Key", request_id.as_str())),
         )?;
         serde_json::from_str(&response)
-            .map_err(|_| error(None, "La réponse du service de compte est invalide."))
+            .map_err(|_| error(None, "account_api.la_reponse_du_service_de_compte_2"))
     }
 
     pub fn logout(&self, access_token: &str) -> Result<(), AccountApiError> {
@@ -1283,7 +1351,10 @@ impl AccountClient {
         credential_id: &str,
     ) -> Result<(), AccountApiError> {
         if !is_canonical_uuid(credential_id) {
-            return Err(error(None, "L'identifiant du passkey est invalide."));
+            return Err(error(
+                None,
+                "account_api.l_identifiant_du_passkey_est_invalide",
+            ));
         }
         self.delete(
             &format!("auth/mfa/webauthn/factors/{credential_id}"),
@@ -1344,7 +1415,7 @@ impl AccountClient {
         credential_id: &str,
     ) -> Result<(), AccountApiError> {
         if !is_canonical_uuid(credential_id) {
-            return Err(error(None, "L'identifiant du facteur MFA est invalide."));
+            return Err(error(None, "account_api.l_identifiant_du_facteur_mfa_est"));
         }
         self.delete(&format!("auth/mfa/factors/{credential_id}"), access_token)
     }
@@ -1359,7 +1430,10 @@ impl AccountClient {
         session_id: &str,
     ) -> Result<(), AccountApiError> {
         if !is_canonical_uuid(session_id) {
-            return Err(error(None, "L'identifiant de session est invalide."));
+            return Err(error(
+                None,
+                "account_api.l_identifiant_de_session_est_invalide",
+            ));
         }
         self.delete(&format!("sessions/{session_id}"), access_token)
     }
@@ -1380,12 +1454,7 @@ impl AccountClient {
         self.base_url
             .join(&format!("{API_PREFIX}{path}"))
             .map(|url| url.to_string())
-            .map_err(|_| {
-                error(
-                    None,
-                    "Impossible de construire l'adresse du service de compte.",
-                )
-            })
+            .map_err(|_| error(None, "account_api.impossible_de_construire_l_adresse_du"))
     }
 
     fn post<T: DeserializeOwned, B: Serialize>(
@@ -1396,7 +1465,7 @@ impl AccountClient {
     ) -> Result<T, AccountApiError> {
         let response = self.send("POST", path, Some(body), bearer)?;
         serde_json::from_str(&response)
-            .map_err(|_| error(None, "La réponse du service de compte est invalide."))
+            .map_err(|_| error(None, "account_api.la_reponse_du_service_de_compte_2"))
     }
 
     fn post_empty<B: Serialize>(
@@ -1416,7 +1485,7 @@ impl AccountClient {
     ) -> Result<T, AccountApiError> {
         let response = self.send::<serde_json::Value>("GET", path, None, bearer)?;
         serde_json::from_str(&response)
-            .map_err(|_| error(None, "La réponse du service de compte est invalide."))
+            .map_err(|_| error(None, "account_api.la_reponse_du_service_de_compte_2"))
     }
 
     fn delete(&self, path: &str, bearer: &str) -> Result<(), AccountApiError> {
@@ -1458,7 +1527,7 @@ impl AccountClient {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
             {
-                return Err(error(None, "La session de compte est invalide."));
+                return Err(error(None, "account_api.la_session_de_compte_est_invalide"));
             }
             Some(Zeroizing::new(format!("Bearer {token}")))
         } else {
@@ -1472,15 +1541,12 @@ impl AccountClient {
         }
 
         let response = if let Some(body) = body {
-            let encoded = Zeroizing::new(
-                serde_json::to_string(body)
-                    .map_err(|_| error(None, "Impossible de préparer la requête de compte."))?,
-            );
+            let encoded =
+                Zeroizing::new(serde_json::to_string(body).map_err(|_| {
+                    error(None, "account_api.impossible_de_preparer_la_requete_de")
+                })?);
             if encoded.len() > MAX_REQUEST_BYTES {
-                return Err(error(
-                    None,
-                    "La requête de compte dépasse la taille autorisée.",
-                ));
+                return Err(error(None, "account_api.la_requete_de_compte_depasse_la"));
             }
             request
                 .set("Content-Type", "application/json")
@@ -1513,7 +1579,7 @@ impl AccountClient {
             Err(_) => {
                 return Err(error(
                     None,
-                    "Impossible de joindre le service de compte. Vérifie ta connexion.",
+                    "account_api.impossible_de_joindre_le_service_de",
                 ));
             }
         };
@@ -1524,7 +1590,7 @@ impl AccountClient {
                 status: Some(status),
                 code: None,
                 message_key: None,
-                message: "Le service de compte a tenté une redirection non autorisée.".to_owned(),
+                message: crate::locale::t("account_api.le_service_de_compte_a_tente"),
             });
         }
 
@@ -1533,15 +1599,12 @@ impl AccountClient {
             .into_reader()
             .take(MAX_RESPONSE_BYTES + 1)
             .read_to_end(&mut bytes)
-            .map_err(|_| error(None, "Impossible de lire la réponse du service de compte."))?;
+            .map_err(|_| error(None, "account_api.impossible_de_lire_la_reponse_du"))?;
         if bytes.len() as u64 > MAX_RESPONSE_BYTES {
-            return Err(error(
-                None,
-                "La réponse du service de compte est trop volumineuse.",
-            ));
+            return Err(error(None, "account_api.la_reponse_du_service_de_compte"));
         }
         let body = String::from_utf8(std::mem::take(&mut *bytes))
-            .map_err(|_| error(None, "La réponse du service de compte n'est pas UTF-8."))?;
+            .map_err(|_| error(None, "account_api.la_reponse_du_service_de_compte_3"))?;
         Ok(Zeroizing::new(body))
     }
 }
@@ -1562,7 +1625,10 @@ fn validate_social_handle(handle: &str) -> Result<(), AccountApiError> {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
     {
-        return Err(error(None, "Le pseudonyme Amethys est invalide."));
+        return Err(error(
+            None,
+            "account_api.le_pseudonyme_amethys_est_invalide",
+        ));
     }
     Ok(())
 }
@@ -1577,7 +1643,7 @@ fn validate_base_url(url: &Url) -> Result<(), AccountApiError> {
     if url.scheme() != "https" && !(local && url.scheme() == "http") {
         return Err(error(
             None,
-            "Le service de compte doit utiliser HTTPS (HTTP est réservé à localhost).",
+            "account_api.le_service_de_compte_doit_utiliser",
         ));
     }
     if url.username() != ""
@@ -1586,24 +1652,21 @@ fn validate_base_url(url: &Url) -> Result<(), AccountApiError> {
         || url.fragment().is_some()
         || url.path() != "/"
     {
-        return Err(error(
-            None,
-            "L'adresse du service de compte ne doit contenir ni identifiants, ni chemin, ni paramètres.",
-        ));
+        return Err(error(None, "account_api.l_adresse_du_service_de_compte_3"));
     }
     Ok(())
 }
 
 fn message_for_status(status: u16) -> String {
     match status {
-        400 => "Certaines informations sont invalides.".to_owned(),
-        401 => "Identifiants, code ou jeton invalide.".to_owned(),
-        403 => "Une authentification récente est nécessaire.".to_owned(),
-        404 => "Cette session n'existe plus.".to_owned(),
-        409 => "Une opération de sécurité est déjà en cours.".to_owned(),
-        429 => "Trop de tentatives. Réessaie dans quelques instants.".to_owned(),
-        503 => "Le service de compte est temporairement indisponible.".to_owned(),
-        _ => "Le service de compte a rencontré une erreur.".to_owned(),
+        400 => crate::locale::t("account_api.certaines_informations_sont_invalides"),
+        401 => crate::locale::t("account_api.identifiants_code_ou_jeton_invalide"),
+        403 => crate::locale::t("account_api.une_authentification_recente_est_necessaire"),
+        404 => crate::locale::t("account_api.cette_session_n_existe_plus"),
+        409 => crate::locale::t("account_api.une_operation_de_securite_est_deja"),
+        429 => crate::locale::t("account_api.trop_de_tentatives_reessaie_dans_quelques"),
+        503 => crate::locale::t("account_api.le_service_de_compte_est_temporairement"),
+        _ => crate::locale::t("account_api.le_service_de_compte_a_rencontre"),
     }
 }
 
@@ -1612,12 +1675,20 @@ fn error(status: Option<u16>, message: &str) -> AccountApiError {
         status,
         code: None,
         message_key: None,
-        message: message.to_owned(),
+        message: crate::locale::t(message),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn device_label_is_a_short_printable_name() {
+        let label = super::device_label();
+        assert!(!label.is_empty());
+        assert!(label.chars().count() <= 60);
+        assert!(label.chars().all(|character| !character.is_control()));
+    }
+
     use super::*;
     use std::{
         io::{BufRead, BufReader, Read, Write},
@@ -1769,7 +1840,10 @@ mod tests {
             )
             .expect_err("reversed timestamps must be rejected");
         assert_eq!(error.status, None);
-        assert_eq!(error.message, "La session de jeu est invalide.");
+        assert_eq!(
+            error.message,
+            crate::locale::t("account_api.la_session_de_jeu_est_invalide")
+        );
     }
 
     #[test]
@@ -1800,7 +1874,7 @@ mod tests {
             .register("person@example.test", &password)
             .expect_err("oversized response must be rejected");
         let _request = server.join().expect("fake API thread");
-        assert!(error.message.contains("trop volumineuse"));
+        assert!(crate::locale::t(&error.message).contains("trop volumineuse"));
     }
 
     #[test]
@@ -1848,7 +1922,10 @@ mod tests {
                 .logout(token)
                 .expect_err("invalid bearer token must be rejected");
             assert_eq!(error.status, None);
-            assert_eq!(error.message, "La session de compte est invalide.");
+            assert_eq!(
+                error.message,
+                crate::locale::t("account_api.la_session_de_compte_est_invalide")
+            );
         }
     }
 
@@ -1957,7 +2034,7 @@ mod tests {
             .check_connection()
             .expect_err("unready API is rejected");
         assert_eq!(error.status, Some(503));
-        assert!(error.message.contains("dépendances"));
+        assert!(crate::locale::t(&error.message).contains("dépendances"));
         let _ = server.join().expect("fake API server exits");
     }
 
@@ -1972,11 +2049,112 @@ mod tests {
     }
 }
 
-/// Runs a WebAuthn ceremony in the user's trusted system browser and receives
-/// the credential over a one-shot loopback callback. Only the ceremony options
-/// and a random callback nonce enter the browser URL; account bearer tokens
-/// never leave the desktop process. The callback validates both RP origin and nonce.
+/// Runs a passkey ceremony using the native Windows WebAuthn API on Windows.
+/// Windows Hello displays its trusted system UI; no browser or hosted bridge page
+/// is opened. Other desktop platforms continue to use the protected browser bridge.
+#[cfg(target_os = "windows")]
 pub fn perform_browser_webauthn(
+    mode: &str,
+    options: &serde_json::Value,
+) -> Result<serde_json::Value, AccountApiError> {
+    perform_windows_native_webauthn(mode, options)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn perform_browser_webauthn(
+    mode: &str,
+    options: &serde_json::Value,
+) -> Result<serde_json::Value, AccountApiError> {
+    perform_browser_webauthn_bridge(mode, options)
+}
+
+#[cfg(target_os = "windows")]
+fn perform_windows_native_webauthn(
+    mode: &str,
+    options: &serde_json::Value,
+) -> Result<serde_json::Value, AccountApiError> {
+    use webauthn_authenticator_rs::{
+        prelude::{CreationChallengeResponse, RequestChallengeResponse},
+        win10::Win10,
+        WebauthnAuthenticator,
+    };
+
+    if !matches!(mode, "get" | "create") {
+        return Err(error(None, "Le type de cérémonie passkey est invalide."));
+    }
+
+    // This must match WEBAUTHN_RP_ORIGIN on the account server. It is used to
+    // construct clientDataJSON and is not a URL that Windows needs to visit.
+    let origin_text = std::env::var("AMETHYS_PASSKEY_WEB_ORIGIN")
+        .or_else(|_| std::env::var("WEBAUTHN_RP_ORIGIN"))
+        .map_err(|_| {
+            error(
+                None,
+                "Configure AMETHYS_PASSKEY_WEB_ORIGIN avec la valeur exacte de WEBAUTHN_RP_ORIGIN du serveur.",
+            )
+        })?;
+    let origin = Url::parse(&origin_text)
+        .map_err(|_| error(None, "L'origine WebAuthn configurée est invalide."))?;
+    if !origin.username().is_empty()
+        || origin.password().is_some()
+        || origin.query().is_some()
+        || origin.fragment().is_some()
+        || origin.path() != "/"
+        || !(origin.scheme() == "https"
+            || (origin.scheme() == "http"
+                && matches!(
+                    origin.host_str(),
+                    Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
+                )))
+    {
+        return Err(error(
+            None,
+            "L'origine WebAuthn doit être une origine HTTPS valide.",
+        ));
+    }
+
+    // In webauthn-authenticator-rs 0.6, WebauthnAuthenticator is a
+    // security-checking trait implemented by authenticator backends.
+    // Win10 itself is the concrete backend; call the trait methods on it.
+    let mut authenticator = Win10::default();
+    let credential = match mode {
+        "create" => {
+            let ceremony: CreationChallengeResponse =
+                serde_json::from_value(options.clone()).map_err(|_| {
+                    error(None, "Les options d'inscription passkey reçues du serveur sont invalides.")
+                })?;
+            let result = authenticator.do_registration(origin, ceremony).map_err(|_| {
+                error(
+                    None,
+                    "Windows Hello n'a pas pu créer la passkey. Vérifie Windows Hello ou recommence.",
+                )
+            })?;
+            serde_json::to_value(result)
+        }
+        "get" => {
+            let ceremony: RequestChallengeResponse =
+                serde_json::from_value(options.clone()).map_err(|_| {
+                    error(None, "Les options de connexion passkey reçues du serveur sont invalides.")
+                })?;
+            let result = authenticator.do_authentication(origin, ceremony).map_err(|_| {
+                error(
+                    None,
+                    "Windows Hello n'a pas pu vérifier la passkey. Vérifie Windows Hello ou recommence.",
+                )
+            })?;
+            serde_json::to_value(result)
+        }
+        _ => unreachable!(),
+    }
+    .map_err(|_| error(None, "Impossible de préparer la réponse WebAuthn native."))?;
+
+    Ok(credential)
+}
+
+/// Runs a WebAuthn ceremony in the system browser and receives the credential over
+/// a one-shot loopback callback. The callback validates the configured RP origin and nonce.
+#[cfg(not(target_os = "windows"))]
+fn perform_browser_webauthn_bridge(
     mode: &str,
     options: &serde_json::Value,
 ) -> Result<serde_json::Value, AccountApiError> {
@@ -2087,6 +2265,7 @@ pub fn perform_browser_webauthn(
     ))
 }
 
+#[cfg(not(target_os = "windows"))]
 fn open_system_browser(url: &str) -> Result<(), AccountApiError> {
     #[cfg(target_os = "windows")]
     let result = Command::new("cmd")
@@ -2103,6 +2282,7 @@ fn open_system_browser(url: &str) -> Result<(), AccountApiError> {
         .map_err(|_| error(None, "Impossible d'ouvrir le navigateur par défaut."))
 }
 
+#[cfg(not(target_os = "windows"))]
 struct LoopbackRequest {
     method: String,
     path: String,
@@ -2110,6 +2290,7 @@ struct LoopbackRequest {
     body: Vec<u8>,
 }
 
+#[cfg(not(target_os = "windows"))]
 fn read_loopback_request(stream: &mut TcpStream) -> std::io::Result<LoopbackRequest> {
     const HEADER_LIMIT: usize = 8192;
     const BODY_LIMIT: usize = 64 * 1024;
@@ -2181,6 +2362,7 @@ fn read_loopback_request(stream: &mut TcpStream) -> std::io::Result<LoopbackRequ
     })
 }
 
+#[cfg(not(target_os = "windows"))]
 fn handle_loopback_request(
     stream: &mut TcpStream,
     request: LoopbackRequest,
@@ -2223,6 +2405,7 @@ fn handle_loopback_request(
     Some(credential)
 }
 
+#[cfg(not(target_os = "windows"))]
 fn write_loopback_preflight(stream: &mut TcpStream, origin: &str) -> std::io::Result<()> {
     write!(
         stream,
@@ -2230,6 +2413,7 @@ fn write_loopback_preflight(stream: &mut TcpStream, origin: &str) -> std::io::Re
     )
 }
 
+#[cfg(not(target_os = "windows"))]
 fn write_loopback_response(
     stream: &mut TcpStream,
     status: u16,
@@ -2250,7 +2434,7 @@ fn write_loopback_response(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "windows")))]
 mod browser_webauthn_bridge_tests {
     use super::*;
     use std::net::TcpListener;

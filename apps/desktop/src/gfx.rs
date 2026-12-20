@@ -58,6 +58,9 @@ pub enum Page {
     Account,
     /// Another account's profile, opened from a friend row or a typed handle.
     ProfileOther,
+    /// Editor for the own public profile, opened from "Modifier le profil".
+    ProfileEdit,
+    Friends,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -187,6 +190,8 @@ pub enum Action {
     AccountAddPasskey,
     AccountUsePasskey,
     AccountRevokeOthers,
+    /// Sends a password-reset link to the signed-in account's e-mail address.
+    AccountSendOwnResetLink,
     AccountLogout,
     AccountUseRecoveryCode,
     AccountSubmitRecoveryLogin,
@@ -504,6 +509,12 @@ impl<'a> Painter<'a> {
     }
 
     /// Sets the language used for launcher-owned interface copy.
+    /// Index of the active UI locale (see `locale.rs`).
+    #[must_use]
+    pub fn locale(&self) -> usize {
+        self.locale
+    }
+
     pub fn with_locale(mut self, locale: usize) -> Self {
         self.locale = locale;
         self
@@ -671,6 +682,163 @@ impl<'a> Painter<'a> {
             );
         }
         true
+    }
+
+    /// Draws a decoded texture into a destination rectangle using centred
+    /// aspect-fill cropping. The destination is clipped to the framebuffer.
+    pub fn draw_profile_texture(
+        &mut self,
+        texture: &ghostengine::Texture,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+    ) {
+        if w <= 0 || h <= 0 || texture.width() == 0 || texture.height() == 0 {
+            return;
+        }
+        let bw = texture.width() as i64;
+        let bh = texture.height() as i64;
+        let (sw, sh) = if bw * h as i64 > bh * w as i64 {
+            (bh * w as i64 / h as i64, bh)
+        } else {
+            (bw, bw * h as i64 / w as i64)
+        };
+        let src = Rect::new(
+            ((bw - sw) / 2) as u32,
+            ((bh - sh) / 2) as u32,
+            sw.max(1) as u32,
+            sh.max(1) as u32,
+        );
+        let (px_x, px_y) = (self.px(x), self.px(y));
+        let dest = rect(px_x, px_y, self.px(x + w) - px_x, self.px(y + h) - px_y);
+        draw_texture_region_clipped(
+            &mut self.fb,
+            texture,
+            src,
+            dest,
+            TextureFilter::Bilinear,
+            dest,
+        );
+    }
+
+    /// Draws a decoded texture (aspect-fill, centred crop) through an
+    /// anti-aliased rounded-rectangle mask. With `radius >= min(w, h) / 2` the
+    /// mask is a true circle, which is how avatars are drawn.
+    ///
+    /// The mask is applied while the texture is sampled, so nothing outside the
+    /// shape is ever written: the surface behind it (flat, gradient or banner)
+    /// is left untouched instead of being repainted around a square image.
+    pub fn draw_profile_texture_rounded(
+        &mut self,
+        texture: &ghostengine::Texture,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        radius: i32,
+    ) {
+        let (tw, th) = (texture.width() as i64, texture.height() as i64);
+        if w <= 0 || h <= 0 || tw == 0 || th == 0 {
+            return;
+        }
+        let (dx0, dy0) = (self.px(x), self.px(y));
+        let (dw, dh) = (self.px(x + w) - dx0, self.px(y + h) - dy0);
+        if dw <= 0 || dh <= 0 {
+            return;
+        }
+        // Centred aspect-fill crop of the source, in texel units.
+        let (sw, sh) = if tw * dh as i64 > th * dw as i64 {
+            (th as f32 * dw as f32 / dh as f32, th as f32)
+        } else {
+            (tw as f32, tw as f32 * dh as f32 / dw as f32)
+        };
+        let (sx0, sy0) = ((tw as f32 - sw) / 2.0, (th as f32 - sh) / 2.0);
+        let (half_w, half_h) = (dw as f32 / 2.0, dh as f32 / 2.0);
+        let corner = (self.px(radius) as f32).clamp(0.0, half_w.min(half_h));
+        let (cx, cy) = (dx0 as f32 + half_w, dy0 as f32 + half_h);
+        // Several taps per output pixel keep large source images from aliasing.
+        let taps = ((sw / dw as f32).max(sh / dh as f32).ceil() as i32).clamp(1, 4);
+        let pixels = texture.pixels();
+        let sample = |u: f32, v: f32| -> [f32; 4] {
+            let u = (u - 0.5).clamp(0.0, (tw - 1) as f32);
+            let v = (v - 0.5).clamp(0.0, (th - 1) as f32);
+            let (x0, y0) = (u.floor() as i64, v.floor() as i64);
+            let (x1, y1) = ((x0 + 1).min(tw - 1), (y0 + 1).min(th - 1));
+            let (fx, fy) = (u - x0 as f32, v - y0 as f32);
+            let mut acc = [0.0_f32; 4];
+            for (px, py, weight) in [
+                (x0, y0, (1.0 - fx) * (1.0 - fy)),
+                (x1, y0, fx * (1.0 - fy)),
+                (x0, y1, (1.0 - fx) * fy),
+                (x1, y1, fx * fy),
+            ] {
+                let c = pixels[(py * tw + px) as usize];
+                let a = f32::from(c.a) / 255.0 * weight;
+                // Premultiplied accumulation avoids dark fringes on transparency.
+                acc[0] += f32::from(c.r) * a;
+                acc[1] += f32::from(c.g) * a;
+                acc[2] += f32::from(c.b) * a;
+                acc[3] += a;
+            }
+            acc
+        };
+        let (fw, fh) = (self.fb.width() as i32, self.fb.height() as i32);
+        for py in dy0.max(0)..(dy0 + dh).min(fh) {
+            for px in dx0.max(0)..(dx0 + dw).min(fw) {
+                // Signed distance to the rounded rectangle, one pixel wide ramp.
+                let qx = (px as f32 + 0.5 - cx).abs() - (half_w - corner);
+                let qy = (py as f32 + 0.5 - cy).abs() - (half_h - corner);
+                let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
+                let distance = outside + qx.max(qy).min(0.0) - corner;
+                let coverage = (0.5 - distance).clamp(0.0, 1.0);
+                if coverage <= 0.0 {
+                    continue;
+                }
+                let mut acc = [0.0_f32; 4];
+                for ty in 0..taps {
+                    for tx in 0..taps {
+                        let u = sx0
+                            + ((px - dx0) as f32 + (tx as f32 + 0.5) / taps as f32) * sw
+                                / dw as f32;
+                        let v = sy0
+                            + ((py - dy0) as f32 + (ty as f32 + 0.5) / taps as f32) * sh
+                                / dh as f32;
+                        let s = sample(u, v);
+                        for (total, part) in acc.iter_mut().zip(s) {
+                            *total += part;
+                        }
+                    }
+                }
+                let n = (taps * taps) as f32;
+                let alpha_sum = acc[3] / n;
+                if alpha_sum <= 0.0 {
+                    continue;
+                }
+                let channel = |i: usize| (acc[i] / n / alpha_sum).round().clamp(0.0, 255.0) as u8;
+                let source = Color::rgba(
+                    channel(0),
+                    channel(1),
+                    channel(2),
+                    (alpha_sum * coverage * 255.0).round().clamp(0.0, 255.0) as u8,
+                );
+                if let Some(current) = self.fb.get_pixel(px as u32, py as u32) {
+                    self.fb
+                        .set_pixel(px as u32, py as u32, source.blend_over(current));
+                }
+            }
+        }
+    }
+
+    /// Draws a decoded texture as a circle of diameter `size`.
+    pub fn draw_profile_texture_circle(
+        &mut self,
+        texture: &ghostengine::Texture,
+        x: i32,
+        y: i32,
+        size: i32,
+    ) {
+        self.draw_profile_texture_rounded(texture, x, y, size, size, size / 2 + 1);
     }
 
     /// Original generated artwork used when a game has no cover of its own.
