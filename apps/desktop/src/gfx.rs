@@ -185,8 +185,8 @@ pub enum Action {
     AccountAddPasskey,
     AccountUsePasskey,
     AccountRevokeOthers,
-    /// Generates a fresh set of recovery codes (needs a recent MFA confirmation).
-    AccountRegenerateRecoveryCodes,
+    /// Sends a password-reset link to the signed-in account's e-mail address.
+    AccountSendOwnResetLink,
     AccountLogout,
     AccountUseRecoveryCode,
     AccountSubmitRecoveryLogin,
