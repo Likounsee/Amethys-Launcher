@@ -573,9 +573,10 @@ async fn verify_email(
     ),
     ApiError,
 > {
-    if state.mfa_totp_keyring.is_none() {
-        return Err(ApiError::registration_unavailable());
-    }
+    let keyring = state
+        .mail_outbox_keyring
+        .as_deref()
+        .ok_or_else(ApiError::registration_unavailable)?;
     if request.email.len() > 254
         || request.code.len() != 6
         || !request.code.bytes().all(|byte| byte.is_ascii_digit())
@@ -591,9 +592,14 @@ async fn verify_email(
     }
     let code = Zeroizing::new(request.code);
     let verification =
-        crate::auth::registration::verify_email_code(&state.database, &email, code.as_str())
-            .await
-            .map_err(map_registration_error)?
+        crate::auth::registration::verify_email_code(
+            &state.database,
+            &email,
+            code.as_str(),
+            keyring,
+        )
+        .await
+        .map_err(map_registration_error)?
             .ok_or_else(ApiError::invalid_credentials)?;
 
     Ok((
