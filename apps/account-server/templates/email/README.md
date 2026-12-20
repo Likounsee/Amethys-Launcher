@@ -26,6 +26,6 @@ Always HTML-escape dynamic text. Validate action/reset URLs against trusted acco
 
 ## Integration status
 
-These are template assets and a deterministic generator. They are **not yet wired into `AccountMailer`**: the existing delivery trait has no locale argument and currently sends plain text. Integration should add a multipart/alternative plain-text + HTML body, resolve the account locale (fallback `fr-FR`), and preserve PostgreSQL outbox, retries, SMTP, and existing security semantics. The signup code remains a six-digit code, password reset remains a secure link, and email-change remains a code.
+The first integration step is now wired into `AccountMailer`: verification, password reset, and email-change messages are sent as `multipart/alternative` (plain text + branded inline HTML), using the website palette and HTML-escaped dynamic values. Existing SMTP transport and encrypted PostgreSQL outbox/retry behavior are unchanged. The current Rust renderer uses French copy; per-account locale resolution is still pending because the delivery boundary/outbox does not yet carry a locale. The six-language catalog and 13 regional locale mappings are assets only until that preference is persisted and passed to delivery. New-device, security-alert, and important-notification templates are also assets only and are not yet backed by event producers.
 
 Designed for Gmail, Outlook, and Apple Mail; test actual clients before production rollout.
