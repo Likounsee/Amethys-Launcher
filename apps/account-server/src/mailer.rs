@@ -218,10 +218,20 @@ impl AccountMailer {
         Ok(())
     }
 
-    pub async fn send_email_change(&self, recipient: &str, locale: &str, token: &Zeroizing<String>) -> Result<(), MailerError> {
-        let recipient = recipient.parse::<Mailbox>().map_err(|_| MailerError::InvalidMessage)?;
+    pub async fn send_email_change(
+        &self,
+        recipient: &str,
+        locale: &str,
+        token: &Zeroizing<String>,
+    ) -> Result<(), MailerError> {
+        let recipient = recipient
+            .parse::<Mailbox>()
+            .map_err(|_| MailerError::InvalidMessage)?;
         let subject = email_copy(locale, "change", "subject");
-        let detail = format!(r#"<div style="text-align:center;font-size:32px;font-weight:bold;letter-spacing:9px;color:#E45BD4">{}</div>"#, html_escape(token.as_str()));
+        let detail = format!(
+            r#"<div style="text-align:center;font-size:32px;font-weight:bold;letter-spacing:9px;color:#E45BD4">{}</div>"#,
+            html_escape(token.as_str())
+        );
         let html = html_email(locale, "change", &detail);
         let text = format!(
             "{}\n\n{}\n\n{}\n\n{}\n{}\n",
@@ -292,7 +302,11 @@ impl AccountMailer {
             email_copy(locale, "verify", "warning")
         );
         let message = alternative(&self.sender, recipient, &subject, text, html)?;
-        self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
+        self.transport
+            .send(message)
+            .await
+            .map_err(|_| MailerError::Delivery)?;
+        Ok(())
     }
 }
 
