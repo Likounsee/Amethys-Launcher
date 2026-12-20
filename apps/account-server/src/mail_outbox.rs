@@ -363,7 +363,7 @@ async fn claim_notification_batch(
          SET status = 'dead', lease_until = NULL, last_error_code = 'attempts_exhausted' \
          FROM exhausted WHERE outbox.id = exhausted.id",
     )
-.bind(MAX_ATTEMPTS)
+    .bind(MAX_ATTEMPTS)
     .execute(&mut *transaction)
     .await?;
     sqlx::query(
