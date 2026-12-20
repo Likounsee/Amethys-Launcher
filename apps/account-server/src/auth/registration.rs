@@ -133,12 +133,13 @@ fn validate_personal_profile<'a>(
     last_name: &'a str,
     age_band: &'a str,
 ) -> Result<(&'a str, &'a str, &'a str), RegistrationError> {
+    if first_name.chars().any(char::is_control) || last_name.chars().any(char::is_control) {
+        return Err(RegistrationError::InvalidProfile);
+    }
     let first_name = first_name.trim();
     let last_name = last_name.trim();
     if !(1..=80).contains(&first_name.chars().count())
         || !(1..=80).contains(&last_name.chars().count())
-        || first_name.chars().any(char::is_control)
-        || last_name.chars().any(char::is_control)
         || !matches!(age_band, "under_13" | "13_15" | "16_17" | "18_plus")
     {
         return Err(RegistrationError::InvalidProfile);
