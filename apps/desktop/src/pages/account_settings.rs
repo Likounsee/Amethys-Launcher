@@ -802,8 +802,15 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
 }
 
 /// The friends card (add a friend, pending requests, friend list). Shown on its
-/// own page, reached from the profile. Returns the bottom edge.
-pub(super) fn friends_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountView<'_>) -> i32 {
+/// profile page. Returns its height.
+pub(super) fn friends_card(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    w: i32,
+    view: &AccountView<'_>,
+    with_list: bool,
+) -> i32 {
     let enabled = !view.loading;
     let cy = y;
     let mut rows = vec![Row::new("account.add_friend", "account.add_friend_desc")
@@ -866,7 +873,12 @@ pub(super) fn friends_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &Accou
                 )),
         );
     }
-    for (index, friend) in view.friends.iter().enumerate().take(MAX_FRIENDS_SHOWN) {
+    for (index, friend) in
+        view.friends
+            .iter()
+            .enumerate()
+            .take(if with_list { MAX_FRIENDS_SHOWN } else { 0 })
+    {
         rows.push(
             Row::new(
                 format!("@{}", friend.handle),

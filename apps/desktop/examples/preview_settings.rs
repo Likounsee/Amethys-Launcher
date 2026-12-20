@@ -205,15 +205,30 @@ fn main() {
         .with_scale(lay.scale)
         .with_accent(0xB59BFF)
         .with_locale(locale);
-    let bottom = if category == 98 {
-        pages::friends_page(&mut p, &lay, &account)
+    let bottom = if category == 97 {
+        let view = pages::account_ui::ProfileView {
+            now: 1_766_500_000,
+            gaming: None,
+            account: pages::account_ui::AccountSummary {
+                signed_in: true,
+                email: "likounsee@gmail.com",
+                profile: Some(&profile),
+            },
+            full: &account,
+            avatar: with_images.then_some(&avatar),
+            banner: with_images.then_some(&banner),
+            game_count: 0,
+            game_names: Vec::new(),
+            friends: &friends,
+        };
+        pages::account_ui::profile(&mut p, &lay, &view)
     } else if category == 99 {
         pages::profile_edit_page(&mut p, &lay, &account)
     } else {
         pages::settings(&mut p, &lay, &settings, &account)
     };
     // The category list is a pinned overlay in the app: composite it the same way.
-    if category < 98 {
+    if category < 97 {
         if let Some((nx, ny, nw, nh)) = pages::settings_nav_pinned(&lay) {
             let px = |value: i32| (value as f32 * lay.scale).round() as i32;
             let (x0, y0) = (px(nx), px(ny));
