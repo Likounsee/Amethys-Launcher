@@ -265,7 +265,7 @@ pub async fn finish_initial_enrollment(
     let passkey = webauthn
         .finish_passkey_registration(&submission.credential, &stored.state)
         .map_err(|_| PasskeyError::InvalidPasskey)?;
-    let credential_id = passkey.cred_id().as_ref().to_vec();
+    let credential_id = passkey.cred_id().clone();
     let public_key = serde_json::to_vec(&passkey).map_err(|_| PasskeyError::Serialization)?;
     let factor_id = Uuid::new_v4();
     sqlx::query(
@@ -522,7 +522,7 @@ pub async fn finish_enrollment(
         return Err(PasskeyError::Unavailable);
     }
 
-    let credential_id = passkey.cred_id().as_ref().to_vec();
+    let credential_id = passkey.cred_id().clone();
     let public_key = serde_json::to_vec(&passkey).map_err(|_| PasskeyError::Serialization)?;
     let factor_id = Uuid::new_v4();
     sqlx::query(
@@ -775,7 +775,7 @@ pub async fn finish_login(
         let public_key: Vec<u8> = row.try_get("public_key")?;
         let passkey: Passkey =
             serde_json::from_slice(&public_key).map_err(|_| PasskeyError::Serialization)?;
-        if passkey.cred_id().as_ref() == submission.credential.raw_id.as_ref() {
+        if passkey.cred_id().as_slice() == submission.credential.raw_id.as_slice() {
             matched = Some((factor_id, passkey));
             break;
         }
