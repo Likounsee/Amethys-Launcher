@@ -3799,6 +3799,9 @@ pub enum AccountField {
     Email,
     Password,
     PasswordConfirm,
+    RegisterDisplayName,
+    RegisterFirstName,
+    RegisterLastName,
     Proof,
     Code,
     SocialHandle,
@@ -3838,6 +3841,10 @@ pub struct AccountView<'a> {
     pub selected_factor: usize,
     pub sessions: &'a [crate::account_client::SessionSummary],
     pub social_profile: Option<&'a crate::account_client::SocialProfile>,
+    pub register_display_name: &'a str,
+    pub register_first_name: &'a str,
+    pub register_last_name: &'a str,
+    pub register_age_band: &'a str,
     pub social_handle: &'a str,
     pub social_bio: &'a str,
     pub friend_handle: &'a str,
@@ -4907,7 +4914,7 @@ fn account_settings_content(
     let card_w = w.min(match view.stage {
         AccountStage::SignedIn => 620,
         AccountStage::RecoveryCodes => 560,
-        AccountStage::ChooseUsername => 500,
+        AccountStage::ChooseUsername => 620,
         AccountStage::SetupPasskey => 520,
         AccountStage::SetupTotp => 520,
         _ => 500,
@@ -4923,6 +4930,8 @@ fn account_settings_content(
             } else {
                 0
             }
+    } else if view.stage == AccountStage::ChooseUsername {
+        760
     } else {
         520
     });
@@ -5228,7 +5237,66 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "PSEUDO",
+                "NOM AFFICHÉ",
+                view.register_display_name,
+                "Ex. Likounsee",
+                view.focused == Some(AccountField::RegisterDisplayName),
+                Action::FocusRegisterDisplayName,
+            );
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "PRÉNOM",
+                view.register_first_name,
+                "Ton prénom",
+                view.focused == Some(AccountField::RegisterFirstName),
+                Action::FocusRegisterFirstName,
+            );
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "NOM",
+                view.register_last_name,
+                "Ton nom",
+                view.focused == Some(AccountField::RegisterLastName),
+                Action::FocusRegisterLastName,
+            );
+            p.text(
+                inner_x,
+                cy,
+                18,
+                &format!("TRANCHE D'ÂGE : {}", match view.register_age_band {
+                    "under_13" => "moins de 13 ans",
+                    "13_15" => "13 à 15 ans",
+                    "16_17" => "16 à 17 ans",
+                    _ => "18 ans ou plus",
+                }),
+                10.5,
+                W::Semi,
+                SOFT,
+            );
+            cy += 22;
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Changer la tranche d'âge",
+                Action::CycleRegisterAgeBand,
+                false,
+                !view.loading,
+            );
+            cy += 8;
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "IDENTIFIANT PUBLIC",
                 view.social_handle,
                 "Ex. LunarFox",
                 view.focused == Some(AccountField::SocialHandle),
