@@ -579,108 +579,59 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
     ];
     cy += card(p, x, cy, w, rows) + 22;
 
-    // ---- security --------------------------------------------------------------
+    // ---- security + passkeys -------------------------------------------------
     cy += settings_heading(p, x, cy, "account.section_security");
-    let mut rows = Vec::new();
-    rows.push(
-        Row::new(
-            "account.row_2fa",
-            if view.mfa_fresh {
-                "ui.authentification_recente_gestion_des_sessions_autorisee"
-            } else if view.factors.is_empty() {
-                "account.row_2fa_desc_off"
-            } else {
-                "ui.la_revocation_des_sessions_necessite_une"
-            },
-        )
-        .ink(if view.mfa_fresh { GREEN } else { MUT })
-        .with(input_ctl(
-            &mask(view.code, false),
-            "000000",
-            view.focused == Some(AccountField::Code),
-            Action::FocusAccountCode,
-            110,
-        ))
-        .with(button_ctl(
-            "account.confirm",
+    let mut rows = vec![
+        Row::new("account.row_password", "account.row_password_desc").with(button_ctl(
+            "account.send_link",
             Kind::Secondary,
-            Action::AccountReauthenticate,
-            enabled && !view.factors.is_empty(),
+            Action::AccountSendOwnResetLink,
+            enabled,
         )),
-    );
-    if view.factors.len() > 1 {
-        let names: Vec<String> = view.factors.iter().map(|(_, name)| name.clone()).collect();
-        let count = names.len();
+    ];
+    // The authenticator code only exists for accounts that already have an
+    // authenticator; passkey-only accounts never see an unusable field.
+    if !view.factors.is_empty() {
         rows.push(
             Row::new(
-                "account.row_authenticator",
-                "account.row_authenticator_desc",
+                "account.row_2fa",
+                if view.mfa_fresh {
+                    "ui.authentification_recente_gestion_des_sessions_autorisee"
+                } else {
+                    "ui.la_revocation_des_sessions_necessite_une"
+                },
             )
-            .with(Ctl::Segments {
-                labels: names,
-                actions: (0..count).map(Action::AccountSelectFactor).collect(),
-                active: view.selected_factor,
-            }),
-        );
-    }
-    rows.push(
-        Row::new("ui.mot_de_passe_actuel_2", "account.row_password_desc")
+            .ink(if view.mfa_fresh { GREEN } else { MUT })
             .with(input_ctl(
-                &mask(view.password, view.password_visible),
-                "••••••••••••",
-                view.focused == Some(AccountField::Password),
-                Action::FocusAccountPassword,
-                220,
+                &mask(view.code, false),
+                "000000",
+                view.focused == Some(AccountField::Code),
+                Action::FocusAccountCode,
+                110,
             ))
             .with(button_ctl(
-                if view.password_visible {
-                    "ui.masquer"
-                } else {
-                    "ui.afficher"
-                },
+                "account.confirm",
                 Kind::Secondary,
-                Action::AccountTogglePasswordVisibility,
+                Action::AccountReauthenticate,
                 enabled,
             )),
-    );
-    rows.push(
-        Row::new("ui.nouveau_mot_de_passe", "account.row_new_password_desc")
-            .with(input_ctl(
-                &mask(view.proof, view.password_visible),
-                "ui.nouveau_mot_de_passe",
-                view.focused == Some(AccountField::Proof),
-                Action::FocusAccountProof,
-                220,
-            ))
-            .with(button_ctl(
-                "account.save",
-                Kind::Primary,
-                Action::AccountChangePassword,
-                enabled && view.mfa_fresh && view.password_present && view.proof_present,
-            )),
-    );
-    rows.push(
-        Row::new("account.row_recovery", "account.row_recovery_desc").with(button_ctl(
-            "account.regenerate",
-            Kind::Secondary,
-            Action::AccountRegenerateRecoveryCodes,
-            enabled && view.mfa_fresh,
-        )),
-    );
-    cy += card(p, x, cy, w, rows) + 22;
-
-    // ---- passkeys / Windows Hello ----------------------------------------------
-    cy += settings_heading(
-        p,
-        x,
-        cy,
-        if cfg!(windows) {
-            "account.section_passkeys_windows"
-        } else {
-            "account.section_passkeys"
-        },
-    );
-    let mut rows = Vec::new();
+        );
+        if view.factors.len() > 1 {
+            let names: Vec<String> = view.factors.iter().map(|(_, name)| name.clone()).collect();
+            let count = names.len();
+            rows.push(
+                Row::new(
+                    "account.row_authenticator",
+                    "account.row_authenticator_desc",
+                )
+                .with(Ctl::Segments {
+                    labels: names,
+                    actions: (0..count).map(Action::AccountSelectFactor).collect(),
+                    active: view.selected_factor,
+                }),
+            );
+        }
+    }
     for (index, passkey) in view.passkeys.iter().enumerate() {
         let added = crate::locale::tf(
             "account.passkey_added",
@@ -695,14 +646,15 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
             )),
         );
     }
-    if view.passkeys.is_empty() {
-        rows.push(Row::new("account.no_passkeys", "account.no_passkeys_desc"));
-    }
     rows.push(
         Row::new(
             "ui.ajouter_une_passkey",
             if !view.mfa_fresh {
-                "account.mfa_required"
+                if view.factors.is_empty() {
+                    "account.reconnect_required"
+                } else {
+                    "account.mfa_required"
+                }
             } else if cfg!(windows) {
                 "account.add_passkey_desc_windows"
             } else {
@@ -732,6 +684,13 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
                 "ui.autre_appareil"
             })
             .to_owned();
+        // Sessions created before the PC name was sent are all called
+        // "Amethys Desktop": show this computer's real name for the current one.
+        let device = if session.is_current && device == "Amethys Desktop" {
+            crate::account_client::device_label()
+        } else {
+            device
+        };
         let row = if session.is_current {
             Row::new(device, "ui.session_actuelle").ink(GREEN)
         } else {

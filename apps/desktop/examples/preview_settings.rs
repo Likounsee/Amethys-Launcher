@@ -210,6 +210,33 @@ fn main() {
     } else {
         pages::settings(&mut p, &lay, &settings, &account)
     };
+    // The category list is a pinned overlay in the app: composite it the same way.
+    if category != 99 {
+        if let Some((nx, ny, nw, nh)) = pages::settings_nav_pinned(&lay) {
+            let px = |value: i32| (value as f32 * lay.scale).round() as i32;
+            let (x0, y0) = (px(nx), px(ny));
+            let (w0, h0) = (px(nx + nw) - x0, px(ny + nh) - y0);
+            let mut nav = Painter::new(w0 as u32, h0 as u32, &fonts)
+                .with_scale(lay.scale)
+                .with_accent(0xB59BFF)
+                .with_locale(locale);
+            for row in 0..h0 {
+                for col in 0..w0 {
+                    if let Some(pixel) = p.fb.get_pixel((x0 + col) as u32, (y0 + row) as u32) {
+                        nav.fb.set_pixel(col as u32, row as u32, pixel);
+                    }
+                }
+            }
+            pages::settings_nav_overlay(&mut nav, category);
+            for row in 0..h0 {
+                for col in 0..w0 {
+                    if let Some(pixel) = nav.fb.get_pixel(col as u32, row as u32) {
+                        p.fb.set_pixel((x0 + col) as u32, (y0 + row) as u32, pixel);
+                    }
+                }
+            }
+        }
+    }
     let height = ((bottom as f32 * lay.scale) as u32 + 8).min(buf_h);
     let name = format!("settings_cat{category}_{win_w}x{win_h}_{lang}.png");
     let path = out.join(&name);
