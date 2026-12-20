@@ -1476,11 +1476,8 @@ pub struct App {
     /// Set once the TOTP onboarding is confirmed, so the first sign-in shows the recovery codes.
     account_first_login: bool,
     account_email: String,
-    account_register_display_name: String,
-    account_register_first_name: String,
-    account_register_last_name: String,
-    account_register_age_band: String,
     account_password: Zeroizing<String>,
+    account_password_visible: bool,
     account_register_password_confirm: Zeroizing<String>,
     account_register_display_name: String,
     account_register_first_name: String,
@@ -1802,11 +1799,8 @@ impl App {
             account_recovery_codes: None,
             account_first_login: false,
             account_email: String::new(),
-            account_register_display_name: String::new(),
-            account_register_first_name: String::new(),
-            account_register_last_name: String::new(),
-            account_register_age_band: "18_plus".to_owned(),
             account_password: Zeroizing::default(),
+            account_password_visible: false,
             account_register_password_confirm: Zeroizing::default(),
             account_register_display_name: String::new(),
             account_register_first_name: String::new(),
@@ -4374,6 +4368,11 @@ impl App {
                 self.account_stage
             },
             email: &self.account_email,
+            password: self.account_password.as_str(),
+            confirmation: self.account_register_password_confirm.as_str(),
+            proof: self.account_proof.as_str(),
+            code: self.account_code.as_str(),
+            password_visible: self.account_password_visible,
             registration_step: self.account_register_step,
             register_display_name: &self.account_register_display_name,
             register_first_name: &self.account_register_first_name,
@@ -4414,10 +4413,6 @@ impl App {
             remember_me: self.account_remember_me,
             sessions: &self.account_sessions,
             social_profile: self.account_social_profile.as_ref(),
-            register_display_name: &self.account_register_display_name,
-            register_first_name: &self.account_register_first_name,
-            register_last_name: &self.account_register_last_name,
-            register_age_band: &self.account_register_age_band,
             social_handle: &self.account_social_handle,
             social_bio: &self.account_social_bio,
             friend_handle: &self.account_friend_handle,
@@ -5844,6 +5839,10 @@ impl App {
                     self.account_error = None;
                     self.render(false);
                 }
+            }
+            Action::AccountTogglePasswordVisibility => {
+                self.account_password_visible = !self.account_password_visible;
+                self.render(false);
             }
             Action::AccountToggleRemember => {
                 if self.account_stage == pages::AccountStage::Login && !self.account_loading {
