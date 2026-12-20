@@ -429,7 +429,8 @@ struct HandleAvailabilityResponse {
     suggestions: Vec<String>,
 }
 
-/// Handles are public identities; this endpoint never exposes account IDs.
+/// Public handles are discoverable identities, unlike email addresses.
+/// This endpoint never returns account IDs or any private account information.
 async fn check_account_handle(
     State(state): State<AppState>,
     Json(request): Json<HandleAvailabilityRequest>,
@@ -453,6 +454,9 @@ async fn check_account_handle(
     .await
     .map_err(|_| ApiError::internal())?;
 
+    // Generate and check the first three suffixes in one query. The previous
+    // serial loop could issue up to 99 database round trips for one public
+    // availability request when a handle was heavily contested.
     let suggestions = if available {
         Vec::new()
     } else {
@@ -525,23 +529,13 @@ async fn register_account(
         }
         (Some(display_name), Some(handle), None, None, None) => {
             crate::auth::registration::register_pending_account_with_profile_and_outbox(
-                &state.database,
-                &email,
-                password.as_str(),
-                display_name,
-                handle,
-                keyring,
-            )
-            .await
+                &state.database, &email, password.as_str(), display_name, handle, keyring,
+            ).await
         }
         (None, None, None, None, None) => {
             crate::auth::registration::register_pending_account_with_outbox(
-                &state.database,
-                &email,
-                password.as_str(),
-                keyring,
-            )
-            .await
+                &state.database, &email, password.as_str(), keyring,
+            ).await
         }
         _ => return Err(ApiError::invalid_registration()),
     }
@@ -691,27 +685,22 @@ async fn verify_email(
         return Err(ApiError::invalid_credentials());
     }
     let email = request.email.trim().to_ascii_lowercase();
-    if !state
-        .endpoint_limiter
-        .allow(&format!("email-verify:{email}"))
-    {
+    if !state.endpoint_limiter.allow(&email) {
         return Err(ApiError::rate_limited());
     }
     let code = Zeroizing::new(request.code);
-    let keyring = state
-        .mail_outbox_keyring
-        .as_deref()
-        .ok_or_else(ApiError::registration_unavailable)?;
-    let verification =
-        crate::auth::registration::verify_email_code_with_outbox(
-            &state.database,
-            &email,
-            code.as_str(),
-            keyring,
-        )
-        .await
-        .map_err(map_registration_error)?
-            .ok_or_else(ApiError::invalid_credentials)?;
+    let verification = crate::auth::registration::verify_email_token(
+        &state.database,
+        &email,
+        code.as_str(),
+        state
+            .mail_outbox_keyring
+            .as_deref()
+            .ok_or_else(ApiError::registration_unavailable)?,
+    )
+    .await
+    .map_err(map_registration_error)?
+    .ok_or_else(ApiError::invalid_credentials)?;
 
     Ok((
         StatusCode::OK,
@@ -3632,10 +3621,10 @@ fn map_registration_error(error: crate::auth::registration::RegistrationError) -
             ApiError::invalid_registration()
         }
         RegistrationError::HandleTaken => ApiError::conflict(),
-        RegistrationError::MissingProofKey => ApiError::internal(),
         RegistrationError::Database(_)
         | RegistrationError::Password(_)
         | RegistrationError::RandomFailure
+        | RegistrationError::MissingProofKey
         | RegistrationError::MailOutbox(_) => ApiError::internal(),
     }
 }
