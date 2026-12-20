@@ -1,8 +1,8 @@
 //! Pending account registration and one-time email ownership proofs.
 //!
-//! The delivery layer receives the raw verification token exactly once. Only
-//! its SHA-256 digest is persisted. Email verification deliberately does not
-//! activate an account: initial MFA enrollment must be completed separately.
+//! The delivery layer receives the raw verification code exactly once. The
+//! production outbox path stores only a server-keyed HMAC digest. Email
+//! verification does not activate an account: initial MFA enrollment is separate.
 
 use data_encoding::BASE64URL_NOPAD;
 use sha2::{Digest, Sha256};
@@ -493,6 +493,9 @@ async fn verify_email_code_inner(
         return Ok(None);
     }
     let token_hash = hash_verification_code(&email, code.as_bytes(), keyring)?;
+    // Accept a still-live pre-HMAC code during the five-minute deployment
+    // window. Newly issued codes are always stored with the keyed digest.
+    let legacy_token_hash = legacy_hash_verification_code(&email, code.as_bytes());
 
     let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
@@ -503,18 +506,19 @@ async fn verify_email_code_inner(
     let onboarding_hash = Sha256::digest(onboarding_token.as_bytes());
 
     let mut transaction = pool.begin().await?;
-    let account_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT v.account_id FROM account_email_verification_tokens AS v \
+    let matched_proof = sqlx::query_as::<_, (Uuid, Vec<u8>)>(
+        "SELECT v.account_id, v.token_hash FROM account_email_verification_tokens AS v \
          INNER JOIN accounts AS a ON a.id = v.account_id \
-         WHERE a.email_normalized = $1 AND v.token_hash = $2 \
+         WHERE a.email_normalized = $1 AND v.token_hash IN ($2, $3) \
            AND v.consumed_at IS NULL AND v.expires_at > NOW() FOR UPDATE OF v",
     )
     .bind(&email)
     .bind(token_hash.as_slice())
+    .bind(legacy_token_hash.as_slice())
     .fetch_optional(&mut *transaction)
     .await?;
 
-    let Some(account_id) = account_id else {
+    let Some((account_id, matched_token_hash)) = matched_proof else {
         transaction.rollback().await?;
         return Ok(None);
     };
@@ -536,7 +540,7 @@ async fn verify_email_code_inner(
         "UPDATE account_email_verification_tokens SET consumed_at = NOW() \
          WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()",
     )
-    .bind(token_hash.as_slice())
+    .bind(matched_token_hash.as_slice())
     .execute(&mut *transaction)
     .await?;
     if consumed.rows_affected() != 1 {
@@ -597,6 +601,14 @@ fn new_verification_code() -> Result<Zeroizing<String>, RegistrationError> {
     getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
     let value = u32::from_be_bytes(*random) % 1_000_000;
     Ok(Zeroizing::new(format!("{value:06}")))
+}
+
+fn legacy_hash_verification_code(email: &str, code: &[u8]) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(email.as_bytes());
+    digest.update([0]);
+    digest.update(code);
+    digest.finalize().into()
 }
 
 fn hash_verification_code(
