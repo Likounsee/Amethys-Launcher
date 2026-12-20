@@ -152,6 +152,17 @@ enum AccountTask {
         email: String,
         remember_me: bool,
     },
+    LoginPasskey {
+        challenge: crate::account_client::LoginChallenge,
+        email: String,
+        remember_me: bool,
+    },
+    AddPasskey {
+        access_token: Zeroizing<String>,
+    },
+    BeginInitialPasskey {
+        onboarding_token: Zeroizing<String>,
+    },
     GenerateRecoveryCodes {
         access_token: Zeroizing<String>,
     },
@@ -163,7 +174,8 @@ enum AccountTask {
         new_password: Zeroizing<String>,
     },
     VerifyEmail {
-        token: Zeroizing<String>,
+        email: String,
+        code: Zeroizing<String>,
     },
     ResendVerification {
         email: String,
@@ -205,6 +217,13 @@ enum AccountTask {
     },
     LoadFactors {
         access_token: Zeroizing<String>,
+    },
+    LoadPasskeys {
+        access_token: Zeroizing<String>,
+    },
+    RevokePasskey {
+        access_token: Zeroizing<String>,
+        credential_id: String,
     },
     LoadSocialProfile {
         access_token: Zeroizing<String>,
@@ -313,6 +332,14 @@ enum AccountTaskResult {
     ),
     FactorsLoaded(
         Result<Vec<crate::account_client::MfaFactor>, crate::account_client::AccountApiError>,
+    ),
+    PasskeysLoaded(
+        Result<Vec<crate::account_client::PasskeyFactor>, crate::account_client::AccountApiError>,
+    ),
+    PasskeyRevoked(Result<(), crate::account_client::AccountApiError>),
+    PasskeyAdded(Result<String, crate::account_client::AccountApiError>),
+    InitialPasskeyCompleted(
+        Result<crate::account_client::RecoveryCodes, crate::account_client::AccountApiError>,
     ),
     SocialProfileLoaded(
         Result<crate::account_client::SocialProfile, crate::account_client::AccountApiError>,
@@ -1384,6 +1411,7 @@ pub struct App {
     account_first_login: bool,
     account_email: String,
     account_password: Zeroizing<String>,
+    account_password_visible: bool,
     account_proof: Zeroizing<String>,
     account_code: Zeroizing<String>,
     account_input: Option<pages::AccountField>,
@@ -1402,6 +1430,7 @@ pub struct App {
     game_session_sync_retry_delay: std::time::Duration,
     account_mfa_fresh_until_unix: i64,
     account_factors: Vec<(String, String)>,
+    account_passkeys: Vec<crate::account_client::PasskeyFactor>,
     account_social_profile: Option<crate::account_client::SocialProfile>,
     account_social_handle: String,
     account_social_bio: String,
@@ -1688,6 +1717,7 @@ impl App {
             account_first_login: false,
             account_email: String::new(),
             account_password: Zeroizing::default(),
+            account_password_visible: false,
             account_proof: Zeroizing::default(),
             account_code: Zeroizing::default(),
             account_input: None,
@@ -1705,6 +1735,7 @@ impl App {
             game_session_sync_retry_delay: std::time::Duration::from_secs(60),
             account_mfa_fresh_until_unix: 0,
             account_factors: Vec::new(),
+            account_passkeys: Vec::new(),
             account_social_profile: None,
             account_social_handle: String::new(),
             account_social_bio: String::new(),
@@ -1961,8 +1992,8 @@ impl App {
                         client.login(&email, password.as_str(), Some("Amethys Desktop"))
                     }))
                 }
-                AccountTask::VerifyEmail { token } => AccountTaskResult::EmailVerified(
-                    AccountClient::from_env().and_then(|client| client.verify_email(&token)),
+                AccountTask::VerifyEmail { email, code } => AccountTaskResult::EmailVerified(
+                    AccountClient::from_env().and_then(|client| client.verify_email(&email, &code)),
                 ),
                 AccountTask::ResendVerification { email } => AccountTaskResult::VerificationResent(
                     AccountClient::from_env().and_then(|client| client.resend_verification(&email)),
@@ -2047,6 +2078,78 @@ impl App {
                             (tokens, persistence_error)
                         });
                     AccountTaskResult::LoginVerified(result)
+                }
+                // The WebAuthn assertion is collected by the RP-origin browser
+                // bridge; the pre-auth bearer remains inside this desktop task.
+                AccountTask::LoginPasskey {
+                    challenge,
+                    email,
+                    remember_me,
+                } => {
+                    let result = AccountClient::from_env()
+                        .and_then(|client| {
+                            let ceremony = client.begin_passkey_login(&challenge)?;
+                            let credential = crate::account_client::perform_browser_webauthn(
+                                "get",
+                                &ceremony.options,
+                            )?;
+                            client.finish_passkey_login(
+                                &challenge,
+                                &ceremony.challenge_id,
+                                &credential,
+                                Some("Amethys Desktop"),
+                            )
+                        })
+                        .map(|tokens| {
+                            let persistence_error = if remember_me {
+                                crate::account_store::replace_session(
+                                    &email,
+                                    &tokens.refresh_token,
+                                    tokens.refresh_request_id,
+                                )
+                                .err()
+                            } else {
+                                crate::account_store::delete().err()
+                            };
+                            (tokens, persistence_error)
+                        });
+                    AccountTaskResult::LoginVerified(result)
+                }
+                AccountTask::AddPasskey { access_token } => {
+                    let result = AccountClient::from_env().and_then(|client| {
+                        let ceremony =
+                            client.begin_passkey_enrollment(&access_token, "Amethys Desktop")?;
+                        let credential = crate::account_client::perform_browser_webauthn(
+                            "create",
+                            &ceremony.options,
+                        )?;
+                        client.finish_passkey_enrollment(
+                            &access_token,
+                            &ceremony.challenge_id,
+                            &credential,
+                        )
+                    });
+                    AccountTaskResult::PasskeyAdded(result)
+                }
+                // Initial activation uses the same browser ceremony without
+                // creating a desktop session until the user signs in afterward.
+                AccountTask::BeginInitialPasskey { onboarding_token } => {
+                    let result = AccountClient::from_env().and_then(|client| {
+                        let ceremony = client.begin_initial_passkey_enrollment(
+                            onboarding_token.as_str(),
+                            "Amethys Desktop",
+                        )?;
+                        let credential = crate::account_client::perform_browser_webauthn(
+                            "create",
+                            &ceremony.options,
+                        )?;
+                        client.finish_initial_passkey_enrollment(
+                            onboarding_token.as_str(),
+                            &ceremony.challenge_id,
+                            &credential,
+                        )
+                    });
+                    AccountTaskResult::InitialPasskeyCompleted(result)
                 }
                 AccountTask::GenerateRecoveryCodes { access_token } => {
                     AccountTaskResult::RecoveryCodesGenerated(
@@ -2175,6 +2278,16 @@ impl App {
                 AccountTask::LoadFactors { access_token } => AccountTaskResult::FactorsLoaded(
                     AccountClient::from_env().and_then(|client| client.factors(&access_token)),
                 ),
+                AccountTask::LoadPasskeys { access_token } => AccountTaskResult::PasskeysLoaded(
+                    AccountClient::from_env()
+                        .and_then(|client| client.passkey_factors(&access_token)),
+                ),
+                AccountTask::RevokePasskey {
+                    access_token,
+                    credential_id,
+                } => AccountTaskResult::PasskeyRevoked(AccountClient::from_env().and_then(
+                    |client| client.revoke_passkey_factor(&access_token, &credential_id),
+                )),
                 AccountTask::LoadSocialProfile { access_token } => {
                     AccountTaskResult::SocialProfileLoaded(
                         AccountClient::from_env()
@@ -2461,18 +2574,25 @@ impl App {
                     .map(|factor| (factor.id.clone(), factor.display_name.clone()))
                     .collect();
                 self.account_selected_factor = 0;
+                // Passkey-first accounts may use a passkey or a one-time
+                // recovery code; the view exposes both choices when available.
+                self.account_stage =
+                    if self.account_factors.is_empty() && challenge.recovery_challenge.is_some() {
+                        pages::AccountStage::LoginRecovery
+                    } else {
+                        pages::AccountStage::LoginTotp
+                    };
                 self.account_challenge = Some(challenge);
-                self.account_stage = pages::AccountStage::LoginTotp;
                 self.account_password.zeroize();
                 self.account_status = None;
             }
             AccountTaskResult::EmailVerified(Ok(onboarding)) => {
                 self.account_onboarding = Some(onboarding);
                 self.account_proof.zeroize();
-                self.account_stage = pages::AccountStage::SetupTotp;
-                self.account_status = Some(
-                    "Adresse vérifiée. La dernière étape est la configuration TOTP.".to_owned(),
-                );
+                self.account_social_handle.clear();
+                self.account_stage = pages::AccountStage::ChooseUsername;
+                self.account_status =
+                    Some("Adresse vérifiée. Choisis maintenant ton identifiant public.".to_owned());
             }
             AccountTaskResult::VerificationResent(Ok(_)) => {
                 self.account_status = Some(
@@ -2484,9 +2604,9 @@ impl App {
                 self.account_onboarding = Some(onboarding);
                 self.account_totp = None;
                 self.account_password.zeroize();
-                self.account_status = Some(
-                    "Configuration récupérée. Tu peux générer un nouveau secret TOTP.".to_owned(),
-                );
+                self.account_stage = pages::AccountStage::SetupPasskey;
+                self.account_status =
+                    Some("Activation récupérée. Tu peux créer une nouvelle passkey.".to_owned());
             }
             AccountTaskResult::TotpBegun(Ok(enrollment)) => {
                 self.account_totp = Some(enrollment);
@@ -2541,8 +2661,18 @@ impl App {
                 self.account_input = None;
                 self.account_stage = pages::AccountStage::SignedIn;
                 self.account_status = Some("Connexion sécurisée établie.".to_owned());
-                if self.account_first_login {
-                    // First sign-in after activation: hand out the recovery codes once.
+                if self.account_first_login && !self.account_social_handle.trim().is_empty() {
+                    // The initial public handle is saved after the account has an authenticated session.
+                    self.start_account_task(AccountTask::SaveSocialProfile {
+                        access_token,
+                        handle: self.account_social_handle.trim().to_owned(),
+                        bio: String::new(),
+                        profile_visibility: self.account_profile_visibility.clone(),
+                        activity_visibility: self.account_activity_visibility.clone(),
+                        show_presence: self.account_show_presence,
+                        show_game_activity: self.account_show_game_activity,
+                    });
+                } else if self.account_first_login {
                     self.account_first_login = false;
                     self.start_account_task(AccountTask::GenerateRecoveryCodes { access_token });
                 } else {
@@ -2561,6 +2691,7 @@ impl App {
                 self.account_friends.clear();
                 self.account_friend_requests.clear();
                 self.account_sessions.clear();
+                self.account_passkeys.clear();
                 self.account_refresh_due_unix = None;
                 self.account_mfa_fresh_until_unix = 0;
                 self.account_challenge = None;
@@ -2672,12 +2803,77 @@ impl App {
                     .as_ref()
                     .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 {
-                    self.start_account_task(AccountTask::LoadSocialProfile { access_token });
+                    self.start_account_task(AccountTask::LoadPasskeys { access_token });
                     return;
                 }
                 if let Some(warning) = self.account_persistence_warning.take() {
                     self.account_status = Some(warning);
                 }
+            }
+            // Keep the full server-provided list so every registered key
+            // remains individually manageable from the desktop settings.
+            AccountTaskResult::PasskeysLoaded(Ok(passkeys)) => {
+                self.account_passkeys = passkeys;
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.start_account_task(AccountTask::LoadSocialProfile { access_token });
+                    return;
+                }
+            }
+            AccountTaskResult::PasskeysLoaded(Err(error)) => {
+                self.account_error = Some(error.message);
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.start_account_task(AccountTask::LoadSocialProfile { access_token });
+                    return;
+                }
+            }
+            AccountTaskResult::PasskeyRevoked(Ok(())) => {
+                self.account_status = Some("Passkey révoquée.".to_owned());
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.start_account_task(AccountTask::LoadPasskeys { access_token });
+                    return;
+                }
+            }
+            AccountTaskResult::PasskeyRevoked(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
+            AccountTaskResult::PasskeyAdded(Ok(_)) => {
+                self.account_status =
+                    Some("Nouvelle passkey enregistrée sur ce compte.".to_owned());
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.start_account_task(AccountTask::LoadPasskeys { access_token });
+                    return;
+                }
+            }
+            AccountTaskResult::PasskeyAdded(Err(error)) => {
+                self.account_error = Some(error.message);
+            }
+            AccountTaskResult::InitialPasskeyCompleted(Ok(codes)) => {
+                self.account_onboarding = None;
+                self.account_recovery_codes = Some(codes);
+                self.account_stage = pages::AccountStage::RecoveryCodes;
+                self.account_status = Some(
+                    "Passkey créée. Enregistre maintenant tes 10 codes de récupération.".to_owned(),
+                );
+                self.account_error = None;
+            }
+            AccountTaskResult::InitialPasskeyCompleted(Err(error)) => {
+                self.account_error = Some(error.message);
             }
             AccountTaskResult::SocialProfileLoaded(Ok(profile)) => {
                 self.account_social_handle = profile.handle.clone();
@@ -2711,9 +2907,39 @@ impl App {
                 self.account_show_game_activity = profile.show_game_activity;
                 self.account_social_profile = Some(profile);
                 self.account_status = Some("Profil Amethys enregistré.".to_owned());
+                if self.account_first_login {
+                    self.account_first_login = false;
+                    if let Some(access_token) = self
+                        .account_tokens
+                        .as_ref()
+                        .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                    {
+                        self.start_account_task(AccountTask::GenerateRecoveryCodes {
+                            access_token,
+                        });
+                        return;
+                    }
+                }
             }
             AccountTaskResult::SocialProfileSaved(Err(error)) => {
-                self.account_error = Some(error.message);
+                self.account_error = Some(error.message.clone());
+                if self.account_first_login {
+                    self.notify(
+                        ToastKind::Error,
+                        format!("Le pseudo n'a pas pu être enregistré : {}", error.message),
+                    );
+                    self.account_first_login = false;
+                    if let Some(access_token) = self
+                        .account_tokens
+                        .as_ref()
+                        .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                    {
+                        self.start_account_task(AccountTask::GenerateRecoveryCodes {
+                            access_token,
+                        });
+                        return;
+                    }
+                }
             }
             AccountTaskResult::ProfileAssetChanged(Ok(profile)) => {
                 self.account_social_profile = Some(profile);
@@ -3784,9 +4010,14 @@ impl App {
                 self.account_stage
             },
             email: &self.account_email,
+            password: self.account_password.as_str(),
+            confirmation: self.account_code.as_str(),
+            proof: self.account_proof.as_str(),
+            code: self.account_code.as_str(),
+            password_visible: self.account_password_visible,
             password_present: !self.account_password.is_empty(),
             proof_present: !self.account_proof.is_empty(),
-            code_present: !self.account_code.is_empty(),
+
             focused: self.account_input,
             totp_uri: self
                 .account_totp
@@ -3800,6 +4031,7 @@ impl App {
             error: self.account_error.as_deref(),
             loading: self.account_loading,
             factors: &self.account_factors,
+            passkeys: &self.account_passkeys,
             selected_factor: self.account_selected_factor,
             remember_me: self.account_remember_me,
             sessions: &self.account_sessions,
@@ -3818,6 +4050,10 @@ impl App {
                 .account_challenge
                 .as_ref()
                 .is_some_and(|challenge| challenge.recovery_challenge.is_some()),
+            passkey_available: self
+                .account_challenge
+                .as_ref()
+                .is_some_and(|challenge| challenge.passkey_available),
             recovery_codes: self
                 .account_recovery_codes
                 .as_ref()
@@ -4264,6 +4500,10 @@ impl App {
                 action,
                 Action::FocusAccountEmail
                     | Action::FocusAccountPassword
+                    | Action::FocusAccountPasswordConfirm
+                    | Action::AccountTogglePasswordVisibility
+                    | Action::AccountPickUsername(_)
+                    | Action::AccountContinueUsername
                     | Action::FocusAccountProof
                     | Action::FocusAccountCode
                     | Action::FocusSocialHandle
@@ -4299,6 +4539,10 @@ impl App {
                     | Action::AccountSubmitTotpLogin
                     | Action::AccountReauthenticate
                     | Action::AccountRevokeSession(_)
+                    | Action::AccountRevokePasskey(_)
+                    | Action::AccountAddPasskey
+                    | Action::AccountUsePasskey
+                    | Action::AccountBeginPasskey
                     | Action::AccountRevokeOthers
                     | Action::AccountLogout
                     | Action::AccountUseRecoveryCode
@@ -4323,6 +4567,8 @@ impl App {
             action,
             Action::FocusAccountEmail
                 | Action::FocusAccountPassword
+                | Action::FocusAccountPasswordConfirm
+                | Action::AccountTogglePasswordVisibility
                 | Action::FocusAccountProof
                 | Action::FocusAccountCode
                 | Action::FocusSocialHandle
@@ -4696,6 +4942,38 @@ impl App {
                 self.account_input = Some(pages::AccountField::Password);
                 self.render(false);
             }
+            Action::FocusAccountPasswordConfirm => {
+                self.account_input = Some(pages::AccountField::PasswordConfirm);
+                self.render(false);
+            }
+            Action::AccountTogglePasswordVisibility => {
+                self.account_password_visible = !self.account_password_visible;
+                self.render(false);
+            }
+            Action::AccountPickUsername(index) => {
+                if let Some(suggestion) = pages::ACCOUNT_USERNAME_SUGGESTIONS.get(index) {
+                    self.account_social_handle = (*suggestion).to_owned();
+                    self.account_input = None;
+                    self.render(false);
+                }
+            }
+            Action::AccountContinueUsername => {
+                let handle = self.account_social_handle.trim();
+                let valid = (3..=24).contains(&handle.chars().count())
+                    && handle
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+                if !valid {
+                    self.account_error = Some("Le pseudo doit contenir 3 à 24 caractères : lettres, chiffres ou _ uniquement.".to_owned());
+                } else {
+                    self.account_social_handle = handle.to_owned();
+                    self.account_stage = pages::AccountStage::SetupPasskey;
+                    self.account_error = None;
+                    self.account_status =
+                        Some("Pseudo choisi. Crée maintenant ta première passkey.".to_owned());
+                }
+                self.render(false);
+            }
             Action::FocusAccountProof => {
                 self.account_input = Some(pages::AccountField::Proof);
                 self.render(false);
@@ -4886,6 +5164,7 @@ impl App {
             Action::AccountSwitchLogin => {
                 self.account_stage = pages::AccountStage::Login;
                 self.account_password.zeroize();
+                self.account_password_visible = false;
                 self.account_proof.zeroize();
                 self.account_code.zeroize();
                 self.account_error = None;
@@ -4965,6 +5244,7 @@ impl App {
             Action::AccountForgotPassword => {
                 self.account_stage = pages::AccountStage::ForgotPassword;
                 self.account_password.zeroize();
+                self.account_password_visible = false;
                 self.account_proof.zeroize();
                 self.account_code.zeroize();
                 self.account_error = None;
@@ -5014,7 +5294,11 @@ impl App {
             }
             Action::AccountFinishRecoveryCodes => {
                 self.account_recovery_codes = None;
-                self.account_stage = pages::AccountStage::SignedIn;
+                self.account_stage = if self.account_tokens.is_some() {
+                    pages::AccountStage::SignedIn
+                } else {
+                    pages::AccountStage::Login
+                };
                 self.account_status = None;
                 if let Some(access_token) = self
                     .account_tokens
@@ -5029,10 +5313,33 @@ impl App {
             Action::AccountSwitchRegistration => {
                 self.account_stage = pages::AccountStage::Register;
                 self.account_password.zeroize();
+                self.account_password_visible = false;
                 self.account_proof.zeroize();
                 self.account_code.zeroize();
                 self.account_error = None;
                 self.account_status = None;
+                self.render(true);
+            }
+            Action::AccountContinueRegistration => {
+                let email = self.account_email.trim();
+                if email.is_empty()
+                    || !email.contains('@')
+                    || !email
+                        .rsplit('@')
+                        .next()
+                        .is_some_and(|domain| domain.contains('.'))
+                {
+                    self.account_error =
+                        Some("Saisis une adresse e-mail valide pour continuer.".to_owned());
+                } else {
+                    self.account_stage = pages::AccountStage::RegisterPassword;
+                    self.account_password.zeroize();
+                    self.account_code.zeroize();
+                    self.account_password_visible = false;
+                    self.account_input = Some(pages::AccountField::Password);
+                    self.account_error = None;
+                    self.account_status = None;
+                }
                 self.render(true);
             }
             Action::AccountToggleRemember => {
@@ -5057,30 +5364,37 @@ impl App {
                 }
             }
             Action::AccountSubmitRegistration => {
+                let password_length = self.account_password.chars().count();
                 if self.account_email.trim().is_empty() || self.account_password.is_empty() {
                     self.account_error =
                         Some("Renseigne ton adresse e-mail et un mot de passe.".to_owned());
                     self.render(false);
+                } else if !(12..=128).contains(&password_length) {
+                    self.account_error =
+                        Some("Le mot de passe doit faire de 12 à 128 caractères.".to_owned());
+                    self.render(false);
+                } else if self.account_password.as_str() != self.account_code.as_str() {
+                    self.account_error =
+                        Some("Les deux mots de passe ne correspondent pas.".to_owned());
+                    self.render(false);
                 } else {
                     let email = self.account_email.trim().to_owned();
+                    self.account_code.zeroize();
+                    self.account_password_visible = false;
                     let password = std::mem::take(&mut self.account_password);
                     self.start_account_task(AccountTask::Register { email, password });
                 }
             }
             Action::AccountVerifyEmail => {
-                let proof = self.account_proof.trim();
-                let fragment = proof
-                    .rsplit_once('#')
-                    .map_or(proof, |(_, fragment)| fragment)
-                    .trim();
-                let token = fragment.strip_prefix("token=").unwrap_or(fragment).trim();
-                if token.is_empty() {
+                let code = self.account_proof.trim();
+                if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
                     self.account_error =
-                        Some("Colle le lien ou le jeton reçu par e-mail.".to_owned());
+                        Some("Saisis le code à 6 chiffres reçu par e-mail.".to_owned());
                     self.render(false);
                 } else {
                     self.start_account_task(AccountTask::VerifyEmail {
-                        token: Zeroizing::new(token.to_owned()),
+                        email: self.account_email.trim().to_owned(),
+                        code: Zeroizing::new(code.to_owned()),
                     });
                 }
             }
@@ -5260,6 +5574,87 @@ impl App {
                 self.start_account_task(AccountTask::RevokeSession {
                     access_token,
                     session_id,
+                });
+            }
+            Action::AccountBeginPasskey => {
+                let Some(onboarding_token) = self
+                    .account_onboarding
+                    .as_ref()
+                    .map(|token| Zeroizing::new(token.onboarding_token.clone()))
+                else {
+                    self.account_error =
+                        Some("Le jeton d'activation a expiré. Recommence la vérification de l'adresse e-mail.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                self.account_error = None;
+                self.start_account_task(AccountTask::BeginInitialPasskey { onboarding_token });
+            }
+            // The browser bridge returns only the WebAuthn assertion; the
+            // desktop client completes the challenge and owns the resulting session.
+            Action::AccountUsePasskey => {
+                let Some(challenge) = self.account_challenge.clone() else {
+                    self.account_error =
+                        Some("La demande de connexion a expiré. Recommence.".to_owned());
+                    self.render(false);
+                    return;
+                };
+                if !challenge.passkey_available {
+                    self.account_error =
+                        Some("Aucune passkey n'est enregistrée pour ce compte.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                self.account_error = None;
+                self.start_account_task(AccountTask::LoginPasskey {
+                    challenge,
+                    email: self.account_email.trim().to_owned(),
+                    remember_me: self.account_remember_me,
+                });
+            }
+            Action::AccountAddPasskey => {
+                if !self.account_mfa_fresh() {
+                    self.account_error =
+                        Some("Reconnecte-toi avec une passkey ou un facteur MFA récent avant d'en ajouter une.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                else {
+                    return;
+                };
+                self.account_error = None;
+                self.start_account_task(AccountTask::AddPasskey { access_token });
+            }
+            Action::AccountRevokePasskey(index) => {
+                if !self.account_mfa_fresh() {
+                    self.account_error = Some(
+                        "Une authentification récente est nécessaire pour révoquer une passkey."
+                            .to_owned(),
+                    );
+                    self.render(false);
+                    return;
+                }
+                let Some(credential_id) = self
+                    .account_passkeys
+                    .get(index)
+                    .map(|passkey| passkey.id.clone())
+                else {
+                    return;
+                };
+                let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                else {
+                    return;
+                };
+                self.start_account_task(AccountTask::RevokePasskey {
+                    access_token,
+                    credential_id,
                 });
             }
             Action::AccountRevokeOthers => {
@@ -6643,9 +7038,12 @@ impl App {
         if let Some(field) = self.account_input {
             let max_chars = match field {
                 pages::AccountField::Email => 254,
-                pages::AccountField::Password => 1024,
+                pages::AccountField::Password => 128,
+                pages::AccountField::PasswordConfirm => 128,
                 pages::AccountField::Proof => {
-                    if self.account_tokens.is_some() {
+                    if self.account_stage == pages::AccountStage::VerifyEmail {
+                        6
+                    } else if self.account_tokens.is_some() {
                         1024
                     } else {
                         512
@@ -6667,6 +7065,7 @@ impl App {
                 let target = match field {
                     pages::AccountField::Email => &mut self.account_email,
                     pages::AccountField::Password => &mut *self.account_password,
+                    pages::AccountField::PasswordConfirm => &mut *self.account_code,
                     pages::AccountField::Proof => &mut *self.account_proof,
                     pages::AccountField::Code => &mut *self.account_code,
                     pages::AccountField::SocialHandle => &mut self.account_social_handle,
@@ -6716,6 +7115,8 @@ impl App {
                     pages::AccountField::Email => Some(
                         if self.account_stage == pages::AccountStage::ForgotPassword {
                             Action::AccountSendReset
+                        } else if self.account_stage == pages::AccountStage::Register {
+                            Action::AccountContinueRegistration
                         } else {
                             Action::FocusAccountPassword
                         },
@@ -6724,12 +7125,15 @@ impl App {
                         Action::FocusAccountProof
                     } else {
                         match self.account_stage {
-                            pages::AccountStage::Register => Action::AccountSubmitRegistration,
+                            pages::AccountStage::RegisterPassword => {
+                                Action::AccountSubmitRegistration
+                            }
                             pages::AccountStage::SetupTotp => Action::AccountRecoverTotp,
                             pages::AccountStage::ResetPassword => Action::AccountConfirmReset,
                             _ => Action::AccountSubmitLogin,
                         }
                     }),
+                    pages::AccountField::PasswordConfirm => Some(Action::AccountSubmitRegistration),
                     pages::AccountField::Proof => Some(if self.account_tokens.is_some() {
                         Action::AccountChangePassword
                     } else if self.account_stage == pages::AccountStage::ResetPassword {

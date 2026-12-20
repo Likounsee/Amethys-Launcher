@@ -110,12 +110,12 @@ pub async fn generate_recovery_codes_for_session(
     Ok(codes)
 }
 
-struct RecoveryCodeMaterial {
-    codes: Vec<Zeroizing<String>>,
-    stored_hashes: Vec<Vec<u8>>,
+pub(crate) struct RecoveryCodeMaterial {
+    pub(crate) codes: Vec<Zeroizing<String>>,
+    pub(crate) stored_hashes: Vec<Vec<u8>>,
 }
 
-fn generate_recovery_code_material() -> Result<RecoveryCodeMaterial, RecoveryCodeError> {
+pub(crate) fn generate_recovery_code_material() -> Result<RecoveryCodeMaterial, RecoveryCodeError> {
     let argon2 = Argon2::default();
     let mut codes = Vec::with_capacity(RECOVERY_CODE_COUNT);
     let mut stored_hashes = Vec::with_capacity(RECOVERY_CODE_COUNT);
@@ -157,7 +157,7 @@ async fn lock_active_account(
     Ok(())
 }
 
-async fn persist_recovery_code_set(
+pub(crate) async fn persist_recovery_code_set(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     account_id: Uuid,
     stored_hashes: Vec<Vec<u8>>,

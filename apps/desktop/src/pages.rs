@@ -3779,7 +3779,10 @@ fn settings_category_index(index: usize) -> usize {
 pub enum AccountStage {
     Login,
     Register,
+    RegisterPassword,
     VerifyEmail,
+    ChooseUsername,
+    SetupPasskey,
     SetupTotp,
     ConfirmTotp,
     LoginTotp,
@@ -3795,19 +3798,35 @@ pub enum AccountStage {
 pub enum AccountField {
     Email,
     Password,
+    PasswordConfirm,
     Proof,
     Code,
     SocialHandle,
     SocialBio,
     FriendHandle,
 }
+pub const ACCOUNT_USERNAME_SUGGESTIONS: [&str; 8] = [
+    "LunarFox",
+    "NovaByte",
+    "PixelRider",
+    "SilverWolf",
+    "NeonFalcon",
+    "EchoStorm",
+    "FrostPixel",
+    "QuietComet",
+];
+
 pub struct AccountView<'a> {
     pub stage: AccountStage,
     pub email: &'a str,
     pub remember_me: bool,
+    pub password: &'a str,
+    pub confirmation: &'a str,
+    pub proof: &'a str,
+    pub code: &'a str,
+    pub password_visible: bool,
     pub password_present: bool,
     pub proof_present: bool,
-    pub code_present: bool,
     pub focused: Option<AccountField>,
     pub totp_uri: Option<&'a str>,
     pub onboarding_available: bool,
@@ -3815,6 +3834,7 @@ pub struct AccountView<'a> {
     pub error: Option<&'a str>,
     pub loading: bool,
     pub factors: &'a [(String, String)],
+    pub passkeys: &'a [crate::account_client::PasskeyFactor],
     pub selected_factor: usize,
     pub sessions: &'a [crate::account_client::SessionSummary],
     pub social_profile: Option<&'a crate::account_client::SocialProfile>,
@@ -3828,6 +3848,8 @@ pub struct AccountView<'a> {
     pub show_presence: bool,
     pub show_game_activity: bool,
     pub mfa_fresh: bool,
+    /// The pending sign-in offers a passkey challenge.
+    pub passkey_available: bool,
     /// The pending sign-in offers a recovery-code challenge.
     pub recovery_available: bool,
     pub recovery_codes: &'a [String],
@@ -4813,6 +4835,35 @@ fn account_input(
     78
 }
 
+#[allow(clippy::too_many_arguments)]
+fn account_password_input(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    w: i32,
+    label: &str,
+    value: &str,
+    placeholder: &str,
+    focused: bool,
+    action: Action,
+    visible: bool,
+) -> i32 {
+    let input_w = (w - 82).max(120);
+    account_input(p, x, y, input_w, label, value, placeholder, focused, action);
+    button(
+        p,
+        x + input_w + 8,
+        y + 24,
+        Some((w - input_w - 8).max(66)),
+        if visible { "Masquer" } else { "Afficher" },
+        None,
+        Btn::Secondary,
+        PANEL_HI,
+        Some(Action::AccountTogglePasswordVisibility),
+    );
+    78
+}
+
 #[allow(clippy::too_many_arguments)] // Explicit button geometry mirrors the shared painter helpers.
 fn account_button(
     p: &mut Painter,
@@ -4856,6 +4907,8 @@ fn account_settings_content(
     let card_w = w.min(match view.stage {
         AccountStage::SignedIn => 620,
         AccountStage::RecoveryCodes => 560,
+        AccountStage::ChooseUsername => 500,
+        AccountStage::SetupPasskey => 520,
         AccountStage::SetupTotp => 520,
         _ => 500,
     });
@@ -4864,6 +4917,7 @@ fn account_settings_content(
     let visible_sessions = view.sessions.len().min(5);
     let panel_height = forced_height.unwrap_or(if view.stage == AccountStage::SignedIn {
         1050 + visible_sessions as i32 * 52
+            + view.passkeys.len() as i32 * 48
             + if view.factors.len() > 1 {
                 view.factors.len() as i32 * 42 + 24
             } else {
@@ -4880,11 +4934,23 @@ fn account_settings_content(
         AccountStage::Login => ("Connexion", "Connecte-toi à ton compte Amethys."),
         AccountStage::Register => (
             "Créer un compte",
-            "Ton compte sera protégé par une authentification à deux facteurs.",
+            "Commence par renseigner ton adresse e-mail.",
+        ),
+        AccountStage::RegisterPassword => (
+            "Choisir un mot de passe",
+            "Crée un mot de passe de 12 à 128 caractères et confirme-le.",
         ),
         AccountStage::VerifyEmail => (
             "Vérifier ton adresse e-mail",
-            "Colle le lien ou le jeton reçu par e-mail. Pour un lien, le jeton se trouve après #.",
+            "Saisis le code à 6 chiffres envoyé à ton adresse. Il expire dans 5 minutes.",
+        ),
+        AccountStage::ChooseUsername => (
+            "Choisir ton pseudo",
+            "Choisis ton identifiant public Amethys. Tu pourras le retrouver sur ton profil.",
+        ),
+        AccountStage::SetupPasskey => (
+            "Créer ta première passkey",
+            "Utilise Windows Hello, Touch ID, ton gestionnaire de passkeys ou une clé de sécurité. Les applications TOTP ne sont plus nécessaires.",
         ),
         AccountStage::SetupTotp => (
             "Configurer la double authentification",
@@ -4894,10 +4960,19 @@ fn account_settings_content(
             "Confirmer l'authentificateur",
             "Saisis le code à six chiffres affiché par ton application.",
         ),
-        AccountStage::LoginTotp => (
-            "Vérification en deux étapes",
-            "Saisis le code de ton application pour terminer la connexion.",
-        ),
+        AccountStage::LoginTotp => {
+            if view.factors.is_empty() && view.passkey_available {
+                (
+                    "Connexion par passkey",
+                    "Valide ta passkey dans ton navigateur pour terminer la connexion.",
+                )
+            } else {
+                (
+                    "Vérification en deux étapes",
+                    "Saisis le code de ton application ou utilise une passkey.",
+                )
+            }
+        },
         AccountStage::LoginRecovery => (
             "Code de secours",
             "Saisis l'un de tes codes de secours. Il ne fonctionne qu'une seule fois.",
@@ -4916,38 +4991,72 @@ fn account_settings_content(
         ),
         AccountStage::SignedIn => ("Compte connecté", "Ta session est active sur cet appareil."),
     };
+    let password_mask = "•".repeat(view.password.chars().count());
+    let confirmation_mask = "•".repeat(view.confirmation.chars().count());
+    let proof_mask = "•".repeat(view.proof.chars().count());
+    let code_mask = "•".repeat(view.code.chars().count());
     p.text_fit(inner_x, cy, 30, heading, 21.0, W::Semi, TXT, inner_w);
     cy += 34;
     p.paragraph(inner_x, cy, inner_w, 18, subtitle, 12.0, W::Reg, MUT, 2);
     cy += 58;
     match view.stage {
-        AccountStage::Login | AccountStage::Register => {
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ADRESSE E-MAIL",
-                view.email,
-                "nom@exemple.fr",
-                view.focused == Some(AccountField::Email),
-                Action::FocusAccountEmail,
-            );
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "MOT DE PASSE",
-                if view.password_present {
-                    "••••••••••••"
-                } else {
-                    ""
-                },
-                "Ton mot de passe",
-                view.focused == Some(AccountField::Password),
-                Action::FocusAccountPassword,
-            );
+        AccountStage::Login | AccountStage::Register | AccountStage::RegisterPassword => {
+            if matches!(view.stage, AccountStage::Login | AccountStage::Register) {
+                cy += account_input(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "ADRESSE E-MAIL",
+                    view.email,
+                    "nom@exemple.fr",
+                    view.focused == Some(AccountField::Email),
+                    Action::FocusAccountEmail,
+                );
+            }
+            if matches!(
+                view.stage,
+                AccountStage::Login | AccountStage::RegisterPassword
+            ) {
+                cy += account_password_input(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "MOT DE PASSE",
+                    if view.password.is_empty() {
+                        ""
+                    } else if view.password_visible {
+                        view.password
+                    } else {
+                        &password_mask
+                    },
+                    "Ton mot de passe",
+                    view.focused == Some(AccountField::Password),
+                    Action::FocusAccountPassword,
+                    view.password_visible,
+                );
+            }
+            if view.stage == AccountStage::RegisterPassword {
+                cy += account_password_input(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "CONFIRME TON MOT DE PASSE",
+                    if view.confirmation.is_empty() {
+                        ""
+                    } else if view.password_visible {
+                        view.confirmation
+                    } else {
+                        &confirmation_mask
+                    },
+                    "Répète ton mot de passe",
+                    view.focused == Some(AccountField::PasswordConfirm),
+                    Action::FocusAccountPasswordConfirm,
+                    view.password_visible,
+                );
+            }
             if view.stage == AccountStage::Login {
                 p.rrect(
                     inner_x,
@@ -5021,6 +5130,27 @@ fn account_settings_content(
                     false,
                     !view.loading,
                 );
+            } else if view.stage == AccountStage::Register {
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Continuer",
+                    Action::AccountContinueRegistration,
+                    true,
+                    !view.loading,
+                );
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "J'ai déjà un compte",
+                    Action::AccountSwitchLogin,
+                    false,
+                    !view.loading,
+                );
             } else {
                 cy += account_button(
                     p,
@@ -5037,8 +5167,8 @@ fn account_settings_content(
                     inner_x,
                     cy,
                     inner_w,
-                    "J'ai déjà un compte",
-                    Action::AccountSwitchLogin,
+                    "Retour à l'e-mail",
+                    Action::AccountSwitchRegistration,
                     false,
                     !view.loading,
                 );
@@ -5061,13 +5191,13 @@ fn account_settings_content(
                 inner_x,
                 cy,
                 inner_w,
-                "LIEN OU JETON DE VÉRIFICATION",
-                if view.proof_present {
-                    "••••••••••••••••"
-                } else {
+                "CODE DE VÉRIFICATION",
+                if view.proof.is_empty() {
                     ""
+                } else {
+                    &proof_mask
                 },
-                "Colle le lien reçu par e-mail",
+                "000000",
                 view.focused == Some(AccountField::Proof),
                 Action::FocusAccountProof,
             );
@@ -5091,6 +5221,148 @@ fn account_settings_content(
                 false,
                 !view.loading,
             );
+        }
+        AccountStage::ChooseUsername => {
+            cy += account_input(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "PSEUDO",
+                view.social_handle,
+                "Ex. LunarFox",
+                view.focused == Some(AccountField::SocialHandle),
+                Action::FocusSocialHandle,
+            );
+            p.text_fit(
+                inner_x,
+                cy,
+                20,
+                &format!("Identifiant public : @{}", view.social_handle),
+                11.5,
+                W::Semi,
+                VIO_HI,
+                inner_w,
+            );
+            cy += 26;
+            p.text(
+                inner_x,
+                cy,
+                18,
+                "OU CHOISIS UNE SUGGESTION",
+                10.5,
+                W::Semi,
+                SOFT,
+            );
+            cy += 24;
+            let gap = 8;
+            let cell_w = (inner_w - gap) / 2;
+            for (index, suggestion) in ACCOUNT_USERNAME_SUGGESTIONS.iter().enumerate() {
+                let column = (index % 2) as i32;
+                let row = (index / 2) as i32;
+                let sx = inner_x + column * (cell_w + gap);
+                let sy = cy + row * 38;
+                let selected = view.social_handle.eq_ignore_ascii_case(suggestion);
+                p.rrect(sx, sy, cell_w, 32, 9, if selected { ACT } else { PANEL_HI });
+                p.rrect_line(sx, sy, cell_w, 32, 9, if selected { VIO } else { LINE });
+                p.text_fit(
+                    sx + 10,
+                    sy,
+                    32,
+                    suggestion,
+                    11.5,
+                    W::Semi,
+                    if selected { VIO_HI } else { SOFT },
+                    cell_w - 20,
+                );
+                p.hit(
+                    sx,
+                    sy,
+                    cell_w,
+                    32,
+                    9,
+                    Action::AccountPickUsername(index),
+                    false,
+                );
+            }
+            cy += 4 * 38 + 12;
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Continuer",
+                Action::AccountContinueUsername,
+                true,
+                !view.loading,
+            );
+        }
+        AccountStage::SetupPasskey => {
+            if view.onboarding_available {
+                p.paragraph(
+                    inner_x,
+                    cy,
+                    inner_w,
+                    18,
+                    "Ton adresse e-mail est vérifiée. Crée une passkey pour activer ton compte, puis sauvegarde les dix codes de récupération affichés une seule fois.",
+                    11.5,
+                    W::Reg,
+                    SOFT,
+                    3,
+                );
+                cy += 76;
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Créer ma première passkey",
+                    Action::AccountBeginPasskey,
+                    true,
+                    !view.loading,
+                );
+            } else {
+                p.paragraph(
+                    inner_x,
+                    cy,
+                    inner_w,
+                    18,
+                    "Le jeton d'activation a expiré. Renseigne ton mot de passe pour en générer un nouveau et reprendre la création de ta passkey.",
+                    11.5,
+                    W::Reg,
+                    SOFT,
+                    3,
+                );
+                cy += 72;
+                cy += account_password_input(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "MOT DE PASSE DU COMPTE",
+                    if view.password.is_empty() {
+                        ""
+                    } else if view.password_visible {
+                        view.password
+                    } else {
+                        &password_mask
+                    },
+                    "Ton mot de passe",
+                    view.focused == Some(AccountField::Password),
+                    Action::FocusAccountPassword,
+                    view.password_visible,
+                );
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Reprendre l'activation par passkey",
+                    Action::AccountRecoverTotp,
+                    true,
+                    !view.loading && view.password_present,
+                );
+            }
         }
         AccountStage::SetupTotp => {
             if let Some(uri) = view.totp_uri.filter(|_| view.onboarding_available) {
@@ -5190,10 +5462,12 @@ fn account_settings_content(
                     cy,
                     inner_w,
                     "MOT DE PASSE DU COMPTE",
-                    if view.password_present {
-                        "••••••••••••"
-                    } else {
+                    if view.password.is_empty() {
                         ""
+                    } else if view.password_visible {
+                        view.password
+                    } else {
+                        &password_mask
                     },
                     "Ton mot de passe",
                     view.focused == Some(AccountField::Password),
@@ -5248,39 +5522,37 @@ fn account_settings_content(
                 }
                 cy += 8;
             }
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "CODE À SIX CHIFFRES",
-                if view.code_present {
-                    "••••••"
-                } else {
-                    ""
-                },
-                "000000",
-                view.focused == Some(AccountField::Code),
-                Action::FocusAccountCode,
-            );
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                if view.stage == AccountStage::LoginTotp {
-                    "Valider et se connecter"
-                } else {
-                    "Activer mon compte"
-                },
-                if view.stage == AccountStage::LoginTotp {
-                    Action::AccountSubmitTotpLogin
-                } else {
-                    Action::AccountConfirmTotp
-                },
-                true,
-                !view.loading,
-            );
+            if view.stage == AccountStage::ConfirmTotp || !view.factors.is_empty() {
+                cy += account_input(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "CODE À SIX CHIFFRES",
+                    if view.code.is_empty() { "" } else { &code_mask },
+                    "000000",
+                    view.focused == Some(AccountField::Code),
+                    Action::FocusAccountCode,
+                );
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    if view.stage == AccountStage::LoginTotp {
+                        "Valider et se connecter"
+                    } else {
+                        "Activer mon compte"
+                    },
+                    if view.stage == AccountStage::LoginTotp {
+                        Action::AccountSubmitTotpLogin
+                    } else {
+                        Action::AccountConfirmTotp
+                    },
+                    true,
+                    !view.loading,
+                );
+            }
             if view.stage == AccountStage::LoginTotp && view.recovery_available {
                 cy += account_button(
                     p,
@@ -5293,6 +5565,18 @@ fn account_settings_content(
                     !view.loading,
                 );
             }
+            if view.stage == AccountStage::LoginTotp && view.passkey_available {
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Se connecter avec une passkey",
+                    Action::AccountUsePasskey,
+                    false,
+                    !view.loading,
+                );
+            }
         }
         AccountStage::LoginRecovery => {
             cy += account_input(
@@ -5301,11 +5585,7 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "CODE DE SECOURS",
-                if view.code_present {
-                    "••••••••••••••••••••"
-                } else {
-                    ""
-                },
+                if view.code.is_empty() { "" } else { &code_mask },
                 "Un code de secours",
                 view.focused == Some(AccountField::Code),
                 Action::FocusAccountCode,
@@ -5320,16 +5600,30 @@ fn account_settings_content(
                 true,
                 !view.loading,
             );
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "Revenir au code de l'application",
-                Action::AccountBackToTotp,
-                false,
-                !view.loading,
-            );
+            if view.passkey_available {
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Se connecter avec une passkey",
+                    Action::AccountUsePasskey,
+                    false,
+                    !view.loading,
+                );
+            }
+            if !view.factors.is_empty() {
+                cy += account_button(
+                    p,
+                    inner_x,
+                    cy,
+                    inner_w,
+                    "Revenir au code de l'application",
+                    Action::AccountBackToTotp,
+                    false,
+                    !view.loading,
+                );
+            }
         }
         AccountStage::RecoveryCodes => {
             let col_w = inner_w / 2;
@@ -5409,10 +5703,10 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "LIEN OU JETON REÇU PAR E-MAIL",
-                if view.proof_present {
-                    "••••••••••••••••"
-                } else {
+                if view.proof.is_empty() {
                     ""
+                } else {
+                    &proof_mask
                 },
                 "Colle le lien reçu par e-mail",
                 view.focused == Some(AccountField::Proof),
@@ -5424,10 +5718,12 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "NOUVEAU MOT DE PASSE",
-                if view.password_present {
-                    "••••••••••••"
-                } else {
+                if view.password.is_empty() {
                     ""
+                } else if view.password_visible {
+                    view.password
+                } else {
+                    &password_mask
                 },
                 "12 à 128 caractères",
                 view.focused == Some(AccountField::Password),
@@ -5912,11 +6208,7 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "CODE TOTP À SIX CHIFFRES",
-                if view.code_present {
-                    "••••••"
-                } else {
-                    ""
-                },
+                if view.code.is_empty() { "" } else { &code_mask },
                 "000000",
                 view.focused == Some(AccountField::Code),
                 Action::FocusAccountCode,
@@ -5963,10 +6255,12 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "MOT DE PASSE ACTUEL",
-                if view.password_present {
-                    "••••••••••••"
-                } else {
+                if view.password.is_empty() {
                     ""
+                } else if view.password_visible {
+                    view.password
+                } else {
+                    &password_mask
                 },
                 "Mot de passe actuel",
                 view.focused == Some(AccountField::Password),
@@ -5978,10 +6272,12 @@ fn account_settings_content(
                 cy,
                 inner_w,
                 "NOUVEAU MOT DE PASSE",
-                if view.proof_present {
-                    "••••••••••••"
-                } else {
+                if view.proof.is_empty() {
                     ""
+                } else if view.password_visible {
+                    view.proof
+                } else {
+                    &proof_mask
                 },
                 "Nouveau mot de passe",
                 view.focused == Some(AccountField::Proof),
@@ -6010,6 +6306,109 @@ fn account_settings_content(
             );
             cy += 42;
 
+            p.text(
+                inner_x,
+                cy,
+                20,
+                "PASSKEYS ET CLÉS DE SÉCURITÉ",
+                12.0,
+                W::Semi,
+                SOFT,
+            );
+            cy += 24;
+            p.paragraph(
+                inner_x,
+                cy,
+                inner_w,
+                16,
+                "Plusieurs passkeys peuvent être enregistrées sur le même compte. La révocation nécessite une authentification récente.",
+                9.5,
+                W::Reg,
+                MUT,
+                2,
+            );
+            cy += 34;
+            if view.passkeys.is_empty() {
+                p.text(
+                    inner_x,
+                    cy,
+                    18,
+                    "Aucune passkey enregistrée ou liste indisponible.",
+                    10.0,
+                    W::Reg,
+                    MUT,
+                );
+                cy += 24;
+            } else {
+                for (index, passkey) in view.passkeys.iter().enumerate() {
+                    p.rrect(inner_x, cy, inner_w, 38, 8, PANEL_HI);
+                    p.text_fit(
+                        inner_x + 10,
+                        cy + 10,
+                        18,
+                        &passkey.display_name,
+                        10.5,
+                        W::Semi,
+                        SOFT,
+                        inner_w - 112,
+                    );
+                    let bx = inner_x + inner_w - 94;
+                    p.rrect(
+                        bx,
+                        cy + 4,
+                        86,
+                        30,
+                        7,
+                        if view.mfa_fresh { RED_DARK } else { PANEL },
+                    );
+                    p.text_center(
+                        bx,
+                        86,
+                        cy + 12,
+                        14,
+                        "Révoquer",
+                        9.0,
+                        W::Semi,
+                        if view.mfa_fresh { RED } else { MUT },
+                    );
+                    if view.mfa_fresh && !view.loading {
+                        p.hit(
+                            bx,
+                            cy + 4,
+                            86,
+                            30,
+                            7,
+                            Action::AccountRevokePasskey(index),
+                            false,
+                        );
+                    }
+                    cy += 44;
+                }
+            }
+            cy += account_button(
+                p,
+                inner_x,
+                cy,
+                inner_w,
+                "Ajouter une passkey",
+                Action::AccountAddPasskey,
+                true,
+                view.mfa_fresh && !view.loading,
+            );
+            if !view.mfa_fresh {
+                p.text_fit(
+                    inner_x,
+                    cy,
+                    18,
+                    "Reconnecte-toi avec un facteur MFA pour ajouter ou révoquer une passkey.",
+                    9.5,
+                    W::Reg,
+                    MUT,
+                    inner_w,
+                );
+                cy += 22;
+            }
+            cy += 12;
             p.text(inner_x, cy, 20, "APPAREILS CONNECTÉS", 12.0, W::Semi, SOFT);
             cy += 26;
             if view.sessions.is_empty() {

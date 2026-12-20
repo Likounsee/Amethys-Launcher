@@ -52,7 +52,7 @@ The Core can synchronize the verified search index and search it offline through
 
 ### Build portable development packages
 
-The current branch provides a verified Windows package script at `scripts/package-desktop-windows.ps1` and a Linux equivalent at `scripts/package-desktop-linux.sh`. The dedicated [Windows desktop workflow](.github/workflows/desktop-windows.yml) and [Linux desktop workflow](.github/workflows/desktop-linux.yml) build, package and smoke-test their extracted archives. These are development artifacts used by CI; the official versioned release packages are published on the GitHub Releases page.
+The current branch provides Windows and Linux package scripts at `scripts/package-desktop-windows.ps1` and `scripts/package-desktop-linux.sh`. The cross-platform [CI workflow](.github/workflows/ci.yml) runs quality checks on Windows and Ubuntu; the tagged [release workflow](.github/workflows/release.yml) builds, validates and publishes versioned packages. Run the scripts locally to stage development packages; official release downloads remain on the GitHub Releases page.
 
 ## Release roadmap
 
@@ -68,7 +68,7 @@ The 0.3.5 functional baseline is being prepared for distribution as version 0.3.
 
 Amethys 0.3.0 does not include Amethys accounts, platform account linking, purchases, Amethys-managed game downloads or installation, cloud saves, cross-device synchronization, automatic updates or macOS support. Official launchers remain responsible for protected downloads, updates, authentication, licences, DRM and anti-cheat.
 
-Detection coverage varies by launcher, and a detected installation is not proof that a game can launch. See [launcher discovery coverage](doc/discovery/LAUNCHER-COVERAGE.md) for adapter evidence and the [0.2 compatibility report](doc/technical/COMPATIBILITY-REPORT-0.2.md) for unresolved executable, launcher and anti-cheat cases.
+Detection coverage varies by launcher, and a detected installation is not proof that a game can launch. See [launcher discovery coverage](doc/discovery/LAUNCHER-COVERAGE.md) for adapter evidence and the [game compatibility](doc/technical/GAME-COMPATIBILITY.md) and [launcher discovery coverage](doc/discovery/LAUNCHER-COVERAGE.md) for current evidence and known limitations.
 
 ## Principles
 

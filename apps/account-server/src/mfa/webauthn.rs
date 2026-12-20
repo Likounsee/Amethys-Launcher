@@ -3,6 +3,7 @@
 //! Ceremony state is persisted server-side in PostgreSQL and consumed once.
 //! The webauthn-rs serialization feature is intentionally used only for this
 //! private database state, never for client-controlled cookies or tokens.
+use data_encoding::BASE64URL_NOPAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
@@ -18,7 +19,10 @@ use crate::{
     auth::session::{
         SessionError, SessionTokens, create_factor_authenticated_session_in_transaction,
     },
-    mfa::has_recent_mfa_reauthentication,
+    mfa::{
+        has_recent_mfa_reauthentication,
+        recovery_codes::{self, RecoveryCodeError},
+    },
 };
 
 const CEREMONY_LIFETIME_MINUTES: i32 = 5;
@@ -27,6 +31,7 @@ const MAX_PENDING_REGISTRATION_CHALLENGES: i64 = 3;
 const MAX_PENDING_LOGIN_CHALLENGES: i64 = 5;
 const LOGIN_TOKEN_PREFIX: &str = "am_pa_";
 const LOGIN_TOKEN_BYTES: usize = 32;
+const ONBOARDING_TOKEN_PREFIX: &str = "am_on_";
 
 #[derive(Debug, Error)]
 pub enum PasskeyError {
@@ -52,6 +57,8 @@ pub enum PasskeyError {
     Database(#[from] sqlx::Error),
     #[error("session creation failed")]
     Session(#[from] SessionError),
+    #[error("recovery-code generation failed")]
+    Recovery(#[from] RecoveryCodeError),
 }
 
 #[derive(Debug, Serialize)]
@@ -121,6 +128,231 @@ async fn clear_expired_ceremony_state(pool: &PgPool) -> Result<(), PasskeyError>
     .execute(pool)
     .await?;
     Ok(())
+}
+
+#[derive(Debug, Serialize)]
+pub struct InitialPasskeyEnrollmentStart {
+    pub challenge_id: Uuid,
+    pub options: CreationChallengeResponse,
+    pub expires_at_unix: i64,
+}
+
+#[derive(Deserialize)]
+pub struct InitialPasskeyEnrollmentFinish {
+    pub challenge_id: Uuid,
+    pub credential: RegisterPublicKeyCredential,
+}
+
+pub struct InitialPasskeyEnrollmentComplete {
+    pub credential_id: Uuid,
+    pub recovery_codes: Vec<Zeroizing<String>>,
+}
+
+/// Start the first-factor passkey ceremony using the one-time email-verification proof.
+pub async fn begin_initial_enrollment(
+    pool: &PgPool,
+    webauthn: &Webauthn,
+    onboarding_token: &str,
+    display_name: &str,
+) -> Result<InitialPasskeyEnrollmentStart, PasskeyError> {
+    let token_hash =
+        parse_onboarding_token(onboarding_token).ok_or(PasskeyError::InvalidCeremony)?;
+    let display_name = validate_display_name(display_name)?.to_owned();
+    clear_expired_ceremony_state(pool).await?;
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query(
+        "SELECT a.id, a.email_normalized, a.display_name
+         FROM account_onboarding_tokens o
+         INNER JOIN accounts a ON a.id = o.account_id
+         WHERE o.token_hash = $1 AND o.consumed_at IS NULL AND o.expires_at > NOW()
+           AND a.status = 'pending' AND a.email_verified_at IS NOT NULL
+         FOR UPDATE OF a, o",
+    )
+    .bind(token_hash.as_slice())
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(PasskeyError::InvalidCeremony)?;
+    let account_id: Uuid = row.try_get("id")?;
+    let email: String = row.try_get("email_normalized")?;
+    let account_name: Option<String> = row.try_get("display_name")?;
+    let (options, state) = webauthn
+        .start_passkey_registration(
+            account_id,
+            &email,
+            account_name.as_deref().unwrap_or(&email),
+            None,
+        )
+        .map_err(|_| PasskeyError::InvalidPasskey)?;
+    let state = serde_json::to_value(StoredRegistration {
+        state,
+        display_name,
+    })
+    .map_err(|_| PasskeyError::Serialization)?;
+    let mut random = Zeroizing::new([0_u8; LOGIN_TOKEN_BYTES]);
+    getrandom::fill(&mut *random).map_err(|_| PasskeyError::RandomFailure)?;
+    let challenge_hash: [u8; 32] = Sha256::digest(*random).into();
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM mfa_challenges WHERE account_id = $1
+         AND purpose = 'webauthn_registration' AND method = 'webauthn'
+         AND consumed_at IS NULL AND expires_at > NOW()",
+    )
+    .bind(account_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if pending >= MAX_PENDING_REGISTRATION_CHALLENGES {
+        return Err(PasskeyError::TooManyPendingCeremonies);
+    }
+    let challenge_id = Uuid::new_v4();
+    let expires_at_unix = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO mfa_challenges
+         (id, account_id, purpose, method, challenge_hash, challenge_state, expires_at)
+         VALUES ($1, $2, 'webauthn_registration', 'webauthn', $3, $4,
+                 NOW() + make_interval(mins => $5))
+         RETURNING FLOOR(EXTRACT(EPOCH FROM expires_at))::BIGINT",
+    )
+    .bind(challenge_id)
+    .bind(account_id)
+    .bind(challenge_hash.as_slice())
+    .bind(state)
+    .bind(CEREMONY_LIFETIME_MINUTES)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(InitialPasskeyEnrollmentStart {
+        challenge_id,
+        options,
+        expires_at_unix,
+    })
+}
+
+/// Verify the first passkey, activate the account and persist ten hashed recovery
+/// codes in one transaction. Plaintext codes are returned once to the browser.
+pub async fn finish_initial_enrollment(
+    pool: &PgPool,
+    webauthn: &Webauthn,
+    onboarding_token: &str,
+    submission: InitialPasskeyEnrollmentFinish,
+) -> Result<InitialPasskeyEnrollmentComplete, PasskeyError> {
+    let token_hash =
+        parse_onboarding_token(onboarding_token).ok_or(PasskeyError::InvalidCeremony)?;
+    let mut tx = pool.begin().await?;
+    let account_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT a.id FROM account_onboarding_tokens o
+         INNER JOIN accounts a ON a.id = o.account_id
+         WHERE o.token_hash = $1 AND o.consumed_at IS NULL AND o.expires_at > NOW()
+           AND a.status = 'pending' AND a.email_verified_at IS NOT NULL
+         FOR UPDATE OF a, o",
+    )
+    .bind(token_hash.as_slice())
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(PasskeyError::InvalidCeremony)?;
+    let row = sqlx::query(
+        "SELECT challenge_state FROM mfa_challenges
+         WHERE id = $1 AND account_id = $2 AND purpose = 'webauthn_registration'
+           AND method = 'webauthn' AND consumed_at IS NULL AND expires_at > NOW()
+           AND attempts < $3 FOR UPDATE",
+    )
+    .bind(submission.challenge_id)
+    .bind(account_id)
+    .bind(MAX_CEREMONY_ATTEMPTS)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(PasskeyError::InvalidCeremony)?;
+    let state_value: serde_json::Value = row.try_get("challenge_state")?;
+    let stored: StoredRegistration =
+        serde_json::from_value(state_value).map_err(|_| PasskeyError::Serialization)?;
+    let passkey = webauthn
+        .finish_passkey_registration(&submission.credential, &stored.state)
+        .map_err(|_| PasskeyError::InvalidPasskey)?;
+    let credential_id = passkey.cred_id().as_ref().to_vec();
+    let public_key = serde_json::to_vec(&passkey).map_err(|_| PasskeyError::Serialization)?;
+    let factor_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO mfa_credentials (id, account_id, kind, display_name, status, verified_at)
+         VALUES ($1, $2, 'webauthn', $3, 'active', NOW())",
+    )
+    .bind(factor_id)
+    .bind(account_id)
+    .bind(validate_display_name(&stored.display_name)?)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        if is_unique_violation(&error) {
+            PasskeyError::DuplicateCredential
+        } else {
+            PasskeyError::Database(error)
+        }
+    })?;
+    sqlx::query(
+        "INSERT INTO webauthn_credentials (mfa_credential_id, credential_id, public_key, sign_count)
+         VALUES ($1, $2, $3, 0)",
+    )
+    .bind(factor_id)
+    .bind(credential_id.as_slice())
+    .bind(public_key)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        if is_unique_violation(&error) {
+            PasskeyError::DuplicateCredential
+        } else {
+            PasskeyError::Database(error)
+        }
+    })?;
+    let activated = sqlx::query(
+        "UPDATE accounts SET status = 'active', updated_at = NOW()
+         WHERE id = $1 AND status = 'pending' AND email_verified_at IS NOT NULL",
+    )
+    .bind(account_id)
+    .execute(&mut *tx)
+    .await?;
+    if activated.rows_affected() != 1 {
+        return Err(PasskeyError::InvalidCeremony);
+    }
+    let consumed = sqlx::query(
+        "UPDATE account_onboarding_tokens SET consumed_at = NOW()
+         WHERE token_hash = $1 AND account_id = $2 AND consumed_at IS NULL AND expires_at > NOW()",
+    )
+    .bind(token_hash.as_slice())
+    .bind(account_id)
+    .execute(&mut *tx)
+    .await?;
+    if consumed.rows_affected() != 1 {
+        return Err(PasskeyError::InvalidCeremony);
+    }
+    sqlx::query(
+        "UPDATE mfa_challenges SET consumed_at = NOW(), challenge_state = NULL
+         WHERE id = $1 AND account_id = $2 AND consumed_at IS NULL",
+    )
+    .bind(submission.challenge_id)
+    .bind(account_id)
+    .execute(&mut *tx)
+    .await?;
+    let material = recovery_codes::generate_recovery_code_material()?;
+    recovery_codes::persist_recovery_code_set(&mut tx, account_id, material.stored_hashes).await?;
+    sqlx::query(
+        "INSERT INTO security_events (id, account_id, event_type, metadata)
+         VALUES ($1, $2, 'account.initial_mfa.activated',
+                 jsonb_build_object('factor_id', $3::TEXT, 'method', 'webauthn'))",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(factor_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(InitialPasskeyEnrollmentComplete {
+        credential_id: factor_id,
+        recovery_codes: material.codes,
+    })
+}
+
+fn parse_onboarding_token(token: &str) -> Option<[u8; 32]> {
+    let encoded = token.strip_prefix(ONBOARDING_TOKEN_PREFIX)?;
+    let decoded = BASE64URL_NOPAD.decode(encoded.as_bytes()).ok()?;
+    let _: [u8; LOGIN_TOKEN_BYTES] = decoded.try_into().ok()?;
+    Some(Sha256::digest(token.as_bytes()).into())
 }
 
 /// Start a registration ceremony after a recent MFA-authenticated session.
@@ -773,4 +1005,17 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
     error
         .as_database_error()
         .is_some_and(|database_error| database_error.code().as_deref() == Some("23505"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_onboarding_token;
+
+    #[test]
+    fn initial_passkey_proof_requires_the_exact_prefix_and_256_bit_payload() {
+        let valid = format!("am_on_{}", "A".repeat(43));
+        assert!(parse_onboarding_token(&valid).is_some());
+        assert!(parse_onboarding_token("am_pa_invalid").is_none());
+        assert!(parse_onboarding_token("am_on_short").is_none());
+    }
 }

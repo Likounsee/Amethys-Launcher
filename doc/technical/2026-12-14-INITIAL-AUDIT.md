@@ -1,8 +1,10 @@
 # Amethys Launcher — audit technique initial
 
+> **Audit daté, photographie historique de l'état examiné le 14 décembre 2026.** Les statuts « fixed on this branch » et « open » ci-dessous sont ceux de la révision étudiée ; ils ne décrivent pas automatiquement le HEAD actuel. Pour le statut présent, vérifier les commits récents, la CI, les scopes de release et les preuves de validation. Ce rapport reste une trace d'audit, pas une certification.
+
 **Date:** 14 December 2026  
-**Revision reviewed:** `e875475ff77d9685437c28feac1e05c3743fd723` (`main`)  
-**Working branch:** `codex/security-updater-redirect-validation`
+**Revision reviewed:** `e875475ff77d9685437c28feac1e05c3743fd723`  
+**Working branch at review time:** `codex/security-updater-redirect-validation`
 
 ## Scope and confidence
 

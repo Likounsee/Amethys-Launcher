@@ -131,15 +131,15 @@ paths:
     post:
       tags: [Registration]
       operationId: verifyEmail
-      summary: Consume an email proof and obtain an initial-MFA onboarding token
+      summary: Verify an email address with a six-digit code and obtain an initial-MFA onboarding token
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/ProofRequest' }
+            schema: { $ref: '#/components/schemas/EmailVerificationCodeRequest' }
       responses:
         '200':
-          description: One-time onboarding proof.
+          description: One-time onboarding proof issued after validating the six-digit email code.
           headers:
             Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
@@ -929,11 +929,12 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-    ProofRequest:
+    EmailVerificationCodeRequest:
       type: object
-      required: [token]
+      required: [email, code]
       properties:
-        token: { type: string, maxLength: 64, writeOnly: true }
+        email: { type: string, format: email, maxLength: 254 }
+        code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
     PasswordResetConfirmRequest:
       type: object
       required: [token, new_password]
@@ -1623,11 +1624,12 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-    ProofRequest:
+    EmailVerificationCodeRequest:
       type: object
-      required: [token]
+      required: [email, code]
       properties:
-        token: { type: string, maxLength: 64, writeOnly: true }
+        email: { type: string, format: email, maxLength: 254 }
+        code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
     PasswordResetConfirmRequest:
       type: object
       required: [token, new_password]
@@ -2325,11 +2327,12 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-    ProofRequest:
+    EmailVerificationCodeRequest:
       type: object
-      required: [token]
+      required: [email, code]
       properties:
-        token: { type: string, maxLength: 64, writeOnly: true }
+        email: { type: string, format: email, maxLength: 254 }
+        code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
     PasswordResetConfirmRequest:
       type: object
       required: [token, new_password]
@@ -3148,11 +3151,12 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-    ProofRequest:
+    EmailVerificationCodeRequest:
       type: object
-      required: [token]
+      required: [email, code]
       properties:
-        token: { type: string, maxLength: 64, writeOnly: true }
+        email: { type: string, format: email, maxLength: 254 }
+        code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
     PasswordResetConfirmRequest:
       type: object
       required: [token, new_password]
@@ -3850,11 +3854,12 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-    ProofRequest:
+    EmailVerificationCodeRequest:
       type: object
-      required: [token]
+      required: [email, code]
       properties:
-        token: { type: string, maxLength: 64, writeOnly: true }
+        email: { type: string, format: email, maxLength: 254 }
+        code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
     PasswordResetConfirmRequest:
       type: object
       required: [token, new_password]
@@ -4680,11 +4685,12 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-    ProofRequest:
+    EmailVerificationCodeRequest:
       type: object
-      required: [token]
+      required: [email, code]
       properties:
-        token: { type: string, maxLength: 64, writeOnly: true }
+        email: { type: string, format: email, maxLength: 254 }
+        code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
     PasswordResetConfirmRequest:
       type: object
       required: [token, new_password]
@@ -5382,11 +5388,12 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-    ProofRequest:
+    EmailVerificationCodeRequest:
       type: object
-      required: [token]
+      required: [email, code]
       properties:
-        token: { type: string, maxLength: 64, writeOnly: true }
+        email: { type: string, format: email, maxLength: 254 }
+        code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
     PasswordResetConfirmRequest:
       type: object
       required: [token, new_password]
@@ -6069,11 +6076,12 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-    ProofRequest:
+    EmailVerificationCodeRequest:
       type: object
-      required: [token]
+      required: [email, code]
       properties:
-        token: { type: string, maxLength: 64, writeOnly: true }
+        email: { type: string, format: email, maxLength: 254 }
+        code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
     PasswordResetConfirmRequest:
       type: object
       required: [token, new_password]
@@ -6763,11 +6771,12 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-    ProofRequest:
+    EmailVerificationCodeRequest:
       type: object
-      required: [token]
+      required: [email, code]
       properties:
-        token: { type: string, maxLength: 64, writeOnly: true }
+        email: { type: string, format: email, maxLength: 254 }
+        code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
     PasswordResetConfirmRequest:
       type: object
       required: [token, new_password]
@@ -7465,11 +7474,12 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-    ProofRequest:
+    EmailVerificationCodeRequest:
       type: object
-      required: [token]
+      required: [email, code]
       properties:
-        token: { type: string, maxLength: 64, writeOnly: true }
+        email: { type: string, format: email, maxLength: 254 }
+        code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
     PasswordResetConfirmRequest:
       type: object
       required: [token, new_password]
@@ -8288,11 +8298,12 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-    ProofRequest:
+    EmailVerificationCodeRequest:
       type: object
-      required: [token]
+      required: [email, code]
       properties:
-        token: { type: string, maxLength: 64, writeOnly: true }
+        email: { type: string, format: email, maxLength: 254 }
+        code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
     PasswordResetConfirmRequest:
       type: object
       required: [token, new_password]
@@ -8990,11 +9001,12 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-    ProofRequest:
+    EmailVerificationCodeRequest:
       type: object
-      required: [token]
+      required: [email, code]
       properties:
-        token: { type: string, maxLength: 64, writeOnly: true }
+        email: { type: string, format: email, maxLength: 254 }
+        code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
     PasswordResetConfirmRequest:
       type: object
       required: [token, new_password]
@@ -9820,11 +9832,12 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-    ProofRequest:
+    EmailVerificationCodeRequest:
       type: object
-      required: [token]
+      required: [email, code]
       properties:
-        token: { type: string, maxLength: 64, writeOnly: true }
+        email: { type: string, format: email, maxLength: 254 }
+        code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
     PasswordResetConfirmRequest:
       type: object
       required: [token, new_password]
@@ -10522,11 +10535,12 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-    ProofRequest:
+    EmailVerificationCodeRequest:
       type: object
-      required: [token]
+      required: [email, code]
       properties:
-        token: { type: string, maxLength: 64, writeOnly: true }
+        email: { type: string, format: email, maxLength: 254 }
+        code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
     PasswordResetConfirmRequest:
       type: object
       required: [token, new_password]
