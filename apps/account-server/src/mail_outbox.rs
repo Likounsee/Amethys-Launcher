@@ -530,6 +530,23 @@ mod tests {
     }
 
     #[test]
+    fn notification_kind_parser_accepts_only_supported_categories() {
+        assert_eq!(
+            super::NotificationKind::parse("device").unwrap(),
+            super::NotificationKind::NewDevice
+        );
+        assert_eq!(
+            super::NotificationKind::parse("security").unwrap(),
+            super::NotificationKind::SecurityAlert
+        );
+        assert_eq!(
+            super::NotificationKind::parse("notice").unwrap(),
+            super::NotificationKind::ImportantNotice
+        );
+        assert!(super::NotificationKind::parse("arbitrary").is_err());
+    }
+
+    #[test]
     fn mail_kind_parser_rejects_unknown_database_values() {
         assert_eq!(
             MailKind::parse("verification").unwrap(),
