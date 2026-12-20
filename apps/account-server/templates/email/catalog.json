@@ -1,0 +1,358 @@
+{
+  "schema": 1,
+  "default_locale": "fr-FR",
+  "locales": {
+    "fr-FR": "fr",
+    "fr-BE": "fr",
+    "fr-CH": "fr",
+    "fr-CA": "fr",
+    "en-US": "en",
+    "en-GB": "en",
+    "en-CA": "en",
+    "es-ES": "es",
+    "es-MX": "es",
+    "de-DE": "de",
+    "de-CH": "de",
+    "it-IT": "it",
+    "pt-BR": "pt"
+  },
+  "messages": {
+    "fr": {
+      "verify": {
+        "subject": "Votre code de vérification Amethys Launcher",
+        "title": "Bienvenue sur Amethys Launcher",
+        "intro": "Pour confirmer votre adresse e-mail, saisissez ce code à six chiffres dans Amethys Launcher.",
+        "label": "Votre code de vérification",
+        "expiry": "Ce code expire dans 5 minutes et ne peut être utilisé qu’une seule fois.",
+        "warning": "Ne communiquez jamais ce code. Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail."
+      },
+      "reset": {
+        "subject": "Réinitialisez votre mot de passe Amethys Launcher",
+        "title": "Réinitialisation du mot de passe",
+        "intro": "Une demande de réinitialisation du mot de passe de votre compte a été effectuée.",
+        "label": "Choisir un nouveau mot de passe",
+        "expiry": "Ce lien sécurisé expire dans 30 minutes et ne peut être utilisé qu’une seule fois.",
+        "warning": "Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail. Vos sessions actives seront révoquées après la réinitialisation."
+      },
+      "change": {
+        "subject": "Confirmez votre nouvelle adresse e-mail",
+        "title": "Modification de l’adresse e-mail",
+        "intro": "Une modification de l’adresse e-mail de votre compte Amethys Launcher a été demandée.",
+        "label": "Votre code de confirmation",
+        "expiry": "Ce code expire dans 30 minutes et ne peut être utilisé qu’une seule fois.",
+        "warning": "Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail."
+      },
+      "device": {
+        "subject": "Nouvel appareil connecté à votre compte",
+        "title": "Nouvelle connexion détectée",
+        "intro": "Une connexion à votre compte Amethys Launcher a été détectée depuis un nouvel appareil.",
+        "label": "Détails de la connexion",
+        "expiry": "Si cette connexion est de vous, aucune action n’est nécessaire.",
+        "warning": "Si vous ne reconnaissez pas cette activité, sécurisez votre compte et modifiez votre mot de passe."
+      },
+      "security": {
+        "subject": "Alerte de sécurité Amethys Launcher",
+        "title": "Alerte de sécurité",
+        "intro": "Un événement lié à la sécurité de votre compte Amethys Launcher nécessite votre attention.",
+        "label": "Détails de l’événement",
+        "expiry": "Consultez les informations ci-dessous et vérifiez que cette activité est légitime.",
+        "warning": "Si vous ne reconnaissez pas cette activité, sécurisez votre compte immédiatement."
+      },
+      "notice": {
+        "subject": "Notification Amethys Launcher",
+        "title": "Une information pour vous",
+        "intro": "Vous recevez cette notification concernant votre compte Amethys Launcher.",
+        "label": "À retenir",
+        "expiry": "Consultez les informations ci-dessous.",
+        "warning": "Pour toute question, contactez l’assistance Amethys Launcher."
+      }
+    },
+    "en": {
+      "verify": {
+        "subject": "Your Amethys Launcher verification code",
+        "title": "Welcome to Amethys Launcher",
+        "intro": "To verify your email address, enter this six-digit code in Amethys Launcher.",
+        "label": "Your verification code",
+        "expiry": "This code expires in 5 minutes and can only be used once.",
+        "warning": "Never share this code. If you did not request this, ignore this email."
+      },
+      "reset": {
+        "subject": "Reset your Amethys Launcher password",
+        "title": "Password reset",
+        "intro": "A password reset was requested for your account.",
+        "label": "Choose a new password",
+        "expiry": "This secure link expires in 30 minutes and can only be used once.",
+        "warning": "If you did not request this, ignore this email. All active sessions will be revoked after a successful reset."
+      },
+      "change": {
+        "subject": "Confirm your new email address",
+        "title": "Email address change",
+        "intro": "A change to the email address on your Amethys Launcher account was requested.",
+        "label": "Your confirmation code",
+        "expiry": "This code expires in 30 minutes and can only be used once.",
+        "warning": "If you did not request this change, ignore this email."
+      },
+      "device": {
+        "subject": "A new device signed in to your account",
+        "title": "New sign-in detected",
+        "intro": "A sign-in to your Amethys Launcher account was detected from a new device.",
+        "label": "Sign-in details",
+        "expiry": "If this was you, no action is needed.",
+        "warning": "If you do not recognise this activity, secure your account and change your password."
+      },
+      "security": {
+        "subject": "Amethys Launcher security alert",
+        "title": "Security alert",
+        "intro": "An event related to the security of your Amethys Launcher account needs your attention.",
+        "label": "Event details",
+        "expiry": "Review the information below and make sure this activity is legitimate.",
+        "warning": "If you do not recognise this activity, secure your account immediately."
+      },
+      "notice": {
+        "subject": "Amethys Launcher notification",
+        "title": "An update for you",
+        "intro": "You are receiving this notification about your Amethys Launcher account.",
+        "label": "What you need to know",
+        "expiry": "Please review the information below.",
+        "warning": "If you have questions, contact Amethys Launcher support."
+      }
+    },
+    "es": {
+      "verify": {
+        "subject": "Tu código de verificación de Amethys Launcher",
+        "title": "Te damos la bienvenida a Amethys Launcher",
+        "intro": "Para verificar tu correo electrónico, introduce este código de seis dígitos en Amethys Launcher.",
+        "label": "Tu código de verificación",
+        "expiry": "Este código caduca en 5 minutos y solo se puede utilizar una vez.",
+        "warning": "No compartas este código. Si no has solicitado esta acción, ignora este correo."
+      },
+      "reset": {
+        "subject": "Restablece tu contraseña de Amethys Launcher",
+        "title": "Restablecimiento de contraseña",
+        "intro": "Se ha solicitado restablecer la contraseña de tu cuenta.",
+        "label": "Crear una contraseña nueva",
+        "expiry": "Este enlace seguro caduca en 30 minutos y solo se puede utilizar una vez.",
+        "warning": "Si no has solicitado esta acción, ignora este correo. Todas las sesiones activas se cerrarán tras restablecer la contraseña."
+      },
+      "change": {
+        "subject": "Confirma tu nueva dirección de correo",
+        "title": "Cambio de dirección de correo",
+        "intro": "Se ha solicitado cambiar la dirección de correo de tu cuenta de Amethys Launcher.",
+        "label": "Tu código de confirmación",
+        "expiry": "Este código caduca en 30 minutos y solo se puede utilizar una vez.",
+        "warning": "Si no has solicitado este cambio, ignora este correo."
+      },
+      "device": {
+        "subject": "Un nuevo dispositivo ha accedido a tu cuenta",
+        "title": "Nuevo inicio de sesión detectado",
+        "intro": "Se ha detectado un acceso a tu cuenta de Amethys Launcher desde un nuevo dispositivo.",
+        "label": "Detalles del acceso",
+        "expiry": "Si has sido tú, no necesitas hacer nada.",
+        "warning": "Si no reconoces esta actividad, protege tu cuenta y cambia tu contraseña."
+      },
+      "security": {
+        "subject": "Alerta de seguridad de Amethys Launcher",
+        "title": "Alerta de seguridad",
+        "intro": "Un evento relacionado con la seguridad de tu cuenta de Amethys Launcher requiere tu atención.",
+        "label": "Detalles del evento",
+        "expiry": "Revisa la información siguiente y comprueba que la actividad sea legítima.",
+        "warning": "Si no reconoces esta actividad, protege tu cuenta inmediatamente."
+      },
+      "notice": {
+        "subject": "Notificación de Amethys Launcher",
+        "title": "Tenemos información para ti",
+        "intro": "Recibes esta notificación relacionada con tu cuenta de Amethys Launcher.",
+        "label": "Información importante",
+        "expiry": "Consulta la información siguiente.",
+        "warning": "Si tienes alguna pregunta, contacta con el soporte de Amethys Launcher."
+      }
+    },
+    "de": {
+      "verify": {
+        "subject": "Dein Amethys-Launcher-Bestätigungscode",
+        "title": "Willkommen bei Amethys Launcher",
+        "intro": "Gib diesen sechsstelligen Code in Amethys Launcher ein, um deine E-Mail-Adresse zu bestätigen.",
+        "label": "Dein Bestätigungscode",
+        "expiry": "Dieser Code läuft in 5 Minuten ab und kann nur einmal verwendet werden.",
+        "warning": "Teile diesen Code niemals. Wenn du dies nicht angefordert hast, ignoriere diese E-Mail."
+      },
+      "reset": {
+        "subject": "Setze dein Amethys-Launcher-Passwort zurück",
+        "title": "Passwort zurücksetzen",
+        "intro": "Für dein Konto wurde das Zurücksetzen des Passworts angefordert.",
+        "label": "Neues Passwort festlegen",
+        "expiry": "Dieser sichere Link läuft in 30 Minuten ab und kann nur einmal verwendet werden.",
+        "warning": "Wenn du dies nicht angefordert hast, ignoriere diese E-Mail. Nach erfolgreicher Zurücksetzung werden alle aktiven Sitzungen beendet."
+      },
+      "change": {
+        "subject": "Bestätige deine neue E-Mail-Adresse",
+        "title": "E-Mail-Adresse ändern",
+        "intro": "Für dein Amethys-Launcher-Konto wurde eine Änderung der E-Mail-Adresse angefordert.",
+        "label": "Dein Bestätigungscode",
+        "expiry": "Dieser Code läuft in 30 Minuten ab und kann nur einmal verwendet werden.",
+        "warning": "Wenn du diese Änderung nicht angefordert hast, ignoriere diese E-Mail."
+      },
+      "device": {
+        "subject": "Ein neues Gerät hat sich bei deinem Konto angemeldet",
+        "title": "Neue Anmeldung erkannt",
+        "intro": "Eine Anmeldung bei deinem Amethys-Launcher-Konto wurde von einem neuen Gerät erkannt.",
+        "label": "Anmeldedetails",
+        "expiry": "Wenn du das warst, musst du nichts unternehmen.",
+        "warning": "Wenn du diese Aktivität nicht erkennst, sichere dein Konto und ändere dein Passwort."
+      },
+      "security": {
+        "subject": "Sicherheitswarnung von Amethys Launcher",
+        "title": "Sicherheitswarnung",
+        "intro": "Ein sicherheitsrelevantes Ereignis für dein Amethys-Launcher-Konto erfordert deine Aufmerksamkeit.",
+        "label": "Ereignisdetails",
+        "expiry": "Prüfe die folgenden Informationen und stelle sicher, dass diese Aktivität legitim ist.",
+        "warning": "Wenn du diese Aktivität nicht erkennst, sichere dein Konto umgehend."
+      },
+      "notice": {
+        "subject": "Benachrichtigung von Amethys Launcher",
+        "title": "Eine Nachricht für dich",
+        "intro": "Du erhältst diese Benachrichtigung zu deinem Amethys-Launcher-Konto.",
+        "label": "Wichtige Informationen",
+        "expiry": "Bitte lies die folgenden Informationen.",
+        "warning": "Bei Fragen wende dich bitte an den Amethys-Launcher-Support."
+      }
+    },
+    "it": {
+      "verify": {
+        "subject": "Il tuo codice di verifica Amethys Launcher",
+        "title": "Benvenuto su Amethys Launcher",
+        "intro": "Per verificare il tuo indirizzo e-mail, inserisci questo codice di sei cifre in Amethys Launcher.",
+        "label": "Il tuo codice di verifica",
+        "expiry": "Il codice scade tra 5 minuti e può essere utilizzato una sola volta.",
+        "warning": "Non condividere mai questo codice. Se non hai richiesto questa operazione, ignora questa e-mail."
+      },
+      "reset": {
+        "subject": "Reimposta la password di Amethys Launcher",
+        "title": "Reimpostazione della password",
+        "intro": "È stata richiesta la reimpostazione della password del tuo account.",
+        "label": "Scegli una nuova password",
+        "expiry": "Questo link sicuro scade tra 30 minuti e può essere utilizzato una sola volta.",
+        "warning": "Se non hai richiesto questa operazione, ignora questa e-mail. Dopo la reimpostazione verranno revocate tutte le sessioni attive."
+      },
+      "change": {
+        "subject": "Conferma il nuovo indirizzo e-mail",
+        "title": "Modifica dell’indirizzo e-mail",
+        "intro": "È stata richiesta una modifica dell’indirizzo e-mail del tuo account Amethys Launcher.",
+        "label": "Il tuo codice di conferma",
+        "expiry": "Il codice scade tra 30 minuti e può essere utilizzato una sola volta.",
+        "warning": "Se non hai richiesto questa modifica, ignora questa e-mail."
+      },
+      "device": {
+        "subject": "Un nuovo dispositivo ha effettuato l’accesso al tuo account",
+        "title": "Nuovo accesso rilevato",
+        "intro": "È stato rilevato un accesso al tuo account Amethys Launcher da un nuovo dispositivo.",
+        "label": "Dettagli dell’accesso",
+        "expiry": "Se sei stato tu, non è necessaria alcuna azione.",
+        "warning": "Se non riconosci questa attività, proteggi il tuo account e cambia la password."
+      },
+      "security": {
+        "subject": "Avviso di sicurezza Amethys Launcher",
+        "title": "Avviso di sicurezza",
+        "intro": "Un evento relativo alla sicurezza del tuo account Amethys Launcher richiede la tua attenzione.",
+        "label": "Dettagli dell’evento",
+        "expiry": "Controlla le informazioni seguenti e verifica che l’attività sia legittima.",
+        "warning": "Se non riconosci questa attività, proteggi subito il tuo account."
+      },
+      "notice": {
+        "subject": "Notifica Amethys Launcher",
+        "title": "Un aggiornamento per te",
+        "intro": "Ricevi questa notifica relativa al tuo account Amethys Launcher.",
+        "label": "Informazioni importanti",
+        "expiry": "Consulta le informazioni riportate di seguito.",
+        "warning": "Per qualsiasi domanda, contatta il supporto Amethys Launcher."
+      }
+    },
+    "pt": {
+      "verify": {
+        "subject": "Seu código de verificação do Amethys Launcher",
+        "title": "Boas-vindas ao Amethys Launcher",
+        "intro": "Para confirmar seu endereço de e-mail, digite este código de seis dígitos no Amethys Launcher.",
+        "label": "Seu código de verificação",
+        "expiry": "Este código expira em 5 minutos e só pode ser usado uma vez.",
+        "warning": "Nunca compartilhe este código. Se você não solicitou esta ação, ignore este e-mail."
+      },
+      "reset": {
+        "subject": "Redefina sua senha do Amethys Launcher",
+        "title": "Redefinição de senha",
+        "intro": "Foi solicitada a redefinição da senha da sua conta.",
+        "label": "Escolher uma nova senha",
+        "expiry": "Este link seguro expira em 30 minutos e só pode ser usado uma vez.",
+        "warning": "Se você não solicitou esta ação, ignore este e-mail. Todas as sessões ativas serão encerradas após a redefinição."
+      },
+      "change": {
+        "subject": "Confirme seu novo endereço de e-mail",
+        "title": "Alteração do endereço de e-mail",
+        "intro": "Foi solicitada uma alteração no endereço de e-mail da sua conta Amethys Launcher.",
+        "label": "Seu código de confirmação",
+        "expiry": "Este código expira em 30 minutos e só pode ser usado uma vez.",
+        "warning": "Se você não solicitou esta alteração, ignore este e-mail."
+      },
+      "device": {
+        "subject": "Um novo dispositivo acessou sua conta",
+        "title": "Novo acesso detectado",
+        "intro": "Foi detectado um acesso à sua conta Amethys Launcher a partir de um novo dispositivo.",
+        "label": "Detalhes do acesso",
+        "expiry": "Se foi você, nenhuma ação é necessária.",
+        "warning": "Se você não reconhece esta atividade, proteja sua conta e altere sua senha."
+      },
+      "security": {
+        "subject": "Alerta de segurança do Amethys Launcher",
+        "title": "Alerta de segurança",
+        "intro": "Um evento relacionado à segurança da sua conta Amethys Launcher precisa da sua atenção.",
+        "label": "Detalhes do evento",
+        "expiry": "Revise as informações abaixo e confirme se a atividade é legítima.",
+        "warning": "Se você não reconhece esta atividade, proteja sua conta imediatamente."
+      },
+      "notice": {
+        "subject": "Notificação do Amethys Launcher",
+        "title": "Uma informação para você",
+        "intro": "Você está recebendo esta notificação sobre sua conta Amethys Launcher.",
+        "label": "Informações importantes",
+        "expiry": "Confira as informações abaixo.",
+        "warning": "Se tiver dúvidas, entre em contato com o suporte do Amethys Launcher."
+      }
+    }
+  },
+  "template_files": [
+    "01-account-verification",
+    "02-password-reset",
+    "03-email-change",
+    "04-new-device",
+    "05-security-alert",
+    "06-important-notification"
+  ],
+  "variables": {
+    "verify": [
+      "verification_code"
+    ],
+    "reset": [
+      "reset_url"
+    ],
+    "change": [
+      "verification_code"
+    ],
+    "device": [
+      "device_name",
+      "operating_system",
+      "login_date",
+      "location"
+    ],
+    "security": [
+      "event_title",
+      "event_date",
+      "event_details",
+      "recommended_action"
+    ],
+    "notice": [
+      "notification_title",
+      "notification_body",
+      "action_url",
+      "action_label"
+    ]
+  }
+}
