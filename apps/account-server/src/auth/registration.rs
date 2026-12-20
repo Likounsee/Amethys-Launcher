@@ -469,13 +469,30 @@ pub async fn verify_email_code(
     pool: &PgPool,
     email: &str,
     code: &str,
+) -> Result<Option<EmailVerification>, RegistrationError> {
+    verify_email_code_inner(pool, email, code, None).await
+}
+
+pub async fn verify_email_code_with_outbox(
+    pool: &PgPool,
+    email: &str,
+    code: &str,
     keyring: &TotpKeyRing,
+) -> Result<Option<EmailVerification>, RegistrationError> {
+    verify_email_code_inner(pool, email, code, Some(keyring)).await
+}
+
+async fn verify_email_code_inner(
+    pool: &PgPool,
+    email: &str,
+    code: &str,
+    keyring: Option<&TotpKeyRing>,
 ) -> Result<Option<EmailVerification>, RegistrationError> {
     let email = normalize_email(email)?;
     if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
         return Ok(None);
     }
-    let token_hash = hash_verification_code(&email, code.as_bytes(), Some(keyring))?;
+    let token_hash = hash_verification_code(&email, code.as_bytes(), keyring)?;
 
     let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
