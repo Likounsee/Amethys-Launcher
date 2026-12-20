@@ -152,6 +152,29 @@ pub struct PasskeyFactor {
     pub created_at_unix: i64,
 }
 
+/// Name of this computer as the user knows it (the "PC name" of the system
+/// settings), sent as the device / passkey label so sessions are recognisable.
+/// Nothing else about the hardware is collected.
+#[must_use]
+pub fn device_label() -> String {
+    let raw = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .ok()
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .unwrap_or_default();
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(60)
+        .collect();
+    if cleaned.is_empty() {
+        "Amethys Desktop".to_owned()
+    } else {
+        cleaned
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct PasskeyEnrollmentResult {
     credential_id: String,
@@ -1566,6 +1589,14 @@ fn error(status: Option<u16>, message: &str) -> AccountApiError {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn device_label_is_a_short_printable_name() {
+        let label = super::device_label();
+        assert!(!label.is_empty());
+        assert!(label.chars().count() <= 60);
+        assert!(label.chars().all(|character| !character.is_control()));
+    }
+
     use super::*;
     use std::{
         io::{BufRead, BufReader, Read, Write},

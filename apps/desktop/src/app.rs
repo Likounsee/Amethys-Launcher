@@ -1435,6 +1435,8 @@ pub struct App {
     /// Exponential retry delay for failed game-session uploads, capped at 15 minutes.
     game_session_sync_retry_delay: std::time::Duration,
     account_mfa_fresh_until_unix: i64,
+    /// The reset e-mail was requested from the signed-in settings page.
+    account_reset_from_settings: bool,
     account_factors: Vec<(String, String)>,
     account_passkeys: Vec<crate::account_client::PasskeyFactor>,
     account_social_profile: Option<crate::account_client::SocialProfile>,
@@ -1745,6 +1747,7 @@ impl App {
             last_game_session_sync: Instant::now() - std::time::Duration::from_secs(60),
             game_session_sync_retry_delay: std::time::Duration::from_secs(60),
             account_mfa_fresh_until_unix: 0,
+            account_reset_from_settings: false,
             account_factors: Vec::new(),
             account_passkeys: Vec::new(),
             account_social_profile: None,
@@ -2002,7 +2005,11 @@ impl App {
                 ),
                 AccountTask::Login { email, password } => {
                     AccountTaskResult::Login(AccountClient::from_env().and_then(|client| {
-                        client.login(&email, password.as_str(), Some("Amethys Desktop"))
+                        client.login(
+                            &email,
+                            password.as_str(),
+                            Some(crate::account_client::device_label().as_str()),
+                        )
                     }))
                 }
                 AccountTask::VerifyEmail { email, code } => AccountTaskResult::EmailVerified(
@@ -2045,7 +2052,7 @@ impl App {
                                 &challenge,
                                 &factor_id,
                                 &code,
-                                Some("Amethys Desktop"),
+                                Some(crate::account_client::device_label().as_str()),
                             )
                         })
                         .map(|tokens| {
@@ -2074,7 +2081,7 @@ impl App {
                             client.verify_login_recovery(
                                 &challenge,
                                 code.trim(),
-                                Some("Amethys Desktop"),
+                                Some(crate::account_client::device_label().as_str()),
                             )
                         })
                         .map(|tokens| {
@@ -2110,7 +2117,7 @@ impl App {
                                 &challenge,
                                 &ceremony.challenge_id,
                                 &credential,
-                                Some("Amethys Desktop"),
+                                Some(crate::account_client::device_label().as_str()),
                             )
                         })
                         .map(|tokens| {
@@ -2131,7 +2138,10 @@ impl App {
                 AccountTask::AddPasskey { access_token } => {
                     let result = AccountClient::from_env().and_then(|client| {
                         let ceremony =
-                            client.begin_passkey_enrollment(&access_token, "Amethys Desktop")?;
+                            client.begin_passkey_enrollment(
+                            &access_token,
+                            &crate::account_client::device_label(),
+                        )?;
                         let credential = crate::account_client::perform_browser_webauthn(
                             "create",
                             &ceremony.options,
@@ -2150,7 +2160,7 @@ impl App {
                     let result = AccountClient::from_env().and_then(|client| {
                         let ceremony = client.begin_initial_passkey_enrollment(
                             onboarding_token.as_str(),
-                            "Amethys Desktop",
+                            &crate::account_client::device_label(),
                         )?;
                         let credential = crate::account_client::perform_browser_webauthn(
                             "create",
@@ -3153,8 +3163,16 @@ impl App {
                 }
             }
             AccountTaskResult::PasswordResetRequested(Ok(_)) => {
-                self.account_stage = pages::AccountStage::ResetPassword;
-                self.account_status = Some("app.si_un_compte_existe_un_e".to_owned());
+                if std::mem::take(&mut self.account_reset_from_settings)
+                    && self.account_tokens.is_some()
+                {
+                    // Stay on the settings page: the link is used from the
+                    // "mot de passe oublié" screen after signing out.
+                    self.account_status = Some("app.lien_de_reinitialisation_envoye".to_owned());
+                } else {
+                    self.account_stage = pages::AccountStage::ResetPassword;
+                    self.account_status = Some("app.si_un_compte_existe_un_e".to_owned());
+                }
             }
             AccountTaskResult::PasswordResetConfirmed(Ok(())) => {
                 self.account_proof.zeroize();
@@ -4656,7 +4674,7 @@ impl App {
                     | Action::AccountUsePasskey
                     | Action::AccountBeginPasskey
                     | Action::AccountRevokeOthers
-                    | Action::AccountRegenerateRecoveryCodes
+                    | Action::AccountSendOwnResetLink
                     | Action::AccountLogout
                     | Action::AccountUseRecoveryCode
                     | Action::AccountSubmitRecoveryLogin
@@ -5375,6 +5393,16 @@ impl App {
                 self.account_status = None;
                 self.render(true);
             }
+            Action::AccountSendOwnResetLink => {
+                let email = self.account_email.trim().to_owned();
+                if email.is_empty() {
+                    self.account_error = Some("app.renseigne_ton_adresse_e_mail".to_owned());
+                    self.render(false);
+                } else {
+                    self.account_reset_from_settings = true;
+                    self.start_account_task(AccountTask::RequestPasswordReset { email });
+                }
+            }
             Action::AccountSendReset => {
                 if self.account_email.trim().is_empty() {
                     self.account_error = Some("app.renseigne_ton_adresse_e_mail".to_owned());
@@ -5763,23 +5791,6 @@ impl App {
                     access_token,
                     credential_id,
                 });
-            }
-            Action::AccountRegenerateRecoveryCodes => {
-                if !self.account_mfa_fresh() {
-                    self.account_error =
-                        Some("app.confirme_d_abord_ton_authentificateur_totp".to_owned());
-                    self.render(false);
-                    return;
-                }
-                let Some(access_token) = self
-                    .account_tokens
-                    .as_ref()
-                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
-                else {
-                    return;
-                };
-                self.account_error = None;
-                self.start_account_task(AccountTask::GenerateRecoveryCodes { access_token });
             }
             Action::AccountRevokeOthers => {
                 if !self.account_mfa_fresh() {
@@ -6793,6 +6804,20 @@ impl App {
                 self.win_h,
                 Color::rgba(gfx::BG.r, gfx::BG.g, gfx::BG.b, alpha_value),
             );
+        }
+
+        // The category list of the settings stays in place while the content
+        // scrolls beside it (it is drawn here, not in the scrolled page image).
+        if self.page == Page::Settings {
+            if let Some((nx, ny, nw, nh)) = pages::settings_nav_pinned(&self.lay) {
+                let scale = self.lay.scale;
+                let px = |value: i32| (value as f32 * scale).round() as i32;
+                let at = (px(nx), px(ny), px(nx + nw) - px(nx), px(ny + nh) - px(ny));
+                let selected = self.settings_category;
+                self.overlay_scaled(fb, at, 1.0, scale, |painter| {
+                    pages::settings_nav_overlay(painter, selected);
+                });
+            }
         }
 
         if clicked.is_none() {

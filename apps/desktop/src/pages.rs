@@ -4214,30 +4214,43 @@ fn currency_select_list(p: &mut Painter, x: i32, y: i32, avail_w: i32, selected:
     }
 }
 
-fn settings_nav_item(p: &mut Painter, x: i32, y: i32, w: i32, index: usize, selected: bool) {
+/// One entry of the settings category list. With `paint == false` only the
+/// (screen-fixed) hit region is registered: the pinned list is drawn each frame
+/// by `settings_nav_overlay` so it stays in place while the content scrolls.
+fn settings_nav_item(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    w: i32,
+    index: usize,
+    selected: bool,
+    paint: bool,
+) {
     let category = &SETTINGS_CATEGORIES[index];
-    let bg = if selected { ACT } else { PANEL };
-    if selected {
-        p.rrect(x, y, w, 40, 10, ACT);
+    if paint {
+        let bg = if selected { ACT } else { PANEL };
+        if selected {
+            p.rrect(x, y, w, 40, 10, ACT);
+        }
+        p.icon(
+            category.icon,
+            x + 12,
+            y + 11,
+            18,
+            if selected { VIO_HI } else { MUT },
+            bg,
+        );
+        p.text_fit(
+            x + 42,
+            y,
+            40,
+            category.nav_label,
+            13.0,
+            if selected { W::Semi } else { W::Med },
+            if selected { TXT } else { MUT },
+            w - 50,
+        );
     }
-    p.icon(
-        category.icon,
-        x + 12,
-        y + 11,
-        18,
-        if selected { VIO_HI } else { MUT },
-        bg,
-    );
-    p.text_fit(
-        x + 42,
-        y,
-        40,
-        category.nav_label,
-        13.0,
-        if selected { W::Semi } else { W::Med },
-        if selected { TXT } else { MUT },
-        w - 50,
-    );
     p.hit_with(
         x,
         y,
@@ -4245,9 +4258,39 @@ fn settings_nav_item(p: &mut Painter, x: i32, y: i32, w: i32, index: usize, sele
         40,
         10,
         Action::SelectSettingsCategory(index),
-        false,
+        !paint,
         Hover::Soft,
     );
+}
+
+/// Top of the settings columns, in logical pixels.
+const SETTINGS_TOP: i32 = 92;
+
+fn settings_nav_height() -> i32 {
+    SETTINGS_CATEGORY_COUNT as i32 * SETTINGS_NAV_STEP + 12
+}
+
+/// Logical rectangle `(x, y, w, h)` of the category list when it stays pinned
+/// beside the scrolling content (wide layout only).
+pub fn settings_nav_pinned(lay: &Layout) -> Option<(i32, i32, i32, i32)> {
+    (lay.mw >= 760).then(|| (lay.mx, SETTINGS_TOP, SETTINGS_NAV_W, settings_nav_height()))
+}
+
+/// Draws the pinned category list into a painter whose origin is its top-left.
+pub fn settings_nav_overlay(p: &mut Painter, selected: usize) {
+    let selected = settings_category_index(selected);
+    panel(p, 0, 0, SETTINGS_NAV_W, settings_nav_height(), 16);
+    for index in 0..SETTINGS_CATEGORY_COUNT {
+        settings_nav_item(
+            p,
+            8,
+            8 + index as i32 * SETTINGS_NAV_STEP,
+            SETTINGS_NAV_W - 16,
+            index,
+            selected == index,
+            true,
+        );
+    }
 }
 
 /// On/off switch, 44x24.
@@ -5987,10 +6030,10 @@ pub fn settings(
 
     p.text(mx, 28, 42, "ui.settings", 34.0, W::Disp, TXT);
 
-    let y = 92;
+    let y = SETTINGS_TOP;
     if mw >= 760 {
-        let nav_h = SETTINGS_CATEGORY_COUNT as i32 * SETTINGS_NAV_STEP + 12;
-        panel(p, mx, y, SETTINGS_NAV_W, nav_h, 16);
+        let nav_h = settings_nav_height();
+        // The list itself is a pinned overlay; here it only owns its hit regions.
         for index in 0..SETTINGS_CATEGORY_COUNT {
             settings_nav_item(
                 p,
@@ -5999,6 +6042,7 @@ pub fn settings(
                 SETTINGS_NAV_W - 16,
                 index,
                 selected == index,
+                false,
             );
         }
         let gap = 24;
@@ -6026,6 +6070,7 @@ pub fn settings(
             item_w,
             index,
             selected == index,
+            true,
         );
     }
     if selected == 3 {
@@ -6462,6 +6507,16 @@ mod tests {
                 "RGB round-trip failed for {rgb:06X}"
             );
         }
+    }
+
+    #[test]
+    fn settings_category_list_is_pinned_only_in_the_wide_layout() {
+        let wide = Layout::new(1280, 800);
+        let (x, y, w, h) = settings_nav_pinned(&wide).expect("wide layout pins the list");
+        assert_eq!((x, y, w), (wide.mx, SETTINGS_TOP, SETTINGS_NAV_W));
+        assert_eq!(h, SETTINGS_CATEGORY_COUNT as i32 * SETTINGS_NAV_STEP + 12);
+        let narrow = Layout::new(700, 700);
+        assert!(settings_nav_pinned(&narrow).is_none());
     }
 
     #[test]
