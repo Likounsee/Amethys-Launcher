@@ -4161,6 +4161,9 @@ impl App {
                 .account_recovery_codes
                 .as_ref()
                 .map_or(&[][..], |codes| codes.codes.as_slice()),
+            avatar: self.account_avatar_texture.as_ref(),
+            banner: self.account_banner_texture.as_ref(),
+            now: unix_now(),
         }
     }
 
@@ -4221,7 +4224,9 @@ impl App {
             Page::Library | Page::Product => Active::Library,
             Page::StoreProduct => Active::Store,
             Page::Settings => Active::Settings,
-            Page::Profile | Page::ProfileOther | Page::Account => Active::Account,
+            Page::Profile | Page::ProfileOther | Page::ProfileEdit | Page::Account => {
+                Active::Account
+            }
         };
         if self.page != Page::Account {
             pages::sidebar(&mut p, &lay, active, &info);
@@ -4230,6 +4235,7 @@ impl App {
         let t_page = Instant::now();
         let h = match self.page {
             Page::Account => pages::account_page(&mut p, &lay, &self.account_view()),
+            Page::ProfileEdit => pages::profile_edit_page(&mut p, &lay, &self.account_view()),
             Page::ProfileOther => pages::account_ui::other_profile(
                 &mut p,
                 &lay,
@@ -4650,6 +4656,7 @@ impl App {
                     | Action::AccountUsePasskey
                     | Action::AccountBeginPasskey
                     | Action::AccountRevokeOthers
+                    | Action::AccountRegenerateRecoveryCodes
                     | Action::AccountLogout
                     | Action::AccountUseRecoveryCode
                     | Action::AccountSubmitRecoveryLogin
@@ -5756,6 +5763,23 @@ impl App {
                     access_token,
                     credential_id,
                 });
+            }
+            Action::AccountRegenerateRecoveryCodes => {
+                if !self.account_mfa_fresh() {
+                    self.account_error =
+                        Some("app.confirme_d_abord_ton_authentificateur_totp".to_owned());
+                    self.render(false);
+                    return;
+                }
+                let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                else {
+                    return;
+                };
+                self.account_error = None;
+                self.start_account_task(AccountTask::GenerateRecoveryCodes { access_token });
             }
             Action::AccountRevokeOthers => {
                 if !self.account_mfa_fresh() {

@@ -413,8 +413,16 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
         p.draw_profile_texture(texture, mx, by, mw, banner_h);
         // Keep a subtle overlay so the banner remains integrated with the theme.
         p.gradient_rrect(
-            mx, by, mw, banner_h, 20, 90.0,
-            &[(0.0, Color::rgba(10, 8, 16, 34)), (1.0, Color::rgba(10, 8, 16, 150))],
+            mx,
+            by,
+            mw,
+            banner_h,
+            20,
+            90.0,
+            &[
+                (0.0, Color::rgba(10, 8, 16, 34)),
+                (1.0, Color::rgba(10, 8, 16, 150)),
+            ],
             Color::TRANSPARENT,
         );
     }
@@ -425,11 +433,17 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
     let ay = by + banner_h;
     p.circle(ax, ay, ar + 5, BG);
     if let Some(texture) = view.avatar {
-        p.draw_profile_texture(texture, ax - ar, ay - ar, ar * 2, ar * 2);
-        // Texture drawing is rectangular; clip its four corners so the
-        // uploaded square image is actually presented as a circular avatar.
-        p.clip_circle(ax - ar, ay - ar, ar * 2, BG);
-        p.rrect_line(ax - ar, ay - ar, ar * 2, ar * 2, ar, alpha(Color::WHITE, 42));
+        // The circular mask is applied while sampling, so no square corner
+        // is ever painted over the banner or the page background.
+        p.draw_profile_texture_circle(texture, ax - ar, ay - ar, ar * 2);
+        p.rrect_line(
+            ax - ar,
+            ay - ar,
+            ar * 2,
+            ar * 2,
+            ar,
+            alpha(Color::WHITE, 42),
+        );
     } else {
         p.circle(ax, ay, ar, VIO_LO);
         p.circle(ax, ay, ar - 3, ACT);
@@ -481,7 +495,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
             Some(Icon::Edit),
             Btn::Secondary,
             BG,
-            Some(Action::OpenAccountSettings),
+            Some(Action::Go(Page::ProfileEdit)),
         );
     }
     let mut y = by + banner_h + ar + 36;
@@ -512,7 +526,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
             Some(Icon::Edit),
             Btn::Secondary,
             BG,
-            Some(Action::OpenAccountSettings),
+            Some(Action::Go(Page::ProfileEdit)),
         );
         y += BTN_H + 16;
     }
@@ -662,13 +676,16 @@ fn duration_label(seconds: i64) -> String {
 }
 
 /// Relative date in French, from two Unix timestamps.
-fn ago_label(now: i64, then: i64) -> String {
+pub(super) fn ago_label(now: i64, then: i64) -> String {
     let days = (now - then).max(0) / 86_400;
     match days {
         0 => "account.aujourd_hui".to_owned(),
         1 => "account.hier".to_owned(),
         2..=6 => crate::locale::tf("account.il_y_a_jours", &[("days", &(days).to_string())]),
-        7..=59 => format!("Il y a {} sem.", days / 7),
+        7..=59 => crate::locale::tf(
+            "account.il_y_a_semaines",
+            &[("n1", &(days / 7).to_string())],
+        ),
         _ => crate::locale::tf("account.il_y_a_mois", &[("n1", &(days / 30).to_string())]),
     }
 }
