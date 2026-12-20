@@ -97,7 +97,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     );
 
     assert!(
-        verify_email_code(
+        verify_email_code_with_outbox(
             &pool,
             "different-address@example.test",
             resent.verification_code.as_str(),
@@ -131,7 +131,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         "the onboarding bearer token must not be stored in plaintext"
     );
     assert!(
-        verify_email_code(&pool, &email, resent.verification_code.as_str())
+        verify_email_code_with_outbox(&pool, &email, resent.verification_code.as_str())
             .await
             .expect("reject consumed email proof")
             .is_none(),
