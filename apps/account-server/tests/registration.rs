@@ -71,7 +71,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     );
 
     assert!(
-        register_pending_account(&pool, &email, &password,)
+        register_pending_account_with_outbox(&pool, &email, &password, &key_ring,)
             .await
             .expect("duplicate registration lookup")
             .is_none(),
@@ -131,7 +131,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         "the onboarding bearer token must not be stored in plaintext"
     );
     assert!(
-        verify_email_code_with_outbox(&pool, &email, resent.verification_code.as_str())
+        verify_email_code_with_outbox(&pool, &email, resent.verification_code.as_str(), &key_ring)
             .await
             .expect("reject consumed email proof")
             .is_none(),
