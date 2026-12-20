@@ -13,6 +13,7 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::mail_outbox::{NotificationKind, enqueue_notification_in_transaction};
 use crate::mfa::{
     has_recent_mfa_reauthentication,
     secret::{SecretError, TotpKeyRing},
@@ -142,6 +143,7 @@ async fn create_session_in_transaction(
         return Err(SessionError::InvalidDeviceName);
     }
 
+    let normalized_device_name = device_name.map(str::trim).filter(|name| !name.is_empty());
     let session_id = Uuid::new_v4();
     let access_token = generate_token(ACCESS_TOKEN_PREFIX)?;
     let refresh_token = generate_token(REFRESH_TOKEN_PREFIX)?;
@@ -157,6 +159,21 @@ async fn create_session_in_transaction(
     if active_account.is_none() {
         return Err(SessionError::AccountNotReady);
     }
+
+    // Device names are supplied by the signed-in client; only a previously unseen,
+    // non-empty name is treated as a first-seen device for notification purposes.
+    let is_new_device = if let Some(name) = normalized_device_name {
+        !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM account_sessions \
+             WHERE account_id = $1 AND lower(btrim(device_name)) = lower($2))",
+        )
+        .bind(account_id)
+        .bind(name)
+        .fetch_one(&mut **transaction)
+        .await?
+    } else {
+        false
+    };
 
     if let Some(verified_factor_id) = verified_factor_id {
         let verified_factor = sqlx::query_scalar::<_, Uuid>(
@@ -183,7 +200,7 @@ async fn create_session_in_transaction(
     )
     .bind(session_id)
     .bind(account_id)
-    .bind(device_name.map(str::trim).filter(|name| !name.is_empty()))
+    .bind(normalized_device_name)
     .bind(access_hash.as_slice())
     .bind(mfa_authenticated_at_unix)
     .fetch_one(&mut **transaction)
@@ -200,6 +217,14 @@ async fn create_session_in_transaction(
     .await?;
 
     insert_session_event(transaction, account_id, session_id, "session.created").await?;
+    if is_new_device {
+        enqueue_notification_in_transaction(
+            transaction,
+            account_id,
+            NotificationKind::NewDevice,
+        )
+        .await?;
+    }
 
     Ok(SessionTokens {
         session_id,
@@ -460,6 +485,12 @@ pub async fn rotate_refresh_token_idempotent(
                     account_id,
                     session_id,
                     "session.refresh_reuse_detected",
+                )
+                .await?;
+                enqueue_notification_in_transaction(
+                    &mut audit_transaction,
+                    account_id,
+                    NotificationKind::SecurityAlert,
                 )
                 .await?;
                 audit_transaction.commit().await
