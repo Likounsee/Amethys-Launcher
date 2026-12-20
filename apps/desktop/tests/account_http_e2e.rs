@@ -87,6 +87,7 @@ impl AccountMailDelivery for CapturingMailer {
     async fn send_password_reset(
         &self,
         recipient: &str,
+        _locale: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
         self.messages
@@ -99,6 +100,7 @@ impl AccountMailDelivery for CapturingMailer {
     async fn send_email_change(
         &self,
         recipient: &str,
+        _locale: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
         self.messages
