@@ -60,7 +60,6 @@ pub enum Page {
     ProfileOther,
     /// Editor for the own public profile, opened from "Modifier le profil".
     ProfileEdit,
-    Friends,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
