@@ -41,10 +41,6 @@ Start here:
 The account backend is implemented with Rust/Axum and PostgreSQL migrations, authentication, MFA/TOTP, recovery codes, WebAuthn passkeys, sessions, profiles, friendships and encrypted email delivery. Production deployment and operations still require real environment provisioning and validation.
 
 - [Account system overview](technical/ACCOUNT-SYSTEM-OVERVIEW.md)
-- [Desktop/server integration audit](technical/AMETHYS-SERVER-CONNECTION-AUDIT.md)
-- [Account server README](../apps/account-server/README.md)
-- [Account API](technical/ACCOUNT-API.md) and [data model](technical/ACCOUNT-DATA-MODEL.md)
-- [Security architecture](security/ACCOUNT-SECURITY-ARCHITECTURE.md) — primary account security design
 - [MFA architecture](security/ACCOUNT-MFA-ARCHITECTURE.md)
 - [Remaining security design](security/ACCOUNT-REMAINING-SECURITY-DESIGN.md) — follow-up gaps and decisions
 - [Operations](technical/ACCOUNT-OPERATIONS.md)

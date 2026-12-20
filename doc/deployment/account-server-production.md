@@ -2,29 +2,38 @@
 
 Status: operational guidance for the current 0.4.0 account API. This is not a claim that a production deployment has been provisioned or independently audited.
 
-## Likounsee domain assignment
+## Planned hostnames and home-hosted ingress
 
-The planned public hostname for this Amethys instance is
-`amethys-launcher.likounsee.com`. The root `likounsee.com` remains separate for
-the main website and payment flows. The intended request path is browser/desktop
-HTTPS → Cloudflare edge/WAF → Cloudflare Tunnel → `http://caddy:80` on the private
-Docker tunnel network → account API. TLS terminates at Cloudflare; the origin
-hop from `cloudflared` to Caddy is private HTTP. Caddy's site address must stay
-explicitly `http://...` so it does not trigger automatic HTTPS or HTTP redirects.
-After DNS delegation and Cloudflare Tunnel routing are verified, set the
-following values in the server's protected `.env`:
+The domain has not yet been acquired; these are planned names, not active DNS
+records. The intended split is:
+- `amethys-launcher.likounsee.com`: public presentation website.
+- `api.likounsee.com`: account API and account verification/reset pages, hosted
+  on the home server.
+- Oracle Cloud is not in the API request path; it is reserved for outbound SMTP
+  relay duty only.
+
+The request path is desktop/browser HTTPS → Cloudflare edge/WAF → outbound
+Cloudflare Tunnel initiated by the home server → `http://caddy:80` on the private
+Docker tunnel network → local account API/PostgreSQL. No inbound port on the
+home router is opened. TLS terminates at Cloudflare; the origin hop from
+`cloudflared` to Caddy is private HTTP. Caddy's site addresses stay explicitly
+`http://...` and distinguish the site hostname from the API hostname.
+
+After purchasing the domain and configuring both Cloudflare Tunnel public
+hostnames to target `http://caddy:80`, set these non-secret values in the
+protected `.env`:
 
 ```dotenv
-AMETHYS_DOMAIN=amethys-launcher.likounsee.com
-ACCOUNT_PUBLIC_BASE_URL=https://amethys-launcher.likounsee.com
-WEBAUTHN_RP_ID=amethys-launcher.likounsee.com
-WEBAUTHN_RP_ORIGIN=https://amethys-launcher.likounsee.com
+AMETHYS_SITE_DOMAIN=amethys-launcher.likounsee.com
+AMETHYS_API_DOMAIN=api.likounsee.com
+ACCOUNT_PUBLIC_BASE_URL=https://api.likounsee.com
+WEBAUTHN_RP_ID=api.likounsee.com
+WEBAUTHN_RP_ORIGIN=https://api.likounsee.com
 ```
 
-Keep the account API and payment application origins separate. Do not change
-existing secrets while setting these non-secret hostname values. Configure the
-WebAuthn RP ID before the first passkey enrollment; changing it later requires a
-planned credential migration.
+Keep the presentation site, account API and payment origins separate. Configure
+the WebAuthn RP ID before the first passkey enrollment; changing it later requires
+a planned credential migration.
 
 ## Deployment boundary
 
@@ -62,7 +71,7 @@ Inject secrets from a secret manager at runtime. Never commit them, print them, 
 Required for account registration and initial MFA setup:
 - `MFA_TOTP_KEYS`: semicolon-separated `version=64_hex_characters` entries for the environment provider, or `version=vault:vN:...` wrapped DEKs when `ACCOUNT_KEY_PROVIDER=vault-transit` is enabled (32-byte plaintext per key).
 - `MFA_TOTP_ACTIVE_KEY_VERSION`: the version used to encrypt newly enrolled TOTP seeds and short-lived refresh receipts. Retain every previous key version while any TOTP ciphertext or unexpired refresh receipt still depends on it; refresh receipts remain decryptable for 24 hours.
-- `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM`, and `ACCOUNT_PUBLIC_BASE_URL`.
+- `ACCOUNT_SMTP_HOST`, `ACCOUNT_SMTP_PORT`, `ACCOUNT_SMTP_USERNAME`, `ACCOUNT_SMTP_PASSWORD`, `ACCOUNT_SMTP_FROM`, and `ACCOUNT_PUBLIC_BASE_URL`. In the home-hosted Compose deployment, these are supplied through `SMTP_RELAY_HOST`, `SMTP_RELAY_PORT` (587), `SMTP_RELAY_USERNAME`, and `SMTP_RELAY_PASSWORD`. The home server submits only email over outbound STARTTLS to the Oracle relay; Oracle alone makes outbound TCP 25 connections to recipient MX servers. API, database and launcher traffic never pass through Oracle.
 - `ACCOUNT_MAIL_ENCRYPTION_KEYS` and `ACCOUNT_MAIL_ENCRYPTION_ACTIVE_KEY_VERSION`: an independent 32-byte, versioned encryption key ring for queued email proofs. Never reuse `MFA_TOTP_KEYS`; retain old versions while any pending/leased outbox rows depend on them. Entries may be raw hex with the environment provider or Vault Transit ciphertext with the Vault provider.
 
 The public base URL must be HTTPS outside localhost development. SMTP uses implicit TLS on port 465 and mandatory STARTTLS on other ports.
