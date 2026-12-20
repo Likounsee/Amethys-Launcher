@@ -85,15 +85,27 @@ pub async fn register_pending_account_with_outbox(
 /// Display names may repeat; account handles are unique case-insensitively.
 /// Register a pending account with a public identity and minimal personal details.
 pub async fn register_pending_account_with_personal_profile_and_outbox(
-    pool: &PgPool, email: &str, password: &str, display_name: &str, handle: &str,
-    first_name: &str, last_name: &str, age_band: &str, keyring: &TotpKeyRing,
+    pool: &PgPool,
+    email: &str,
+    password: &str,
+    display_name: &str,
+    handle: &str,
+    first_name: &str,
+    last_name: &str,
+    age_band: &str,
+    keyring: &TotpKeyRing,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
     let (first_name, last_name, age_band) =
         validate_personal_profile(first_name, last_name, age_band)?;
     register_pending_account_inner(
-        pool, email, password, Some(keyring), Some((display_name, handle)),
+        pool,
+        email,
+        password,
+        Some(keyring),
+        Some((display_name, handle)),
         Some((first_name, last_name, age_band)),
-    ).await
+    )
+    .await
 }
 
 pub async fn register_pending_account_with_profile_and_outbox(
@@ -116,7 +128,9 @@ pub async fn register_pending_account_with_profile_and_outbox(
 }
 
 fn validate_personal_profile<'a>(
-    first_name: &'a str, last_name: &'a str, age_band: &'a str,
+    first_name: &'a str,
+    last_name: &'a str,
+    age_band: &'a str,
 ) -> Result<(&'a str, &'a str, &'a str), RegistrationError> {
     let first_name = first_name.trim();
     let last_name = last_name.trim();
@@ -587,7 +601,9 @@ fn parse_and_hash_code(code: &str, keyring: &TotpKeyRing) -> Option<[u8; 32]> {
 
 #[cfg(test)]
 mod tests {
-    use super::{generate_email_code, normalize_email, parse_and_hash_code, validate_personal_profile};
+    use super::{
+        generate_email_code, normalize_email, parse_and_hash_code, validate_personal_profile,
+    };
     use crate::mfa::secret::{TotpKeyRing, TotpSecretKey};
 
     #[test]
@@ -603,7 +619,10 @@ mod tests {
 
     #[test]
     fn personal_profile_accepts_supported_age_bands_and_trims_names() {
-        assert_eq!(validate_personal_profile(" Ada ", " Lovelace ", "18_plus").unwrap(), ("Ada", "Lovelace", "18_plus"));
+        assert_eq!(
+            validate_personal_profile(" Ada ", " Lovelace ", "18_plus").unwrap(),
+            ("Ada", "Lovelace", "18_plus")
+        );
         for band in ["under_13", "13_15", "16_17", "18_plus"] {
             assert!(validate_personal_profile("A", "B", band).is_ok());
         }
