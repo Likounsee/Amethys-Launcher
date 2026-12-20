@@ -153,7 +153,7 @@ impl AccountMailer {
         let subject = email_copy(locale, "reset", "subject");
         let detail = format!(r#"<p><a href="{}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#E45BD4;color:#160f1c;text-decoration:none;font-weight:bold">{}</a></p>"#, html_escape(&url), html_escape(&label));
         let html = html_email(locale, "reset", &detail);
-        let text = format!("{}\\n\\n{}\\n{}\\n\\n{}\\n", email_copy(locale,"reset","intro"), label, url, email_copy(locale,"reset","expiry"));
+        let text = format!("{}\n\n{}\n{}\n\n{}\n", email_copy(locale,"reset","intro"), label, url, email_copy(locale,"reset","expiry"));
         let message = alternative(&self.sender, recipient, &subject, text, html)?;
         self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
     }
@@ -163,7 +163,7 @@ impl AccountMailer {
         let subject = email_copy(locale, "change", "subject");
         let detail = format!(r#"<div style="text-align:center;font-size:32px;font-weight:bold;letter-spacing:9px;color:#E45BD4">{}</div>"#, html_escape(token.as_str()));
         let html = html_email(locale, "change", &detail);
-        let text = format!("{}\\n\\n{}\\n\\n{}\\n\\n{}\\n", email_copy(locale,"change","intro"), email_copy(locale,"change","label"), token.as_str(), email_copy(locale,"change","expiry"));
+        let text = format!("{}\n\n{}\n\n{}\n\n{}\n", email_copy(locale,"change","intro"), email_copy(locale,"change","label"), token.as_str(), email_copy(locale,"change","expiry"));
         let message = alternative(&self.sender, recipient, &subject, text, html)?;
         self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
     }
@@ -173,7 +173,7 @@ impl AccountMailer {
         let subject = email_copy(locale, "verify", "subject");
         let detail = format!(r#"<div style="text-align:center;font-size:36px;font-weight:bold;letter-spacing:10px;color:#E45BD4">{}</div>"#, html_escape(token.as_str()));
         let html = html_email(locale, "verify", &detail);
-        let text = format!("{}\\n\\n{}\\n\\n{}\\n\\n{}\\n", email_copy(locale,"verify","intro"), email_copy(locale,"verify","label"), token.as_str(), email_copy(locale,"verify","expiry"));
+        let text = format!("{}\n\n{}\n\n{}\n\n{}\n", email_copy(locale,"verify","intro"), email_copy(locale,"verify","label"), token.as_str(), email_copy(locale,"verify","expiry"));
         let message = alternative(&self.sender, recipient, &subject, text, html)?;
         self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
     }
