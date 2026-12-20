@@ -196,11 +196,26 @@ impl AccountMailer {
         );
         let label = email_copy(locale, "reset", "label");
         let subject = email_copy(locale, "reset", "subject");
-        let detail = format!(r#"<p><a href="{}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#E45BD4;color:#160f1c;text-decoration:none;font-weight:bold">{}</a></p>"#, html_escape(&url), html_escape(&label));
+        let detail = format!(
+            r#"<p><a href="{}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#E45BD4;color:#160f1c;text-decoration:none;font-weight:bold">{}</a></p>"#,
+            html_escape(&url),
+            html_escape(&label)
+        );
         let html = html_email(locale, "reset", &detail);
-        let text = format!("{}\n\n{}\n{}\n\n{}\n{}\n", email_copy(locale,"reset","intro"), label, url, email_copy(locale,"reset","expiry"), email_copy(locale,"reset","warning"));
+        let text = format!(
+            "{}\n\n{}\n{}\n\n{}\n{}\n",
+            email_copy(locale, "reset", "intro"),
+            label,
+            url,
+            email_copy(locale, "reset", "expiry"),
+            email_copy(locale, "reset", "warning")
+        );
         let message = alternative(&self.sender, recipient, &subject, text, html)?;
-        self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
+        self.transport
+            .send(message)
+            .await
+            .map_err(|_| MailerError::Delivery)?;
+        Ok(())
     }
 
     pub async fn send_email_change(&self, recipient: &str, locale: &str, token: &Zeroizing<String>) -> Result<(), MailerError> {
@@ -208,7 +223,14 @@ impl AccountMailer {
         let subject = email_copy(locale, "change", "subject");
         let detail = format!(r#"<div style="text-align:center;font-size:32px;font-weight:bold;letter-spacing:9px;color:#E45BD4">{}</div>"#, html_escape(token.as_str()));
         let html = html_email(locale, "change", &detail);
-        let text = format!("{}\n\n{}\n\n{}\n\n{}\n{}\n", email_copy(locale,"change","intro"), email_copy(locale,"change","label"), token.as_str(), email_copy(locale,"change","expiry"), email_copy(locale,"change","warning"));
+        let text = format!(
+            "{}\n\n{}\n\n{}\n\n{}\n{}\n",
+            email_copy(locale, "change", "intro"),
+            email_copy(locale, "change", "label"),
+            token.as_str(),
+            email_copy(locale, "change", "expiry"),
+            email_copy(locale, "change", "warning")
+        );
         let message = alternative(&self.sender, recipient, &subject, text, html)?;
         self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
     }
@@ -252,15 +274,22 @@ impl AccountMailer {
             .parse::<Mailbox>()
             .map_err(|_| MailerError::InvalidMessage)?;
         let subject = email_copy(locale, "verify", "subject");
-        let detail = format!(r#"<div style="text-align:center;font-size:36px;font-weight:bold;letter-spacing:10px;color:#E45BD4">{}</div>"#, html_escape(token.as_str()));
+        let detail = format!(
+            r#"<div style="text-align:center;font-size:36px;font-weight:bold;letter-spacing:10px;color:#E45BD4">{}</div>"#,
+            html_escape(token.as_str())
+        );
         let html = html_email(locale, "verify", &detail);
-        let text = format!("{}\n\n{}\n\n{}\n\n{}\n{}\n", email_copy(locale,"verify","intro"), email_copy(locale,"verify","label"), token.as_str(), email_copy(locale,"verify","expiry"), email_copy(locale,"verify","warning"));
+        let text = format!(
+            "{}\n\n{}\n\n{}\n\n{}\n{}\n",
+            email_copy(locale, "verify", "intro"),
+            email_copy(locale, "verify", "label"),
+            token.as_str(),
+            email_copy(locale, "verify", "expiry"),
+            email_copy(locale, "verify", "warning")
+        );
         let message = alternative(&self.sender, recipient, &subject, text, html)?;
         self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
     }
-
-
-
 }
 
 #[async_trait::async_trait]
