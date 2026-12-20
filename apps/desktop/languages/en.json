@@ -815,7 +815,7 @@
     "account.row_authenticator": "Authenticator",
     "account.row_authenticator_desc": "Choose the one to confirm with.",
     "account.confirm": "Confirm",
-    "account.row_password_desc": "Lost it or want a new one? Get a link by e-mail.",
+    "account.row_password_desc": "A link is sent by e-mail. You will be signed out after the change.",
     "account.passkey_added": "Added on {n1}",
     "account.add_passkey_desc": "Touch ID, a passkey manager or a security key.",
     "account.add_passkey_desc_windows": "Windows Hello (face, fingerprint, PIN) or a security key.",
@@ -837,8 +837,11 @@
     "account.logout_desc": "This device will be signed out of your account.",
     "account.il_y_a_semaines": "{n1} wk ago",
     "account.row_password": "Password",
-    "account.send_link": "Send link",
     "account.reconnect_required": "Sign in again to add a passkey.",
-    "app.lien_de_reinitialisation_envoye": "Link sent by e-mail. Sign out, then open “Forgot password?” to use it."
+    "app.lien_de_reinitialisation_envoye": "Link sent by e-mail. Sign out, then open “Forgot password?” to use it.",
+    "account.change": "Change",
+    "account.section_connected": "CONNECTED ACCOUNTS",
+    "account.connected_desc": "Link this account to find your games.",
+    "account.coming_soon": "Coming soon"
   }
 }

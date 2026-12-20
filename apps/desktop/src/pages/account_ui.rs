@@ -469,7 +469,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
         22.0,
         W::Semi,
         TXT,
-        mw - (name_x - mx) - if compact { 0 } else { 190 },
+        mw - (name_x - mx) - if compact { 0 } else { 370 },
     );
     let handle = match view.account.profile {
         Some(profile) => format!("@{}", profile.handle),
@@ -486,6 +486,17 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
         mw - (name_x - mx),
     );
     if !compact {
+        button(
+            p,
+            mx + mw - 170 - 10 - 160,
+            name_y,
+            Some(160),
+            "account.amis",
+            None,
+            Btn::Secondary,
+            BG,
+            Some(Action::Go(Page::Friends)),
+        );
         button(
             p,
             mx + mw - 170,
@@ -527,6 +538,18 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
             Btn::Secondary,
             BG,
             Some(Action::Go(Page::ProfileEdit)),
+        );
+        y += BTN_H + 10;
+        button(
+            p,
+            mx,
+            y,
+            None,
+            "account.amis",
+            None,
+            Btn::Secondary,
+            BG,
+            Some(Action::Go(Page::Friends)),
         );
         y += BTN_H + 16;
     }
