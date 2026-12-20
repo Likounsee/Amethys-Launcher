@@ -83,14 +83,17 @@ pub(crate) async fn enqueue_notification_in_transaction(
     transaction: &mut Transaction<'_, Postgres>,
     account_id: Uuid,
     kind: NotificationKind,
+    recipient_override: Option<&str>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO account_notification_outbox (id, account_id, notification_kind) \
-         VALUES ($1, $2, $3)",
+        "INSERT INTO account_notification_outbox \
+         (id, account_id, notification_kind, recipient_override) \
+         VALUES ($1, $2, $3, $4)",
     )
     .bind(Uuid::new_v4())
     .bind(account_id)
     .bind(kind.as_str())
+    .bind(recipient_override)
     .execute(&mut **transaction)
     .await?;
     Ok(())
@@ -360,7 +363,16 @@ async fn claim_notification_batch(
          SET status = 'dead', lease_until = NULL, last_error_code = 'attempts_exhausted' \
          FROM exhausted WHERE outbox.id = exhausted.id",
     )
-    .bind(MAX_ATTEMPTS)
+.bind(MAX_ATTEMPTS)
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query(
+        "DELETE FROM account_notification_outbox WHERE id IN (\
+            SELECT id FROM account_notification_outbox \
+            WHERE status IN ('delivered', 'dead') AND created_at < NOW() - INTERVAL '30 days' \
+            ORDER BY created_at LIMIT 1000 FOR UPDATE SKIP LOCKED\
+        )",
+    )
     .execute(&mut *transaction)
     .await?;
     let rows = sqlx::query(
@@ -369,7 +381,8 @@ async fn claim_notification_batch(
             INNER JOIN accounts ON accounts.id = outbox.account_id \
             WHERE outbox.attempts < $1 AND outbox.available_at <= NOW() \
               AND (outbox.status = 'pending' OR (outbox.status = 'processing' AND outbox.lease_until < NOW())) \
-              AND accounts.status = 'active' AND accounts.email_verified_at IS NOT NULL \
+              AND accounts.status = 'active' \
+              AND (outbox.recipient_override IS NOT NULL OR accounts.email_verified_at IS NOT NULL) \
             ORDER BY outbox.available_at, outbox.created_at \
             LIMIT $2 FOR UPDATE OF outbox SKIP LOCKED \
          ) \
@@ -378,7 +391,8 @@ async fn claim_notification_batch(
              lease_until = NOW() + make_interval(secs => $3), last_error_code = NULL \
          FROM candidates WHERE outbox.id = candidates.id \
          RETURNING outbox.id, outbox.notification_kind, outbox.attempts, \
-                   (SELECT email_normalized FROM accounts WHERE id = outbox.account_id) AS recipient, \
+                   COALESCE(outbox.recipient_override, \
+                       (SELECT email_normalized FROM accounts WHERE id = outbox.account_id)) AS recipient, \
                    COALESCE((SELECT preferred_locale FROM account_profiles WHERE account_id = outbox.account_id), 'fr-FR') AS preferred_locale",
     )
     .bind(MAX_ATTEMPTS)
