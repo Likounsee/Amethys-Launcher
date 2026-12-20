@@ -6111,24 +6111,76 @@ pub fn profile_edit_page(p: &mut Painter, lay: &Layout, view: &AccountView<'_>) 
     account_settings::profile_editor(p, lay.mx, 84, width, view).max(lay.h)
 }
 
-/// Friends center: add someone, answer requests, manage the list.
-pub fn friends_page(p: &mut Painter, lay: &Layout, view: &AccountView<'_>) -> i32 {
-    backdrop(p, lay);
-    let width = lay.mw.min(SETTINGS_CONTENT_MAX_W);
+/// Size and position (logical px) of the floating friends button.
+pub fn friends_button_rect(lay: &Layout) -> (i32, i32, i32, i32) {
+    (lay.w - 16 - 44, lay.h - 16 - 44, 44, 44)
+}
+
+/// The round friends button, drawn into a painter whose origin is its top-left.
+pub fn friends_button_overlay(p: &mut Painter, pending: usize, open: bool) {
+    p.shadow(0, 0, 44, 44, 22, 10, 90);
+    p.circle(22, 22, 22, if open { VIO_LO } else { Color::rgb(0x1B, 0x17, 0x28) });
+    p.circle(22, 22, 21, if open { ACT } else { Color::rgb(0x22, 0x1D, 0x33) });
+    let ink = if open { ACT_TXT } else { SOFT };
+    p.circle(22, 16, 5, ink);
+    p.rrect(12, 24, 20, 10, 5, ink);
+    if pending > 0 {
+        p.circle(35, 9, 9, RED);
+        p.text_center(26, 18, 0, 18, &pending.min(9).to_string(), 11.0, W::Semi, Color::WHITE);
+    }
+}
+
+/// Registers the button's click area (window coordinates).
+pub fn friends_button_hit(p: &mut Painter, lay: &Layout) {
+    let (x, y, w, h) = friends_button_rect(lay);
+    p.hit_with(x, y, w, h, 22, Action::ToggleFriendsPanel, true, Hover::Soft);
+}
+
+/// Steam-style friends drawer on the right edge of the window: add someone,
+/// answer requests, see the list. `offset` is the scroll offset of the page buffer.
+pub fn friends_drawer(p: &mut Painter, lay: &Layout, view: &AccountView<'_>, offset: i32) {
+    let w = 380.min(lay.w - lay.side_w - 24);
+    let x = lay.w - w;
+    let (y, h) = (offset, lay.h);
+    p.shadow(x, y, w, h, 0, 28, 170);
+    p.fill(x, y, w, h, Color::rgb(0x12, 0x10, 0x1B));
+    p.fill(x, y, 1, h, alpha(Color::WHITE, 22));
+    p.text_fit(x + 20, y + 22, 28, "account.amis", 18.0, W::Semi, TXT, w - 120);
     button(
         p,
-        lay.mx,
-        24,
-        None,
-        "account.retour_a_mon_profil",
-        Some(Icon::Back),
+        x + w - 20 - 40,
+        y + 18,
+        Some(40),
+        "",
+        Some(Icon::Close),
         Btn::Secondary,
-        BG,
-        Some(Action::Go(Page::Profile)),
+        Color::rgb(0x12, 0x10, 0x1B),
+        Some(Action::ToggleFriendsPanel),
     );
-    p.text_fit(lay.mx, 84, 28, "account.amis", 21.0, W::Semi, TXT, width);
-    let h = account_settings::friends_card(p, lay.mx, 128, width, view, true);
-    (128 + h + 32).max(lay.h)
+    let pending = view.friend_requests.len() as i32;
+    // Rows stack under their text in this narrow column: about 122 px each.
+    let room = (lay.h - 70 - 130 - pending * 122 - 40).max(0) / 122;
+    let used = account_settings::friends_card(
+        p,
+        x + 16,
+        y + 70,
+        w - 32,
+        view,
+        (room.max(1)) as usize,
+    );
+    let hidden = view.friends.len() as i32 - room.max(1);
+    if hidden > 0 {
+        p.text_fit(
+            x + 20,
+            y + 70 + used + 12,
+            20,
+            &crate::locale::tf("account.more_friends", &[("n1", &hidden.to_string())]),
+            12.0,
+            W::Reg,
+            MUT,
+            w - 40,
+        );
+    }
 }
 
 pub fn settings(
