@@ -982,13 +982,11 @@ impl AccountClient {
         kind: ProfileAssetKind,
     ) -> Result<Vec<u8>, AccountApiError> {
         validate_social_handle(handle)?;
-        let url = self.endpoint(&format!(
-            "profiles/{handle}/assets/{}",
-            kind.as_str()
-        ))?;
-        let mut request = self.agent.get(&url)
-            .set("Accept", "image/png")
-            .set("User-Agent", concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")));
+        let url = self.endpoint(&format!("profiles/{handle}/assets/{}", kind.as_str()))?;
+        let mut request = self.agent.get(&url).set("Accept", "image/png").set(
+            "User-Agent",
+            concat!("Amethys-Launcher/", env!("CARGO_PKG_VERSION")),
+        );
         let authorization = access_token.map(|token| Zeroizing::new(format!("Bearer {token}")));
         if let Some(value) = authorization.as_ref() {
             request = request.set("Authorization", value.as_str());
@@ -999,15 +997,28 @@ impl AccountClient {
                 return Err(error(Some(404), "account_api.image_de_profil_introuvable"));
             }
             Err(ureq::Error::Status(status, _)) => {
-                return Err(error(Some(status), "account_api.le_service_de_compte_a_renvoye"));
+                return Err(error(
+                    Some(status),
+                    "account_api.le_service_de_compte_a_renvoye",
+                ));
             }
-            Err(_) => return Err(error(None, "account_api.impossible_de_joindre_le_service_de")),
+            Err(_) => {
+                return Err(error(
+                    None,
+                    "account_api.impossible_de_joindre_le_service_de",
+                ))
+            }
         };
         if response.status() != 200 {
-            return Err(error(Some(response.status()), "account_api.le_service_de_compte_a_renvoye"));
+            return Err(error(
+                Some(response.status()),
+                "account_api.le_service_de_compte_a_renvoye",
+            ));
         }
         let mut bytes = Vec::new();
-        response.into_reader().take(32 * 1024 * 1024 + 1)
+        response
+            .into_reader()
+            .take(32 * 1024 * 1024 + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| error(None, "account_api.impossible_de_lire_la_reponse_du"))?;
         if bytes.is_empty() || bytes.len() > 32 * 1024 * 1024 {
