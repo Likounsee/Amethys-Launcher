@@ -632,9 +632,11 @@ fn hash_verification_code(
 
 #[cfg(test)]
 mod tests {
-    use super::{hash_verification_code, new_verification_code, normalize_email};
-    use crate::mfa::secret::TotpSecretKey;
-    use crate::mfa::secret::TotpKeyRing;
+    use super::{
+        hash_verification_code, new_verification_code, normalize_email,
+        validate_personal_profile,
+    };
+    use crate::mfa::secret::{TotpKeyRing, TotpSecretKey};
 
     #[test]
     fn normalizes_email_without_accepting_malformed_addresses() {
@@ -645,6 +647,25 @@ mod tests {
         assert!(normalize_email("not-an-email").is_err());
         assert!(normalize_email("player@localhost").is_err());
         assert!(normalize_email("player@@example.com").is_err());
+    }
+
+    #[test]
+    fn personal_profile_trims_names_and_accepts_supported_age_bands() {
+        assert_eq!(
+            validate_personal_profile(" Ada ", " Lovelace ", "18_plus").unwrap(),
+            ("Ada", "Lovelace", "18_plus")
+        );
+        for band in ["under_13", "13_15", "16_17", "18_plus"] {
+            assert!(validate_personal_profile("A", "B", band).is_ok());
+        }
+    }
+
+    #[test]
+    fn personal_profile_rejects_empty_control_or_oversized_names_and_unknown_age() {
+        assert!(validate_personal_profile("", "Smith", "18_plus").is_err());
+        assert!(validate_personal_profile("Ada\\n", "Smith", "18_plus").is_err());
+        assert!(validate_personal_profile("A".repeat(81).as_str(), "Smith", "18_plus").is_err());
+        assert!(validate_personal_profile("Ada", "Smith", "exact_birth_date").is_err());
     }
 
     #[test]
