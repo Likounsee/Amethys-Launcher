@@ -323,8 +323,6 @@ pub struct ProfileView<'a> {
     pub now: i64,
     pub gaming: Option<&'a crate::account_client::ProfileGaming>,
     pub account: AccountSummary<'a>,
-    /// Full account state: the profile page hosts the add-friend controls.
-    pub full: &'a AccountView<'a>,
     pub avatar: Option<&'a ghostengine::Texture>,
     pub banner: Option<&'a ghostengine::Texture>,
     pub game_count: usize,
@@ -607,85 +605,6 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
             section_title(p, mx, y, "account.activite_recente", "");
             y += 38;
             y += empty_panel(p, mx, y, mw, "account.chargement_de_ton_activite_de_jeu");
-        }
-    }
-    // Friends.
-    section_title(p, mx, y, "account.amis", &format!("{}", view.friends.len()));
-    y += 38;
-    if view.account.signed_in {
-        let pending = view.full.friend_requests.iter().filter(|r| !r.requested_by_me).count();
-        let label = if pending > 0 {
-            crate::locale::tf("account.manage_friends_n", &[("n1", &pending.to_string())])
-        } else {
-            "account.manage_friends".to_owned()
-        };
-        button(
-            p,
-            mx,
-            y,
-            None,
-            &label,
-            None,
-            Btn::Secondary,
-            BG,
-            Some(Action::Go(Page::Friends)),
-        );
-        y += BTN_H + 14;
-    }
-    if view.friends.is_empty() {
-        p.rrect(mx, y, mw, 70, 14, PANEL);
-        p.rrect_line(mx, y, mw, 70, 14, LINE);
-        p.text(
-            mx + 20,
-            y + 24,
-            22,
-            "account.aucun_ami_pour_l_instant_ajoute",
-            13.0,
-            W::Reg,
-            MUT,
-        );
-        y += 86;
-    } else {
-        for (friend_index, friend) in view.friends.iter().enumerate().take(8) {
-            let name = friend
-                .display_name
-                .clone()
-                .filter(|n| !n.trim().is_empty())
-                .unwrap_or_else(|| friend.handle.clone());
-            p.rrect(mx, y, mw, 56, 14, PANEL);
-            p.rrect_line(mx, y, mw, 56, 14, LINE);
-            p.circle(mx + 32, y + 28, 18, ACT);
-            p.text_center(
-                mx + 14,
-                36,
-                y + 18,
-                20,
-                &initials(&name),
-                12.0,
-                W::Semi,
-                ACT_TXT,
-            );
-            p.text_fit(mx + 62, y + 10, 20, &name, 13.5, W::Semi, TXT, mw - 80);
-            p.text_fit(
-                mx + 62,
-                y + 31,
-                16,
-                &format!("@{}", friend.handle),
-                11.5,
-                W::Reg,
-                MUT,
-                mw - 80,
-            );
-            p.hit(
-                mx,
-                y,
-                mw,
-                56,
-                14,
-                Action::OpenFriendProfile(friend_index),
-                false,
-            );
-            y += 64;
         }
     }
     y + 40

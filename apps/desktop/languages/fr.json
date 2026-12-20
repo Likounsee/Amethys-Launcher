@@ -844,7 +844,6 @@
     "account.connected_desc": "Connecte ce compte pour retrouver tes jeux.",
     "account.coming_soon": "Bientôt disponible",
     "account.remove_key": "Retirer la clé",
-    "account.manage_friends": "Gérer les amis",
-    "account.manage_friends_n": "Gérer les amis ({n1} demande(s))"
+    "account.more_friends": "+ {n1} autres amis"
   }
 }

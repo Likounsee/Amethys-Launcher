@@ -60,7 +60,6 @@ pub enum Page {
     ProfileOther,
     /// Editor for the own public profile, opened from "Modifier le profil".
     ProfileEdit,
-    Friends,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,6 +67,7 @@ pub enum Action {
     Go(Page),
     /// Opens or closes the dropdown under the account badge (top right).
     ToggleAccountMenu,
+    ToggleFriendsPanel,
     CloseAccountMenu,
     /// Account menu shortcut to Settings, category "Compte et sécurité".
     OpenAccountSettings,
