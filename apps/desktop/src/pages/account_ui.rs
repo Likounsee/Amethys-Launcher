@@ -323,6 +323,8 @@ pub struct ProfileView<'a> {
     pub now: i64,
     pub gaming: Option<&'a crate::account_client::ProfileGaming>,
     pub account: AccountSummary<'a>,
+    /// Full account state: the profile page hosts the add-friend controls.
+    pub full: &'a AccountView<'a>,
     pub avatar: Option<&'a ghostengine::Texture>,
     pub banner: Option<&'a ghostengine::Texture>,
     pub game_count: usize,
@@ -398,35 +400,34 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
     }
     let banner_h = 150;
     let by = 28;
+    // Full-bleed cover: the banner fills the top of the page and melts into
+    // the page background, like the library's game pages.
+    let (hx, hw) = (lay.side_w, lay.w - lay.side_w);
+    let hero_h = by + banner_h + 70;
     let top = p.accent_tint(90);
-    p.gradient_rrect(
-        mx,
-        by,
-        mw,
-        banner_h,
-        20,
+    p.gradient(
+        hx,
+        0,
+        hw,
+        hero_h,
         135.0,
         &[(0.0, top), (1.0, Color::rgb(0x1D, 0x19, 0x29))],
-        BG,
     );
     if let Some(texture) = view.banner {
-        p.draw_profile_texture(texture, mx, by, mw, banner_h);
-        // Keep a subtle overlay so the banner remains integrated with the theme.
-        p.gradient_rrect(
-            mx,
-            by,
-            mw,
-            banner_h,
-            20,
-            90.0,
-            &[
-                (0.0, Color::rgba(10, 8, 16, 34)),
-                (1.0, Color::rgba(10, 8, 16, 150)),
-            ],
-            Color::TRANSPARENT,
-        );
+        p.draw_profile_texture(texture, hx, 0, hw, hero_h);
     }
-    p.rrect_line(mx, by, mw, banner_h, 20, alpha(Color::WHITE, 24));
+    p.gradient(
+        hx,
+        0,
+        hw,
+        hero_h,
+        180.0,
+        &[
+            (0.0, Color::rgba(11, 10, 17, 40)),
+            (0.55, Color::rgba(11, 10, 17, 110)),
+            (1.0, Color::rgba(11, 10, 17, 255)),
+        ],
+    );
     // Avatar straddling the banner edge.
     let ar = 44;
     let ax = mx + 28 + ar;
@@ -469,7 +470,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
         22.0,
         W::Semi,
         TXT,
-        mw - (name_x - mx) - if compact { 0 } else { 370 },
+        mw - (name_x - mx) - if compact { 0 } else { 190 },
     );
     let handle = match view.account.profile {
         Some(profile) => format!("@{}", profile.handle),
@@ -486,17 +487,6 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
         mw - (name_x - mx),
     );
     if !compact {
-        button(
-            p,
-            mx + mw - 170 - 10 - 160,
-            name_y,
-            Some(160),
-            "account.amis",
-            None,
-            Btn::Secondary,
-            BG,
-            Some(Action::Go(Page::Friends)),
-        );
         button(
             p,
             mx + mw - 170,
@@ -540,17 +530,6 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
             Some(Action::Go(Page::ProfileEdit)),
         );
         y += BTN_H + 10;
-        button(
-            p,
-            mx,
-            y,
-            None,
-            "account.amis",
-            None,
-            Btn::Secondary,
-            BG,
-            Some(Action::Go(Page::Friends)),
-        );
         y += BTN_H + 16;
     }
     y += 10;
@@ -629,6 +608,9 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
     // Friends.
     section_title(p, mx, y, "account.amis", &format!("{}", view.friends.len()));
     y += 38;
+    if view.account.signed_in {
+        y += super::account_settings::friends_card(p, mx, y, mw, view.full, false) + 16;
+    }
     if view.friends.is_empty() {
         p.rrect(mx, y, mw, 70, 14, PANEL);
         p.rrect_line(mx, y, mw, 70, 14, LINE);

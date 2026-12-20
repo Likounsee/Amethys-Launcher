@@ -1507,6 +1507,7 @@ pub struct App {
     account_mfa_fresh_until_unix: i64,
     /// The reset e-mail was requested from the signed-in settings page.
     account_reset_from_settings: bool,
+    settings_nav_dy: i32,
     account_factors: Vec<(String, String)>,
     account_passkeys: Vec<crate::account_client::PasskeyFactor>,
     account_social_profile: Option<crate::account_client::SocialProfile>,
@@ -1828,6 +1829,7 @@ impl App {
             game_session_sync_retry_delay: std::time::Duration::from_secs(60),
             account_mfa_fresh_until_unix: 0,
             account_reset_from_settings: false,
+            settings_nav_dy: 0,
             account_factors: Vec::new(),
             account_passkeys: Vec::new(),
             account_social_profile: None,
@@ -4528,8 +4530,9 @@ impl App {
             Page::Profile
             | Page::ProfileOther
             | Page::ProfileEdit
-            | Page::Friends
-            | Page::Account => Active::Account,
+            | Page::Account => {
+                Active::Account
+            }
         };
         if self.page != Page::Account {
             pages::sidebar(&mut p, &lay, active, &info);
@@ -4539,7 +4542,6 @@ impl App {
         let h = match self.page {
             Page::Account => pages::account_page(&mut p, &lay, &self.account_view()),
             Page::ProfileEdit => pages::profile_edit_page(&mut p, &lay, &self.account_view()),
-            Page::Friends => pages::friends_page(&mut p, &lay, &self.account_view()),
             Page::ProfileOther => pages::account_ui::other_profile(
                 &mut p,
                 &lay,
@@ -4554,10 +4556,13 @@ impl App {
                         .any(|f| f.handle.eq_ignore_ascii_case(&self.viewed_handle)),
                 },
             ),
-            Page::Profile => pages::account_ui::profile(
+            Page::Profile => {
+                let full = self.account_view();
+                pages::account_ui::profile(
                 &mut p,
                 &lay,
                 &pages::account_ui::ProfileView {
+                    full: &full,
                     now: unix_now(),
                     gaming: self.account_gaming.as_ref(),
                     account: self.account_summary(),
@@ -4572,7 +4577,8 @@ impl App {
                         .collect(),
                     friends: &self.account_friends,
                 },
-            ),
+            )
+            }
             Page::StoreProduct => pages::store_product(
                 &mut p,
                 &lay,
@@ -4811,6 +4817,7 @@ impl App {
             break (hits, fb, physical_h as i32);
         };
         self.hits = hits;
+        self.settings_nav_dy = 0;
         self.content = fb;
         self.keyboard_focus =
             focused_action.and_then(|action| focus_index_for_action(&self.hits, action));
@@ -7238,7 +7245,20 @@ impl App {
             if let Some((nx, ny, nw, nh)) = pages::settings_nav_pinned(&self.lay) {
                 let scale = self.lay.scale;
                 let px = |value: i32| (value as f32 * scale).round() as i32;
-                let at = (px(nx), px(ny), px(nx + nw) - px(nx), px(ny + nh) - px(ny));
+                // Once the title has scrolled away, the list rides up to the top.
+                let off = self.scroll.offset() as i32;
+                let top = (px(ny) - off).max(px(20));
+                let dy = top - px(ny);
+                let delta = dy - self.settings_nav_dy;
+                if delta != 0 {
+                    for hit in &mut self.hits {
+                        if matches!(hit.action, Action::SelectSettingsCategory(_)) {
+                            hit.rect.y = (hit.rect.y as i32 + delta).max(0) as u32;
+                        }
+                    }
+                    self.settings_nav_dy = dy;
+                }
+                let at = (px(nx), top, px(nx + nw) - px(nx), px(ny + nh) - px(ny));
                 let selected = self.settings_category;
                 self.overlay_scaled(fb, at, 1.0, scale, |painter| {
                     pages::settings_nav_overlay(painter, selected);
