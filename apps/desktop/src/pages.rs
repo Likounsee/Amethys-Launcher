@@ -3865,9 +3865,7 @@ fn settings_category_index(index: usize) -> usize {
 pub enum AccountStage {
     Login,
     Register,
-    RegisterPassword,
     VerifyEmail,
-    ChooseUsername,
     SetupPasskey,
     SetupTotp,
     ConfirmTotp,
@@ -3938,10 +3936,6 @@ pub struct AccountView<'a> {
     pub selected_factor: usize,
     pub sessions: &'a [crate::account_client::SessionSummary],
     pub social_profile: Option<&'a crate::account_client::SocialProfile>,
-    pub register_display_name: &'a str,
-    pub register_first_name: &'a str,
-    pub register_last_name: &'a str,
-    pub register_age_band: &'a str,
     pub social_handle: &'a str,
     pub social_bio: &'a str,
     pub friend_handle: &'a str,
@@ -5063,7 +5057,6 @@ fn account_settings_content(
     }
     let card_w = w.min(match view.stage {
         AccountStage::RecoveryCodes => 560,
-        AccountStage::ChooseUsername => 620,
         AccountStage::SetupPasskey => 520,
         AccountStage::SetupTotp => 520,
         _ => 500,
@@ -5507,140 +5500,6 @@ fn account_settings_content(
                 "ui.renvoyer_l_e_mail",
                 Action::AccountResendVerification,
                 false,
-                !view.loading,
-            );
-        }
-        AccountStage::ChooseUsername => {
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "NOM AFFICHÉ",
-                view.register_display_name,
-                "Ex. Likounsee",
-                view.focused == Some(AccountField::RegisterDisplayName),
-                Action::FocusRegisterDisplayName,
-            );
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "PRÉNOM",
-                view.register_first_name,
-                "Ton prénom",
-                view.focused == Some(AccountField::RegisterFirstName),
-                Action::FocusRegisterFirstName,
-            );
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "NOM",
-                view.register_last_name,
-                "Ton nom",
-                view.focused == Some(AccountField::RegisterLastName),
-                Action::FocusRegisterLastName,
-            );
-            p.text(
-                inner_x,
-                cy,
-                18,
-                &format!("TRANCHE D'ÂGE : {}", match view.register_age_band {
-                    "under_13" => "moins de 13 ans",
-                    "13_15" => "13 à 15 ans",
-                    "16_17" => "16 à 17 ans",
-                    _ => "18 ans ou plus",
-                }),
-                10.5,
-                W::Semi,
-                SOFT,
-            );
-            cy += 22;
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "Changer la tranche d'âge",
-                Action::CycleRegisterAgeBand,
-                false,
-                !view.loading,
-            );
-            cy += 8;
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "IDENTIFIANT PUBLIC",
-                view.social_handle,
-                "ui.ex_lunarfox",
-                view.focused == Some(AccountField::SocialHandle),
-                Action::FocusSocialHandle,
-            );
-            p.text_fit(
-                inner_x,
-                cy,
-                20,
-                &crate::locale::tf("ui.identifiant_public", &[("n1", &view.social_handle)]),
-                11.5,
-                W::Semi,
-                VIO_HI,
-                inner_w,
-            );
-            cy += 26;
-            p.text(
-                inner_x,
-                cy,
-                18,
-                "ui.ou_choisis_une_suggestion",
-                10.5,
-                W::Semi,
-                SOFT,
-            );
-            cy += 24;
-            let gap = 8;
-            let cell_w = (inner_w - gap) / 2;
-            for (index, suggestion) in ACCOUNT_USERNAME_SUGGESTIONS.iter().enumerate() {
-                let column = (index % 2) as i32;
-                let row = (index / 2) as i32;
-                let sx = inner_x + column * (cell_w + gap);
-                let sy = cy + row * 38;
-                let selected = view.social_handle.eq_ignore_ascii_case(suggestion);
-                p.rrect(sx, sy, cell_w, 32, 9, if selected { ACT } else { PANEL_HI });
-                p.rrect_line(sx, sy, cell_w, 32, 9, if selected { VIO } else { LINE });
-                p.text_fit(
-                    sx + 10,
-                    sy,
-                    32,
-                    suggestion,
-                    11.5,
-                    W::Semi,
-                    if selected { VIO_HI } else { SOFT },
-                    cell_w - 20,
-                );
-                p.hit(
-                    sx,
-                    sy,
-                    cell_w,
-                    32,
-                    9,
-                    Action::AccountPickUsername(index),
-                    false,
-                );
-            }
-            cy += 4 * 38 + 12;
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ui.continuer",
-                Action::AccountContinueUsername,
-                true,
                 !view.loading,
             );
         }
