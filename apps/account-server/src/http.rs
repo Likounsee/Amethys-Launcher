@@ -488,9 +488,17 @@ async fn register_account(
     ) {
         (Some(display_name), Some(handle), Some(first_name), Some(last_name), Some(age_band)) => {
             crate::auth::registration::register_pending_account_with_personal_profile_and_outbox(
-                &state.database, &email, password.as_str(), display_name, handle,
-                first_name, last_name, age_band, keyring,
-            ).await
+                &state.database,
+                &email,
+                password.as_str(),
+                display_name,
+                handle,
+                first_name,
+                last_name,
+                age_band,
+                keyring,
+            )
+            .await
         }
         (Some(display_name), Some(handle), None, None, None) => {
             crate::auth::registration::register_pending_account_with_profile_and_outbox(
