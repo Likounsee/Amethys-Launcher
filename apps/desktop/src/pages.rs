@@ -6111,6 +6111,26 @@ pub fn profile_edit_page(p: &mut Painter, lay: &Layout, view: &AccountView<'_>) 
     account_settings::profile_editor(p, lay.mx, 84, width, view).max(lay.h)
 }
 
+/// Friends center: add someone, answer requests, manage the list.
+pub fn friends_page(p: &mut Painter, lay: &Layout, view: &AccountView<'_>) -> i32 {
+    backdrop(p, lay);
+    let width = lay.mw.min(SETTINGS_CONTENT_MAX_W);
+    button(
+        p,
+        lay.mx,
+        24,
+        None,
+        "account.retour_a_mon_profil",
+        Some(Icon::Back),
+        Btn::Secondary,
+        BG,
+        Some(Action::Go(Page::Profile)),
+    );
+    p.text_fit(lay.mx, 84, 28, "account.amis", 21.0, W::Semi, TXT, width);
+    let h = account_settings::friends_card(p, lay.mx, 128, width, view, true);
+    (128 + h + 32).max(lay.h)
+}
+
 pub fn settings(
     p: &mut Painter,
     lay: &Layout,

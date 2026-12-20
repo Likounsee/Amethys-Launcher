@@ -843,6 +843,8 @@
     "account.section_connected": "ACCOUNT COLLEGATI",
     "account.connected_desc": "Collega questo account per ritrovare i tuoi giochi.",
     "account.coming_soon": "Prossimamente",
-    "account.remove_key": "Rimuovi chiave"
+    "account.remove_key": "Rimuovi chiave",
+    "account.manage_friends": "Gestisci amici",
+    "account.manage_friends_n": "Gestisci amici ({n1} richiesta/e)"
   }
 }

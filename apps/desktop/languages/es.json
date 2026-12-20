@@ -843,6 +843,8 @@
     "account.section_connected": "CUENTAS CONECTADAS",
     "account.connected_desc": "Vincula esta cuenta para encontrar tus juegos.",
     "account.coming_soon": "Próximamente",
-    "account.remove_key": "Quitar clave"
+    "account.remove_key": "Quitar clave",
+    "account.manage_friends": "Gestionar amigos",
+    "account.manage_friends_n": "Gestionar amigos ({n1} solicitud(es))"
   }
 }

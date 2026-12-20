@@ -205,7 +205,9 @@ fn main() {
         .with_scale(lay.scale)
         .with_accent(0xB59BFF)
         .with_locale(locale);
-    let bottom = if category == 97 {
+    let bottom = if category == 98 {
+        pages::friends_page(&mut p, &lay, &account)
+    } else if category == 97 {
         let view = pages::account_ui::ProfileView {
             now: 1_766_500_000,
             gaming: None,

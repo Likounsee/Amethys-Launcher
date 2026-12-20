@@ -4530,6 +4530,7 @@ impl App {
             Page::Profile
             | Page::ProfileOther
             | Page::ProfileEdit
+            | Page::Friends
             | Page::Account => {
                 Active::Account
             }
@@ -4542,6 +4543,7 @@ impl App {
         let h = match self.page {
             Page::Account => pages::account_page(&mut p, &lay, &self.account_view()),
             Page::ProfileEdit => pages::profile_edit_page(&mut p, &lay, &self.account_view()),
+            Page::Friends => pages::friends_page(&mut p, &lay, &self.account_view()),
             Page::ProfileOther => pages::account_ui::other_profile(
                 &mut p,
                 &lay,
