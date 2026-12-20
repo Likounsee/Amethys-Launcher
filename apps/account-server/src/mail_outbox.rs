@@ -59,6 +59,7 @@ struct ClaimedMessage {
     id: Uuid,
     kind: MailKind,
     recipient: String,
+    locale: String,
     key_version: String,
     ciphertext: Vec<u8>,
     attempts: i16,
@@ -165,6 +166,7 @@ async fn claim_batch(pool: &PgPool) -> Result<Vec<ClaimedMessage>, MailOutboxErr
                 id: row.try_get("id")?,
                 kind: MailKind::parse(&row.try_get::<String, _>("message_kind")?)?,
                 recipient: row.try_get("recipient_normalized")?,
+                locale: row.try_get("preferred_locale")?,
                 key_version: row.try_get("encryption_key_version")?,
                 ciphertext: row.try_get("encrypted_token")?,
                 attempts: row.try_get("attempts")?,
@@ -255,9 +257,9 @@ pub async fn deliver_pending_batch(
             }
         };
         let delivery = match message.kind {
-            MailKind::Verification => mailer.send_verification(&message.recipient, &token).await,
-            MailKind::PasswordReset => mailer.send_password_reset(&message.recipient, &token).await,
-            MailKind::EmailChange => mailer.send_email_change(&message.recipient, &token).await,
+            MailKind::Verification => mailer.send_verification(&message.recipient, &message.locale, &token).await,
+            MailKind::PasswordReset => mailer.send_password_reset(&message.recipient, &message.locale, &token).await,
+            MailKind::EmailChange => mailer.send_email_change(&message.recipient, &message.locale, &token).await,
         };
         match delivery {
             Ok(()) => acknowledge(pool, message.id).await?,
