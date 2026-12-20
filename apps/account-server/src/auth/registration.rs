@@ -82,7 +82,7 @@ async fn register_pending_account_inner(
     let account_id = Uuid::new_v4();
 
     let token = new_verification_code()?;
-    let token_hash = hash_verification_code(token.as_bytes(), mail_keyring)?;
+    let token_hash = hash_verification_code(&email, token.as_bytes(), mail_keyring)?;
 
     let mut transaction = pool.begin().await?;
 
@@ -346,7 +346,7 @@ pub async fn verify_email_code(
     if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
         return Ok(None);
     }
-    let token_hash = hash_verification_code(code.as_bytes(), Some(keyring))?;
+    let token_hash = hash_verification_code(&email, code.as_bytes(), Some(keyring))?;
 
     let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
@@ -454,6 +454,7 @@ fn new_verification_code() -> Result<Zeroizing<String>, RegistrationError> {
 }
 
 fn hash_verification_code(
+    email: &str,
     code: &[u8],
     keyring: Option<&TotpKeyRing>,
 ) -> Result<[u8; 32], RegistrationError> {
@@ -463,10 +464,12 @@ fn hash_verification_code(
             .map_err(|_| RegistrationError::RandomFailure);
     }
 
-    // Compatibility for the deprecated no-outbox API. Production HTTP
-    // registration and verification always supply the configured key ring.
-    let digest = Sha256::digest(code);
-    Ok(digest.into())
+    // Compatibility for the deprecated no-outbox API and pre-keyed records.
+    let mut digest = Sha256::new();
+    digest.update(email.as_bytes());
+    digest.update([0]);
+    digest.update(code);
+    Ok(digest.finalize().into())
 }
 
 #[cfg(test)]
@@ -497,8 +500,8 @@ mod tests {
         )
         .expect("test proof key ring");
         assert_ne!(
-            hash_verification_code(code.as_bytes(), Some(&ring)).unwrap(),
-            hash_verification_code(b"123456", Some(&ring)).unwrap()
+            hash_verification_code("one@example.test", code.as_bytes(), Some(&ring)).unwrap(),
+            hash_verification_code("one@example.test", b"123456", Some(&ring)).unwrap()
         );
     }
 }
