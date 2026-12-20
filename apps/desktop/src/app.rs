@@ -236,6 +236,7 @@ enum AccountTask {
         activity_visibility: String,
         show_presence: bool,
         show_game_activity: bool,
+        preferred_locale: String,
     },
     UploadProfileAsset {
         access_token: Zeroizing<String>,
@@ -2302,6 +2303,7 @@ impl App {
                     activity_visibility,
                     show_presence,
                     show_game_activity,
+                    preferred_locale,
                 } => AccountTaskResult::SocialProfileSaved(AccountClient::from_env().and_then(
                     |client| {
                         client.update_social_profile(
@@ -2313,6 +2315,7 @@ impl App {
                                 activity_visibility: &activity_visibility,
                                 show_presence,
                                 show_game_activity,
+                                preferred_locale: Some(&preferred_locale),
                             },
                         )?;
                         client.social_profile(&access_token)
@@ -2671,6 +2674,7 @@ impl App {
                         activity_visibility: self.account_activity_visibility.clone(),
                         show_presence: self.account_show_presence,
                         show_game_activity: self.account_show_game_activity,
+                        preferred_locale: crate::locale::locale(self.desktop_settings.locale).tag.clone(),
                     });
                 } else if self.account_first_login {
                     self.account_first_login = false;
@@ -5045,6 +5049,7 @@ impl App {
                     activity_visibility: self.account_activity_visibility.clone(),
                     show_presence: self.account_show_presence,
                     show_game_activity: self.account_show_game_activity,
+                    preferred_locale: crate::locale::locale(self.desktop_settings.locale).tag.clone(),
                 });
             }
             Action::AccountRequestFriend => {
