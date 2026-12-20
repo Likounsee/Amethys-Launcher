@@ -110,7 +110,7 @@ impl AccountMailDelivery for CapturingMailer {
             .push((recipient.to_owned(), token.as_str().to_owned()));
         Ok(())
     }
-    
+
     async fn send_notification(
         &self,
         recipient: &str,
@@ -619,7 +619,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
                 activity_visibility: "friends",
                 show_presence: true,
                 show_game_activity: true,
-            preferred_locale: None,
+                preferred_locale: None,
             },
         )
         .expect_err("a second handle change inside 30 days must be rejected");
@@ -635,7 +635,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
                 activity_visibility: "private",
                 show_presence: false,
                 show_game_activity: false,
-            preferred_locale: None,
+                preferred_locale: None,
             },
         )
         .expect("update privacy without changing the handle");
@@ -709,7 +709,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
                 activity_visibility: "friends",
                 show_presence: true,
                 show_game_activity: true,
-            preferred_locale: None,
+                preferred_locale: None,
             },
         )
         .expect("set first profile visibility to friends");
@@ -1049,7 +1049,11 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
     // session and must enqueue a security alert without exposing token material.
     wait_for_next_totp_step();
     let replay_challenge = client
-        .login(&email, password.as_str(), Some("Amethys replay-detection E2E"))
+        .login(
+            &email,
+            password.as_str(),
+            Some("Amethys replay-detection E2E"),
+        )
         .expect("start a session for refresh-reuse detection");
     let replay_session = client
         .verify_login_totp(
