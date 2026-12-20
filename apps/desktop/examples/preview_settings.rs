@@ -205,13 +205,15 @@ fn main() {
         .with_scale(lay.scale)
         .with_accent(0xB59BFF)
         .with_locale(locale);
-    let bottom = if category == 99 {
+    let bottom = if category == 98 {
+        pages::friends_page(&mut p, &lay, &account)
+    } else if category == 99 {
         pages::profile_edit_page(&mut p, &lay, &account)
     } else {
         pages::settings(&mut p, &lay, &settings, &account)
     };
     // The category list is a pinned overlay in the app: composite it the same way.
-    if category != 99 {
+    if category < 98 {
         if let Some((nx, ny, nw, nh)) = pages::settings_nav_pinned(&lay) {
             let px = |value: i32| (value as f32 * lay.scale).round() as i32;
             let (x0, y0) = (px(nx), px(ny));

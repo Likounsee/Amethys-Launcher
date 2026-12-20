@@ -815,7 +815,7 @@
     "account.row_authenticator": "Autenticador",
     "account.row_authenticator_desc": "Elige el que usarás para confirmar.",
     "account.confirm": "Confirmar",
-    "account.row_password_desc": "¿La perdiste o quieres cambiarla? Recibe un enlace por correo.",
+    "account.row_password_desc": "Se envía un enlace por correo. Se cerrará tu sesión tras el cambio.",
     "account.passkey_added": "Añadida el {n1}",
     "account.add_passkey_desc": "Touch ID, gestor de passkeys o llave de seguridad.",
     "account.add_passkey_desc_windows": "Windows Hello (rostro, huella, PIN) o llave de seguridad.",
@@ -837,8 +837,11 @@
     "account.logout_desc": "Este dispositivo se desconectará de tu cuenta.",
     "account.il_y_a_semaines": "Hace {n1} sem.",
     "account.row_password": "Contraseña",
-    "account.send_link": "Enviar enlace",
     "account.reconnect_required": "Vuelve a iniciar sesión para añadir una passkey.",
-    "app.lien_de_reinitialisation_envoye": "Enlace enviado por correo. Cierra sesión y abre «¿Olvidaste tu contraseña?» para usarlo."
+    "app.lien_de_reinitialisation_envoye": "Enlace enviado por correo. Cierra sesión y abre «¿Olvidaste tu contraseña?» para usarlo.",
+    "account.change": "Cambiar",
+    "account.section_connected": "CUENTAS CONECTADAS",
+    "account.connected_desc": "Vincula esta cuenta para encontrar tus juegos.",
+    "account.coming_soon": "Próximamente"
   }
 }
