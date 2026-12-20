@@ -17,6 +17,7 @@ use crate::{
     mfa::secret::TotpKeyRing,
 };
 
+const EMAIL_CODE_CONTEXT: &[u8] = b"amethys/account/email-verification/v1";
 const TOKEN_BYTES: usize = 32;
 const TOKEN_LIFETIME_MINUTES: i64 = 5;
 const ABANDONED_UNVERIFIED_REGISTRATION_MINUTES: i64 = 15;
@@ -81,7 +82,7 @@ async fn register_pending_account_inner(
     let account_id = Uuid::new_v4();
 
     let token = new_verification_code()?;
-    let token_hash = hash_verification_code(&email, token.as_str());
+    let token_hash = hash_verification_code(token.as_bytes(), mail_keyring)?;
 
     let mut transaction = pool.begin().await?;
 
@@ -185,7 +186,7 @@ async fn resend_email_verification_inner(
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
     let email = normalize_email(email)?;
     let token = new_verification_code()?;
-    let token_hash = hash_verification_code(&email, token.as_str());
+    let token_hash = hash_verification_code(token.as_bytes(), mail_keyring)?;
 
     let mut transaction = pool.begin().await?;
     let account_id = sqlx::query_scalar::<_, Uuid>(
@@ -339,12 +340,13 @@ pub async fn verify_email_code(
     pool: &PgPool,
     email: &str,
     code: &str,
+    keyring: &TotpKeyRing,
 ) -> Result<Option<EmailVerification>, RegistrationError> {
     let email = normalize_email(email)?;
     if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
         return Ok(None);
     }
-    let token_hash = hash_verification_code(&email, code);
+    let token_hash = hash_verification_code(code.as_bytes(), Some(keyring))?;
 
     let mut random = Zeroizing::new([0_u8; TOKEN_BYTES]);
     getrandom::fill(&mut *random).map_err(|_| RegistrationError::RandomFailure)?;
@@ -451,17 +453,27 @@ fn new_verification_code() -> Result<Zeroizing<String>, RegistrationError> {
     Ok(Zeroizing::new(format!("{value:06}")))
 }
 
-fn hash_verification_code(email: &str, code: &str) -> [u8; 32] {
-    let mut digest = Sha256::new();
-    digest.update(email.as_bytes());
-    digest.update([0]);
-    digest.update(code.as_bytes());
-    digest.finalize().into()
+fn hash_verification_code(
+    code: &[u8],
+    keyring: Option<&TotpKeyRing>,
+) -> Result<[u8; 32], RegistrationError> {
+    if let Some(keyring) = keyring {
+        return keyring
+            .mac_with_context(EMAIL_CODE_CONTEXT, code)
+            .map_err(|_| RegistrationError::RandomFailure);
+    }
+
+    // Compatibility for the deprecated no-outbox API. Production HTTP
+    // registration and verification always supply the configured key ring.
+    let digest = Sha256::digest(code);
+    Ok(digest.into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::{hash_verification_code, new_verification_code, normalize_email};
+    use crate::mfa::secret::TotpSecretKey;
+    use crate::mfa::secret::TotpKeyRing;
 
     #[test]
     fn normalizes_email_without_accepting_malformed_addresses() {
@@ -479,9 +491,14 @@ mod tests {
         let code = new_verification_code().expect("secure random code");
         assert_eq!(code.len(), 6);
         assert!(code.bytes().all(|byte| byte.is_ascii_digit()));
+        let ring = TotpKeyRing::new(
+            "test-v1",
+            [TotpSecretKey::new("test-v1", [7; 32])],
+        )
+        .expect("test proof key ring");
         assert_ne!(
-            hash_verification_code("one@example.test", code.as_str()),
-            hash_verification_code("two@example.test", code.as_str())
+            hash_verification_code(code.as_bytes(), Some(&ring)).unwrap(),
+            hash_verification_code(b"123456", Some(&ring)).unwrap()
         );
     }
 }
