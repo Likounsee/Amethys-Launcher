@@ -26,6 +26,7 @@ use zeroize::Zeroizing;
 #[derive(Default)]
 struct CapturingMailer {
     messages: Mutex<Vec<(String, String)>>,
+    notifications: Mutex<Vec<(String, String)>>,
 }
 
 impl CapturingMailer {
@@ -107,6 +108,19 @@ impl AccountMailDelivery for CapturingMailer {
             .lock()
             .expect("lock captured mail")
             .push((recipient.to_owned(), token.as_str().to_owned()));
+        Ok(())
+    }
+    
+    async fn send_notification(
+        &self,
+        recipient: &str,
+        _locale: &str,
+        kind: &str,
+    ) -> Result<(), MailerError> {
+        self.notifications
+            .lock()
+            .expect("lock captured notifications")
+            .push((recipient.to_owned(), kind.to_owned()));
         Ok(())
     }
 }
