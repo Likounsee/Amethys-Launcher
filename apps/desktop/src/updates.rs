@@ -19,14 +19,22 @@ pub fn verify_manifest_signature(
     manifest_bytes: &[u8],
     signature_text: &str,
 ) -> Result<(), String> {
-    let public_key = PublicKey::from_base64(UPDATE_PUBLIC_KEY_BASE64)
-        .map_err(|error| format!("embedded update public key is invalid: {error}"))?;
-    let signature = Signature::decode(signature_text)
-        .map_err(|error| format!("update signature is malformed: {error}"))?;
+    let public_key = PublicKey::from_base64(UPDATE_PUBLIC_KEY_BASE64).map_err(|error| {
+        crate::locale::tf(
+            "updates.embedded_update_public_key_is_invalid",
+            &[("error", &(error).to_string())],
+        )
+    })?;
+    let signature = Signature::decode(signature_text).map_err(|error| {
+        crate::locale::tf(
+            "updates.update_signature_is_malformed",
+            &[("error", &(error).to_string())],
+        )
+    })?;
 
     public_key
         .verify(manifest_bytes, &signature, false)
-        .map_err(|_| "update manifest signature verification failed".to_owned())
+        .map_err(|_| "updates.update_manifest_signature_verification_failed".to_owned())
 }
 
 #[cfg(test)]
@@ -45,7 +53,7 @@ mod tests {
             "not a Minisign signature",
         )
         .expect_err("malformed signatures must be rejected");
-        assert!(error.contains("malformed"));
+        assert!(error.contains("mal formée"));
     }
 
     #[test]

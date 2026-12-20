@@ -82,35 +82,46 @@ impl UpdatePlatform {
 pub fn current_platform() -> Result<UpdatePlatform, String> {
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     {
-        let executable = std::env::current_exe()
-            .map_err(|error| format!("Chemin de l'application introuvable : {error}"))?;
+        let executable = std::env::current_exe().map_err(|error| {
+            crate::locale::tf(
+                "update.chemin_de_l_application_introuvable",
+                &[("error", &(error).to_string())],
+            )
+        })?;
         let install_dir = executable
             .parent()
-            .ok_or_else(|| "Dossier d'installation Windows introuvable.".to_owned())?;
+            .ok_or_else(|| crate::locale::t("update.dossier_d_installation_windows_introuvable"))?;
         if !install_dir.join("unins000.exe").is_file()
             || !install_dir.join("amethys-agent.exe").is_file()
             || !install_dir.join("amethysctl.exe").is_file()
         {
-            return Err(
-                "La mise à jour automatique nécessite l'installation Windows officielle. Les archives ZIP doivent être mises à jour manuellement.".into(),
-            );
+            return Err(crate::locale::t(
+                "update.la_mise_a_jour_automatique_necessite",
+            ));
         }
         Ok(UpdatePlatform::WindowsX86_64)
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
-        let executable = std::env::current_exe()
-            .map_err(|error| format!("Chemin de l'application introuvable : {error}"))?;
-        let executable = fs::canonicalize(executable)
-            .map_err(|error| format!("Résolution du binaire impossible : {error}"))?;
-        let expected_path = Path::new("/usr/lib/amethys-launcher/amethys-launcher");
-        let expected = fs::canonicalize(expected_path).map_err(|_| {
-            "La mise à jour automatique nécessite le paquet Debian officiel. Les archives TAR.GZ doivent être mises à jour manuellement.".to_owned()
+        let executable = std::env::current_exe().map_err(|error| {
+            crate::locale::tf(
+                "update.chemin_de_l_application_introuvable",
+                &[("error", &(error).to_string())],
+            )
         })?;
+        let executable = fs::canonicalize(executable).map_err(|error| {
+            crate::locale::tf(
+                "update.resolution_du_binaire_impossible",
+                &[("error", &(error).to_string())],
+            )
+        })?;
+        let expected_path = Path::new("/usr/lib/amethys-launcher/amethys-launcher");
+        let expected = fs::canonicalize(expected_path)
+            .map_err(|_| crate::locale::t("update.la_mise_a_jour_automatique_necessite_2"))?;
         if executable != expected {
-            return Err(
-                "La mise à jour automatique nécessite le paquet Debian officiel. Les archives TAR.GZ doivent être mises à jour manuellement.".into(),
-            );
+            return Err(crate::locale::t(
+                "update.la_mise_a_jour_automatique_necessite_2",
+            ));
         }
         Ok(UpdatePlatform::LinuxX86_64)
     }
@@ -119,10 +130,7 @@ pub fn current_platform() -> Result<UpdatePlatform, String> {
         all(target_os = "linux", target_arch = "x86_64")
     )))]
     {
-        Err(
-            "Les mises à jour automatiques ne sont pas encore disponibles pour cette plateforme."
-                .into(),
-        )
+        Err(crate::locale::t("update.les_mises_a_jour_automatiques_ne"))
     }
 }
 
@@ -140,7 +148,7 @@ fn http_agent() -> ureq::Agent {
 }
 
 fn validate_redirect_url(raw: &str, allowed_hosts: &[&str]) -> Result<Url, String> {
-    let url = Url::parse(raw).map_err(|_| "URL de redirection invalide.".to_owned())?;
+    let url = Url::parse(raw).map_err(|_| "update.url_de_redirection_invalide".to_owned())?;
     if url.scheme() != "https"
         || !url.username().is_empty()
         || url.password().is_some()
@@ -150,7 +158,9 @@ fn validate_redirect_url(raw: &str, allowed_hosts: &[&str]) -> Result<Url, Strin
             .host_str()
             .is_some_and(|host| allowed_hosts.contains(&host))
     {
-        return Err("Redirection vers une origine de téléchargement non autorisée.".into());
+        return Err(crate::locale::t(
+            "update.redirection_vers_une_origine_de_telechargement",
+        ));
     }
     Ok(url)
 }
@@ -173,24 +183,28 @@ fn open_response(raw_url: &str, allowed_hosts: &[&str]) -> Result<(ureq::Respons
             Ok(response) => return Ok((response, current)),
             Err(ureq::Error::Status(status, response)) if (300..400).contains(&status) => {
                 if redirect_count == MAX_REDIRECTS {
-                    return Err("Trop de redirections pendant la mise à jour.".into());
+                    return Err(crate::locale::t(
+                        "update.trop_de_redirections_pendant_la_mise",
+                    ));
                 }
                 let location = response
                     .header("Location")
-                    .ok_or_else(|| "La redirection ne contient pas de destination.".to_owned())?;
+                    .ok_or_else(|| crate::locale::t("update.la_redirection_ne_contient_pas_de"))?;
                 let next = current
                     .join(location)
-                    .map_err(|_| "Destination de redirection invalide.".to_owned())?;
+                    .map_err(|_| "update.destination_de_redirection_invalide".to_owned())?;
                 // Validate the next origin before issuing any request to it.
                 current = validate_redirect_url(next.as_str(), allowed_hosts)?;
             }
             Err(_) => {
-                return Err("Requête de mise à jour impossible.".into());
+                return Err(crate::locale::t("update.requete_de_mise_a_jour_impossible"));
             }
         }
     }
 
-    Err("Trop de redirections pendant la mise à jour.".into())
+    Err(crate::locale::t(
+        "update.trop_de_redirections_pendant_la_mise",
+    ))
 }
 
 fn read_response(
@@ -204,15 +218,21 @@ fn read_response(
         .into_reader()
         .take(max_bytes.saturating_add(1))
         .read_to_end(&mut bytes)
-        .map_err(|error| format!("Lecture de la réponse impossible : {error}"))?;
+        .map_err(|error| {
+            crate::locale::tf(
+                "update.lecture_de_la_reponse_impossible",
+                &[("error", &(error).to_string())],
+            )
+        })?;
     if bytes.len() as u64 > max_bytes {
-        return Err("La réponse du serveur dépasse la taille maximale autorisée.".into());
+        return Err(crate::locale::t("update.la_reponse_du_serveur_depasse_la"));
     }
     Ok((bytes, final_url.to_string()))
 }
 
 fn validate_asset_url(raw: &str, version: &str) -> Result<Url, String> {
-    let url = Url::parse(raw).map_err(|_| "URL de téléchargement invalide.".to_owned())?;
+    let url =
+        Url::parse(raw).map_err(|_| crate::locale::t("update.url_de_telechargement_invalide"))?;
     if url.scheme() != "https"
         || !url.username().is_empty()
         || url.password().is_some()
@@ -223,12 +243,12 @@ fn validate_asset_url(raw: &str, version: &str) -> Result<Url, String> {
             .host_str()
             .is_some_and(|host| ALLOWED_ASSET_HOSTS.contains(&host))
     {
-        return Err("L'URL de téléchargement n'est pas autorisée.".into());
+        return Err(crate::locale::t("update.l_url_de_telechargement_n_est"));
     }
     let path = url.path();
     let expected_prefix = format!("/Likounsee/Amethys-Launcher/releases/download/v{version}/");
     if !path.starts_with(&expected_prefix) || path.contains("..") || path.ends_with('/') {
-        return Err("Le fichier ne provient pas de la release attendue.".into());
+        return Err(crate::locale::t("update.le_fichier_ne_provient_pas_de"));
     }
     Ok(url)
 }
@@ -246,29 +266,31 @@ fn parse_version(value: &str) -> Option<(u64, u64, u64)> {
 
 fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(), String> {
     if manifest.schema_version != 1 {
-        return Err("Version de manifeste non prise en charge.".into());
+        return Err("update.version_de_manifeste_non_prise_en".into());
     }
     if manifest.channel != "stable" {
-        return Err("Cette release n'appartient pas au canal stable.".into());
+        return Err(crate::locale::t("update.cette_release_n_appartient_pas_au"));
     }
     let minimum_updater = parse_version(&manifest.minimum_updater_version)
-        .ok_or_else(|| "Version minimale du programme de mise à jour invalide.".to_owned())?;
+        .ok_or_else(|| crate::locale::t("update.version_minimale_du_programme_de_mise"))?;
     let running_updater = parse_version(env!("CARGO_PKG_VERSION"))
-        .ok_or_else(|| "Version locale du launcher invalide.".to_owned())?;
+        .ok_or_else(|| crate::locale::t("update.version_locale_du_launcher_invalide"))?;
     if running_updater < minimum_updater {
-        return Err(format!(
-            "Cette mise à jour nécessite au minimum Amethys {}. Installez d'abord cette version manuellement.",
-            manifest.minimum_updater_version
+        return Err(crate::locale::tf(
+            "update.cette_mise_a_jour_necessite_au",
+            &[("n1", &(manifest.minimum_updater_version).to_string())],
         ));
     }
     let version = parse_version(&manifest.version)
-        .ok_or_else(|| "Version de mise à jour invalide.".to_owned())?;
+        .ok_or_else(|| crate::locale::t("update.version_de_mise_a_jour_invalide"))?;
     let expected_tag = format!("v{}.{}.{}", version.0, version.1, version.2);
     if release_tag != expected_tag.as_str() {
-        return Err("La version du manifeste ne correspond pas à la release GitHub.".into());
+        return Err(crate::locale::t(
+            "update.la_version_du_manifeste_ne_correspond",
+        ));
     }
     let notes = Url::parse(&manifest.release_notes_url)
-        .map_err(|_| "URL des notes de version invalide.".to_owned())?;
+        .map_err(|_| crate::locale::t("update.url_des_notes_de_version_invalide"))?;
     let expected_notes_path = format!(
         "/Likounsee/Amethys-Launcher/releases/tag/v{}",
         manifest.version
@@ -282,10 +304,12 @@ fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(),
         || notes.fragment().is_some()
         || notes.path() != expected_notes_path.as_str()
     {
-        return Err("URL des notes de version non autorisée.".into());
+        return Err(crate::locale::t("update.url_des_notes_de_version_non"));
     }
     if manifest.downloads.is_empty() || manifest.downloads.len() > 8 {
-        return Err("Le manifeste ne contient aucun téléchargement valide.".into());
+        return Err(crate::locale::t(
+            "update.le_manifeste_ne_contient_aucun_telechargement",
+        ));
     }
     for (key, download) in &manifest.downloads {
         if !matches!(
@@ -295,27 +319,34 @@ fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(),
                 | "linux-x86_64-deb"
                 | "linux-x86_64-portable"
         ) {
-            return Err(format!("Plateforme de téléchargement inconnue : {key}."));
+            return Err(crate::locale::tf(
+                "update.plateforme_de_telechargement_inconnue",
+                &[("key", &(key).to_string())],
+            ));
         }
         let asset_url = validate_asset_url(&download.url, &manifest.version)?;
         let url_file_name = asset_url
             .path_segments()
             .and_then(|mut segments| segments.next_back())
-            .ok_or_else(|| "Nom de fichier de téléchargement absent.".to_owned())?;
+            .ok_or_else(|| crate::locale::t("update.nom_de_fichier_de_telechargement_absent"))?;
         if download.file_name.is_empty()
             || download.file_name.contains('/')
             || download.file_name.contains('\\')
             || url_file_name != download.file_name
         {
-            return Err("Le nom de fichier ne correspond pas à l'URL signée.".into());
+            return Err(crate::locale::t("update.le_nom_de_fichier_ne_correspond"));
         }
         if download.size_bytes == 0 || download.size_bytes > MAX_DOWNLOAD_BYTES {
-            return Err("Taille de téléchargement hors limites.".into());
+            return Err(crate::locale::t(
+                "update.taille_de_telechargement_hors_limites",
+            ));
         }
         if download.sha256.len() != 64
             || !download.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
-            return Err("Empreinte SHA-256 invalide dans le manifeste.".into());
+            return Err(crate::locale::t(
+                "update.empreinte_sha_256_invalide_dans_le",
+            ));
         }
     }
     Ok(())
@@ -324,19 +355,25 @@ fn validate_manifest(manifest: &UpdateManifest, release_tag: &str) -> Result<(),
 pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
     let (release_bytes, api_url) =
         read_response(RELEASE_API, MAX_MANIFEST_BYTES, &["api.github.com"])?;
-    let api_url = Url::parse(&api_url).map_err(|_| "URL de l'API GitHub invalide.".to_owned())?;
+    let api_url = Url::parse(&api_url)
+        .map_err(|_| crate::locale::t("update.url_de_l_api_github_invalide"))?;
     if api_url.scheme() != "https" || api_url.host_str() != Some("api.github.com") {
-        return Err("L'API de mise à jour a redirigé vers un hôte non autorisé.".into());
+        return Err(crate::locale::t("update.l_api_de_mise_a_jour"));
     }
-    let release: GithubRelease = serde_json::from_slice(&release_bytes)
-        .map_err(|error| format!("Réponse GitHub invalide : {error}"))?;
+    let release: GithubRelease = serde_json::from_slice(&release_bytes).map_err(|error| {
+        crate::locale::tf(
+            "update.reponse_github_invalide",
+            &[("error", &(error).to_string())],
+        )
+    })?;
     let version = release
         .tag_name
         .strip_prefix('v')
-        .ok_or_else(|| "Tag de release invalide.".to_owned())?;
+        .ok_or_else(|| "update.tag_de_release_invalide".to_owned())?;
     let current = parse_version(env!("CARGO_PKG_VERSION"))
-        .ok_or_else(|| "Version locale du launcher invalide.".to_owned())?;
-    let offered = parse_version(version).ok_or_else(|| "Version distante invalide.".to_owned())?;
+        .ok_or_else(|| crate::locale::t("update.version_locale_du_launcher_invalide"))?;
+    let offered =
+        parse_version(version).ok_or_else(|| "update.version_distante_invalide".to_owned())?;
     if offered <= current {
         return Ok(None);
     }
@@ -345,12 +382,12 @@ pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
         .assets
         .iter()
         .find(|asset| asset.name == "stable.json")
-        .ok_or_else(|| "La dernière release ne contient pas stable.json.".to_owned())?;
+        .ok_or_else(|| crate::locale::t("update.la_derniere_release_ne_contient_pas"))?;
     let signature_asset = release
         .assets
         .iter()
         .find(|asset| asset.name == "stable.json.minisig")
-        .ok_or_else(|| "La signature Minisign du manifeste est absente.".to_owned())?;
+        .ok_or_else(|| crate::locale::t("update.la_signature_minisign_du_manifeste_est"))?;
 
     validate_asset_url(&manifest_asset.browser_download_url, version)?;
     validate_asset_url(&signature_asset.browser_download_url, version)?;
@@ -367,17 +404,23 @@ pub fn check_for_update() -> Result<Option<UpdateManifest>, String> {
     )?;
     validate_redirect_url(&signature_url, ALLOWED_ASSET_HOSTS)?;
     let signature_text = std::str::from_utf8(&signature_bytes)
-        .map_err(|_| "La signature Minisign n'est pas un texte UTF-8 valide.".to_owned())?;
+        .map_err(|_| crate::locale::t("update.la_signature_minisign_n_est_pas"))?;
     verify_manifest_signature(&manifest_bytes, signature_text)?;
 
     // Parsing and validation happen only after the signature authenticates the
     // exact byte sequence received from the release asset.
-    let manifest: UpdateManifest = serde_json::from_slice(&manifest_bytes)
-        .map_err(|error| format!("Manifeste signé invalide : {error}"))?;
+    let manifest: UpdateManifest = serde_json::from_slice(&manifest_bytes).map_err(|error| {
+        crate::locale::tf(
+            "update.manifeste_signe_invalide",
+            &[("error", &(error).to_string())],
+        )
+    })?;
     validate_manifest(&manifest, &release.tag_name)?;
     let platform = current_platform()?;
     if !manifest.downloads.contains_key(platform.manifest_key()) {
-        return Err("Aucun installateur n'est publié pour cette plateforme.".into());
+        return Err(crate::locale::t(
+            "update.aucun_installateur_n_est_publie_pour",
+        ));
     }
     Ok(Some(manifest))
 }
@@ -391,44 +434,56 @@ pub fn download_update(
     let download = manifest
         .downloads
         .get(platform.manifest_key())
-        .ok_or_else(|| "Aucun installateur n'est publié pour cette plateforme.".to_owned())?;
+        .ok_or_else(|| crate::locale::t("update.aucun_installateur_n_est_publie_pour"))?;
     let requested_url = validate_asset_url(&download.url, &manifest.version)?;
     let (response, _final_url) = open_response(requested_url.as_str(), ALLOWED_ASSET_HOSTS)
-        .map_err(|_| "Téléchargement impossible ou redirection non autorisée.".to_owned())?;
+        .map_err(|_| {
+            crate::locale::t("update.telechargement_impossible_ou_redirection_non_autorisee")
+        })?;
     if response
         .header("Content-Length")
         .and_then(|value| value.parse::<u64>().ok())
         .is_some_and(|length| length != download.size_bytes)
     {
-        return Err(
-            "La taille annoncée par le serveur ne correspond pas au manifeste signé.".into(),
-        );
+        return Err(crate::locale::t("update.la_taille_annoncee_par_le_serveur"));
     }
 
     let file_name = requested_url
         .path_segments()
         .and_then(|mut segments| segments.next_back())
         .filter(|name| !name.is_empty() && !name.contains('/') && !name.contains('\\'))
-        .ok_or_else(|| "Nom de fichier de mise à jour invalide.".to_owned())?;
+        .ok_or_else(|| crate::locale::t("update.nom_de_fichier_de_mise_a"))?;
     if file_name != download.file_name {
-        return Err("Le nom du fichier téléchargé ne correspond pas au manifeste signé.".into());
+        return Err(crate::locale::t("update.le_nom_du_fichier_telecharge_ne"));
     }
     if !file_name.ends_with(platform.expected_extension()) {
-        return Err("Le format de l'installateur ne correspond pas à cette plateforme.".into());
+        return Err(crate::locale::t("update.le_format_de_l_installateur_ne"));
     }
     let directory = std::env::temp_dir().join("Amethys").join("updates");
-    fs::create_dir_all(&directory)
-        .map_err(|error| format!("Dossier temporaire indisponible : {error}"))?;
-    let directory_metadata = fs::symlink_metadata(&directory)
-        .map_err(|error| format!("Dossier temporaire inaccessible : {error}"))?;
+    fs::create_dir_all(&directory).map_err(|error| {
+        crate::locale::tf(
+            "update.dossier_temporaire_indisponible",
+            &[("error", &(error).to_string())],
+        )
+    })?;
+    let directory_metadata = fs::symlink_metadata(&directory).map_err(|error| {
+        crate::locale::tf(
+            "update.dossier_temporaire_inaccessible",
+            &[("error", &(error).to_string())],
+        )
+    })?;
     if directory_metadata.file_type().is_symlink() || !directory_metadata.is_dir() {
-        return Err("Le dossier temporaire de mise à jour n'est pas sûr.".into());
+        return Err(crate::locale::t("update.le_dossier_temporaire_de_mise_a"));
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))
-            .map_err(|error| format!("Protection du dossier temporaire impossible : {error}"))?;
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).map_err(|error| {
+            crate::locale::tf(
+                "update.protection_du_dossier_temporaire_impossible",
+                &[("error", &(error).to_string())],
+            )
+        })?;
     }
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -439,33 +494,48 @@ pub fn download_update(
         .write(true)
         .create_new(true)
         .open(&destination)
-        .map_err(|error| format!("Création du fichier temporaire impossible : {error}"))?;
+        .map_err(|error| {
+            crate::locale::tf(
+                "update.creation_du_fichier_temporaire_impossible",
+                &[("error", &(error).to_string())],
+            )
+        })?;
     let mut reader = response.into_reader();
     let mut hasher = Sha256::new();
     let mut total = 0u64;
     let mut buffer = [0u8; 64 * 1024];
     let result = (|| {
         loop {
-            let count = reader
-                .read(&mut buffer)
-                .map_err(|error| format!("Erreur réseau pendant le téléchargement : {error}"))?;
+            let count = reader.read(&mut buffer).map_err(|error| {
+                crate::locale::tf(
+                    "update.erreur_reseau_pendant_le_telechargement",
+                    &[("error", &(error).to_string())],
+                )
+            })?;
             if count == 0 {
                 break;
             }
             total = total
                 .checked_add(count as u64)
-                .ok_or_else(|| "Taille de fichier invalide.".to_owned())?;
+                .ok_or_else(|| "update.taille_de_fichier_invalide".to_owned())?;
             if total > download.size_bytes || total > MAX_DOWNLOAD_BYTES {
-                return Err("Le téléchargement dépasse la taille autorisée.".into());
+                return Err(crate::locale::t(
+                    "update.le_telechargement_depasse_la_taille_autorisee",
+                ));
             }
             hasher.update(&buffer[..count]);
-            output
-                .write_all(&buffer[..count])
-                .map_err(|error| format!("Écriture du téléchargement impossible : {error}"))?;
+            output.write_all(&buffer[..count]).map_err(|error| {
+                crate::locale::tf(
+                    "update.ecriture_du_telechargement_impossible",
+                    &[("error", &(error).to_string())],
+                )
+            })?;
             progress(total, download.size_bytes);
         }
         if total != download.size_bytes {
-            return Err("Le téléchargement est incomplet (taille différente du manifeste).".into());
+            return Err(crate::locale::t(
+                "update.le_telechargement_est_incomplet_taille_differente",
+            ));
         }
         let digest = hasher.finalize();
         let actual = digest
@@ -473,11 +543,14 @@ pub fn download_update(
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         if !actual.eq_ignore_ascii_case(&download.sha256) {
-            return Err("La vérification SHA-256 a échoué : le fichier est rejeté.".into());
+            return Err(crate::locale::t("update.la_verification_sha_256_a_echoue"));
         }
-        output
-            .sync_all()
-            .map_err(|error| format!("Synchronisation du fichier impossible : {error}"))?;
+        output.sync_all().map_err(|error| {
+            crate::locale::tf(
+                "update.synchronisation_du_fichier_impossible",
+                &[("error", &(error).to_string())],
+            )
+        })?;
         Ok(())
     })();
     if let Err(error) = result {
@@ -490,19 +563,25 @@ pub fn download_update(
 
 pub fn launch_installer(path: &Path, _expected_version: &str) -> Result<bool, String> {
     let metadata = fs::symlink_metadata(path)
-        .map_err(|_| "Le fichier de mise à jour vérifié est introuvable.".to_owned())?;
+        .map_err(|_| crate::locale::t("update.le_fichier_de_mise_a_jour"))?;
     if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err("Le fichier de mise à jour n'est pas un fichier régulier sûr.".into());
+        return Err(crate::locale::t("update.le_fichier_de_mise_a_jour_2"));
     }
     #[cfg(target_os = "windows")]
     {
-        let executable = std::env::current_exe()
-            .map_err(|error| format!("Chemin de l'application introuvable : {error}"))?;
+        let executable = std::env::current_exe().map_err(|error| {
+            crate::locale::tf(
+                "update.chemin_de_l_application_introuvable",
+                &[("error", &(error).to_string())],
+            )
+        })?;
         let install_dir = executable
             .parent()
-            .ok_or_else(|| "Dossier d'installation Windows introuvable.".to_owned())?;
+            .ok_or_else(|| crate::locale::t("update.dossier_d_installation_windows_introuvable"))?;
         if !install_dir.join("unins000.exe").is_file() {
-            return Err("L'installation Windows officielle est introuvable.".into());
+            return Err(crate::locale::t(
+                "update.l_installation_windows_officielle_est_introuvable",
+            ));
         }
         let script = r#"
 $ErrorActionPreference = 'Stop'
@@ -555,8 +634,8 @@ catch {
     try {
         Add-Type -AssemblyName System.Windows.Forms
         [System.Windows.Forms.MessageBox]::Show(
-            "The update failed. The previous installation was restored when possible. Log: $logPath",
-            'Amethys Launcher update',
+            $env:AMETHYS_UPDATE_ERROR_TEXT.Replace('{log}', $logPath),
+            $env:AMETHYS_UPDATE_ERROR_TITLE,
             'OK',
             'Error'
         ) | Out-Null
@@ -577,12 +656,23 @@ catch {
                 script,
             ])
             .env("AMETHYS_UPDATE_PARENT_PID", std::process::id().to_string())
+            .env(
+                "AMETHYS_UPDATE_ERROR_TEXT",
+                crate::locale::t("update.failed_dialog_text"),
+            )
+            .env(
+                "AMETHYS_UPDATE_ERROR_TITLE",
+                crate::locale::t("update.failed_dialog_title"),
+            )
             .env("AMETHYS_UPDATE_INSTALLER", path)
             .env("AMETHYS_UPDATE_INSTALL_DIR", install_dir)
             .env("AMETHYS_UPDATE_VERSION", _expected_version);
-        command
-            .spawn()
-            .map_err(|error| format!("Impossible de préparer l'installation : {error}"))?;
+        command.spawn().map_err(|error| {
+            crate::locale::tf(
+                "update.impossible_de_preparer_l_installation",
+                &[("error", &(error).to_string())],
+            )
+        })?;
         Ok(true)
     }
     #[cfg(target_os = "linux")]
@@ -611,12 +701,19 @@ catch {
             .arg(path)
             .env("PATH", "/usr/bin:/bin")
             .spawn()
-            .map_err(|error| format!("Impossible d'ouvrir le paquet Debian : {error}"))?;
+            .map_err(|error| {
+                crate::locale::tf(
+                    "update.impossible_d_ouvrir_le_paquet_debian",
+                    &[("error", &(error).to_string())],
+                )
+            })?;
         Ok(true)
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
-        Err("Installation non prise en charge sur cette plateforme.".into())
+        Err(crate::locale::t(
+            "update.installation_non_prise_en_charge_sur",
+        ))
     }
 }
 

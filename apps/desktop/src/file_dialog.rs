@@ -37,10 +37,14 @@ pub fn pick_image() -> Result<Option<PathBuf>, String> {
         fn GetOpenFileNameW(file_name: *mut OpenFileNameW) -> i32;
         fn CommDlgExtendedError() -> u32;
     }
-    let filter: Vec<u16> = "Images\0*.png;*.jpg;*.jpeg;*.bmp\0Tous les fichiers\0*.*\0\0"
-        .encode_utf16()
-        .collect();
-    let title: Vec<u16> = "Choisir une jaquette pour Amethys\0"
+    let filter: Vec<u16> = format!(
+        "{}\0*.png;*.jpg;*.jpeg;*.bmp\0{}\0*.*\0\0",
+        crate::locale::t("dialog.images"),
+        crate::locale::t("dialog.all_files"),
+    )
+    .encode_utf16()
+    .collect();
+    let title: Vec<u16> = format!("{}\0", crate::locale::t("dialog.pick_cover"))
         .encode_utf16()
         .collect();
     let mut file = vec![0u16; 32_768];
@@ -75,7 +79,10 @@ pub fn pick_image() -> Result<Option<PathBuf>, String> {
         return if error == 0 {
             Ok(None)
         } else {
-            Err(format!("erreur Windows du sélecteur (0x{error:08X})"))
+            Err(crate::locale::tf(
+                "dialog.erreur_windows_du_selecteur_0x",
+                &[("error", &(format!("{:08X}", error)).to_string())],
+            ))
         };
     }
     let length = file
@@ -96,14 +103,17 @@ fn parse_picker_output(
     if success {
         let selected = String::from_utf8_lossy(stdout).trim().to_owned();
         if selected.is_empty() {
-            return Err("le sélecteur a renvoyé un chemin vide".to_owned());
+            return Err(crate::locale::t("dialog.le_selecteur_a_renvoye_un_chemin"));
         }
         return Ok(Some(PathBuf::from(selected)));
     }
     match exit_code {
         Some(1) => Ok(None), // Zenity and kdialog use 1 for user cancellation.
-        Some(code) => Err(format!("le sélecteur a échoué (code {code})")),
-        None => Err("le sélecteur s'est terminé sans code de sortie".to_owned()),
+        Some(code) => Err(crate::locale::tf(
+            "dialog.le_selecteur_a_echoue_code",
+            &[("code", &(code).to_string())],
+        )),
+        None => Err(crate::locale::t("dialog.le_selecteur_s_est_termine_sans")),
     }
 }
 
@@ -113,8 +123,11 @@ pub fn pick_image() -> Result<Option<PathBuf>, String> {
     let zenity = Command::new("zenity")
         .args([
             "--file-selection",
-            "--title=Choisir une jaquette",
-            "--file-filter=Images | *.png *.jpg *.jpeg *.bmp",
+            &format!("--title={}", crate::locale::t("dialog.pick_cover")),
+            &format!(
+                "--file-filter={} | *.png *.jpg *.jpeg *.bmp",
+                crate::locale::t("dialog.images")
+            ),
         ])
         .output();
     if let Ok(output) = zenity {
@@ -129,9 +142,21 @@ pub fn pick_image() -> Result<Option<PathBuf>, String> {
     }
 
     let output = Command::new("kdialog")
-        .args(["--getopenfilename", ".", "*.png *.jpg *.jpeg *.bmp|Images"])
+        .args([
+            "--getopenfilename",
+            ".",
+            &format!(
+                "*.png *.jpg *.jpeg *.bmp|{}",
+                crate::locale::t("dialog.images")
+            ),
+        ])
         .output()
-        .map_err(|error| format!("ni zenity ni kdialog ne sont disponibles : {error}"))?;
+        .map_err(|error| {
+            crate::locale::tf(
+                "dialog.ni_zenity_ni_kdialog_ne_sont",
+                &[("error", &(error).to_string())],
+            )
+        })?;
     parse_picker_output(
         output.status.success(),
         output.status.code(),
@@ -171,10 +196,18 @@ pub fn pick_image() -> Result<Option<PathBuf>, String> {
     let output = Command::new("osascript")
         .args([
             "-e",
-            "POSIX path of (choose file with prompt \"Choisir une jaquette\")",
+            &format!(
+                "POSIX path of (choose file with prompt \"{}\")",
+                crate::locale::t("dialog.pick_cover").replace(['\\', '"'], "")
+            ),
         ])
         .output()
-        .map_err(|error| format!("impossible d'ouvrir le sélecteur macOS : {error}"))?;
+        .map_err(|error| {
+            crate::locale::tf(
+                "dialog.impossible_d_ouvrir_le_selecteur_macos",
+                &[("error", &(error).to_string())],
+            )
+        })?;
     if output.status.success() {
         Ok(Some(PathBuf::from(
             String::from_utf8_lossy(&output.stdout).trim(),
@@ -186,5 +219,5 @@ pub fn pick_image() -> Result<Option<PathBuf>, String> {
 
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn pick_image() -> Result<Option<PathBuf>, String> {
-    Err("sélecteur de fichiers non pris en charge sur cette plateforme".to_owned())
+    Err(crate::locale::t("dialog.selecteur_de_fichiers_non_pris_en"))
 }
