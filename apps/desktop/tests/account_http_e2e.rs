@@ -1069,8 +1069,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
             replay_session.refresh_request_id,
         )
         .expect("rotate the replay-detection refresh token");
-    let replayed_refresh = client
-        .refresh(&replay_session.refresh_token, Uuid::new_v4());
+    let replayed_refresh = client.refresh(&replay_session.refresh_token, Uuid::new_v4());
     let replayed_refresh = match replayed_refresh {
         Err(error) => error,
         Ok(_) => panic!("a different request ID must trigger refresh-token reuse detection"),
