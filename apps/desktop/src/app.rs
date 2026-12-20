@@ -1566,6 +1566,7 @@ pub struct App {
     selected_install_locations: HashMap<String, String>,
     pending_remove: Option<usize>,
     account_menu_open: bool,
+    friends_panel_open: bool,
     login_prompt_open: bool,
     login_prompt_dont_ask: bool,
     login_prompt_snooze_index: usize,
@@ -1883,6 +1884,7 @@ impl App {
             selected_install_locations,
             pending_remove: None,
             account_menu_open: false,
+            friends_panel_open: false,
             login_prompt_open: false,
             login_prompt_dont_ask: true,
             login_prompt_snooze_index: 0,
@@ -4530,7 +4532,6 @@ impl App {
             Page::Profile
             | Page::ProfileOther
             | Page::ProfileEdit
-            | Page::Friends
             | Page::Account => {
                 Active::Account
             }
@@ -4543,7 +4544,6 @@ impl App {
         let h = match self.page {
             Page::Account => pages::account_page(&mut p, &lay, &self.account_view()),
             Page::ProfileEdit => pages::profile_edit_page(&mut p, &lay, &self.account_view()),
-            Page::Friends => pages::friends_page(&mut p, &lay, &self.account_view()),
             Page::ProfileOther => pages::account_ui::other_profile(
                 &mut p,
                 &lay,
@@ -4559,12 +4559,10 @@ impl App {
                 },
             ),
             Page::Profile => {
-                let full = self.account_view();
                 pages::account_ui::profile(
                 &mut p,
                 &lay,
                 &pages::account_ui::ProfileView {
-                    full: &full,
                     now: unix_now(),
                     gaming: self.account_gaming.as_ref(),
                     account: self.account_summary(),
@@ -4709,6 +4707,17 @@ impl App {
             && self.account_menu_open
         {
             pages::account_ui::account_menu(&mut p, &lay, &self.account_summary(), page_offset);
+        }
+        let friends_ui = self.account_tokens.is_some()
+            && self.page != Page::Account
+            && !remove_dialog_open
+            && !self.login_prompt_open;
+        if friends_ui {
+            if self.friends_panel_open {
+                pages::friends_drawer(&mut p, &lay, &self.account_view(), page_offset);
+            } else {
+                pages::friends_button_hit(&mut p, &lay);
+            }
         }
         if self.login_prompt_open && !remove_dialog_open {
             // Real blur of what is behind the dialog: sidebar (fixed rows) and page (scrolled rows).
@@ -5080,6 +5089,11 @@ impl App {
                     self.render(false);
                 }
             }
+            Action::ToggleFriendsPanel => {
+                self.keyboard_focus = None;
+                self.friends_panel_open = !self.friends_panel_open;
+                self.render(false);
+            }
             Action::CloseAccountMenu => {
                 self.account_menu_open = false;
                 self.render(false);
@@ -5122,6 +5136,7 @@ impl App {
                     self.account_stage = pages::AccountStage::SignedIn;
                 }
                 self.account_menu_open = false;
+                self.friends_panel_open = false;
                 self.page = page;
                 self.store_search_focused = false;
                 if let Some(synchronize) = store_navigation_refresh_action(
@@ -7192,6 +7207,7 @@ impl App {
             && self.pending_remove.is_none()
             && !self.login_prompt_open
             && !self.account_menu_open
+            && !self.friends_panel_open
         {
             let max = self.scroll.max_offset() as f32;
             self.scroll_target = (self.scroll_target + input.scroll_delta_y as f32).clamp(0.0, max);
@@ -7239,6 +7255,28 @@ impl App {
                 self.win_h,
                 Color::rgba(gfx::BG.r, gfx::BG.g, gfx::BG.b, alpha_value),
             );
+        }
+
+        // Floating friends button (hidden while its drawer is open).
+        if self.account_tokens.is_some()
+            && self.page != Page::Account
+            && !self.friends_panel_open
+            && !self.login_prompt_open
+            && self.pending_remove.is_none()
+            && self.pending_remove_location.is_none()
+        {
+            let scale = self.lay.scale;
+            let (bx, by, bw, bh) = pages::friends_button_rect(&self.lay);
+            let px = |value: i32| (value as f32 * scale).round() as i32;
+            let at = (px(bx), px(by), px(bx + bw) - px(bx), px(by + bh) - px(by));
+            let pending = self
+                .account_friend_requests
+                .iter()
+                .filter(|request| !request.requested_by_me)
+                .count();
+            self.overlay_scaled(fb, at, 1.0, scale, |painter| {
+                pages::friends_button_overlay(painter, pending, false);
+            });
         }
 
         // The category list of the settings stays in place while the content
@@ -8085,6 +8123,9 @@ impl App {
                 self.render(false);
             } else if self.page == Page::Account && self.account_input.is_none() {
                 self.apply(Action::CloseAccountWindow);
+            } else if self.friends_panel_open {
+                self.friends_panel_open = false;
+                self.render(false);
             } else if self.account_menu_open {
                 self.account_menu_open = false;
                 self.render(false);

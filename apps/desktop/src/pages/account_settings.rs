@@ -809,7 +809,7 @@ pub(super) fn friends_card(
     y: i32,
     w: i32,
     view: &AccountView<'_>,
-    with_list: bool,
+    max_friends: usize,
 ) -> i32 {
     let enabled = !view.loading;
     let cy = y;
@@ -873,11 +873,11 @@ pub(super) fn friends_card(
                 )),
         );
     }
-    for (index, friend) in
-        view.friends
-            .iter()
-            .enumerate()
-            .take(if with_list { MAX_FRIENDS_SHOWN } else { 0 })
+    for (index, friend) in view
+        .friends
+        .iter()
+        .enumerate()
+        .take(max_friends.min(MAX_FRIENDS_SHOWN))
     {
         rows.push(
             Row::new(

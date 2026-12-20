@@ -206,7 +206,10 @@ fn main() {
         .with_accent(0xB59BFF)
         .with_locale(locale);
     let bottom = if category == 98 {
-        pages::friends_page(&mut p, &lay, &account)
+        {
+            pages::friends_drawer(&mut p, &lay, &account, 0);
+            lay.h
+        }
     } else if category == 97 {
         let view = pages::account_ui::ProfileView {
             now: 1_766_500_000,
@@ -216,7 +219,6 @@ fn main() {
                 email: "likounsee@gmail.com",
                 profile: Some(&profile),
             },
-            full: &account,
             avatar: with_images.then_some(&avatar),
             banner: with_images.then_some(&banner),
             game_count: 0,
