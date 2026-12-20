@@ -56,7 +56,6 @@ pub struct AccountMailer {
     public_base_url: String,
 }
 
-
 fn html_escape(value: &str) -> String {
     value
         .replace('&', "&amp;")
@@ -242,7 +241,7 @@ impl AccountMailDelivery for AccountMailer {
 
 #[cfg(test)]
 mod tests {
-    use super::{email_copy, AccountMailer, MailerError};
+    use super::{AccountMailer, MailerError, email_copy};
     use uuid::Uuid;
 
     #[test]
@@ -322,8 +321,8 @@ mod tests {
     #[test]
     fn email_catalog_resolves_all_supported_regional_locales() {
         for locale in [
-            "fr-FR", "fr-BE", "fr-CH", "fr-CA", "en-US", "en-GB", "en-CA", "es-ES",
-            "es-MX", "de-DE", "de-CH", "it-IT", "pt-BR",
+            "fr-FR", "fr-BE", "fr-CH", "fr-CA", "en-US", "en-GB", "en-CA", "es-ES", "es-MX",
+            "de-DE", "de-CH", "it-IT", "pt-BR",
         ] {
             assert_ne!(email_copy(locale, "verify", "subject"), "Amethys Launcher");
         }
@@ -332,5 +331,4 @@ mod tests {
             "Your Amethys Launcher verification code"
         );
     }
-
 }
