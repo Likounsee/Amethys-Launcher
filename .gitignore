@@ -15,6 +15,15 @@
 # IDE and editor state
 /.idea/
 /.vscode/
+*.swp
+*.swo
+*~
+
+# Temporary and backup files
+*.tmp
+*.temp
+*.bak
+*.backup
 
 # Python-generated files
 __pycache__/

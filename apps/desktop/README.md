@@ -44,7 +44,7 @@ For architecture, page compatibility and validation details, see [DESKTOP-APPLIC
 
 ## Account and security
 
-The account window is connected to the account service through `AMETHYS_ACCOUNT_API_URL`. It opens from the account entry in the sidebar, the startup sign-in prompt or profile editing; it is no longer a Settings category. The window is full-screen, can be closed with its close control or Escape, and returns to the previous page. HTTPS is required except for loopback development endpoints.
+The account window connects to the production account API at `https://api.likounsee.com` by default. `AMETHYS_ACCOUNT_API_URL` overrides this origin for local development or staging; HTTPS is required except for loopback development endpoints. The client validates the origin and exposes a readiness/identity check before authenticated operations. The account window opens from the account entry in the sidebar, the startup sign-in prompt or profile editing; it is no longer a Settings category. The window is full-screen, can be closed with its close control or Escape, and returns to the previous page.
 
 The desktop flow supports registration, email verification, first-factor TOTP setup and recovery after an expired/lost onboarding token, password + TOTP login, TOTP step-up authentication, active-session listing, individual/other-session revocation and logout. HTTP work runs on worker threads and does not block GhostEngine's frame loop.
 

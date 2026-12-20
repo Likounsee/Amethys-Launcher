@@ -281,11 +281,11 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .register(&email, password.as_str())
         .expect("register account through desktop HTTP client");
     assert_eq!(accepted.status, "accepted");
-    let verification_token = mailer.take_verification_token(&email);
+    let verification_code = mailer.take_verification_token(&email);
 
     let onboarding = client
-        .verify_email(&verification_token)
-        .expect("consume email verification token through HTTP");
+        .verify_email(&email, &verification_code)
+        .expect("consume six-digit email verification code through HTTP");
     assert!(onboarding.onboarding_token.starts_with("am_on_"));
 
     let enrollment = client
@@ -638,7 +638,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         .expect("register second account");
     let second_verification = mailer.take_verification_token(&second_email);
     let second_onboarding = client
-        .verify_email(&second_verification)
+        .verify_email(&second_email, &second_verification)
         .expect("verify second account email");
     let second_enrollment = client
         .begin_initial_totp(
@@ -1028,9 +1028,9 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
         let account_id =
             sqlx::query_scalar::<_, Uuid>("SELECT id FROM accounts WHERE email_normalized = $1")
                 .bind(&email)
-        .fetch_one(&pool)
-        .await
-        .expect("read E2E account ID");
+                .fetch_one(&pool)
+                .await
+                .expect("read E2E account ID");
         let (delivered, pending): (i64, i64) = sqlx::query_as(
             "SELECT COUNT(*) FILTER (WHERE status = 'delivered' AND encrypted_token IS NULL), \
                     COUNT(*) FILTER (WHERE status IN ('pending', 'processing')) \

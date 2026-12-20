@@ -30,12 +30,7 @@ http://{$AMETHYS_API_DOMAIN} {
         -Server
     }
 
-    @proof_pages path /verify-email.html /verify-email.js /reset-password.html /reset-password.js /reset-password.css /forgot-password.html /forgot-password.js /styles.css
-    handle @proof_pages {
-        root * /srv
-        header Cache-Control "no-store"
-        file_server
-    }
+
 
     handle /api/* {
         reverse_proxy account-server:8081 {

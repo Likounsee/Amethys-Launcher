@@ -13,8 +13,9 @@ use std::{
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::{ConnectInfo, DefaultBodyLimit, Path, State},
-    http::{HeaderMap, StatusCode},
+    extract::{ConnectInfo, DefaultBodyLimit, Path, Request, State},
+    http::{HeaderMap, HeaderValue, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
 };
@@ -177,6 +178,14 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/accounts/mfa/totp/begin", post(begin_initial_totp))
         .route(
+            "/api/v1/accounts/mfa/passkey/begin",
+            post(begin_initial_passkey),
+        )
+        .route(
+            "/api/v1/accounts/mfa/passkey/finish",
+            post(finish_initial_passkey),
+        )
+        .route(
             "/api/v1/accounts/mfa/totp/confirm",
             post(confirm_initial_totp),
         )
@@ -293,7 +302,25 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/sessions/{session_id}", delete(revoke_one_session))
         .route("/api/v1/sessions/revoke-others", post(revoke_others))
         .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(middleware::from_fn(prevent_api_caching))
         .with_state(state)
+}
+
+/// Prevent browsers and intermediary caches from retaining account API data.
+async fn prevent_api_caching(request: Request, next: Next) -> Response {
+    let path = request.uri().path().to_owned();
+    let mut response = next.run(request).await;
+    apply_api_cache_policy(&path, response.headers_mut());
+    response
+}
+
+fn apply_api_cache_policy(path: &str, headers: &mut HeaderMap) {
+    if path.starts_with("/api/") {
+        headers.insert(
+            axum::http::header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        );
+    }
 }
 
 #[derive(Serialize)]
@@ -409,6 +436,10 @@ async fn register_account(
     .await
     .map_err(map_registration_error)?;
 
+    let Some(registration) = registration else {
+        return Err(ApiError::email_already_used());
+    };
+
     drop(registration);
     kick_mail_outbox(&state);
 
@@ -515,7 +546,8 @@ async fn confirm_password_reset(
 
 #[derive(Deserialize)]
 struct EmailVerificationRequest {
-    token: String,
+    email: String,
+    code: String,
 }
 
 #[derive(Serialize)]
@@ -544,15 +576,22 @@ async fn verify_email(
     if state.mfa_totp_keyring.is_none() {
         return Err(ApiError::registration_unavailable());
     }
-    if request.token.len() > 64 {
+    if request.email.len() > 254
+        || request.code.len() != 6
+        || !request.code.bytes().all(|byte| byte.is_ascii_digit())
+    {
         return Err(ApiError::invalid_credentials());
     }
-    let token = Zeroizing::new(request.token);
-    if !state.endpoint_limiter.allow(token.as_str()) {
+    let email = request.email.trim().to_ascii_lowercase();
+    if !state
+        .endpoint_limiter
+        .allow(&format!("email-verify:{email}"))
+    {
         return Err(ApiError::rate_limited());
     }
+    let code = Zeroizing::new(request.code);
     let verification =
-        crate::auth::registration::verify_email_token(&state.database, token.as_str())
+        crate::auth::registration::verify_email_code(&state.database, &email, code.as_str())
             .await
             .map_err(map_registration_error)?
             .ok_or_else(ApiError::invalid_credentials)?;
@@ -618,6 +657,107 @@ async fn renew_initial_totp_bootstrap(
             expires_at_unix: onboarding.expires_at_unix,
         }),
     ))
+}
+
+#[derive(Deserialize)]
+struct InitialPasskeyBeginRequest {
+    onboarding_token: String,
+    display_name: String,
+}
+
+async fn begin_initial_passkey(
+    State(state): State<AppState>,
+    Json(request): Json<InitialPasskeyBeginRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<crate::mfa::webauthn::InitialPasskeyEnrollmentStart>,
+    ),
+    ApiError,
+> {
+    if request.onboarding_token.len() > 64 || request.display_name.chars().count() > 80 {
+        return Err(ApiError::invalid_credentials());
+    }
+    let webauthn = state
+        .webauthn
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+    let onboarding_token = Zeroizing::new(request.onboarding_token);
+    if !state.endpoint_limiter.allow(onboarding_token.as_str()) {
+        return Err(ApiError::rate_limited());
+    }
+    let enrollment = crate::mfa::webauthn::begin_initial_enrollment(
+        &state.database,
+        webauthn,
+        onboarding_token.as_str(),
+        &request.display_name,
+    )
+    .await
+    .map_err(map_passkey_error)?;
+    Ok(no_store_json(enrollment))
+}
+
+#[derive(Deserialize)]
+struct InitialPasskeyFinishRequest {
+    onboarding_token: String,
+    challenge_id: Uuid,
+    credential: webauthn_rs::prelude::RegisterPublicKeyCredential,
+}
+
+#[derive(Serialize)]
+struct InitialPasskeyFinishResponse {
+    credential_id: Uuid,
+    recovery_codes: Vec<String>,
+}
+
+impl Drop for InitialPasskeyFinishResponse {
+    fn drop(&mut self) {
+        for code in &mut self.recovery_codes {
+            code.zeroize();
+        }
+    }
+}
+
+async fn finish_initial_passkey(
+    State(state): State<AppState>,
+    Json(request): Json<InitialPasskeyFinishRequest>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<InitialPasskeyFinishResponse>,
+    ),
+    ApiError,
+> {
+    if request.onboarding_token.len() > 64 {
+        return Err(ApiError::invalid_credentials());
+    }
+    let webauthn = state
+        .webauthn
+        .as_deref()
+        .ok_or_else(ApiError::mfa_unavailable)?;
+    let onboarding_token = Zeroizing::new(request.onboarding_token);
+    if !state.endpoint_limiter.allow(onboarding_token.as_str()) {
+        return Err(ApiError::rate_limited());
+    }
+    let completed = crate::mfa::webauthn::finish_initial_enrollment(
+        &state.database,
+        webauthn,
+        onboarding_token.as_str(),
+        crate::mfa::webauthn::InitialPasskeyEnrollmentFinish {
+            challenge_id: request.challenge_id,
+            credential: request.credential,
+        },
+    )
+    .await
+    .map_err(map_passkey_error)?;
+    Ok(no_store_json(InitialPasskeyFinishResponse {
+        credential_id: completed.credential_id,
+        recovery_codes: completed
+            .recovery_codes
+            .into_iter()
+            .map(|code| code.to_string())
+            .collect(),
+    }))
 }
 
 #[derive(Deserialize)]
@@ -832,9 +972,8 @@ async fn login(
     .await
     .map_err(map_login_challenge_error)?;
 
-    if factors.is_empty() {
-        return Err(ApiError::invalid_credentials());
-    }
+    // A passkey-only account legitimately has no TOTP factors. The response
+    // below advertises passkey availability independently of this list.
 
     Ok((
         [(axum::http::header::CACHE_CONTROL, "no-store")],
@@ -3160,6 +3299,14 @@ impl ApiError {
         )
     }
 
+    fn email_already_used() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "ACCOUNT_EMAIL_ALREADY_USED",
+            "account.email_already_used",
+        )
+    }
+
     fn internal() -> Self {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -3269,7 +3416,8 @@ fn map_passkey_error(error: crate::mfa::webauthn::PasskeyError) -> ApiError {
         PasskeyError::RandomFailure
         | PasskeyError::Serialization
         | PasskeyError::Database(_)
-        | PasskeyError::Session(_) => ApiError::internal(),
+        | PasskeyError::Session(_)
+        | PasskeyError::Recovery(_) => ApiError::internal(),
     }
 }
 
@@ -3510,8 +3658,34 @@ fn endpoint_rate_limit_key(kind: &str, value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{LocalEndpointRateLimiter, map_login_challenge_error};
-    use axum::http::StatusCode;
+    use super::{LocalEndpointRateLimiter, apply_api_cache_policy, map_login_challenge_error};
+    use axum::http::{HeaderMap, HeaderValue, StatusCode, header::CACHE_CONTROL};
+
+    #[test]
+    fn account_api_responses_are_never_cached_even_when_a_handler_sets_a_policy() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=3600"),
+        );
+
+        apply_api_cache_policy("/api/v1/account/profile", &mut headers);
+
+        assert_eq!(headers[CACHE_CONTROL], "no-store");
+    }
+
+    #[test]
+    fn non_api_health_routes_keep_their_existing_cache_policy() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=30"),
+        );
+
+        apply_api_cache_policy("/health/ready", &mut headers);
+
+        assert_eq!(headers[CACHE_CONTROL], "public, max-age=30");
+    }
 
     #[test]
     fn private_json_responses_are_marked_no_store() {

@@ -4,11 +4,20 @@
 //! The desktop persists the rotating refresh token and its stable retry ID in the OS credential vault;
 //! passwords, access tokens, MFA proofs and onboarding secrets remain transient.
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use std::{io::Read, time::Duration};
+use std::{
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
+    process::Command,
+    thread,
+    time::{Duration, Instant},
+};
 use url::{Host, Url};
 use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
+/// Public production account API, verified through the Cloudflare Tunnel deployment.
+/// Developers and test environments can override it with AMETHYS_ACCOUNT_API_URL.
+const DEFAULT_ACCOUNT_API_URL: &str = "https://api.likounsee.com";
 const API_PREFIX: &str = "api/v1/";
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
@@ -295,8 +304,9 @@ struct Email<'a> {
 }
 
 #[derive(Serialize)]
-struct Proof<'a> {
-    token: &'a str,
+struct EmailVerificationCode<'a> {
+    email: &'a str,
+    code: &'a str,
 }
 
 #[derive(Serialize)]
@@ -394,6 +404,25 @@ struct PasskeyEnrollmentFinishRequest<'a> {
 }
 
 #[derive(Serialize)]
+struct InitialPasskeyBeginRequest<'a> {
+    onboarding_token: &'a str,
+    display_name: &'a str,
+}
+
+#[derive(Serialize)]
+struct InitialPasskeyFinishRequest<'a> {
+    onboarding_token: &'a str,
+    challenge_id: &'a str,
+    credential: &'a serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct InitialPasskeyFinishResponse {
+    credential_id: String,
+    recovery_codes: Vec<String>,
+}
+
+#[derive(Serialize)]
 struct ChangePasswordRequest<'a> {
     current_password: &'a str,
     new_password: &'a str,
@@ -438,15 +467,11 @@ pub struct AccountClient {
 }
 
 impl AccountClient {
-    /// Reads the API origin from AMETHYS_ACCOUNT_API_URL.
-    /// No implicit production hostname is assumed or contacted.
+    /// Uses the configured API origin, falling back to the verified production service.
+    /// The environment override remains available for local development and staging.
     pub fn from_env() -> Result<Self, AccountApiError> {
-        let value = std::env::var("AMETHYS_ACCOUNT_API_URL").map_err(|_| {
-            error(
-                None,
-                "Le service de compte n'est pas configuré (AMETHYS_ACCOUNT_API_URL).",
-            )
-        })?;
+        let value = std::env::var("AMETHYS_ACCOUNT_API_URL")
+            .unwrap_or_else(|_| DEFAULT_ACCOUNT_API_URL.to_owned());
         Self::new(&value)
     }
 
@@ -547,8 +572,16 @@ impl AccountClient {
         self.post("accounts/email/resend", &Email { email }, None)
     }
 
-    pub fn verify_email(&self, token: &str) -> Result<OnboardingToken, AccountApiError> {
-        self.post("accounts/email/verify", &Proof { token }, None)
+    pub fn verify_email(
+        &self,
+        email: &str,
+        code: &str,
+    ) -> Result<OnboardingToken, AccountApiError> {
+        self.post(
+            "accounts/email/verify",
+            &EmailVerificationCode { email, code },
+            None,
+        )
     }
 
     /// Request a password-reset email. The server deliberately returns the
@@ -860,8 +893,17 @@ impl AccountClient {
                 return Err(AccountApiError {
                     status: Some(status),
                     code: parsed.as_ref().map(|value| value.error.code.clone()),
-                    message_key: parsed.map(|value| value.error.message_key),
-                    message: message_for_status(status),
+                    message_key: parsed.as_ref().map(|value| value.error.message_key.clone()),
+                    message: match parsed.as_ref().map(|value| value.error.code.as_str()) {
+                        Some("ACCOUNT_EMAIL_ALREADY_USED") => {
+                            "Cette adresse e-mail est déjà utilisée.".to_owned()
+                        }
+                        Some("ACCOUNT_REGISTRATION_INVALID") => {
+                            "Adresse e-mail invalide. Vérifie le format, par exemple nom@exemple.fr."
+                                .to_owned()
+                        }
+                        _ => message_for_status(status),
+                    },
                 });
             }
             Err(_) => {
@@ -1080,6 +1122,42 @@ impl AccountClient {
 
     pub fn factors(&self, access_token: &str) -> Result<Vec<MfaFactor>, AccountApiError> {
         self.get("auth/mfa/factors", Some(access_token))
+    }
+
+    pub fn begin_initial_passkey_enrollment(
+        &self,
+        onboarding_token: &str,
+        display_name: &str,
+    ) -> Result<PasskeyCeremony, AccountApiError> {
+        self.post(
+            "accounts/mfa/passkey/begin",
+            &InitialPasskeyBeginRequest {
+                onboarding_token,
+                display_name,
+            },
+            None,
+        )
+    }
+
+    pub fn finish_initial_passkey_enrollment(
+        &self,
+        onboarding_token: &str,
+        challenge_id: &str,
+        credential: &serde_json::Value,
+    ) -> Result<RecoveryCodes, AccountApiError> {
+        let response: InitialPasskeyFinishResponse = self.post(
+            "accounts/mfa/passkey/finish",
+            &InitialPasskeyFinishRequest {
+                onboarding_token,
+                challenge_id,
+                credential,
+            },
+            None,
+        )?;
+        let _credential_id = response.credential_id;
+        Ok(RecoveryCodes {
+            codes: response.recovery_codes,
+        })
     }
 
     pub fn begin_passkey_enrollment(
@@ -1715,6 +1793,17 @@ mod tests {
     }
 
     #[test]
+    fn production_default_uses_the_verified_account_api_origin() {
+        let client = AccountClient::new(DEFAULT_ACCOUNT_API_URL)
+            .expect("verified production API origin must pass HTTPS validation");
+        assert_eq!(client.base_url.as_str(), "https://api.likounsee.com/");
+        assert_eq!(
+            client.endpoint("accounts").expect("account endpoint"),
+            "https://api.likounsee.com/api/v1/accounts"
+        );
+    }
+
+    #[test]
     fn production_api_requires_https() {
         assert!(AccountClient::new("http://accounts.example.test").is_err());
         assert!(AccountClient::new("https://accounts.example.test").is_ok());
@@ -1799,5 +1888,363 @@ mod tests {
         );
         assert!(client.check_connection().is_err());
         let _ = server.join().expect("fake API server exits");
+    }
+}
+
+/// Runs a WebAuthn ceremony in the user's trusted system browser and receives
+/// the credential over a one-shot loopback callback. Only the ceremony options
+/// and a random callback nonce enter the browser URL; account bearer tokens
+/// never leave the desktop process. The callback validates both RP origin and nonce.
+pub fn perform_browser_webauthn(
+    mode: &str,
+    options: &serde_json::Value,
+) -> Result<serde_json::Value, AccountApiError> {
+    if !matches!(mode, "get" | "create") {
+        return Err(error(None, "Le type de cérémonie passkey est invalide."));
+    }
+
+    let origin_text = std::env::var("AMETHYS_PASSKEY_WEB_ORIGIN")
+        .or_else(|_| std::env::var("WEBAUTHN_RP_ORIGIN"))
+        .unwrap_or_else(|_| "https://amethys-launcher.likounsee.com".to_owned());
+    let origin = Url::parse(&origin_text)
+        .map_err(|_| error(None, "L'origine WebAuthn configurée est invalide."))?;
+    if !origin.username().is_empty()
+        || origin.password().is_some()
+        || origin.query().is_some()
+        || origin.fragment().is_some()
+        || origin.path() != "/"
+        || !(origin.scheme() == "https"
+            || (origin.scheme() == "http"
+                && matches!(
+                    origin.host_str(),
+                    Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
+                )))
+    {
+        return Err(error(
+            None,
+            "L'origine WebAuthn doit être une origine HTTPS valide.",
+        ));
+    }
+    let origin_header = origin.origin().ascii_serialization();
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|_| error(None, "Impossible d'ouvrir le retour local du navigateur."))?;
+    listener.set_nonblocking(true).map_err(|_| {
+        error(
+            None,
+            "Impossible de préparer le retour local du navigateur.",
+        )
+    })?;
+    let port = listener
+        .local_addr()
+        .map_err(|_| error(None, "Impossible de lire le port local du navigateur."))?
+        .port();
+    let nonce = Uuid::new_v4().to_string();
+    let callback_url = format!("http://127.0.0.1:{port}/complete");
+    let payload = serde_json::json!({
+        "mode": mode,
+        "options": options,
+        "callback_url": callback_url,
+        "nonce": nonce,
+    });
+    let mut bridge_url = origin.join("passkey-bridge.html").map_err(|_| {
+        error(
+            None,
+            "Impossible de construire l'adresse de la page passkey.",
+        )
+    })?;
+    let payload_text = serde_json::to_string(&payload)
+        .map_err(|_| error(None, "Impossible de préparer la demande passkey."))?;
+    bridge_url.set_fragment(Some(&payload_text));
+    open_system_browser(bridge_url.as_str())?;
+
+    let deadline = Instant::now() + Duration::from_secs(300);
+    while Instant::now() < deadline {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+                match read_loopback_request(&mut stream) {
+                    Ok(request) => {
+                        let response =
+                            handle_loopback_request(&mut stream, request, &origin_header, &nonce);
+                        if let Some(credential) = response {
+                            if credential
+                                .get("__cancelled")
+                                .and_then(serde_json::Value::as_bool)
+                                == Some(true)
+                            {
+                                return Err(error(
+                                    None,
+                                    "La passkey a été annulée ou refusée dans le navigateur.",
+                                ));
+                            }
+                            return Ok(credential);
+                        }
+                    }
+                    Err(_) => {
+                        let _ = write_loopback_response(
+                            &mut stream,
+                            400,
+                            &origin_header,
+                            "{\"error\":\"invalid_request\"}",
+                        );
+                    }
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(25));
+            }
+            Err(_) => {
+                return Err(error(None, "La communication avec le navigateur a échoué."));
+            }
+        }
+    }
+
+    Err(error(
+        None,
+        "La demande passkey a expiré. Recommence depuis le Launcher.",
+    ))
+}
+
+fn open_system_browser(url: &str) -> Result<(), AccountApiError> {
+    #[cfg(target_os = "windows")]
+    let result = Command::new("cmd")
+        .args(["/C", "start", ""])
+        .arg(url)
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = Command::new("xdg-open").arg(url).spawn();
+
+    result
+        .map(|_| ())
+        .map_err(|_| error(None, "Impossible d'ouvrir le navigateur par défaut."))
+}
+
+struct LoopbackRequest {
+    method: String,
+    path: String,
+    origin: Option<String>,
+    body: Vec<u8>,
+}
+
+fn read_loopback_request(stream: &mut TcpStream) -> std::io::Result<LoopbackRequest> {
+    const HEADER_LIMIT: usize = 8192;
+    const BODY_LIMIT: usize = 64 * 1024;
+    let mut bytes = Vec::with_capacity(4096);
+    let mut buffer = [0u8; 4096];
+    let header_end = loop {
+        let count = stream.read(&mut buffer)?;
+        if count == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "incomplete HTTP request",
+            ));
+        }
+        bytes.extend_from_slice(&buffer[..count]);
+        if bytes.len() > HEADER_LIMIT + BODY_LIMIT {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "HTTP request too large",
+            ));
+        }
+        if let Some(index) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
+            break index + 4;
+        }
+        if bytes.len() > HEADER_LIMIT {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "HTTP headers too large",
+            ));
+        }
+    };
+    let header_text = std::str::from_utf8(&bytes[..header_end])
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid headers"))?;
+    let mut lines = header_text.split("\r\n");
+    let mut request_line = lines.next().unwrap_or_default().split_whitespace();
+    let method = request_line.next().unwrap_or_default().to_owned();
+    let path = request_line.next().unwrap_or_default().to_owned();
+    let mut origin = None;
+    let mut content_length = 0usize;
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("origin") {
+                origin = Some(value.trim().to_owned());
+            } else if name.eq_ignore_ascii_case("content-length") {
+                content_length = value.trim().parse().unwrap_or(usize::MAX);
+            }
+        }
+    }
+    if content_length > BODY_LIMIT {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "HTTP body too large",
+        ));
+    }
+    while bytes.len() < header_end + content_length {
+        let count = stream.read(&mut buffer)?;
+        if count == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "incomplete HTTP body",
+            ));
+        }
+        bytes.extend_from_slice(&buffer[..count]);
+    }
+    Ok(LoopbackRequest {
+        method,
+        path,
+        origin,
+        body: bytes[header_end..header_end + content_length].to_vec(),
+    })
+}
+
+fn handle_loopback_request(
+    stream: &mut TcpStream,
+    request: LoopbackRequest,
+    allowed_origin: &str,
+    expected_nonce: &str,
+) -> Option<serde_json::Value> {
+    if request.origin.as_deref() != Some(allowed_origin) {
+        let _ = write_loopback_response(stream, 403, allowed_origin, "{\"error\":\"origin\"}");
+        return None;
+    }
+    if request.method == "OPTIONS" {
+        let _ = write_loopback_preflight(stream, allowed_origin);
+        return None;
+    }
+    if request.method != "POST" || request.path != "/complete" {
+        let _ = write_loopback_response(stream, 404, allowed_origin, "{\"error\":\"not_found\"}");
+        return None;
+    }
+    let Ok(payload) = serde_json::from_slice::<serde_json::Value>(&request.body) else {
+        let _ = write_loopback_response(stream, 400, allowed_origin, "{\"error\":\"json\"}");
+        return None;
+    };
+    if payload.get("nonce").and_then(serde_json::Value::as_str) != Some(expected_nonce) {
+        let _ = write_loopback_response(stream, 403, allowed_origin, "{\"error\":\"nonce\"}");
+        return None;
+    }
+    if payload
+        .get("cancelled")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true)
+    {
+        let _ = write_loopback_response(stream, 200, allowed_origin, "{\"ok\":true}");
+        return Some(serde_json::json!({"__cancelled": true}));
+    }
+    let Some(credential) = payload.get("credential").cloned() else {
+        let _ = write_loopback_response(stream, 400, allowed_origin, "{\"error\":\"credential\"}");
+        return None;
+    };
+    let _ = write_loopback_response(stream, 200, allowed_origin, "{\"ok\":true}");
+    Some(credential)
+}
+
+fn write_loopback_preflight(stream: &mut TcpStream, origin: &str) -> std::io::Result<()> {
+    write!(
+        stream,
+        "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Private-Network: true\r\nVary: Origin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+}
+
+fn write_loopback_response(
+    stream: &mut TcpStream,
+    status: u16,
+    origin: &str,
+    body: &str,
+) -> std::io::Result<()> {
+    let reason = match status {
+        200 => "OK",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        _ => "Error",
+    };
+    write!(
+        stream,
+        "HTTP/1.1 {status} {reason}\r\nAccess-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Private-Network: true\r\nVary: Origin\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+#[cfg(test)]
+mod browser_webauthn_bridge_tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    fn connected_stream() -> TcpStream {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind test listener");
+        let address = listener.local_addr().expect("test listener address");
+        let client = TcpStream::connect(address).expect("connect test client");
+        let (server, _) = listener.accept().expect("accept test client");
+        drop(client);
+        server
+    }
+
+    #[test]
+    fn loopback_bridge_accepts_only_matching_origin_and_one_time_nonce() {
+        let mut stream = connected_stream();
+        let credential = serde_json::json!({"id":"credential-id","type":"public-key"});
+        let request = LoopbackRequest {
+            method: "POST".to_owned(),
+            path: "/complete".to_owned(),
+            origin: Some("https://accounts.example.com".to_owned()),
+            body: serde_json::to_vec(&serde_json::json!({
+                "nonce": "single-use-nonce",
+                "credential": credential.clone()
+            }))
+            .expect("serialize callback"),
+        };
+
+        let result = handle_loopback_request(
+            &mut stream,
+            request,
+            "https://accounts.example.com",
+            "single-use-nonce",
+        );
+
+        assert_eq!(result, Some(credential));
+    }
+
+    #[test]
+    fn loopback_bridge_returns_a_cancelled_result_to_the_launcher() {
+        let mut stream = connected_stream();
+        let request = LoopbackRequest {
+            method: "POST".to_owned(),
+            path: "/complete".to_owned(),
+            origin: Some("https://accounts.example.com".to_owned()),
+            body: br#"{"nonce":"single-use-nonce","cancelled":true}"#.to_vec(),
+        };
+
+        let result = handle_loopback_request(
+            &mut stream,
+            request,
+            "https://accounts.example.com",
+            "single-use-nonce",
+        );
+
+        assert_eq!(result, Some(serde_json::json!({"__cancelled": true})));
+    }
+
+    #[test]
+    fn loopback_bridge_rejects_wrong_origin_or_nonce() {
+        let mut stream = connected_stream();
+        let request = LoopbackRequest {
+            method: "POST".to_owned(),
+            path: "/complete".to_owned(),
+            origin: Some("https://attacker.example".to_owned()),
+            body: br#"{"nonce":"wrong","credential":{"id":"credential-id"}}"#.to_vec(),
+        };
+
+        let result = handle_loopback_request(
+            &mut stream,
+            request,
+            "https://accounts.example.com",
+            "single-use-nonce",
+        );
+
+        assert!(result.is_none());
     }
 }
