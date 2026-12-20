@@ -6,6 +6,7 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::mail_outbox::{NotificationKind, enqueue_notification_in_transaction};
 use crate::{
     mail_outbox::{MailKind, MailOutboxError, enqueue_in_transaction},
     mfa::{has_recent_mfa_reauthentication, secret::TotpKeyRing},
@@ -347,6 +348,12 @@ pub async fn confirm_email_change(
     .bind(account_id)
     .bind(&email)
     .execute(&mut *tx)
+    .await?;
+    enqueue_notification_in_transaction(
+        &mut tx,
+        account_id,
+        NotificationKind::ImportantNotice,
+    )
     .await?;
     tx.commit().await?;
     Ok(true)
