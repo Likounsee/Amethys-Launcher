@@ -1338,6 +1338,7 @@ struct SocialProfileResponse {
     activity_visibility: String,
     show_presence: bool,
     show_game_activity: bool,
+    preferred_locale: Option<String>,
     created_at_unix: i64,
     updated_at_unix: i64,
 }
@@ -1350,6 +1351,26 @@ struct UpdateSocialProfileRequest {
     activity_visibility: String,
     show_presence: bool,
     show_game_activity: bool,
+    preferred_locale: Option<String>,
+}
+
+fn valid_email_locale(value: &str) -> bool {
+    matches!(
+        value,
+        "fr-FR"
+            | "fr-BE"
+            | "fr-CH"
+            | "fr-CA"
+            | "en-US"
+            | "en-GB"
+            | "en-CA"
+            | "es-ES"
+            | "es-MX"
+            | "de-DE"
+            | "de-CH"
+            | "it-IT"
+            | "pt-BR"
+    )
 }
 
 fn valid_social_handle(handle: &str) -> bool {
@@ -1376,7 +1397,7 @@ async fn get_social_profile(
     let identity = authenticated_identity(&state, &headers).await?;
     let row = sqlx::query(
         "SELECT p.handle, a.display_name, p.bio, p.avatar_asset_key, p.banner_asset_key, \
-         p.profile_visibility, p.activity_visibility, p.show_presence, p.show_game_activity, \
+         p.profile_visibility, p.activity_visibility, p.show_presence, p.show_game_activity, p.preferred_locale, \
          FLOOR(EXTRACT(EPOCH FROM p.created_at))::BIGINT AS created_at_unix, \
          FLOOR(EXTRACT(EPOCH FROM p.updated_at))::BIGINT AS updated_at_unix \
          FROM account_profiles p JOIN accounts a ON a.id = p.account_id \
@@ -1411,6 +1432,10 @@ async fn get_social_profile(
         show_game_activity: row
             .try_get("show_game_activity")
             .map_err(|_| ApiError::internal())?,
+        preferred_locale: Some(
+            row.try_get("preferred_locale")
+                .map_err(|_| ApiError::internal())?,
+        ),
         created_at_unix: row
             .try_get("created_at_unix")
             .map_err(|_| ApiError::internal())?,
@@ -1432,6 +1457,10 @@ async fn update_social_profile(
         || request.bio.chars().any(char::is_control)
         || !valid_visibility(&request.profile_visibility)
         || !valid_visibility(&request.activity_visibility)
+        || request
+            .preferred_locale
+            .as_deref()
+            .is_some_and(|locale| !valid_email_locale(locale))
     {
         return Err(ApiError::invalid_registration());
     }
@@ -1471,6 +1500,7 @@ async fn update_social_profile(
     let result = sqlx::query(
         "UPDATE account_profiles SET handle = $2, bio = $3, profile_visibility = $4, \
          activity_visibility = $5, show_presence = $6, show_game_activity = $7, \
+         preferred_locale = COALESCE($9, preferred_locale), \
          last_handle_changed_at = CASE WHEN $8 THEN NOW() ELSE last_handle_changed_at END, \
          updated_at = NOW() WHERE account_id = $1",
     )
@@ -1482,6 +1512,7 @@ async fn update_social_profile(
     .bind(request.show_presence)
     .bind(request.show_game_activity)
     .bind(handle_changed)
+    .bind(request.preferred_locale.as_deref())
     .execute(&mut *tx)
     .await;
     if let Err(error) = result {
@@ -1937,6 +1968,7 @@ async fn get_public_social_profile(
         show_game_activity: row
             .try_get("show_game_activity")
             .map_err(|_| ApiError::internal())?,
+        preferred_locale: None,
         created_at_unix: row
             .try_get("created_at_unix")
             .map_err(|_| ApiError::internal())?,
