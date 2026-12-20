@@ -2334,14 +2334,35 @@ impl App {
                 AccountTask::LoadSocialProfile { access_token } => {
                     AccountTaskResult::SocialProfileLoaded(AccountClient::from_env().and_then(
                         |client| {
-                        let profile = client.social_profile(&access_token)?;
-                        let avatar = profile.avatar_asset_key.as_ref()
-                            .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Avatar).ok())
-                            .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
-                        let banner = profile.banner_asset_key.as_ref()
-                            .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Banner).ok())
-                            .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
-                        Ok((profile, avatar, banner))
+                            let profile = client.social_profile(&access_token)?;
+                            let avatar = profile
+                                .avatar_asset_key
+                                .as_ref()
+                                .and_then(|_| {
+                                    client
+                                        .public_profile_asset(
+                                            Some(&access_token),
+                                            &profile.handle,
+                                            crate::account_client::ProfileAssetKind::Avatar,
+                                        )
+                                        .ok()
+                                })
+                                .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
+                            let banner = profile
+                                .banner_asset_key
+                                .as_ref()
+                                .and_then(|_| {
+                                    client
+                                        .public_profile_asset(
+                                            Some(&access_token),
+                                            &profile.handle,
+                                            crate::account_client::ProfileAssetKind::Banner,
+                                        )
+                                        .ok()
+                                })
+                                .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
+                            Ok((profile, avatar, banner))
+                        },
                     ))
                 }
                 AccountTask::SaveSocialProfile {
@@ -2366,11 +2387,31 @@ impl App {
                             },
                         )?;
                         let profile = client.social_profile(&access_token)?;
-                        let avatar = profile.avatar_asset_key.as_ref()
-                            .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Avatar).ok())
+                        let avatar = profile
+                            .avatar_asset_key
+                            .as_ref()
+                            .and_then(|_| {
+                                client
+                                    .public_profile_asset(
+                                        Some(&access_token),
+                                        &profile.handle,
+                                        crate::account_client::ProfileAssetKind::Avatar,
+                                    )
+                                    .ok()
+                                })
                             .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
-                        let banner = profile.banner_asset_key.as_ref()
-                            .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Banner).ok())
+                        let banner = profile
+                            .banner_asset_key
+                            .as_ref()
+                            .and_then(|_| {
+                                client
+                                    .public_profile_asset(
+                                        Some(&access_token),
+                                        &profile.handle,
+                                        crate::account_client::ProfileAssetKind::Banner,
+                                    )
+                                    .ok()
+                                })
                             .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
                         Ok((profile, avatar, banner))
                     },
@@ -2421,11 +2462,31 @@ impl App {
                             let profile = client
                                 .social_profile(&access_token)
                                 .map_err(|error| error.message)?;
-                            let avatar = profile.avatar_asset_key.as_ref()
-                                .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Avatar).ok())
+                            let avatar = profile
+                                .avatar_asset_key
+                                .as_ref()
+                                .and_then(|_| {
+                                    client
+                                        .public_profile_asset(
+                                            Some(&access_token),
+                                            &profile.handle,
+                                            crate::account_client::ProfileAssetKind::Avatar,
+                                        )
+                                        .ok()
+                                    })
                                 .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
-                            let banner = profile.banner_asset_key.as_ref()
-                                .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Banner).ok())
+                            let banner = profile
+                                .banner_asset_key
+                                .as_ref()
+                                .and_then(|_| {
+                                    client
+                                        .public_profile_asset(
+                                            Some(&access_token),
+                                            &profile.handle,
+                                            crate::account_client::ProfileAssetKind::Banner,
+                                        )
+                                        .ok()
+                                    })
                                 .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
                             Ok((profile, avatar, banner))
                         })(),
@@ -2437,11 +2498,31 @@ impl App {
                         .and_then(|client| {
                             client.delete_profile_asset(&access_token, kind)?;
                             let profile = client.social_profile(&access_token)?;
-                            let avatar = profile.avatar_asset_key.as_ref()
-                                .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Avatar).ok())
+                            let avatar = profile
+                                .avatar_asset_key
+                                .as_ref()
+                                .and_then(|_| {
+                                    client
+                                        .public_profile_asset(
+                                            Some(&access_token),
+                                            &profile.handle,
+                                            crate::account_client::ProfileAssetKind::Avatar,
+                                        )
+                                        .ok()
+                                    })
                                 .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
-                            let banner = profile.banner_asset_key.as_ref()
-                                .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Banner).ok())
+                            let banner = profile
+                                .banner_asset_key
+                                .as_ref()
+                                .and_then(|_| {
+                                    client
+                                        .public_profile_asset(
+                                            Some(&access_token),
+                                            &profile.handle,
+                                            crate::account_client::ProfileAssetKind::Banner,
+                                        )
+                                        .ok()
+                                    })
                                 .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
                             Ok((profile, avatar, banner))
                         })
