@@ -36,6 +36,7 @@ pub trait AccountMailDelivery: Send + Sync {
     async fn send_password_reset(
         &self,
         recipient: &str,
+        locale: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError>;
 
@@ -186,6 +187,7 @@ impl AccountMailDelivery for AccountMailer {
     async fn send_verification(
         &self,
         recipient: &str,
+        locale: &str,
         token: &Zeroizing<String>,
     ) -> Result<(), MailerError> {
         AccountMailer::send_verification(self, recipient, locale, token).await
