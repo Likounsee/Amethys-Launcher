@@ -342,12 +342,35 @@ enum AccountTaskResult {
         Result<crate::account_client::RecoveryCodes, crate::account_client::AccountApiError>,
     ),
     SocialProfileLoaded(
-        Result<(crate::account_client::SocialProfile, Option<ghostengine::Texture>, Option<ghostengine::Texture>), crate::account_client::AccountApiError>,
+        Result<
+            (
+                crate::account_client::SocialProfile,
+                Option<ghostengine::Texture>,
+                Option<ghostengine::Texture>,
+            ),
+            crate::account_client::AccountApiError,
+        >,
     ),
     SocialProfileSaved(
-        Result<(crate::account_client::SocialProfile, Option<ghostengine::Texture>, Option<ghostengine::Texture>), crate::account_client::AccountApiError>,
+        Result<
+            (
+                crate::account_client::SocialProfile,
+                Option<ghostengine::Texture>,
+                Option<ghostengine::Texture>,
+            ),
+            crate::account_client::AccountApiError,
+        >,
     ),
-    ProfileAssetChanged(Result<(crate::account_client::SocialProfile, Option<ghostengine::Texture>, Option<ghostengine::Texture>), String>),
+    ProfileAssetChanged(
+        Result<
+            (
+                crate::account_client::SocialProfile,
+                Option<ghostengine::Texture>,
+                Option<ghostengine::Texture>,
+            ),
+            String,
+        >,
+    ),
     FriendsLoaded(
         Result<
             (
@@ -2137,8 +2160,7 @@ impl App {
                 }
                 AccountTask::AddPasskey { access_token } => {
                     let result = AccountClient::from_env().and_then(|client| {
-                        let ceremony =
-                            client.begin_passkey_enrollment(
+                        let ceremony = client.begin_passkey_enrollment(
                             &access_token,
                             &crate::account_client::device_label(),
                         )?;
@@ -2310,7 +2332,8 @@ impl App {
                     |client| client.revoke_passkey_factor(&access_token, &credential_id),
                 )),
                 AccountTask::LoadSocialProfile { access_token } => {
-                    AccountTaskResult::SocialProfileLoaded(AccountClient::from_env().and_then(|client| {
+                    AccountTaskResult::SocialProfileLoaded(AccountClient::from_env().and_then(
+                        |client| {
                         let profile = client.social_profile(&access_token)?;
                         let avatar = profile.avatar_asset_key.as_ref()
                             .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Avatar).ok())
@@ -2319,7 +2342,7 @@ impl App {
                             .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Banner).ok())
                             .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
                         Ok((profile, avatar, banner))
-                    }))
+                    ))
                 }
                 AccountTask::SaveSocialProfile {
                     access_token,
@@ -2395,7 +2418,9 @@ impl App {
                             client
                                 .upload_profile_asset(&access_token, kind, content_type, &bytes)
                                 .map_err(|error| error.message)?;
-                            let profile = client.social_profile(&access_token).map_err(|error| error.message)?;
+                            let profile = client
+                                .social_profile(&access_token)
+                                .map_err(|error| error.message)?;
                             let avatar = profile.avatar_asset_key.as_ref()
                                 .and_then(|_| client.public_profile_asset(Some(&access_token), &profile.handle, crate::account_client::ProfileAssetKind::Avatar).ok())
                                 .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
@@ -2626,17 +2651,16 @@ impl App {
                 self.account_selected_factor = 0;
                 // Passkey-first accounts may use a passkey or a one-time
                 // recovery code; the view exposes both choices when available.
-                self.account_stage =
-                    if self.account_factors.is_empty()
-                        && !challenge.passkey_available
-                        && challenge.recovery_challenge.is_some()
-                    {
+                self.account_stage = if self.account_factors.is_empty()
+                    && !challenge.passkey_available
+                    && challenge.recovery_challenge.is_some()
+                {
                         pages::AccountStage::LoginRecovery
-                    } else {
-                        // Prefer the passkey flow whenever the server offers one.
-                        // Recovery codes remain an explicit fallback from this screen.
-                        pages::AccountStage::LoginTotp
-                    };
+                } else {
+                    // Prefer the passkey flow whenever the server offers one.
+                    // Recovery codes remain an explicit fallback from this screen.
+                    pages::AccountStage::LoginTotp
+                };
                 let use_passkey_now = challenge.passkey_available;
                 self.account_challenge = Some(challenge);
                 self.account_password.zeroize();
@@ -4262,9 +4286,7 @@ impl App {
             | Page::ProfileOther
             | Page::ProfileEdit
             | Page::Friends
-            | Page::Account => {
-                Active::Account
-            }
+            | Page::Account => Active::Account,
         };
         if self.page != Page::Account {
             pages::sidebar(&mut p, &lay, active, &info);
