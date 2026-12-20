@@ -605,6 +605,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
                 activity_visibility: "friends",
                 show_presence: true,
                 show_game_activity: true,
+            preferred_locale: None,
             },
         )
         .expect_err("a second handle change inside 30 days must be rejected");
@@ -620,6 +621,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
                 activity_visibility: "private",
                 show_presence: false,
                 show_game_activity: false,
+            preferred_locale: None,
             },
         )
         .expect("update privacy without changing the handle");
@@ -693,6 +695,7 @@ fn desktop_client_completes_registration_totp_login_refresh_and_logout_over_http
                 activity_visibility: "friends",
                 show_presence: true,
                 show_game_activity: true,
+            preferred_locale: None,
             },
         )
         .expect("set first profile visibility to friends");
