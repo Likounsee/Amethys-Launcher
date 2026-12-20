@@ -232,7 +232,11 @@ impl AccountMailer {
             email_copy(locale, "change", "warning")
         );
         let message = alternative(&self.sender, recipient, &subject, text, html)?;
-        self.transport.send(message).await.map_err(|_| MailerError::Delivery)?; Ok(())
+        self.transport
+            .send(message)
+            .await
+            .map_err(|_| MailerError::Delivery)?;
+        Ok(())
     }
 
     pub async fn send_notification(
