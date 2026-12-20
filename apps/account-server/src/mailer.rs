@@ -219,9 +219,10 @@ impl AccountMailer {
         let label = email_copy(locale, kind, "label");
         let expiry = email_copy(locale, kind, "expiry");
         let warning = email_copy(locale, kind, "warning");
-        let detail = format!("<p>{}</p>", html_escape(&label));
+        let detail_copy = email_copy(locale, kind, "detail");
+        let detail = format!("<p>{}</p>", html_escape(&detail_copy));
         let html = html_email(locale, kind, &detail);
-        let text = format!("{intro}\n\n{label}\n\n{expiry}\n\n{warning}\n");
+        let text = format!("{intro}\n\n{label}\n{detail_copy}\n\n{expiry}\n\n{warning}\n");
         let message = alternative(&self.sender, recipient, &subject, text, html)?;
         self.transport
             .send(message)
@@ -371,6 +372,7 @@ mod tests {
             for kind in ["device", "security", "notice"] {
                 assert_ne!(email_copy(locale, kind, "subject"), "Amethys Launcher");
                 assert_ne!(email_copy(locale, kind, "warning"), "Amethys Launcher");
+                assert_ne!(email_copy(locale, kind, "detail"), "Amethys Launcher");
             }
         }
     }
