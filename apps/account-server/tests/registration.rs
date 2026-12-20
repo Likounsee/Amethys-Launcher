@@ -1,7 +1,7 @@
 use amethys_account_server::{
     auth::registration::{
-        register_pending_account, renew_initial_mfa_onboarding, resend_email_verification,
-        verify_email_code,
+        register_pending_account_with_outbox, renew_initial_mfa_onboarding,
+        resend_email_verification_with_outbox, verify_email_code_with_outbox,
     },
     mfa::{
         onboarding::{begin_initial_totp_enrollment, confirm_initial_totp_enrollment},
@@ -29,7 +29,9 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     let pool = test_pool().await;
     let email = format!("registration-{}@example.test", Uuid::new_v4());
     let password = format!("Amethys registration test {}", Uuid::new_v4());
-    let registration = register_pending_account(&pool, &email, &password)
+    let key_ring = TotpKeyRing::new("test-key", [TotpSecretKey::new("test-key", [0x42; 32])])
+        .expect("construct test TOTP key ring");
+    let registration = register_pending_account_with_outbox(&pool, &email, &password, &key_ring)
         .await
         .expect("create pending registration")
         .expect("new address creates an account");
@@ -77,7 +79,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
     );
 
     let old_email_code = registration.verification_code.to_string();
-    let resent = resend_email_verification(&pool, &email)
+    let resent = resend_email_verification_with_outbox(&pool, &email, &key_ring)
         .await
         .expect("resend email proof")
         .expect("pending account can request a replacement proof");
@@ -87,7 +89,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         "resending must rotate the bearer token"
     );
     assert!(
-        verify_email_code(&pool, &email, &old_email_code)
+        verify_email_code_with_outbox(&pool, &email, &old_email_code, &key_ring)
             .await
             .expect("reject invalidated email proof")
             .is_none(),
@@ -99,6 +101,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
             &pool,
             "different-address@example.test",
             resent.verification_code.as_str(),
+            &key_ring,
         )
         .await
         .expect("reject code for a different email address")
@@ -106,7 +109,7 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         "a code must only verify the email address it was issued for"
     );
 
-    let email_verification = verify_email_code(&pool, &email, resent.verification_code.as_str())
+    let email_verification = verify_email_code_with_outbox(&pool, &email, resent.verification_code.as_str(), &key_ring)
         .await
         .expect("consume replacement email proof")
         .expect("the replacement proof must succeed");
@@ -177,8 +180,6 @@ async fn registration_persists_only_token_hash_and_email_proof_is_one_time() {
         "renewal must require the pending account password"
     );
 
-    let key_ring = TotpKeyRing::new("test-key", [TotpSecretKey::new("test-key", [0x42; 32])])
-        .expect("construct test TOTP key ring");
     assert!(
         begin_initial_totp_enrollment(
             &pool,
