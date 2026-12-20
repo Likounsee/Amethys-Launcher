@@ -314,7 +314,7 @@
         "label": "Detalhes do acesso",
         "expiry": "Se foi você, nenhuma ação é necessária.",
         "warning": "Se você não reconhece esta atividade, proteja sua conta e altere sua senha.",
-        "detail": "Um novo dispositivo foi detetado durante uma entrada na tua conta."
+        "detail": "Um novo dispositivo foi detetado durante um início de sessão na tua conta."
       },
       "security": {
         "subject": "Alerta de segurança do Amethys Launcher",
