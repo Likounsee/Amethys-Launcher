@@ -5,6 +5,7 @@
 //! The explicit price-preview mode uses local fixtures and visibly labels them
 //! as simulated; other unavailable features remain unavailable.
 
+mod account_settings;
 pub mod account_ui;
 use crate::gfx::*;
 use crate::status::{GameStatus, StatusKind};
@@ -3827,7 +3828,6 @@ const SETTINGS_NAV_STEP: i32 = 44;
 struct SettingsCategory {
     title: &'static str,
     nav_label: &'static str,
-    description: &'static str,
     icon: Icon,
 }
 
@@ -3835,25 +3835,21 @@ const SETTINGS_CATEGORIES: [SettingsCategory; 4] = [
     SettingsCategory {
         title: "ui.general",
         nav_label: "ui.general",
-        description: "ui.startup_notifications_updates",
         icon: Icon::Sliders,
     },
     SettingsCategory {
         title: "ui.appearance_and_language",
         nav_label: "ui.appearance_and_language",
-        description: "ui.colour_language_currency",
         icon: Icon::Contrast,
     },
     SettingsCategory {
         title: "ui.games_library",
         nav_label: "ui.games_library_2",
-        description: "ui.local_library",
         icon: Icon::Library,
     },
     SettingsCategory {
         title: "account.mon_compte",
         nav_label: "account.mon_compte",
-        description: "account.parametres_de_ton_compte",
         icon: Icon::Gem,
     },
 ];
@@ -3943,6 +3939,11 @@ pub struct AccountView<'a> {
     /// The pending sign-in offers a recovery-code challenge.
     pub recovery_available: bool,
     pub recovery_codes: &'a [String],
+    /// Decoded profile images of the signed-in account.
+    pub avatar: Option<&'a ghostengine::Texture>,
+    pub banner: Option<&'a ghostengine::Texture>,
+    /// Current Unix time, for relative dates.
+    pub now: i64,
 }
 pub struct SettingsView {
     pub selected_category: usize,
@@ -4993,8 +4994,13 @@ fn account_settings_content(
     view: &AccountView<'_>,
     forced_height: Option<i32>,
 ) -> (i32, i32) {
+    if view.stage == AccountStage::SignedIn {
+        // Same column the other categories use; centred when the window is wider.
+        let column = w.min(SETTINGS_CONTENT_MAX_W);
+        let bottom = account_settings::signed_in(p, x + (w - column).max(0) / 2, y, column, view);
+        return (bottom + 24, bottom);
+    }
     let card_w = w.min(match view.stage {
-        AccountStage::SignedIn => 860,
         AccountStage::RecoveryCodes => 560,
         AccountStage::ChooseUsername => 500,
         AccountStage::SetupPasskey => 520,
@@ -5003,29 +5009,7 @@ fn account_settings_content(
     });
     let x = x + ((w - card_w).max(0) / 2);
     let mut cy = y;
-    let visible_sessions = view.sessions.len().min(5);
-    // The signed-in settings view contains profile, friends, MFA, passkeys,
-    // sessions and sign-out. Size the surface for the complete content so the
-    // final actions never fall outside the card or become visually clipped.
-    let measured_content_height = if forced_height.is_none()
-        && view.stage == AccountStage::SignedIn
-    {
-        let (_, content_end) =
-            account_settings_content(&mut p.scratch(), 0, 0, w, view, Some(8000));
-        content_end + 48
-    } else {
-        0
-    };
-    let panel_height = forced_height.unwrap_or(if view.stage == AccountStage::SignedIn {
-        measured_content_height
-    } else {
-        520
-    });
-    // Match the settings categories: a small section label sits above the
-    // same restrained, full-width settings surface.
-    if view.stage == AccountStage::SignedIn {
-        cy += settings_heading(p, x, cy, "ui.preferences");
-    }
+    let panel_height = forced_height.unwrap_or(520);
     panel(p, x, cy, card_w, panel_height, 16);
     let inner_x = x + 24;
     let inner_w = card_w - 48;
@@ -5077,7 +5061,7 @@ fn account_settings_content(
             "ui.si_un_compte_existe_pour_cette",
         ),
         AccountStage::ResetPassword => ("ui.nouveau_mot_de_passe", "ui.colle_le_lien_recu_par_e"),
-        AccountStage::SignedIn => ("account.mon_compte", "account.parametres_de_ton_compte"),
+        AccountStage::SignedIn => ("account.mon_compte", ""),
     };
     let password_mask = "•".repeat(view.password.chars().count());
     let confirmation_mask = "•".repeat(view.confirmation.chars().count());
@@ -5868,712 +5852,8 @@ fn account_settings_content(
                 !view.loading,
             );
         }
-        AccountStage::SignedIn => {
-            // Account overview: show useful private account information only.
-            // The public @handle belongs to the social profile, not this summary.
-            p.rrect(inner_x, cy, inner_w, 78, 14, PANEL_HI);
-            p.rrect_line(inner_x, cy, inner_w, 78, 14, LINE);
-            p.text(inner_x + 16, cy + 10, 18, "account.informations_du_compte", 12.0, W::Semi, TXT);
-            p.text(inner_x + 16, cy + 36, 16, "ui.adresse_e_mail", 10.0, W::Med, MUT);
-            p.text_fit(inner_x + 132, cy + 35, 18, view.email, 11.5, W::Semi, SOFT, inner_w - 148);
-            cy += 94;
-
-            p.text(inner_x, cy, 20, "account.profil_et_personnalisation", 13.0, W::Semi, TXT);
-            cy += 26;
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ui.pseudonyme_public",
-                view.social_handle,
-                "MonPseudo",
-                view.focused == Some(AccountField::SocialHandle),
-                Action::FocusSocialHandle,
-            );
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "BIOGRAPHIE",
-                view.social_bio,
-                "ui.quelques_mots_sur_moi",
-                view.focused == Some(AccountField::SocialBio),
-                Action::FocusSocialBio,
-            );
-            let profile_visibility_next = match view.profile_visibility {
-                "public" => 1,
-                "friends" => 2,
-                _ => 0,
-            };
-            let activity_visibility_next = match view.activity_visibility {
-                "public" => 1,
-                "friends" => 2,
-                _ => 0,
-            };
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                &crate::locale::tf(
-                    "ui.visibilite_du_profil",
-                    &[("n1", &(view.profile_visibility).to_string())],
-                ),
-                Action::SetSocialProfileVisibility(profile_visibility_next),
-                false,
-                !view.loading,
-            );
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                &crate::locale::tf(
-                    "ui.visibilite_de_l_activite",
-                    &[("n1", &(view.activity_visibility).to_string())],
-                ),
-                Action::SetSocialActivityVisibility(activity_visibility_next),
-                false,
-                !view.loading,
-            );
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                if view.show_presence {
-                    "ui.presence_visible_oui"
-                } else {
-                    "ui.presence_visible_non"
-                },
-                Action::ToggleSocialPresence,
-                false,
-                !view.loading,
-            );
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                if view.show_game_activity {
-                    "ui.activite_de_jeu_visible_oui"
-                } else {
-                    "ui.activite_de_jeu_visible_non"
-                },
-                Action::ToggleSocialGameActivity,
-                false,
-                !view.loading,
-            );
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ui.enregistrer_le_profil",
-                Action::AccountSaveSocialProfile,
-                true,
-                !view.loading,
-            );
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ui.importer_un_avatar_png_jpeg",
-                Action::AccountUploadAvatar,
-                false,
-                !view.loading,
-            );
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ui.importer_une_banniere_png_jpeg",
-                Action::AccountUploadBanner,
-                false,
-                !view.loading,
-            );
-            if view
-                .social_profile
-                .is_some_and(|profile| profile.avatar_asset_key.is_some())
-            {
-                cy += account_button(
-                    p,
-                    inner_x,
-                    cy,
-                    inner_w,
-                    "ui.supprimer_lavatar",
-                    Action::AccountDeleteAvatar,
-                    false,
-                    !view.loading,
-                );
-            }
-            if view
-                .social_profile
-                .is_some_and(|profile| profile.banner_asset_key.is_some())
-            {
-                cy += account_button(
-                    p,
-                    inner_x,
-                    cy,
-                    inner_w,
-                    "ui.supprimer_la_banniere",
-                    Action::AccountDeleteBanner,
-                    false,
-                    !view.loading,
-                );
-            }
-
-            cy += settings_heading(p, inner_x, cy, "account.amis");
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ui.ajouter_un_ami",
-                view.friend_handle,
-                "ui.pseudonyme_amethys",
-                view.focused == Some(AccountField::FriendHandle),
-                Action::FocusFriendHandle,
-            );
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "account.envoyer_une_demande_d_ami",
-                Action::AccountRequestFriend,
-                true,
-                !view.loading,
-            );
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ui.voir_son_profil",
-                Action::ViewTypedProfile,
-                false,
-                !view.loading,
-            );
-            p.text(
-                inner_x,
-                cy,
-                18,
-                &crate::locale::tf(
-                    "ui.demandes_recues",
-                    &[(
-                        "n1",
-                        &(view
-                            .friend_requests
-                            .iter()
-                            .filter(|r| !r.requested_by_me)
-                            .count())
-                        .to_string(),
-                    )],
-                ),
-                10.5,
-                W::Semi,
-                SOFT,
-            );
-            cy += 22;
-            for (index, request) in view
-                .friend_requests
-                .iter()
-                .filter(|r| !r.requested_by_me)
-                .enumerate()
-            {
-                p.rrect(inner_x, cy, inner_w, 42, 8, PANEL_HI);
-                p.text_fit(
-                    inner_x + 9,
-                    cy + 6,
-                    18,
-                    &format!("@{}", request.handle),
-                    10.5,
-                    W::Semi,
-                    SOFT,
-                    inner_w - 18,
-                );
-                p.hit(
-                    inner_x,
-                    cy,
-                    inner_w,
-                    42,
-                    8,
-                    Action::AccountAcceptFriendRequest(index),
-                    false,
-                );
-                cy += 44;
-                cy += account_button(
-                    p,
-                    inner_x,
-                    cy,
-                    inner_w,
-                    "ui.accepter_la_demande",
-                    Action::AccountAcceptFriendRequest(index),
-                    false,
-                    !view.loading,
-                );
-                cy += account_button(
-                    p,
-                    inner_x,
-                    cy,
-                    inner_w,
-                    "ui.refuser_la_demande",
-                    Action::AccountDeclineFriendRequest(index),
-                    false,
-                    !view.loading,
-                );
-            }
-            p.text(
-                inner_x,
-                cy,
-                18,
-                &crate::locale::tf(
-                    "ui.demandes_envoyees",
-                    &[(
-                        "n1",
-                        &(view
-                            .friend_requests
-                            .iter()
-                            .filter(|r| r.requested_by_me)
-                            .count())
-                        .to_string(),
-                    )],
-                ),
-                10.5,
-                W::Semi,
-                SOFT,
-            );
-            cy += 22;
-            for (index, request) in view
-                .friend_requests
-                .iter()
-                .filter(|r| r.requested_by_me)
-                .enumerate()
-            {
-                p.text(
-                    inner_x + 8,
-                    cy,
-                    18,
-                    &crate::locale::tf("ui.en_attente", &[("n1", &request.handle)]),
-                    10.0,
-                    W::Reg,
-                    MUT,
-                );
-                cy += 20;
-                cy += account_button(
-                    p,
-                    inner_x,
-                    cy,
-                    inner_w,
-                    "ui.annuler_la_demande",
-                    Action::AccountCancelFriendRequest(index),
-                    false,
-                    !view.loading,
-                );
-            }
-            p.text(
-                inner_x,
-                cy,
-                18,
-                &crate::locale::tf(
-                    "ui.liste_d_amis",
-                    &[("n1", &(view.friends.len()).to_string())],
-                ),
-                10.5,
-                W::Semi,
-                SOFT,
-            );
-            cy += 22;
-            for (index, friend) in view.friends.iter().enumerate().take(100) {
-                p.rrect(inner_x, cy, inner_w, 38, 8, PANEL_HI);
-                p.text_fit(
-                    inner_x + 9,
-                    cy + 10,
-                    18,
-                    &format!("@{}", friend.handle),
-                    10.5,
-                    W::Semi,
-                    SOFT,
-                    inner_w - 18,
-                );
-                cy += 40;
-                cy += account_button(
-                    p,
-                    inner_x,
-                    cy,
-                    inner_w,
-                    "ui.retirer_cet_ami",
-                    Action::AccountRemoveFriend(index),
-                    false,
-                    !view.loading,
-                );
-                cy += account_button(
-                    p,
-                    inner_x,
-                    cy,
-                    inner_w,
-                    "ui.bloquer",
-                    Action::AccountBlockFriend(index),
-                    false,
-                    !view.loading,
-                );
-            }
-            cy += 18;
-
-            cy += settings_heading(p, inner_x, cy, "ui.confirmer_ton_identite");
-            if view.factors.len() > 1 {
-                cy += settings_heading(p, inner_x, cy, "ui.confirmer_l_authentificateur");
-                for (index, (_, name)) in view.factors.iter().enumerate() {
-                    let selected = index == view.selected_factor;
-                    p.rrect(
-                        inner_x,
-                        cy,
-                        inner_w,
-                        34,
-                        8,
-                        if selected { ACT } else { PANEL_HI },
-                    );
-                    p.text_fit(
-                        inner_x + 10,
-                        cy + 8,
-                        18,
-                        name,
-                        10.5,
-                        W::Semi,
-                        if selected { ACT_TXT } else { SOFT },
-                        inner_w - 20,
-                    );
-                    p.hit(
-                        inner_x,
-                        cy,
-                        inner_w,
-                        34,
-                        8,
-                        Action::AccountSelectFactor(index),
-                        false,
-                    );
-                    cy += 40;
-                }
-                cy += 4;
-            }
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ui.code_totp_a_six_chiffres",
-                if view.code.is_empty() { "" } else { &code_mask },
-                "000000",
-                view.focused == Some(AccountField::Code),
-                Action::FocusAccountCode,
-            );
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ui.confirmer_le_code_mfa",
-                Action::AccountReauthenticate,
-                false,
-                !view.loading,
-            );
-            p.text_fit(
-                inner_x,
-                cy,
-                18,
-                if view.mfa_fresh {
-                    "ui.authentification_recente_gestion_des_sessions_autorisee"
-                } else {
-                    "ui.la_revocation_des_sessions_necessite_une"
-                },
-                10.5,
-                W::Reg,
-                if view.mfa_fresh { GREEN } else { MUT },
-                inner_w,
-            );
-            cy += 28;
-
-            cy += settings_heading(p, inner_x, cy, "ui.changer_le_mot_de_passe_2");
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ui.mot_de_passe_actuel",
-                if view.password.is_empty() {
-                    ""
-                } else if view.password_visible {
-                    view.password
-                } else {
-                    &password_mask
-                },
-                "ui.mot_de_passe_actuel_2",
-                view.focused == Some(AccountField::Password),
-                Action::FocusAccountPassword,
-            );
-            cy += account_input(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ui.nouveau_mot_de_passe_2",
-                if view.proof.is_empty() {
-                    ""
-                } else if view.password_visible {
-                    view.proof
-                } else {
-                    &proof_mask
-                },
-                "ui.nouveau_mot_de_passe",
-                view.focused == Some(AccountField::Proof),
-                Action::FocusAccountProof,
-            );
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ui.enregistrer_le_nouveau_mot_de_passe",
-                Action::AccountChangePassword,
-                true,
-                view.mfa_fresh && !view.loading && view.password_present && view.proof_present,
-            );
-            p.paragraph(
-                inner_x,
-                cy,
-                inner_w,
-                16,
-                "ui.une_confirmation_totp_recente_est_obligatoire",
-                10.0,
-                W::Reg,
-                MUT,
-                2,
-            );
-            cy += 42;
-
-            cy += settings_heading(p, inner_x, cy, "ui.passkeys_et_cles_de_securite");
-            p.paragraph(
-                inner_x,
-                cy,
-                inner_w,
-                16,
-                "ui.plusieurs_passkeys_peuvent_etre_enregistrees_sur",
-                9.5,
-                W::Reg,
-                MUT,
-                2,
-            );
-            cy += 34;
-            if view.passkeys.is_empty() {
-                p.text(
-                    inner_x,
-                    cy,
-                    18,
-                    "ui.aucune_passkey_enregistree_ou_liste_indisponible",
-                    10.0,
-                    W::Reg,
-                    MUT,
-                );
-                cy += 24;
-            } else {
-                for (index, passkey) in view.passkeys.iter().enumerate() {
-                    p.rrect(inner_x, cy, inner_w, 38, 8, PANEL_HI);
-                    p.text_fit(
-                        inner_x + 10,
-                        cy + 10,
-                        18,
-                        &passkey.display_name,
-                        10.5,
-                        W::Semi,
-                        SOFT,
-                        inner_w - 112,
-                    );
-                    let bx = inner_x + inner_w - 94;
-                    p.rrect(
-                        bx,
-                        cy + 4,
-                        86,
-                        30,
-                        7,
-                        if view.mfa_fresh { RED_DARK } else { PANEL },
-                    );
-                    p.text_center(
-                        bx,
-                        86,
-                        cy + 12,
-                        14,
-                        "ui.revoquer",
-                        9.0,
-                        W::Semi,
-                        if view.mfa_fresh { RED } else { MUT },
-                    );
-                    if view.mfa_fresh && !view.loading {
-                        p.hit(
-                            bx,
-                            cy + 4,
-                            86,
-                            30,
-                            7,
-                            Action::AccountRevokePasskey(index),
-                            false,
-                        );
-                    }
-                    cy += 44;
-                }
-            }
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ui.ajouter_une_passkey",
-                Action::AccountAddPasskey,
-                true,
-                view.mfa_fresh && !view.loading,
-            );
-            if !view.mfa_fresh {
-                p.text_fit(
-                    inner_x,
-                    cy,
-                    18,
-                    "ui.reconnecte_toi_avec_un_facteur_mfa",
-                    9.5,
-                    W::Reg,
-                    MUT,
-                    inner_w,
-                );
-                cy += 22;
-            }
-            cy += 12;
-            cy += settings_heading(p, inner_x, cy, "ui.appareils_connectes");
-            if view.sessions.is_empty() {
-                p.text(
-                    inner_x,
-                    cy,
-                    18,
-                    "ui.chargement_des_sessions_ou_aucune_session",
-                    10.5,
-                    W::Reg,
-                    MUT,
-                );
-                cy += 26;
-            } else {
-                for (index, session) in view.sessions.iter().take(5).enumerate() {
-                    p.rrect(inner_x, cy, inner_w, 44, 9, PANEL_HI);
-                    let device = session
-                        .device_name
-                        .as_deref()
-                        .filter(|name| !name.is_empty())
-                        .unwrap_or(if session.is_current {
-                            "ui.cet_appareil"
-                        } else {
-                            "ui.autre_appareil"
-                        });
-                    p.text_fit(
-                        inner_x + 10,
-                        cy + 6,
-                        16,
-                        device,
-                        10.5,
-                        W::Semi,
-                        SOFT,
-                        inner_w - 118,
-                    );
-                    p.text(
-                        inner_x + 10,
-                        cy + 25,
-                        14,
-                        if session.is_current {
-                            "ui.session_actuelle"
-                        } else {
-                            "ui.session_active"
-                        },
-                        9.0,
-                        W::Reg,
-                        MUT,
-                    );
-                    if !session.is_current {
-                        let bx = inner_x + inner_w - 100;
-                        p.rrect(
-                            bx,
-                            cy + 7,
-                            90,
-                            30,
-                            7,
-                            if view.mfa_fresh { RED_DARK } else { PANEL },
-                        );
-                        p.text_center(
-                            bx,
-                            90,
-                            cy + 15,
-                            14,
-                            "ui.revoquer",
-                            9.0,
-                            W::Semi,
-                            if view.mfa_fresh { RED } else { MUT },
-                        );
-                        if view.mfa_fresh && !view.loading {
-                            p.hit(
-                                bx,
-                                cy + 7,
-                                90,
-                                30,
-                                7,
-                                Action::AccountRevokeSession(index),
-                                false,
-                            );
-                        }
-                    }
-                    cy += 50;
-                }
-                if view.sessions.len() > visible_sessions {
-                    p.text(
-                        inner_x,
-                        cy,
-                        18,
-                        "ui.la_liste_est_limitee_aux_cinq",
-                        9.5,
-                        W::Reg,
-                        MUT,
-                    );
-                    cy += 20;
-                }
-            }
-            cy += account_button(
-                p,
-                inner_x,
-                cy,
-                inner_w,
-                "ui.revoquer_toutes_les_autres_sessions",
-                Action::AccountRevokeOthers,
-                false,
-                view.mfa_fresh && !view.loading,
-            );
-            // Destructive account action is visually separated from the
-            // session-management controls and uses the launcher danger palette.
-            let logout_bg = if view.loading { PANEL } else { RED_DARK };
-            p.rrect(inner_x, cy, inner_w, 44, 12, logout_bg);
-            p.rrect_line(inner_x, cy, inner_w, 44, 12, alpha(RED, 110));
-            p.text_center(
-                inner_x,
-                inner_w,
-                cy + 11,
-                22,
-                "account.se_deconnecter",
-                12.5,
-                W::Semi,
-                if view.loading { FAINT } else { RED },
-            );
-            if !view.loading {
-                p.hit(inner_x, cy, inner_w, 44, 12, Action::AccountLogout, false);
-            }
-            cy += 56;
-        }
+        // The signed-in view is drawn by `account_settings` and returns early.
+        AccountStage::SignedIn => {}
     }
     let content_end = cy;
     // Keep feedback below the final control instead of pinning it to the
@@ -6619,8 +5899,7 @@ fn settings_content(
     let selected = settings_category_index(view.selected_category);
     let category = &SETTINGS_CATEGORIES[selected];
     p.text_fit(x, y, 28, category.title, 21.0, W::Semi, TXT, w);
-    p.paragraph(x, y + 32, w, 18, category.description, 12.5, W::Reg, MUT, 2);
-    let mut cy = y + 76;
+    let mut cy = y + 44;
 
     let rows = setting_rows(selected, view);
     if !rows.is_empty() {
@@ -6678,6 +5957,24 @@ pub fn account_page(p: &mut Painter, lay: &Layout, view: &AccountView<'_>) -> i3
     (y + card_h + 40).max(lay.h)
 }
 
+/// Own-profile editor page: back link, then the profile card with its fields.
+pub fn profile_edit_page(p: &mut Painter, lay: &Layout, view: &AccountView<'_>) -> i32 {
+    backdrop(p, lay);
+    let width = lay.mw.min(SETTINGS_CONTENT_MAX_W);
+    button(
+        p,
+        lay.mx,
+        24,
+        None,
+        "account.retour_a_mon_profil",
+        Some(Icon::Back),
+        Btn::Secondary,
+        BG,
+        Some(Action::Go(Page::Profile)),
+    );
+    account_settings::profile_editor(p, lay.mx, 84, width, view).max(lay.h)
+}
+
 pub fn settings(
     p: &mut Painter,
     lay: &Layout,
@@ -6689,18 +5986,8 @@ pub fn settings(
     let selected = settings_category_index(view.selected_category);
 
     p.text(mx, 28, 42, "ui.settings", 34.0, W::Disp, TXT);
-    p.text_fit(
-        mx,
-        72,
-        22,
-        "ui.configure_amethys_to_your_preferences",
-        13.5,
-        W::Reg,
-        MUT,
-        mw,
-    );
 
-    let y = 116;
+    let y = 92;
     if mw >= 760 {
         let nav_h = SETTINGS_CATEGORY_COUNT as i32 * SETTINGS_NAV_STEP + 12;
         panel(p, mx, y, SETTINGS_NAV_W, nav_h, 16);
