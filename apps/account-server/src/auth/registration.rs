@@ -34,6 +34,10 @@ pub enum RegistrationError {
     Password(#[from] PasswordError),
     #[error("operating-system random generator failed")]
     RandomFailure,
+    #[error("profile identity is invalid")]
+    InvalidProfile,
+    #[error("account handle is already taken")]
+    HandleTaken,
     #[error("durable email enqueue failed")]
     MailOutbox(#[from] MailOutboxError),
 }
@@ -59,7 +63,7 @@ pub async fn register_pending_account(
     email: &str,
     password: &str,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
-    register_pending_account_inner(pool, email, password, None).await
+    register_pending_account_inner(pool, email, password, None, None, None).await
 }
 
 pub async fn register_pending_account_with_outbox(
@@ -68,7 +72,71 @@ pub async fn register_pending_account_with_outbox(
     password: &str,
     keyring: &TotpKeyRing,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
-    register_pending_account_inner(pool, email, password, Some(keyring)).await
+    register_pending_account_inner(pool, email, password, Some(keyring), None, None).await
+}
+
+
+/// Register a pending account with a public identity and minimal personal details.
+pub async fn register_pending_account_with_personal_profile_and_outbox(
+    pool: &PgPool,
+    email: &str,
+    password: &str,
+    display_name: &str,
+    handle: &str,
+    first_name: &str,
+    last_name: &str,
+    age_band: &str,
+    keyring: &TotpKeyRing,
+) -> Result<Option<PendingRegistration>, RegistrationError> {
+    let (first_name, last_name, age_band) =
+        validate_personal_profile(first_name, last_name, age_band)?;
+    register_pending_account_inner(
+        pool,
+        email,
+        password,
+        Some(keyring),
+        Some((display_name, handle)),
+        Some((first_name, last_name, age_band)),
+    )
+    .await
+}
+
+/// Register a pending account with its public display name and unique handle.
+pub async fn register_pending_account_with_profile_and_outbox(
+    pool: &PgPool,
+    email: &str,
+    password: &str,
+    display_name: &str,
+    handle: &str,
+    keyring: &TotpKeyRing,
+) -> Result<Option<PendingRegistration>, RegistrationError> {
+    register_pending_account_inner(
+        pool,
+        email,
+        password,
+        Some(keyring),
+        Some((display_name, handle)),
+        None,
+    )
+    .await
+}
+
+fn validate_personal_profile<'a>(
+    first_name: &'a str,
+    last_name: &'a str,
+    age_band: &'a str,
+) -> Result<(&'a str, &'a str, &'a str), RegistrationError> {
+    let first_name = first_name.trim();
+    let last_name = last_name.trim();
+    if !(1..=80).contains(&first_name.chars().count())
+        || !(1..=80).contains(&last_name.chars().count())
+        || first_name.chars().any(char::is_control)
+        || last_name.chars().any(char::is_control)
+        || !matches!(age_band, "under_13" | "13_15" | "16_17" | "18_plus")
+    {
+        return Err(RegistrationError::InvalidProfile);
+    }
+    Ok((first_name, last_name, age_band))
 }
 
 async fn register_pending_account_inner(
@@ -76,8 +144,24 @@ async fn register_pending_account_inner(
     email: &str,
     password: &str,
     mail_keyring: Option<&TotpKeyRing>,
+    profile: Option<(&str, &str)>,
+    personal: Option<(&str, &str, &str)>,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
     let email = normalize_email(email)?;
+    if let Some((display_name, handle)) = profile {
+        let display_name = display_name.trim();
+        let handle = handle.trim();
+        if display_name.is_empty()
+            || display_name.chars().count() > 80
+            || display_name.chars().any(char::is_control)
+            || !(3..=24).contains(&handle.chars().count())
+            || !handle
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        {
+            return Err(RegistrationError::InvalidProfile);
+        }
+    }
     let password_hash = hash_password(password)?;
     let account_id = Uuid::new_v4();
 
@@ -111,6 +195,51 @@ async fn register_pending_account_inner(
     if inserted_account.is_none() {
         transaction.rollback().await?;
         return Ok(None);
+    }
+
+    if let Some((display_name, handle)) = profile {
+        let handle_taken = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM account_profiles WHERE lower(handle) = lower($1))",
+        )
+        .bind(handle.trim())
+        .fetch_one(&mut *transaction)
+        .await?;
+        if handle_taken {
+            transaction.rollback().await?;
+            return Err(RegistrationError::HandleTaken);
+        }
+        sqlx::query("UPDATE accounts SET display_name = $2 WHERE id = $1")
+            .bind(account_id)
+            .bind(display_name.trim())
+            .execute(&mut *transaction)
+            .await?;
+        let handle_update =
+            sqlx::query("UPDATE account_profiles SET handle = $2 WHERE account_id = $1")
+                .bind(account_id)
+                .bind(handle.trim())
+                .execute(&mut *transaction)
+                .await;
+        if let Err(error) = handle_update {
+            transaction.rollback().await?;
+            if let sqlx::Error::Database(database_error) = &error
+                && database_error.code().as_deref() == Some("23505")
+            {
+                return Err(RegistrationError::HandleTaken);
+            }
+            return Err(RegistrationError::Database(error));
+        }
+    }
+
+    if let Some((first_name, last_name, age_band)) = personal {
+        sqlx::query(
+            "UPDATE accounts SET first_name = $2, last_name = $3, age_band = $4 WHERE id = $1",
+        )
+        .bind(account_id)
+        .bind(first_name)
+        .bind(last_name)
+        .bind(age_band)
+        .execute(&mut *transaction)
+        .await?;
     }
 
     sqlx::query("INSERT INTO password_credentials (account_id, password_hash) VALUES ($1, $2)")
