@@ -222,6 +222,7 @@ async fn create_session_in_transaction(
             transaction,
             account_id,
             NotificationKind::NewDevice,
+            None,
         )
         .await?;
     }
@@ -491,6 +492,7 @@ pub async fn rotate_refresh_token_idempotent(
                     &mut audit_transaction,
                     account_id,
                     NotificationKind::SecurityAlert,
+                    None,
                 )
                 .await?;
                 audit_transaction.commit().await
