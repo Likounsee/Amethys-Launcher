@@ -100,14 +100,6 @@ fn input_ctl(value: &str, placeholder: &str, focused: bool, action: Action, widt
     }
 }
 
-fn mask(value: &str, visible: bool) -> String {
-    if visible {
-        value.to_owned()
-    } else {
-        "•".repeat(value.chars().count())
-    }
-}
-
 /// Civil date (UTC) of a Unix timestamp, `AAAA-MM-JJ`.
 pub(super) fn iso_date(unix: i64) -> String {
     let z = unix.div_euclid(86_400) + 719_468;
@@ -569,6 +561,19 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
     cy += 44;
     cy += feedback(p, x, cy, w, view);
 
+    // ---- connected accounts -----------------------------------------------------
+    cy += settings_heading(p, x, cy, "account.section_connected");
+    let rows: Vec<Row> = ["Steam", "Epic Games", "GOG"]
+        .iter()
+        .map(|name| {
+            Row::new(*name, "account.connected_desc").with(Ctl::Text {
+                text: "account.coming_soon".to_owned(),
+                ink: FAINT,
+            })
+        })
+        .collect();
+    cy += card(p, x, cy, w, rows) + 22;
+
     // ---- account information ------------------------------------------------
     cy += settings_heading(p, x, cy, "account.section_informations");
     let rows = vec![
@@ -579,98 +584,19 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
     ];
     cy += card(p, x, cy, w, rows) + 22;
 
-    // ---- security + passkeys -------------------------------------------------
+    // ---- security -------------------------------------------------------------
     cy += settings_heading(p, x, cy, "account.section_security");
-    let mut rows = vec![
+    let rows = vec![
         Row::new("account.row_password", "account.row_password_desc").with(button_ctl(
-            "account.send_link",
+            "account.change",
             Kind::Secondary,
             Action::AccountSendOwnResetLink,
             enabled,
         )),
     ];
-    // The authenticator code only exists for accounts that already have an
-    // authenticator; passkey-only accounts never see an unusable field.
-    if !view.factors.is_empty() {
-        rows.push(
-            Row::new(
-                "account.row_2fa",
-                if view.mfa_fresh {
-                    "ui.authentification_recente_gestion_des_sessions_autorisee"
-                } else {
-                    "ui.la_revocation_des_sessions_necessite_une"
-                },
-            )
-            .ink(if view.mfa_fresh { GREEN } else { MUT })
-            .with(input_ctl(
-                &mask(view.code, false),
-                "000000",
-                view.focused == Some(AccountField::Code),
-                Action::FocusAccountCode,
-                110,
-            ))
-            .with(button_ctl(
-                "account.confirm",
-                Kind::Secondary,
-                Action::AccountReauthenticate,
-                enabled,
-            )),
-        );
-        if view.factors.len() > 1 {
-            let names: Vec<String> = view.factors.iter().map(|(_, name)| name.clone()).collect();
-            let count = names.len();
-            rows.push(
-                Row::new(
-                    "account.row_authenticator",
-                    "account.row_authenticator_desc",
-                )
-                .with(Ctl::Segments {
-                    labels: names,
-                    actions: (0..count).map(Action::AccountSelectFactor).collect(),
-                    active: view.selected_factor,
-                }),
-            );
-        }
-    }
-    for (index, passkey) in view.passkeys.iter().enumerate() {
-        let added = crate::locale::tf(
-            "account.passkey_added",
-            &[("n1", &iso_date(passkey.created_at_unix))],
-        );
-        rows.push(
-            Row::new(passkey.display_name.clone(), added).with(button_ctl(
-                "ui.revoquer",
-                Kind::Danger,
-                Action::AccountRevokePasskey(index),
-                enabled && view.mfa_fresh,
-            )),
-        );
-    }
-    rows.push(
-        Row::new(
-            "ui.ajouter_une_passkey",
-            if !view.mfa_fresh {
-                if view.factors.is_empty() {
-                    "account.reconnect_required"
-                } else {
-                    "account.mfa_required"
-                }
-            } else if cfg!(windows) {
-                "account.add_passkey_desc_windows"
-            } else {
-                "account.add_passkey_desc"
-            },
-        )
-        .with(button_ctl(
-            "account.add",
-            Kind::Primary,
-            Action::AccountAddPasskey,
-            enabled && view.mfa_fresh,
-        )),
-    );
     cy += card(p, x, cy, w, rows) + 22;
 
-    // ---- devices and sessions ------------------------------------------------
+    // ---- devices, sessions and passkeys -----------------------------------------
     cy += settings_heading(p, x, cy, "account.section_sessions");
     let mut rows = Vec::new();
     for (index, session) in view.sessions.iter().take(5).enumerate() {
@@ -714,6 +640,49 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
     if view.sessions.len() > 5 {
         rows.push(Row::new("ui.la_liste_est_limitee_aux_cinq", ""));
     }
+    for (index, passkey) in view.passkeys.iter().enumerate() {
+        let added = crate::locale::tf(
+            "account.passkey_added",
+            &[("n1", &iso_date(passkey.created_at_unix))],
+        );
+        // "Windows Hello · PC-DE-LIKOUNSEE": which key belongs to which computer.
+        let name = passkey.display_name.trim();
+        let title = if cfg!(windows) {
+            if name.is_empty() || name == "Amethys Desktop" {
+                "Windows Hello".to_owned()
+            } else {
+                format!("Windows Hello \u{b7} {name}")
+            }
+        } else if name.is_empty() {
+            "Passkey".to_owned()
+        } else {
+            format!("Passkey \u{b7} {name}")
+        };
+        rows.push(Row::new(title, added).with(button_ctl(
+            "ui.revoquer",
+            Kind::Danger,
+            Action::AccountRevokePasskey(index),
+            enabled && view.mfa_fresh,
+        )));
+    }
+    rows.push(
+        Row::new(
+            "ui.ajouter_une_passkey",
+            if !view.mfa_fresh {
+                "account.reconnect_required"
+            } else if cfg!(windows) {
+                "account.add_passkey_desc_windows"
+            } else {
+                "account.add_passkey_desc"
+            },
+        )
+        .with(button_ctl(
+            "account.add",
+            Kind::Primary,
+            Action::AccountAddPasskey,
+            enabled && view.mfa_fresh,
+        )),
+    );
     rows.push(
         Row::new(
             "ui.revoquer_toutes_les_autres_sessions",
@@ -726,10 +695,88 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
             enabled && view.mfa_fresh,
         )),
     );
-    cy += card(p, x, cy, w, rows) + 22;
+    cy += card(p, x, cy, w, rows) + 28;
 
-    // ---- friends ----------------------------------------------------------------
-    cy += settings_heading(p, x, cy, "account.section_friends");
+    // ---- sign out ---------------------------------------------------------------
+    cy += settings_heading(p, x, cy, "account.section_logout");
+    let danger_h = if w < 560 { 118 } else { ROW_H };
+    p.rrect(x, cy, w, danger_h, 16, PANEL);
+    p.rrect(x, cy, w, danger_h, 16, alpha(RED, 16));
+    p.rrect_line(x, cy, w, danger_h, 16, alpha(RED, 70));
+    if w < 560 {
+        p.text_fit(
+            x + 20,
+            cy + 12,
+            22,
+            "account.se_deconnecter",
+            14.0,
+            W::Semi,
+            TXT,
+            w - 40,
+        );
+        p.paragraph(
+            x + 20,
+            cy + 38,
+            w - 40,
+            18,
+            "account.logout_desc",
+            12.0,
+            W::Reg,
+            MUT,
+            2,
+        );
+        small_button(
+            p,
+            x + 20,
+            cy + danger_h - 14 - SMALL_H,
+            w - 40,
+            "account.se_deconnecter",
+            Kind::Danger,
+            enabled,
+            Action::AccountLogout,
+        );
+    } else {
+        let bw = (p.width("account.se_deconnecter", 12.5, W::Semi).ceil() as i32 + 32).max(76);
+        p.text_fit(
+            x + 20,
+            cy + 17,
+            22,
+            "account.se_deconnecter",
+            14.0,
+            W::Semi,
+            TXT,
+            w - 60 - bw,
+        );
+        p.text_fit(
+            x + 20,
+            cy + 42,
+            18,
+            "account.logout_desc",
+            12.0,
+            W::Reg,
+            MUT,
+            w - 60 - bw,
+        );
+        small_button(
+            p,
+            x + w - 20 - bw,
+            cy + (danger_h - SMALL_H) / 2,
+            bw,
+            "account.se_deconnecter",
+            Kind::Danger,
+            enabled,
+            Action::AccountLogout,
+        );
+    }
+    cy += danger_h + 32;
+    cy
+}
+
+/// The friends card (add a friend, pending requests, friend list). Shown on its
+/// own page, reached from the profile. Returns the bottom edge.
+pub(super) fn friends_card(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountView<'_>) -> i32 {
+    let enabled = !view.loading;
+    let cy = y;
     let mut rows = vec![Row::new("account.add_friend", "account.add_friend_desc")
         .with(input_ctl(
             view.friend_handle,
@@ -814,81 +861,7 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
             )),
         );
     }
-    cy += card(p, x, cy, w, rows) + 28;
-
-    // ---- sign out ---------------------------------------------------------------
-    cy += settings_heading(p, x, cy, "account.section_logout");
-    let danger_h = if w < 560 { 118 } else { ROW_H };
-    p.rrect(x, cy, w, danger_h, 16, PANEL);
-    p.rrect(x, cy, w, danger_h, 16, alpha(RED, 16));
-    p.rrect_line(x, cy, w, danger_h, 16, alpha(RED, 70));
-    if w < 560 {
-        p.text_fit(
-            x + 20,
-            cy + 12,
-            22,
-            "account.se_deconnecter",
-            14.0,
-            W::Semi,
-            TXT,
-            w - 40,
-        );
-        p.paragraph(
-            x + 20,
-            cy + 38,
-            w - 40,
-            18,
-            "account.logout_desc",
-            12.0,
-            W::Reg,
-            MUT,
-            2,
-        );
-        small_button(
-            p,
-            x + 20,
-            cy + danger_h - 14 - SMALL_H,
-            w - 40,
-            "account.se_deconnecter",
-            Kind::Danger,
-            enabled,
-            Action::AccountLogout,
-        );
-    } else {
-        let bw = (p.width("account.se_deconnecter", 12.5, W::Semi).ceil() as i32 + 32).max(76);
-        p.text_fit(
-            x + 20,
-            cy + 17,
-            22,
-            "account.se_deconnecter",
-            14.0,
-            W::Semi,
-            TXT,
-            w - 60 - bw,
-        );
-        p.text_fit(
-            x + 20,
-            cy + 42,
-            18,
-            "account.logout_desc",
-            12.0,
-            W::Reg,
-            MUT,
-            w - 60 - bw,
-        );
-        small_button(
-            p,
-            x + w - 20 - bw,
-            cy + (danger_h - SMALL_H) / 2,
-            bw,
-            "account.se_deconnecter",
-            Kind::Danger,
-            enabled,
-            Action::AccountLogout,
-        );
-    }
-    cy += danger_h + 32;
-    cy
+    card(p, x, cy, w, rows)
 }
 
 /// "Modifier le profil": everything public about the account, reached from the

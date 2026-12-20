@@ -3163,12 +3163,12 @@ impl App {
                 }
             }
             AccountTaskResult::PasswordResetRequested(Ok(_)) => {
-                if std::mem::take(&mut self.account_reset_from_settings)
-                    && self.account_tokens.is_some()
-                {
-                    // Stay on the settings page: the link is used from the
-                    // "mot de passe oublié" screen after signing out.
+                if self.account_reset_from_settings && self.account_tokens.is_some() {
+                    // Changing the password from the settings: the reset form
+                    // opens in the account window and signs the user out after.
+                    self.account_stage = pages::AccountStage::ResetPassword;
                     self.account_status = Some("app.lien_de_reinitialisation_envoye".to_owned());
+                    self.open_account_window(None);
                 } else {
                     self.account_stage = pages::AccountStage::ResetPassword;
                     self.account_status = Some("app.si_un_compte_existe_un_e".to_owned());
@@ -3177,6 +3177,20 @@ impl App {
             AccountTaskResult::PasswordResetConfirmed(Ok(())) => {
                 self.account_proof.zeroize();
                 self.account_password.zeroize();
+                if std::mem::take(&mut self.account_reset_from_settings)
+                    && self.account_tokens.is_some()
+                {
+                    // The server revoked every session: forget this one locally.
+                    self.account_tokens = None;
+                    self.account_sessions.clear();
+                    self.account_refresh_due_unix = None;
+                    self.account_mfa_fresh_until_unix = 0;
+                    self.account_challenge = None;
+                    self.account_code.zeroize();
+                    self.account_input = None;
+                    self.account_remember_me = false;
+                    self.start_account_task(AccountTask::ClearRememberedSession);
+                }
                 self.account_stage = pages::AccountStage::Login;
                 self.account_status = Some("app.mot_de_passe_modifie_reconnecte_toi".to_owned());
             }
@@ -4125,6 +4139,8 @@ impl App {
         pages::AccountView {
             stage: if self.account_tokens.is_some()
                 && self.account_stage != pages::AccountStage::RecoveryCodes
+                && !(self.account_reset_from_settings
+                    && self.account_stage == pages::AccountStage::ResetPassword)
             {
                 pages::AccountStage::SignedIn
             } else {
@@ -4242,7 +4258,11 @@ impl App {
             Page::Library | Page::Product => Active::Library,
             Page::StoreProduct => Active::Store,
             Page::Settings => Active::Settings,
-            Page::Profile | Page::ProfileOther | Page::ProfileEdit | Page::Account => {
+            Page::Profile
+            | Page::ProfileOther
+            | Page::ProfileEdit
+            | Page::Friends
+            | Page::Account => {
                 Active::Account
             }
         };
@@ -4254,6 +4274,7 @@ impl App {
         let h = match self.page {
             Page::Account => pages::account_page(&mut p, &lay, &self.account_view()),
             Page::ProfileEdit => pages::profile_edit_page(&mut p, &lay, &self.account_view()),
+            Page::Friends => pages::friends_page(&mut p, &lay, &self.account_view()),
             Page::ProfileOther => pages::account_ui::other_profile(
                 &mut p,
                 &lay,
@@ -4817,6 +4838,10 @@ impl App {
                 self.render(false);
             }
             Action::Go(page) => {
+                if page != Page::Account && self.account_reset_from_settings {
+                    self.account_reset_from_settings = false;
+                    self.account_stage = pages::AccountStage::SignedIn;
+                }
                 self.account_menu_open = false;
                 self.page = page;
                 self.store_search_focused = false;
