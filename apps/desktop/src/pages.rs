@@ -5111,6 +5111,10 @@ fn account_settings_content(
                 )
             }
         }
+        AccountStage::SetupPasskey => (
+            "ui.creer_ta_premiere_passkey",
+            "ui.utilise_windows_hello_touch_id_ton",
+        ),
         AccountStage::LoginRecovery => ("ui.code_de_secours", "ui.recovery_code_single_use"),
         AccountStage::RecoveryCodes => (
             "ui.tes_codes_de_secours",
@@ -5473,8 +5477,6 @@ fn account_settings_content(
                 "CODE DE VÉRIFICATION",
                 if view.proof_present {
                     "••••••"
-                } else {
-                    ""
                 } else {
                     &proof_mask
                 },

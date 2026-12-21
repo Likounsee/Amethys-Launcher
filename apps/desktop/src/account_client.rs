@@ -22,8 +22,6 @@ use zeroize::{Zeroize, Zeroizing};
 /// Developers and test environments can override it with AMETHYS_ACCOUNT_API_URL.
 const DEFAULT_ACCOUNT_API_URL: &str = "https://api.likounsee.com";
 const API_PREFIX: &str = "api/v1/";
-/// Public Amethys Launcher API origin. Override for local/staging deployments.
-const DEFAULT_ACCOUNT_API_URL: &str = "https://amethys-launcher-api.likounsee.com/";
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
