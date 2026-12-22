@@ -1,6 +1,7 @@
 use amethys_account_server::family::{
-    ChildPolicy, FamilyError, accept_child_invitation, create_family,
-    decline_child_invitation, invite_child, remove_child, update_child_policy,
+    ChildPolicy, FamilyError, accept_child_invitation, blocks_friend_requests,
+    blocks_profile_discovery, create_family, decline_child_invitation, invite_child,
+    remove_child, update_child_policy,
 };
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use uuid::Uuid;
@@ -102,6 +103,8 @@ async fn child_membership_requires_acceptance_and_guardian_policy_authorization(
             .try_get::<bool, _>("require_purchase_approval")
             .unwrap()
     );
+    assert!(blocks_profile_discovery(&pool, child).await.unwrap());
+    assert!(blocks_friend_requests(&pool, child).await.unwrap());
 
     let updated_policy = ChildPolicy {
         maximum_age_category: 16,
@@ -115,6 +118,8 @@ async fn child_membership_requires_acceptance_and_guardian_policy_authorization(
     update_child_policy(&pool, guardian, family, child, updated_policy)
         .await
         .expect("active guardian can update a child's policy");
+    assert!(!blocks_profile_discovery(&pool, child).await.unwrap());
+    assert!(!blocks_friend_requests(&pool, child).await.unwrap());
 
     assert!(matches!(
         update_child_policy(&pool, child, family, child, ChildPolicy::default()).await,
@@ -161,6 +166,8 @@ async fn child_membership_requires_acceptance_and_guardian_policy_authorization(
     .await
     .expect("read removed child policy");
     assert_eq!(removed_policy_count, 0);
+    assert!(!blocks_profile_discovery(&pool, child).await.unwrap());
+    assert!(!blocks_friend_requests(&pool, child).await.unwrap());
 
     let event_count = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM account_family_events WHERE family_id = $1",
