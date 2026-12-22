@@ -6142,13 +6142,21 @@ pub fn friends_button_overlay(p: &mut Painter, pending: usize, open: bool) {
         22,
         22,
         22,
-        if open { VIO_LO } else { Color::rgb(0x1B, 0x17, 0x28) },
+        if open {
+            VIO_LO
+        } else {
+            Color::rgb(0x1B, 0x17, 0x28)
+        },
     );
     p.circle(
         22,
         22,
         21,
-        if open { ACT } else { Color::rgb(0x22, 0x1D, 0x33) },
+        if open {
+            ACT
+        } else {
+            Color::rgb(0x22, 0x1D, 0x33)
+        },
     );
     let ink = if open { ACT_TXT } else { SOFT };
     p.circle(22, 16, 5, ink);
@@ -6216,7 +6224,8 @@ pub fn friends_drawer(p: &mut Painter, lay: &Layout, view: &AccountView<'_>, off
     let pending = view.friend_requests.len() as i32;
     // Rows stack under their text in this narrow column: about 122 px each.
     let room = (lay.h - 70 - 130 - pending * 122 - 40).max(0) / 122;
-    let used = account_settings::friends_card(p, x + 16, y + 70, w - 32, view, room.max(1) as usize);
+    let used =
+        account_settings::friends_card(p, x + 16, y + 70, w - 32, view, (room.max(1)) as usize);
     let hidden = view.friends.len() as i32 - room.max(1);
     if hidden > 0 {
         p.text_fit(
