@@ -2879,6 +2879,7 @@ async fn list_account_families(
          LEFT JOIN account_family_policies policy
            ON policy.family_id = m.family_id AND policy.child_account_id = m.account_id
          WHERE mine.account_id = $1 AND mine.status IN ('invited', 'active')
+           AND m.status IN ('invited', 'active')
          ORDER BY m.family_id, m.role, m.created_at",
     )
     .bind(identity.account_id)
@@ -2941,23 +2942,29 @@ async fn invite_family_child(
     {
         return Err(ApiError::invalid_registration());
     }
-    let child_account_id = sqlx::query_scalar::<_, Uuid>(
+    let Some(child_account_id) = sqlx::query_scalar::<_, Uuid>(
         "SELECT account_id FROM account_profiles WHERE lower(handle) = lower($1)",
     )
     .bind(handle)
     .fetch_optional(&state.database)
     .await
-    .map_err(|_| ApiError::internal())?
-    .ok_or_else(ApiError::not_found)?;
-    crate::family::invite_child(
+    .map_err(|_| ApiError::internal())? else {
+        // Do not turn the invitation endpoint into an account/handle enumeration oracle.
+        return Ok(StatusCode::ACCEPTED);
+    };
+    match crate::family::invite_child(
         &state.database,
         identity.account_id,
         family_id,
         child_account_id,
     )
     .await
-    .map_err(map_family_error)?;
-    Ok(StatusCode::ACCEPTED)
+    {
+        Ok(()) | Err(crate::family::FamilyError::NotFound | crate::family::FamilyError::Conflict) => {
+            Ok(StatusCode::ACCEPTED)
+        }
+        Err(error) => Err(map_family_error(error)),
+    }
 }
 
 async fn accept_family_invitation(
