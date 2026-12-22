@@ -1680,6 +1680,223 @@ fn error(status: Option<u16>, message: &str) -> AccountApiError {
     }
 }
 
+/// Runs a passkey ceremony using the native Windows WebAuthn API on Windows.
+/// Windows Hello displays its trusted system UI; no browser or hosted bridge page
+/// is opened. Other desktop platforms continue to use the protected browser bridge.
+#[cfg(target_os = "windows")]
+pub fn perform_browser_webauthn(
+    mode: &str,
+    options: &serde_json::Value,
+) -> Result<serde_json::Value, AccountApiError> {
+    perform_windows_native_webauthn(mode, options)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn perform_browser_webauthn(
+    mode: &str,
+    options: &serde_json::Value,
+) -> Result<serde_json::Value, AccountApiError> {
+    perform_browser_webauthn_bridge(mode, options)
+}
+
+#[cfg(target_os = "windows")]
+fn perform_windows_native_webauthn(
+    mode: &str,
+    options: &serde_json::Value,
+) -> Result<serde_json::Value, AccountApiError> {
+    use webauthn_authenticator_rs::{
+        prelude::{CreationChallengeResponse, RequestChallengeResponse},
+        win10::Win10,
+        WebauthnAuthenticator,
+    };
+
+    if !matches!(mode, "get" | "create") {
+        return Err(error(None, "Le type de cérémonie passkey est invalide."));
+    }
+
+    // This must match WEBAUTHN_RP_ORIGIN on the account server. It is used to
+    // construct clientDataJSON and is not a URL that Windows needs to visit.
+    let origin_text = std::env::var("AMETHYS_PASSKEY_WEB_ORIGIN")
+        .or_else(|_| std::env::var("WEBAUTHN_RP_ORIGIN"))
+        .map_err(|_| {
+            error(
+                None,
+                "Configure AMETHYS_PASSKEY_WEB_ORIGIN avec la valeur exacte de WEBAUTHN_RP_ORIGIN du serveur.",
+            )
+        })?;
+    let origin = Url::parse(&origin_text)
+        .map_err(|_| error(None, "L'origine WebAuthn configurée est invalide."))?;
+    if !origin.username().is_empty()
+        || origin.password().is_some()
+        || origin.query().is_some()
+        || origin.fragment().is_some()
+        || origin.path() != "/"
+        || !(origin.scheme() == "https"
+            || (origin.scheme() == "http"
+                && matches!(
+                    origin.host_str(),
+                    Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
+                )))
+    {
+        return Err(error(
+            None,
+            "L'origine WebAuthn doit être une origine HTTPS valide.",
+        ));
+    }
+
+    // In webauthn-authenticator-rs 0.6, WebauthnAuthenticator is a
+    // security-checking trait implemented by authenticator backends.
+    // Win10 itself is the concrete backend; call the trait methods on it.
+    let mut authenticator = Win10::default();
+    let credential = match mode {
+        "create" => {
+            let ceremony: CreationChallengeResponse =
+                serde_json::from_value(options.clone()).map_err(|_| {
+                    error(None, "Les options d'inscription passkey reçues du serveur sont invalides.")
+                })?;
+            let result = authenticator.do_registration(origin, ceremony).map_err(|_| {
+                error(
+                    None,
+                    "Windows Hello n'a pas pu créer la passkey. Vérifie Windows Hello ou recommence.",
+                )
+            })?;
+            serde_json::to_value(result)
+        }
+        "get" => {
+            let ceremony: RequestChallengeResponse =
+                serde_json::from_value(options.clone()).map_err(|_| {
+                    error(None, "Les options de connexion passkey reçues du serveur sont invalides.")
+                })?;
+            let result = authenticator.do_authentication(origin, ceremony).map_err(|_| {
+                error(
+                    None,
+                    "Windows Hello n'a pas pu vérifier la passkey. Vérifie Windows Hello ou recommence.",
+                )
+            })?;
+            serde_json::to_value(result)
+        }
+        _ => unreachable!(),
+    }
+    .map_err(|_| error(None, "Impossible de préparer la réponse WebAuthn native."))?;
+
+    Ok(credential)
+}
+
+/// Runs a WebAuthn ceremony in the system browser and receives the credential over
+/// a one-shot loopback callback. The callback validates the configured RP origin and nonce.
+#[cfg(not(target_os = "windows"))]
+fn perform_browser_webauthn_bridge(
+    mode: &str,
+    options: &serde_json::Value,
+) -> Result<serde_json::Value, AccountApiError> {
+    if !matches!(mode, "get" | "create") {
+        return Err(error(None, "Le type de cérémonie passkey est invalide."));
+    }
+
+    let origin_text = std::env::var("AMETHYS_PASSKEY_WEB_ORIGIN")
+        .or_else(|_| std::env::var("WEBAUTHN_RP_ORIGIN"))
+        .unwrap_or_else(|_| "https://amethys-launcher.likounsee.com".to_owned());
+    let origin = Url::parse(&origin_text)
+        .map_err(|_| error(None, "L'origine WebAuthn configurée est invalide."))?;
+    if !origin.username().is_empty()
+        || origin.password().is_some()
+        || origin.query().is_some()
+        || origin.fragment().is_some()
+        || origin.path() != "/"
+        || !(origin.scheme() == "https"
+            || (origin.scheme() == "http"
+                && matches!(
+                    origin.host_str(),
+                    Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
+                )))
+    {
+        return Err(error(
+            None,
+            "L'origine WebAuthn doit être une origine HTTPS valide.",
+        ));
+    }
+    let origin_header = origin.origin().ascii_serialization();
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|_| error(None, "Impossible d'ouvrir le retour local du navigateur."))?;
+    listener.set_nonblocking(true).map_err(|_| {
+        error(
+            None,
+            "Impossible de préparer le retour local du navigateur.",
+        )
+    })?;
+    let port = listener
+        .local_addr()
+        .map_err(|_| error(None, "Impossible de lire le port local du navigateur."))?
+        .port();
+    let nonce = Uuid::new_v4().to_string();
+    let callback_url = format!("http://127.0.0.1:{port}/complete");
+    let payload = serde_json::json!({
+        "mode": mode,
+        "options": options,
+        "callback_url": callback_url,
+        "nonce": nonce,
+    });
+    let mut bridge_url = origin.join("passkey-bridge.html").map_err(|_| {
+        error(
+            None,
+            "Impossible de construire l'adresse de la page passkey.",
+        )
+    })?;
+    let payload_text = serde_json::to_string(&payload)
+        .map_err(|_| error(None, "Impossible de préparer la demande passkey."))?;
+    bridge_url.set_fragment(Some(&payload_text));
+    open_system_browser(bridge_url.as_str())?;
+
+    let deadline = Instant::now() + Duration::from_secs(300);
+    while Instant::now() < deadline {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+                match read_loopback_request(&mut stream) {
+                    Ok(request) => {
+                        let response =
+                            handle_loopback_request(&mut stream, request, &origin_header, &nonce);
+                        if let Some(credential) = response {
+                            if credential
+                                .get("__cancelled")
+                                .and_then(serde_json::Value::as_bool)
+                                == Some(true)
+                            {
+                                return Err(error(
+                                    None,
+                                    "La passkey a été annulée ou refusée dans le navigateur.",
+                                ));
+                            }
+                            return Ok(credential);
+                        }
+                    }
+                    Err(_) => {
+                        let _ = write_loopback_response(
+                            &mut stream,
+                            400,
+                            &origin_header,
+                            "{\"error\":\"invalid_request\"}",
+                        );
+                    }
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(25));
+            }
+            Err(_) => {
+                return Err(error(None, "La communication avec le navigateur a échoué."));
+            }
+        }
+    }
+
+    Err(error(
+        None,
+        "La demande passkey a expiré. Recommence depuis le Launcher.",
+    ))
+}
+
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2048,222 +2265,6 @@ mod tests {
         assert!(client.check_connection().is_err());
         let _ = server.join().expect("fake API server exits");
     }
-}
-
-/// Runs a passkey ceremony using the native Windows WebAuthn API on Windows.
-/// Windows Hello displays its trusted system UI; no browser or hosted bridge page
-/// is opened. Other desktop platforms continue to use the protected browser bridge.
-#[cfg(target_os = "windows")]
-pub fn perform_browser_webauthn(
-    mode: &str,
-    options: &serde_json::Value,
-) -> Result<serde_json::Value, AccountApiError> {
-    perform_windows_native_webauthn(mode, options)
-}
-
-#[cfg(not(target_os = "windows"))]
-pub fn perform_browser_webauthn(
-    mode: &str,
-    options: &serde_json::Value,
-) -> Result<serde_json::Value, AccountApiError> {
-    perform_browser_webauthn_bridge(mode, options)
-}
-
-#[cfg(target_os = "windows")]
-fn perform_windows_native_webauthn(
-    mode: &str,
-    options: &serde_json::Value,
-) -> Result<serde_json::Value, AccountApiError> {
-    use webauthn_authenticator_rs::{
-        prelude::{CreationChallengeResponse, RequestChallengeResponse},
-        win10::Win10,
-        WebauthnAuthenticator,
-    };
-
-    if !matches!(mode, "get" | "create") {
-        return Err(error(None, "Le type de cérémonie passkey est invalide."));
-    }
-
-    // This must match WEBAUTHN_RP_ORIGIN on the account server. It is used to
-    // construct clientDataJSON and is not a URL that Windows needs to visit.
-    let origin_text = std::env::var("AMETHYS_PASSKEY_WEB_ORIGIN")
-        .or_else(|_| std::env::var("WEBAUTHN_RP_ORIGIN"))
-        .map_err(|_| {
-            error(
-                None,
-                "Configure AMETHYS_PASSKEY_WEB_ORIGIN avec la valeur exacte de WEBAUTHN_RP_ORIGIN du serveur.",
-            )
-        })?;
-    let origin = Url::parse(&origin_text)
-        .map_err(|_| error(None, "L'origine WebAuthn configurée est invalide."))?;
-    if !origin.username().is_empty()
-        || origin.password().is_some()
-        || origin.query().is_some()
-        || origin.fragment().is_some()
-        || origin.path() != "/"
-        || !(origin.scheme() == "https"
-            || (origin.scheme() == "http"
-                && matches!(
-                    origin.host_str(),
-                    Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
-                )))
-    {
-        return Err(error(
-            None,
-            "L'origine WebAuthn doit être une origine HTTPS valide.",
-        ));
-    }
-
-    // In webauthn-authenticator-rs 0.6, WebauthnAuthenticator is a
-    // security-checking trait implemented by authenticator backends.
-    // Win10 itself is the concrete backend; call the trait methods on it.
-    let mut authenticator = Win10::default();
-    let credential = match mode {
-        "create" => {
-            let ceremony: CreationChallengeResponse =
-                serde_json::from_value(options.clone()).map_err(|_| {
-                    error(None, "Les options d'inscription passkey reçues du serveur sont invalides.")
-                })?;
-            let result = authenticator.do_registration(origin, ceremony).map_err(|_| {
-                error(
-                    None,
-                    "Windows Hello n'a pas pu créer la passkey. Vérifie Windows Hello ou recommence.",
-                )
-            })?;
-            serde_json::to_value(result)
-        }
-        "get" => {
-            let ceremony: RequestChallengeResponse =
-                serde_json::from_value(options.clone()).map_err(|_| {
-                    error(None, "Les options de connexion passkey reçues du serveur sont invalides.")
-                })?;
-            let result = authenticator.do_authentication(origin, ceremony).map_err(|_| {
-                error(
-                    None,
-                    "Windows Hello n'a pas pu vérifier la passkey. Vérifie Windows Hello ou recommence.",
-                )
-            })?;
-            serde_json::to_value(result)
-        }
-        _ => unreachable!(),
-    }
-    .map_err(|_| error(None, "Impossible de préparer la réponse WebAuthn native."))?;
-
-    Ok(credential)
-}
-
-/// Runs a WebAuthn ceremony in the system browser and receives the credential over
-/// a one-shot loopback callback. The callback validates the configured RP origin and nonce.
-#[cfg(not(target_os = "windows"))]
-fn perform_browser_webauthn_bridge(
-    mode: &str,
-    options: &serde_json::Value,
-) -> Result<serde_json::Value, AccountApiError> {
-    if !matches!(mode, "get" | "create") {
-        return Err(error(None, "Le type de cérémonie passkey est invalide."));
-    }
-
-    let origin_text = std::env::var("AMETHYS_PASSKEY_WEB_ORIGIN")
-        .or_else(|_| std::env::var("WEBAUTHN_RP_ORIGIN"))
-        .unwrap_or_else(|_| "https://amethys-launcher.likounsee.com".to_owned());
-    let origin = Url::parse(&origin_text)
-        .map_err(|_| error(None, "L'origine WebAuthn configurée est invalide."))?;
-    if !origin.username().is_empty()
-        || origin.password().is_some()
-        || origin.query().is_some()
-        || origin.fragment().is_some()
-        || origin.path() != "/"
-        || !(origin.scheme() == "https"
-            || (origin.scheme() == "http"
-                && matches!(
-                    origin.host_str(),
-                    Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
-                )))
-    {
-        return Err(error(
-            None,
-            "L'origine WebAuthn doit être une origine HTTPS valide.",
-        ));
-    }
-    let origin_header = origin.origin().ascii_serialization();
-    let listener = TcpListener::bind(("127.0.0.1", 0))
-        .map_err(|_| error(None, "Impossible d'ouvrir le retour local du navigateur."))?;
-    listener.set_nonblocking(true).map_err(|_| {
-        error(
-            None,
-            "Impossible de préparer le retour local du navigateur.",
-        )
-    })?;
-    let port = listener
-        .local_addr()
-        .map_err(|_| error(None, "Impossible de lire le port local du navigateur."))?
-        .port();
-    let nonce = Uuid::new_v4().to_string();
-    let callback_url = format!("http://127.0.0.1:{port}/complete");
-    let payload = serde_json::json!({
-        "mode": mode,
-        "options": options,
-        "callback_url": callback_url,
-        "nonce": nonce,
-    });
-    let mut bridge_url = origin.join("passkey-bridge.html").map_err(|_| {
-        error(
-            None,
-            "Impossible de construire l'adresse de la page passkey.",
-        )
-    })?;
-    let payload_text = serde_json::to_string(&payload)
-        .map_err(|_| error(None, "Impossible de préparer la demande passkey."))?;
-    bridge_url.set_fragment(Some(&payload_text));
-    open_system_browser(bridge_url.as_str())?;
-
-    let deadline = Instant::now() + Duration::from_secs(300);
-    while Instant::now() < deadline {
-        match listener.accept() {
-            Ok((mut stream, _)) => {
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-                match read_loopback_request(&mut stream) {
-                    Ok(request) => {
-                        let response =
-                            handle_loopback_request(&mut stream, request, &origin_header, &nonce);
-                        if let Some(credential) = response {
-                            if credential
-                                .get("__cancelled")
-                                .and_then(serde_json::Value::as_bool)
-                                == Some(true)
-                            {
-                                return Err(error(
-                                    None,
-                                    "La passkey a été annulée ou refusée dans le navigateur.",
-                                ));
-                            }
-                            return Ok(credential);
-                        }
-                    }
-                    Err(_) => {
-                        let _ = write_loopback_response(
-                            &mut stream,
-                            400,
-                            &origin_header,
-                            "{\"error\":\"invalid_request\"}",
-                        );
-                    }
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(25));
-            }
-            Err(_) => {
-                return Err(error(None, "La communication avec le navigateur a échoué."));
-            }
-        }
-    }
-
-    Err(error(
-        None,
-        "La demande passkey a expiré. Recommence depuis le Launcher.",
-    ))
 }
 
 #[cfg(not(target_os = "windows"))]
