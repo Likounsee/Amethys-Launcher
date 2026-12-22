@@ -3327,7 +3327,7 @@ fn best_price_card(
         ),
         None => crate::locale::tf(
             "ui.offre_non_regionale",
-            &[("n1", &(preferences.country).to_string())],
+            &[("n1", preferences.country)],
         ),
     };
     let chip_w = (p.width(&locale_label, 11.0, W::Med).round() as i32 + 22).min(iw - 130);
