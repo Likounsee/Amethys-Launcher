@@ -237,6 +237,27 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/profiles/{handle}/assets/{kind}",
             get(get_public_profile_asset),
         )
+        .route("/api/v1/account/families", get(list_account_families).post(create_account_family))
+        .route(
+            "/api/v1/account/families/{family_id}/children",
+            post(invite_family_child),
+        )
+        .route(
+            "/api/v1/account/families/{family_id}/accept",
+            post(accept_family_invitation),
+        )
+        .route(
+            "/api/v1/account/families/{family_id}/decline",
+            post(decline_family_invitation),
+        )
+        .route(
+            "/api/v1/account/families/{family_id}/children/{child_account_id}/policy",
+            put(update_family_child_policy),
+        )
+        .route(
+            "/api/v1/account/families/{family_id}/children/{child_account_id}",
+            delete(remove_family_child),
+        )
         .route("/api/v1/account/friends", get(list_account_friends))
         .route(
             "/api/v1/account/friend-requests",
@@ -2753,6 +2774,218 @@ async fn update_account_profile(
     Ok(StatusCode::NO_CONTENT)
 }
 
+
+#[derive(Serialize)]
+struct FamilyMemberResponse {
+    family_id: Uuid,
+    account_id: Uuid,
+    handle: Option<String>,
+    role: String,
+    status: String,
+    maximum_age_category: Option<i16>,
+    allow_profile_discovery: Option<bool>,
+    allow_friend_requests: Option<bool>,
+    allow_chat: Option<bool>,
+    allow_external_connections: Option<bool>,
+    allow_mature_content: Option<bool>,
+    require_purchase_approval: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct CreateFamilyResponse {
+    family_id: Uuid,
+}
+
+async fn list_account_families(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, ApiError> {
+    use sqlx::Row;
+    let identity = authenticated_identity(&state, &headers).await?;
+    let rows = sqlx::query(
+        "SELECT m.family_id, m.account_id, p.handle, m.role, m.status,
+                policy.maximum_age_category, policy.allow_profile_discovery,
+                policy.allow_friend_requests, policy.allow_chat,
+                policy.allow_external_connections, policy.allow_mature_content,
+                policy.require_purchase_approval
+         FROM account_family_members mine
+         JOIN account_family_members m ON m.family_id = mine.family_id
+         LEFT JOIN account_profiles p ON p.account_id = m.account_id
+         LEFT JOIN account_family_policies policy
+           ON policy.family_id = m.family_id AND policy.child_account_id = m.account_id
+         WHERE mine.account_id = $1 AND mine.status IN ('invited', 'active')
+         ORDER BY m.family_id, m.role, m.created_at",
+    )
+    .bind(identity.account_id)
+    .fetch_all(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?;
+
+    let mut members = Vec::with_capacity(rows.len());
+    for row in rows {
+        members.push(FamilyMemberResponse {
+            family_id: row.try_get("family_id").map_err(|_| ApiError::internal())?,
+            account_id: row.try_get("account_id").map_err(|_| ApiError::internal())?,
+            handle: row.try_get("handle").map_err(|_| ApiError::internal())?,
+            role: row.try_get("role").map_err(|_| ApiError::internal())?,
+            status: row.try_get("status").map_err(|_| ApiError::internal())?,
+            maximum_age_category: row.try_get("maximum_age_category").map_err(|_| ApiError::internal())?,
+            allow_profile_discovery: row.try_get("allow_profile_discovery").map_err(|_| ApiError::internal())?,
+            allow_friend_requests: row.try_get("allow_friend_requests").map_err(|_| ApiError::internal())?,
+            allow_chat: row.try_get("allow_chat").map_err(|_| ApiError::internal())?,
+            allow_external_connections: row.try_get("allow_external_connections").map_err(|_| ApiError::internal())?,
+            allow_mature_content: row.try_get("allow_mature_content").map_err(|_| ApiError::internal())?,
+            require_purchase_approval: row.try_get("require_purchase_approval").map_err(|_| ApiError::internal())?,
+        });
+    }
+    Ok(no_store_json(members))
+}
+
+async fn create_account_family(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let family_id = crate::family::create_family(&state.database, identity.account_id)
+        .await
+        .map_err(map_family_error)?;
+    Ok((StatusCode::CREATED, no_store_json(CreateFamilyResponse { family_id })))
+}
+
+#[derive(Deserialize)]
+struct InviteFamilyChildRequest {
+    handle: String,
+}
+
+async fn invite_family_child(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(family_id): Path<Uuid>,
+    Json(request): Json<InviteFamilyChildRequest>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
+        return Err(ApiError::recent_mfa_required());
+    }
+    if !state.endpoint_limiter.allow(&format!("family:{}", identity.account_id)) {
+        return Err(ApiError::rate_limited());
+    }
+    let handle = request.handle.trim();
+    if !(3..=24).contains(&handle.len())
+        || !handle.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return Err(ApiError::invalid_registration());
+    }
+    let child_account_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT account_id FROM account_profiles WHERE lower(handle) = lower($1)",
+    )
+    .bind(handle)
+    .fetch_optional(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?
+    .ok_or_else(ApiError::not_found)?;
+    crate::family::invite_child(
+        &state.database,
+        identity.account_id,
+        family_id,
+        child_account_id,
+    )
+    .await
+    .map_err(map_family_error)?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+async fn accept_family_invitation(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(family_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    crate::family::accept_child_invitation(&state.database, identity.account_id, family_id)
+        .await
+        .map_err(map_family_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn decline_family_invitation(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(family_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    crate::family::decline_child_invitation(&state.database, identity.account_id, family_id)
+        .await
+        .map_err(map_family_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct UpdateFamilyChildPolicyRequest {
+    maximum_age_category: i16,
+    allow_profile_discovery: bool,
+    allow_friend_requests: bool,
+    allow_chat: bool,
+    allow_external_connections: bool,
+    allow_mature_content: bool,
+    require_purchase_approval: bool,
+}
+
+async fn update_family_child_policy(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((family_id, child_account_id)): Path<(Uuid, Uuid)>,
+    Json(request): Json<UpdateFamilyChildPolicyRequest>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
+        return Err(ApiError::recent_mfa_required());
+    }
+    if !state.endpoint_limiter.allow(&format!("family:{}", identity.account_id)) {
+        return Err(ApiError::rate_limited());
+    }
+    crate::family::update_child_policy(
+        &state.database,
+        identity.account_id,
+        family_id,
+        child_account_id,
+        crate::family::ChildPolicy {
+            maximum_age_category: request.maximum_age_category,
+            allow_profile_discovery: request.allow_profile_discovery,
+            allow_friend_requests: request.allow_friend_requests,
+            allow_chat: request.allow_chat,
+            allow_external_connections: request.allow_external_connections,
+            allow_mature_content: request.allow_mature_content,
+            require_purchase_approval: request.require_purchase_approval,
+        },
+    )
+    .await
+    .map_err(map_family_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_family_child(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((family_id, child_account_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
+        return Err(ApiError::recent_mfa_required());
+    }
+    if !state.endpoint_limiter.allow(&format!("family:{}", identity.account_id)) {
+        return Err(ApiError::rate_limited());
+    }
+    crate::family::remove_child(
+        &state.database,
+        identity.account_id,
+        family_id,
+        child_account_id,
+    )
+    .await
+    .map_err(map_family_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[derive(Deserialize)]
 struct RefreshRequest {
     refresh_token: String,
@@ -3527,6 +3760,24 @@ impl ApiError {
             "RESOURCE_NOT_FOUND",
             "common.not_found",
         )
+    }
+
+    fn forbidden() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "AUTH_FORBIDDEN",
+            "auth.forbidden",
+        )
+    }
+}
+
+fn map_family_error(error: crate::family::FamilyError) -> ApiError {
+    use crate::family::FamilyError;
+    match error {
+        FamilyError::NotAuthorized => ApiError::forbidden(),
+        FamilyError::NotFound => ApiError::not_found(),
+        FamilyError::Conflict => ApiError::conflict(),
+        FamilyError::Database(_) => ApiError::internal(),
     }
 }
 
