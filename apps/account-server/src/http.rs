@@ -238,7 +238,10 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/profiles/{handle}/assets/{kind}",
             get(get_public_profile_asset),
         )
-        .route("/api/v1/account/families", get(list_account_families).post(create_account_family))
+        .route(
+            "/api/v1/account/families",
+            get(list_account_families).post(create_account_family),
+        )
         .route(
             "/api/v1/account/families/{family_id}/children",
             post(invite_family_child),
@@ -3050,7 +3053,6 @@ async fn update_account_profile(
     Ok(StatusCode::NO_CONTENT)
 }
 
-
 #[derive(Serialize)]
 struct FamilyMemberResponse {
     family_id: Uuid,
@@ -3102,17 +3104,33 @@ async fn list_account_families(
     for row in rows {
         members.push(FamilyMemberResponse {
             family_id: row.try_get("family_id").map_err(|_| ApiError::internal())?,
-            account_id: row.try_get("account_id").map_err(|_| ApiError::internal())?,
+            account_id: row
+                .try_get("account_id")
+                .map_err(|_| ApiError::internal())?,
             handle: row.try_get("handle").map_err(|_| ApiError::internal())?,
             role: row.try_get("role").map_err(|_| ApiError::internal())?,
             status: row.try_get("status").map_err(|_| ApiError::internal())?,
-            maximum_age_category: row.try_get("maximum_age_category").map_err(|_| ApiError::internal())?,
-            allow_profile_discovery: row.try_get("allow_profile_discovery").map_err(|_| ApiError::internal())?,
-            allow_friend_requests: row.try_get("allow_friend_requests").map_err(|_| ApiError::internal())?,
-            allow_chat: row.try_get("allow_chat").map_err(|_| ApiError::internal())?,
-            allow_external_connections: row.try_get("allow_external_connections").map_err(|_| ApiError::internal())?,
-            allow_mature_content: row.try_get("allow_mature_content").map_err(|_| ApiError::internal())?,
-            require_purchase_approval: row.try_get("require_purchase_approval").map_err(|_| ApiError::internal())?,
+            maximum_age_category: row
+                .try_get("maximum_age_category")
+                .map_err(|_| ApiError::internal())?,
+            allow_profile_discovery: row
+                .try_get("allow_profile_discovery")
+                .map_err(|_| ApiError::internal())?,
+            allow_friend_requests: row
+                .try_get("allow_friend_requests")
+                .map_err(|_| ApiError::internal())?,
+            allow_chat: row
+                .try_get("allow_chat")
+                .map_err(|_| ApiError::internal())?,
+            allow_external_connections: row
+                .try_get("allow_external_connections")
+                .map_err(|_| ApiError::internal())?,
+            allow_mature_content: row
+                .try_get("allow_mature_content")
+                .map_err(|_| ApiError::internal())?,
+            require_purchase_approval: row
+                .try_get("require_purchase_approval")
+                .map_err(|_| ApiError::internal())?,
         });
     }
     Ok(no_store_json(members))
@@ -3233,7 +3251,10 @@ async fn update_family_child_policy(
     if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
         return Err(ApiError::recent_mfa_required());
     }
-    if !state.endpoint_limiter.allow(&format!("family:{}", identity.account_id)) {
+    if !state
+        .endpoint_limiter
+        .allow(&format!("family:{}", identity.account_id))
+    {
         return Err(ApiError::rate_limited());
     }
     crate::family::update_child_policy(
@@ -3265,7 +3286,10 @@ async fn remove_family_child(
     if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
         return Err(ApiError::recent_mfa_required());
     }
-    if !state.endpoint_limiter.allow(&format!("family:{}", identity.account_id)) {
+    if !state
+        .endpoint_limiter
+        .allow(&format!("family:{}", identity.account_id))
+    {
         return Err(ApiError::rate_limited());
     }
     crate::family::remove_child(
