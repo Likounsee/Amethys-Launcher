@@ -273,6 +273,43 @@ struct RecordGameSessionRequest<'a> {
     ended_at_unix: i64,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct FamilyMember {
+    pub family_id: Uuid,
+    pub account_id: Uuid,
+    pub handle: Option<String>,
+    pub role: String,
+    pub status: String,
+    pub maximum_age_category: Option<i16>,
+    pub allow_profile_discovery: Option<bool>,
+    pub allow_friend_requests: Option<bool>,
+    pub allow_chat: Option<bool>,
+    pub allow_external_connections: Option<bool>,
+    pub allow_mature_content: Option<bool>,
+    pub require_purchase_approval: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FamilyChildPolicy {
+    pub maximum_age_category: i16,
+    pub allow_profile_discovery: bool,
+    pub allow_friend_requests: bool,
+    pub allow_chat: bool,
+    pub allow_external_connections: bool,
+    pub allow_mature_content: bool,
+    pub require_purchase_approval: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateFamilyResponse {
+    family_id: Uuid,
+}
+
+#[derive(Serialize)]
+struct InviteFamilyChildRequest<'a> {
+    handle: &'a str,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct FriendSummary {
     pub handle: String,
@@ -1168,6 +1205,92 @@ impl AccountClient {
         access_token: &str,
     ) -> Result<Vec<GameActivityEntry>, AccountApiError> {
         self.get("account/game-activity", Some(access_token))
+    }
+
+    pub fn families(&self, access_token: &str) -> Result<Vec<FamilyMember>, AccountApiError> {
+        self.get("account/families", Some(access_token))
+    }
+
+    pub fn create_family(&self, access_token: &str) -> Result<Uuid, AccountApiError> {
+        let response = self.send(
+            "POST",
+            "account/families",
+            None::<&serde_json::Value>,
+            Some(access_token),
+        )?;
+        let created: CreateFamilyResponse = serde_json::from_str(&response)
+            .map_err(|_| error(None, "account_api.la_reponse_du_service_de_compte_2"))?;
+        Ok(created.family_id)
+    }
+
+    pub fn invite_family_child(
+        &self,
+        access_token: &str,
+        family_id: Uuid,
+        handle: &str,
+    ) -> Result<(), AccountApiError> {
+        validate_social_handle(handle)?;
+        self.post_empty(
+            &format!("account/families/{family_id}/children"),
+            &InviteFamilyChildRequest { handle },
+            Some(access_token),
+        )
+    }
+
+    pub fn accept_family_invitation(
+        &self,
+        access_token: &str,
+        family_id: Uuid,
+    ) -> Result<(), AccountApiError> {
+        self.send(
+            "POST",
+            &format!("account/families/{family_id}/accept"),
+            None::<&serde_json::Value>,
+            Some(access_token),
+        )?;
+        Ok(())
+    }
+
+    pub fn decline_family_invitation(
+        &self,
+        access_token: &str,
+        family_id: Uuid,
+    ) -> Result<(), AccountApiError> {
+        self.send(
+            "POST",
+            &format!("account/families/{family_id}/decline"),
+            None::<&serde_json::Value>,
+            Some(access_token),
+        )?;
+        Ok(())
+    }
+
+    pub fn update_family_child_policy(
+        &self,
+        access_token: &str,
+        family_id: Uuid,
+        child_account_id: Uuid,
+        policy: &FamilyChildPolicy,
+    ) -> Result<(), AccountApiError> {
+        self.send(
+            "PUT",
+            &format!("account/families/{family_id}/children/{child_account_id}/policy"),
+            Some(policy),
+            Some(access_token),
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_family_child(
+        &self,
+        access_token: &str,
+        family_id: Uuid,
+        child_account_id: Uuid,
+    ) -> Result<(), AccountApiError> {
+        self.delete(
+            &format!("account/families/{family_id}/children/{child_account_id}"),
+            access_token,
+        )
     }
 
     pub fn friends(&self, access_token: &str) -> Result<Vec<FriendSummary>, AccountApiError> {
