@@ -57,7 +57,7 @@ async fn registration_persists_only_keyed_code_digest_and_email_proof_is_one_tim
     );
 
     let stored_hash = sqlx::query_scalar::<_, Vec<u8>>(
-        "SELECT token_hash FROM account_email_verification_codes WHERE account_id = $1",
+        "SELECT token_hash FROM account_email_verification_tokens WHERE account_id = $1",
     )
     .bind(registration.account_id)
     .fetch_one(&pool)
