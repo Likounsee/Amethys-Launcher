@@ -6113,7 +6113,8 @@ pub fn profile_edit_page(p: &mut Painter, lay: &Layout, view: &AccountView<'_>) 
 
 /// Size and position (logical px) of the floating friends button.
 pub fn friends_button_rect(lay: &Layout) -> (i32, i32, i32, i32) {
-    (lay.w - 16 - 44, lay.h - 16 - 44, 44, 44)
+    // Sits just above the GhostEngine performance chip (12 px margin, 34 px high).
+    (lay.w - 12 - 44, lay.h - 12 - 34 - 10 - 44, 44, 44)
 }
 
 /// The round friends button, drawn into a painter whose origin is its top-left.

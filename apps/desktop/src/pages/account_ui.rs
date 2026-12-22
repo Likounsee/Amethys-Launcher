@@ -401,6 +401,7 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
     // Full-bleed cover: the banner fills the top of the page and melts into
     // the page background, like the library's game pages.
     let (hx, hw) = (lay.side_w, lay.w - lay.side_w);
+    backdrop(p, lay);
     let hero_h = by + banner_h + 190;
     let top = p.accent_tint(90);
     p.gradient(
@@ -421,15 +422,13 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
         hero_h,
         180.0,
         &[
-            (0.0, Color::rgba(11, 10, 17, 30)),
-            (0.35, Color::rgba(11, 10, 17, 70)),
-            (0.60, Color::rgba(11, 10, 17, 150)),
-            (0.80, Color::rgba(11, 10, 17, 225)),
-            (1.0, Color::rgba(11, 10, 17, 255)),
+            (0.0, Color::rgba(11, 10, 17, 0)),
+            (0.45, Color::rgba(11, 10, 17, 0)),
+            (0.65, Color::rgba(11, 10, 17, 90)),
+            (0.82, Color::rgba(11, 10, 17, 220)),
+            (1.0, Color::rgba(27, 23, 38, 255)),
         ],
     );
-    // The page's own glow is laid over the cover so both melt together.
-    backdrop(p, lay);
     // Avatar straddling the banner edge.
     let ar = 44;
     let ax = mx + 28 + ar;
