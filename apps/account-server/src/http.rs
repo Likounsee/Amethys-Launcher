@@ -1918,6 +1918,9 @@ async fn get_public_profile_gaming(
     let is_owner = viewer
         .as_ref()
         .is_some_and(|identity| identity.account_id == owner);
+    if !is_owner && account_family_blocks_profile_discovery(&state.database, owner).await? {
+        return Err(ApiError::not_found());
+    }
     let is_friend = if let Some(identity) = viewer.as_ref() {
         let (low, high) = if identity.account_id < owner {
             (identity.account_id, owner)
@@ -2496,6 +2499,29 @@ async fn list_account_friend_requests(
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
     Ok(no_store_json(requests))
+}
+
+async fn account_family_blocks_profile_discovery(
+    pool: &PgPool,
+    account_id: Uuid,
+) -> Result<bool, ApiError> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+            SELECT 1
+            FROM account_family_members member
+            JOIN account_family_policies policy
+              ON policy.family_id = member.family_id
+             AND policy.child_account_id = member.account_id
+            WHERE member.account_id = $1
+              AND member.role = 'child'
+              AND member.status = 'active'
+              AND policy.allow_profile_discovery = FALSE
+        )",
+    )
+    .bind(account_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|_| ApiError::internal())
 }
 
 async fn account_family_blocks_friend_requests(
