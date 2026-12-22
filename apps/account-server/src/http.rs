@@ -3126,7 +3126,10 @@ async fn create_account_family(
     let family_id = crate::family::create_family(&state.database, identity.account_id)
         .await
         .map_err(map_family_error)?;
-    Ok((StatusCode::CREATED, no_store_json(CreateFamilyResponse { family_id })))
+    Ok((
+        StatusCode::CREATED,
+        no_store_json(CreateFamilyResponse { family_id }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -3144,12 +3147,17 @@ async fn invite_family_child(
     if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
         return Err(ApiError::recent_mfa_required());
     }
-    if !state.endpoint_limiter.allow(&format!("family:{}", identity.account_id)) {
+    if !state
+        .endpoint_limiter
+        .allow(&format!("family:{}", identity.account_id))
+    {
         return Err(ApiError::rate_limited());
     }
     let handle = request.handle.trim();
     if !(3..=24).contains(&handle.len())
-        || !handle.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        || !handle
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
     {
         return Err(ApiError::invalid_registration());
     }
@@ -3159,7 +3167,8 @@ async fn invite_family_child(
     .bind(handle)
     .fetch_optional(&state.database)
     .await
-    .map_err(|_| ApiError::internal())? else {
+    .map_err(|_| ApiError::internal())?
+    else {
         // Do not turn the invitation endpoint into an account/handle enumeration oracle.
         return Ok(StatusCode::ACCEPTED);
     };
@@ -3171,7 +3180,8 @@ async fn invite_family_child(
     )
     .await
     {
-        Ok(()) | Err(crate::family::FamilyError::NotFound | crate::family::FamilyError::Conflict) => {
+        Ok(())
+        | Err(crate::family::FamilyError::NotFound | crate::family::FamilyError::Conflict) => {
             Ok(StatusCode::ACCEPTED)
         }
         Err(error) => Err(map_family_error(error)),
@@ -4046,11 +4056,7 @@ impl ApiError {
     }
 
     fn forbidden() -> Self {
-        Self::new(
-            StatusCode::FORBIDDEN,
-            "AUTH_FORBIDDEN",
-            "auth.forbidden",
-        )
+        Self::new(StatusCode::FORBIDDEN, "AUTH_FORBIDDEN", "auth.forbidden")
     }
 }
 
