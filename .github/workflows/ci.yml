@@ -52,14 +52,12 @@ jobs:
         with:
           toolchain: stable
           components: clippy, rustfmt
-      - name: Generate the Core workspace lockfile only when absent
+      - name: Regenerate the Core workspace lockfile
         shell: pwsh
         run: |
-          if (-not (Test-Path "Cargo.lock")) {
-            cargo generate-lockfile --manifest-path Cargo.toml
-            if ($LASTEXITCODE -ne 0) {
-              exit $LASTEXITCODE
-            }
+          cargo generate-lockfile --manifest-path Cargo.toml
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
           }
       - name: Upload the bootstrapped Core lockfile for review
         if: runner.os == 'Linux'
