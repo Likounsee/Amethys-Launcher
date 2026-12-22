@@ -559,7 +559,10 @@ mod tests {
             "--size".to_owned(),
             "1920x1080".to_owned(),
         ];
-        assert!(resolve_size(&args).unwrap_err().contains("plusieurs fois"));
+        assert_eq!(
+            resolve_size(&args).unwrap_err(),
+            amethys_desktop::locale::t("launcher.option_size_fournie_plusieurs_fois")
+        );
     }
 
     #[test]
