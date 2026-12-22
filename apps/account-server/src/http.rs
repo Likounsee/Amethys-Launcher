@@ -2498,6 +2498,29 @@ async fn list_account_friend_requests(
     Ok(no_store_json(requests))
 }
 
+async fn account_family_blocks_friend_requests(
+    pool: &PgPool,
+    account_id: Uuid,
+) -> Result<bool, ApiError> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+            SELECT 1
+            FROM account_family_members member
+            JOIN account_family_policies policy
+              ON policy.family_id = member.family_id
+             AND policy.child_account_id = member.account_id
+            WHERE member.account_id = $1
+              AND member.role = 'child'
+              AND member.status = 'active'
+              AND policy.allow_friend_requests = FALSE
+        )",
+    )
+    .bind(account_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|_| ApiError::internal())
+}
+
 async fn request_friend(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -2521,6 +2544,11 @@ async fn request_friend(
     .ok_or_else(ApiError::invalid_credentials)?;
     if target == identity.account_id {
         return Err(ApiError::conflict());
+    }
+    if account_family_blocks_friend_requests(&state.database, identity.account_id).await?
+        || account_family_blocks_friend_requests(&state.database, target).await?
+    {
+        return Err(ApiError::forbidden());
     }
     let (low, high) = if identity.account_id < target {
         (identity.account_id, target)
@@ -2559,6 +2587,11 @@ async fn accept_friend(
     .await
     .map_err(|_| ApiError::internal())?
     .ok_or_else(ApiError::invalid_credentials)?;
+    if account_family_blocks_friend_requests(&state.database, identity.account_id).await?
+        || account_family_blocks_friend_requests(&state.database, target).await?
+    {
+        return Err(ApiError::forbidden());
+    }
     let (low, high) = if identity.account_id < target {
         (identity.account_id, target)
     } else {
