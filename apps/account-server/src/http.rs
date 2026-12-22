@@ -2786,6 +2786,9 @@ async fn export_account_data(
                 SELECT jsonb_build_object(
                     'email', a.email_normalized,
                     'display_name', a.display_name,
+                    'first_name', a.first_name,
+                    'last_name', a.last_name,
+                    'age_band', a.age_band,
                     'created_at_unix', FLOOR(EXTRACT(EPOCH FROM a.created_at))::BIGINT
                 )
                 FROM accounts a WHERE a.id = $1
@@ -2798,6 +2801,7 @@ async fn export_account_data(
                     'activity_visibility', p.activity_visibility,
                     'show_presence', p.show_presence,
                     'show_game_activity', p.show_game_activity,
+                    'preferred_locale', p.preferred_locale,
                     'created_at_unix', FLOOR(EXTRACT(EPOCH FROM p.created_at))::BIGINT,
                     'updated_at_unix', FLOOR(EXTRACT(EPOCH FROM p.updated_at))::BIGINT
                 )
@@ -2847,6 +2851,24 @@ async fn export_account_data(
                     LIMIT 5000
                 ) activity
             ), '[]'::jsonb),
+            'game_sessions', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'session_id', id,
+                    'source', source,
+                    'external_game_id', external_game_id,
+                    'game_title', game_title_snapshot,
+                    'started_at', started_at,
+                    'ended_at', ended_at,
+                    'duration_seconds', duration_seconds,
+                    'created_at', created_at
+                ) ORDER BY ended_at DESC)
+                FROM (
+                    SELECT * FROM account_game_sessions
+                    WHERE account_id = $1
+                    ORDER BY ended_at DESC
+                    LIMIT 10000
+                ) sessions
+            ), '[]'::jsonb),
             'achievements', COALESCE((
                 SELECT jsonb_agg(jsonb_build_object(
                     'source', source,
@@ -2878,6 +2900,60 @@ async fn export_account_data(
                 ) ORDER BY connected_at DESC)
                 FROM account_platform_connections
                 WHERE account_id = $1
+            ), '[]'::jsonb),
+            'mfa_factors', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'kind', kind,
+                    'display_name', display_name,
+                    'status', status,
+                    'created_at', created_at,
+                    'verified_at', verified_at,
+                    'last_used_at', last_used_at,
+                    'revoked_at', revoked_at
+                ) ORDER BY created_at)
+                FROM mfa_credentials
+                WHERE account_id = $1
+            ), '[]'::jsonb),
+            'sessions', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'session_id', id,
+                    'device_name', device_name,
+                    'created_at', created_at,
+                    'last_seen_at', last_seen_at,
+                    'access_expires_at', access_expires_at,
+                    'refresh_expires_at', refresh_expires_at,
+                    'revoked_at', revoked_at
+                ) ORDER BY created_at DESC)
+                FROM account_sessions
+                WHERE account_id = $1
+            ), '[]'::jsonb),
+            'session_security_events', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'event_type', event_type,
+                    'occurred_at', occurred_at
+                ) ORDER BY occurred_at DESC)
+                FROM (
+                    SELECT event_type, occurred_at
+                    FROM account_session_security_events
+                    WHERE account_id = $1
+                    ORDER BY occurred_at DESC
+                    LIMIT 2000
+                ) events
+            ), '[]'::jsonb),
+            'notifications', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'notification_kind', notification_kind,
+                    'status', status,
+                    'created_at', created_at,
+                    'delivered_at', delivered_at
+                ) ORDER BY created_at DESC)
+                FROM (
+                    SELECT notification_kind, status, created_at, delivered_at
+                    FROM account_notification_outbox
+                    WHERE account_id = $1
+                    ORDER BY created_at DESC
+                    LIMIT 2000
+                ) notifications
             ), '[]'::jsonb),
             'family_memberships', COALESCE((
                 SELECT jsonb_agg(jsonb_build_object(
