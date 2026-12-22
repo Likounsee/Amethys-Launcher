@@ -57,6 +57,15 @@ pub struct EmailVerification {
     pub expires_at_unix: i64,
 }
 
+/// Public and minimal personal details collected during account registration.
+pub struct PersonalRegistrationProfile<'a> {
+    pub display_name: &'a str,
+    pub handle: &'a str,
+    pub first_name: &'a str,
+    pub last_name: &'a str,
+    pub age_band: &'a str,
+}
+
 /// Create a pending account and its first password credential atomically.
 /// Returns None when the normalized address is already registered; callers
 /// should return the same public response for both outcomes.
@@ -89,21 +98,17 @@ pub async fn register_pending_account_with_personal_profile_and_outbox(
     pool: &PgPool,
     email: &str,
     password: &str,
-    display_name: &str,
-    handle: &str,
-    first_name: &str,
-    last_name: &str,
-    age_band: &str,
+    profile: PersonalRegistrationProfile<'_>,
     keyring: &TotpKeyRing,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
     let (first_name, last_name, age_band) =
-        validate_personal_profile(first_name, last_name, age_band)?;
+        validate_personal_profile(profile.first_name, profile.last_name, profile.age_band)?;
     register_pending_account_inner(
         pool,
         email,
         password,
         Some(keyring),
-        Some((display_name, handle)),
+        Some((profile.display_name, profile.handle)),
         Some((first_name, last_name, age_band)),
     )
     .await

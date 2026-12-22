@@ -518,11 +518,13 @@ async fn register_account(
                 &state.database,
                 &email,
                 password.as_str(),
-                display_name,
-                handle,
-                first_name,
-                last_name,
-                age_band,
+                crate::auth::registration::PersonalRegistrationProfile {
+                    display_name,
+                    handle,
+                    first_name,
+                    last_name,
+                    age_band,
+                },
                 keyring,
             )
             .await
@@ -3444,14 +3446,6 @@ impl ApiError {
             StatusCode::CONFLICT,
             "ACCOUNT_ENROLLMENT_CONFLICT",
             "account.enrollment_conflict",
-        )
-    }
-
-    fn email_already_used() -> Self {
-        Self::new(
-            StatusCode::CONFLICT,
-            "ACCOUNT_EMAIL_ALREADY_USED",
-            "account.email_already_used",
         )
     }
 

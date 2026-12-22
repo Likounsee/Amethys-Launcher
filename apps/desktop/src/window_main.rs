@@ -62,7 +62,7 @@ fn resolve_font_dir(args: &[String]) -> Result<Option<PathBuf>, String> {
             argument if argument.starts_with("--") => {
                 return Err(amethys_desktop::locale::tf(
                     "launcher.option_inconnue",
-                    &[("argument", &(argument).to_string())],
+                    &[("argument", argument)],
                 ));
             }
             value => {
@@ -559,7 +559,10 @@ mod tests {
             "--size".to_owned(),
             "1920x1080".to_owned(),
         ];
-        assert!(resolve_size(&args).unwrap_err().contains("plusieurs fois"));
+        assert_eq!(
+            resolve_size(&args).unwrap_err(),
+"launcher.option_size_fournie_plusieurs_fois"
+        );
     }
 
     #[test]

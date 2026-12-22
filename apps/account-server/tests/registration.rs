@@ -66,7 +66,7 @@ async fn registration_persists_only_keyed_code_digest_and_email_proof_is_one_tim
     assert_eq!(stored_hash.len(), 32);
     assert_ne!(
         stored_hash.as_slice(),
-        registration.verification_token.as_bytes(),
+        registration.verification_code.as_bytes(),
         "the verification code must not be stored in plaintext"
     );
 
@@ -78,13 +78,13 @@ async fn registration_persists_only_keyed_code_digest_and_email_proof_is_one_tim
         "an existing address must not create another account"
     );
 
-    let old_email_token = registration.verification_token.to_string();
+    let old_email_token = registration.verification_code.to_string();
     let resent = resend_email_verification_with_outbox(&pool, &email, &key_ring)
         .await
         .expect("resend email proof")
         .expect("pending account can request a replacement proof");
     assert_ne!(
-        old_email_code,
+        old_email_token,
         resent.verification_code.as_str(),
         "resending must rotate the bearer token"
     );
@@ -97,7 +97,7 @@ async fn registration_persists_only_keyed_code_digest_and_email_proof_is_one_tim
     );
 
     let email_verification =
-        verify_email_token(&pool, &email, resent.verification_token.as_str(), &key_ring)
+        verify_email_token(&pool, &email, resent.verification_code.as_str(), &key_ring)
             .await
             .expect("consume replacement email proof")
             .expect("the replacement proof must succeed");
@@ -122,7 +122,7 @@ async fn registration_persists_only_keyed_code_digest_and_email_proof_is_one_tim
         verify_email_token(
             &pool,
             &email,
-            registration.verification_token.as_str(),
+            registration.verification_code.as_str(),
             &key_ring,
         )
         .await

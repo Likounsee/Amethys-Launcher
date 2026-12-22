@@ -1075,7 +1075,7 @@ impl AccountClient {
         }
         let response = match request.call() {
             Ok(response) => response,
-            Err(ureq::Error::Status(status, _)) if status == 404 => {
+            Err(ureq::Error::Status(404, _)) => {
                 return Err(error(Some(404), "account_api.image_de_profil_introuvable"));
             }
             Err(ureq::Error::Status(status, _)) => {

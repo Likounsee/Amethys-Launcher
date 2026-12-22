@@ -3327,7 +3327,7 @@ fn best_price_card(
         ),
         None => crate::locale::tf(
             "ui.offre_non_regionale",
-            &[("n1", &(preferences.country).to_string())],
+            &[("n1", preferences.country)],
         ),
     };
     let chip_w = (p.width(&locale_label, 11.0, W::Med).round() as i32 + 22).min(iw - 130);
@@ -5131,7 +5131,6 @@ fn account_settings_content(
         AccountStage::SignedIn => ("Compte connecté", "Ta session est active sur cet appareil."),
     };
     let password_mask = "•".repeat(view.password.chars().count());
-    let confirmation_mask = "•".repeat(view.confirmation.chars().count());
     let proof_mask = "•".repeat(view.proof.chars().count());
     let code_mask = "•".repeat(view.code.chars().count());
     p.text_fit(inner_x, cy, 30, heading, 21.0, W::Semi, TXT, inner_w);
