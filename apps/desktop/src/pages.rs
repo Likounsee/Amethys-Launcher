@@ -3325,10 +3325,7 @@ fn best_price_card(
             "ui.text",
             &[("country", country), ("currency", &slot.currency)],
         ),
-        None => crate::locale::tf(
-            "ui.offre_non_regionale",
-            &[("n1", preferences.country)],
-        ),
+        None => crate::locale::tf("ui.offre_non_regionale", &[("n1", preferences.country)]),
     };
     let chip_w = (p.width(&locale_label, 11.0, W::Med).round() as i32 + 22).min(iw - 130);
     p.rrect_line(x + w - 26 - chip_w, y + 18, chip_w, 26, 7, LINE);
@@ -5342,21 +5339,43 @@ fn account_settings_content(
                 }
                 _ => {
                     cy += account_input(
-                        p, inner_x, cy, inner_w, "PRÉNOM", view.register_first_name,
-                        "Ton prénom", view.focused == Some(AccountField::RegisterFirstName),
+                        p,
+                        inner_x,
+                        cy,
+                        inner_w,
+                        "PRÉNOM",
+                        view.register_first_name,
+                        "Ton prénom",
+                        view.focused == Some(AccountField::RegisterFirstName),
                         Action::FocusRegisterFirstName,
                     );
                     cy += account_input(
-                        p, inner_x, cy, inner_w, "NOM", view.register_last_name,
-                        "Ton nom", view.focused == Some(AccountField::RegisterLastName),
+                        p,
+                        inner_x,
+                        cy,
+                        inner_w,
+                        "NOM",
+                        view.register_last_name,
+                        "Ton nom",
+                        view.focused == Some(AccountField::RegisterLastName),
                         Action::FocusRegisterLastName,
                     );
                     p.text(inner_x, cy + 2, 18, "TRANCHE D'ÂGE", 10.5, W::Semi, SOFT);
-                    cy += account_button(p, inner_x, cy + 18, inner_w,
+                    cy += account_button(
+                        p,
+                        inner_x,
+                        cy + 18,
+                        inner_w,
                         match view.register_age_band {
-                            "under_13" => "Moins de 13 ans", "13_15" => "13 à 15 ans",
-                            "16_17" => "16 à 17 ans", _ => "18 ans ou plus",
-                        }, Action::CycleRegisterAgeBand, false, true);
+                            "under_13" => "Moins de 13 ans",
+                            "13_15" => "13 à 15 ans",
+                            "16_17" => "16 à 17 ans",
+                            _ => "18 ans ou plus",
+                        },
+                        Action::CycleRegisterAgeBand,
+                        false,
+                        true,
+                    );
                     cy += account_input(
                         p,
                         inner_x,
@@ -6119,21 +6138,49 @@ pub fn friends_button_rect(lay: &Layout) -> (i32, i32, i32, i32) {
 /// The round friends button, drawn into a painter whose origin is its top-left.
 pub fn friends_button_overlay(p: &mut Painter, pending: usize, open: bool) {
     p.shadow(0, 0, 44, 44, 22, 10, 90);
-    p.circle(22, 22, 22, if open { VIO_LO } else { Color::rgb(0x1B, 0x17, 0x28) });
-    p.circle(22, 22, 21, if open { ACT } else { Color::rgb(0x22, 0x1D, 0x33) });
+    p.circle(
+        22,
+        22,
+        22,
+        if open { VIO_LO } else { Color::rgb(0x1B, 0x17, 0x28) },
+    );
+    p.circle(
+        22,
+        22,
+        21,
+        if open { ACT } else { Color::rgb(0x22, 0x1D, 0x33) },
+    );
     let ink = if open { ACT_TXT } else { SOFT };
     p.circle(22, 16, 5, ink);
     p.rrect(12, 24, 20, 10, 5, ink);
     if pending > 0 {
         p.circle(35, 9, 9, RED);
-        p.text_center(26, 18, 0, 18, &pending.min(9).to_string(), 11.0, W::Semi, Color::WHITE);
+        p.text_center(
+            26,
+            18,
+            0,
+            18,
+            &pending.min(9).to_string(),
+            11.0,
+            W::Semi,
+            Color::WHITE,
+        );
     }
 }
 
 /// Registers the button's click area (window coordinates).
 pub fn friends_button_hit(p: &mut Painter, lay: &Layout) {
     let (x, y, w, h) = friends_button_rect(lay);
-    p.hit_with(x, y, w, h, 22, Action::ToggleFriendsPanel, true, Hover::Soft);
+    p.hit_with(
+        x,
+        y,
+        w,
+        h,
+        22,
+        Action::ToggleFriendsPanel,
+        true,
+        Hover::Soft,
+    );
 }
 
 /// Steam-style friends drawer on the right edge of the window: add someone,
@@ -6145,7 +6192,16 @@ pub fn friends_drawer(p: &mut Painter, lay: &Layout, view: &AccountView<'_>, off
     p.shadow(x, y, w, h, 0, 28, 170);
     p.fill(x, y, w, h, Color::rgb(0x12, 0x10, 0x1B));
     p.fill(x, y, 1, h, alpha(Color::WHITE, 22));
-    p.text_fit(x + 20, y + 22, 28, "account.amis", 18.0, W::Semi, TXT, w - 120);
+    p.text_fit(
+        x + 20,
+        y + 22,
+        28,
+        "account.amis",
+        18.0,
+        W::Semi,
+        TXT,
+        w - 120,
+    );
     button(
         p,
         x + w - 20 - 40,
@@ -6160,14 +6216,7 @@ pub fn friends_drawer(p: &mut Painter, lay: &Layout, view: &AccountView<'_>, off
     let pending = view.friend_requests.len() as i32;
     // Rows stack under their text in this narrow column: about 122 px each.
     let room = (lay.h - 70 - 130 - pending * 122 - 40).max(0) / 122;
-    let used = account_settings::friends_card(
-        p,
-        x + 16,
-        y + 70,
-        w - 32,
-        view,
-        (room.max(1)) as usize,
-    );
+    let used = account_settings::friends_card(p, x + 16, y + 70, w - 32, view, room.max(1) as usize);
     let hidden = view.friends.len() as i32 - room.max(1);
     if hidden > 0 {
         p.text_fit(
