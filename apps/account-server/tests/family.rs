@@ -1,6 +1,6 @@
 use amethys_account_server::family::{
-    ChildPolicy, FamilyError, accept_child_invitation, create_family, invite_child,
-    update_child_policy,
+    ChildPolicy, FamilyError, accept_child_invitation, create_family,
+    decline_child_invitation, invite_child, remove_child, update_child_policy,
 };
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use uuid::Uuid;
@@ -34,6 +34,7 @@ async fn child_membership_requires_acceptance_and_guardian_policy_authorization(
     let guardian = create_active_account(&pool).await;
     let second_guardian = create_active_account(&pool).await;
     let child = create_active_account(&pool).await;
+    let declined_child = create_active_account(&pool).await;
 
     let family = create_family(&pool, guardian)
         .await
@@ -128,6 +129,39 @@ async fn child_membership_requires_acceptance_and_guardian_policy_authorization(
         Err(FamilyError::Conflict)
     ));
 
+    invite_child(&pool, second_guardian, other_family, declined_child)
+        .await
+        .expect("second guardian can invite a different child");
+    decline_child_invitation(&pool, declined_child, other_family)
+        .await
+        .expect("invited child can decline their own invitation");
+    assert!(matches!(
+        accept_child_invitation(&pool, declined_child, other_family).await,
+        Err(FamilyError::NotFound)
+    ));
+
+    remove_child(&pool, guardian, family, child)
+        .await
+        .expect("active guardian can remove a child");
+    let removed_status = sqlx::query_scalar::<_, String>(
+        "SELECT status FROM account_family_members WHERE family_id = $1 AND account_id = $2",
+    )
+    .bind(family)
+    .bind(child)
+    .fetch_one(&pool)
+    .await
+    .expect("read removed membership");
+    assert_eq!(removed_status, "removed");
+    let removed_policy_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM account_family_policies WHERE family_id = $1 AND child_account_id = $2",
+    )
+    .bind(family)
+    .bind(child)
+    .fetch_one(&pool)
+    .await
+    .expect("read removed child policy");
+    assert_eq!(removed_policy_count, 0);
+
     let event_count = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM account_family_events WHERE family_id = $1",
     )
@@ -135,7 +169,7 @@ async fn child_membership_requires_acceptance_and_guardian_policy_authorization(
     .fetch_one(&pool)
     .await
     .expect("read family audit events");
-    assert_eq!(event_count, 4);
+    assert_eq!(event_count, 5);
 
     sqlx::query("DELETE FROM account_families WHERE id IN ($1, $2)")
         .bind(family)
@@ -143,10 +177,11 @@ async fn child_membership_requires_acceptance_and_guardian_policy_authorization(
         .execute(&pool)
         .await
         .expect("remove test families");
-    sqlx::query("DELETE FROM accounts WHERE id IN ($1, $2, $3)")
+    sqlx::query("DELETE FROM accounts WHERE id IN ($1, $2, $3, $4)")
         .bind(guardian)
         .bind(second_guardian)
         .bind(child)
+        .bind(declined_child)
         .execute(&pool)
         .await
         .expect("remove family test accounts");
