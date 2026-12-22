@@ -99,6 +99,13 @@ Cible de propagation des changements aux clients connectés : moins d'une minute
 
 Ne jamais exposer notes internes non communicables, secrets ou données d'un autre compte.
 
+## 5 bis. Export des données personnelles
+
+- GET /account/export — **Active**. Exige une session authentifiée et une réauthentification MFA datant de moins de cinq minutes. La réponse JSON est marquée no-store.
+- Le paquet comprend le profil du compte et le profil social, les amitiés et demandes en attente, l'activité et les sessions de jeu, les succès, les connexions de plateformes sans jetons, les liens familiaux et politiques propres au compte, les métadonnées non secrètes des facteurs MFA et sessions, les événements de sécurité et l'historique de notifications.
+- Sont exclus les hashes de mots de passe et jetons, secrets TOTP, hashes de codes de récupération, matériel privé WebAuthn, jetons de fournisseur chiffrés et payloads secrets des outboxes.
+- Les collections volumineuses sont bornées dans l'export ; une procédure complémentaire sera nécessaire pour les comptes dépassant ces limites.
+
 ## 6. Famille et politique d'âge
 
 Routes familiales HTTP actives sur l'API v1 :
