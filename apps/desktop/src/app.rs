@@ -2092,7 +2092,15 @@ impl App {
                     last_name,
                     age_band,
                 } => AccountTaskResult::Registered(AccountClient::from_env().and_then(|client| {
-                    client.register_with_personal_profile(&email, password.as_str(), &display_name, &handle, &first_name, &last_name, &age_band)
+                    client.register_with_personal_profile(
+                        &email,
+                        password.as_str(),
+                        &display_name,
+                        &handle,
+                        &first_name,
+                        &last_name,
+                        &age_band,
+                    )
                 })),
                 AccountTask::CheckHandle { handle } => AccountTaskResult::HandleChecked(
                     AccountClient::from_env().and_then(|client| client.check_handle(&handle)),
@@ -2417,8 +2425,8 @@ impl App {
                                             crate::account_client::ProfileAssetKind::Avatar,
                                         )
                                         .ok()
-                                })
-                                .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
+                            })
+                            .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
                             let banner = profile
                                 .banner_asset_key
                                 .as_ref()
@@ -2874,7 +2882,7 @@ impl App {
                     && !challenge.passkey_available
                     && challenge.recovery_challenge.is_some()
                 {
-                        pages::AccountStage::LoginRecovery
+                    pages::AccountStage::LoginRecovery
                 } else {
                     // Prefer the passkey flow whenever the server offers one.
                     // Recovery codes remain an explicit fallback from this screen.
@@ -4529,10 +4537,7 @@ impl App {
             Page::Library | Page::Product => Active::Library,
             Page::StoreProduct => Active::Store,
             Page::Settings => Active::Settings,
-            Page::Profile
-            | Page::ProfileOther
-            | Page::ProfileEdit
-            | Page::Account => {
+            Page::Profile | Page::ProfileOther | Page::ProfileEdit | Page::Account => {
                 Active::Account
             }
         };
@@ -5940,7 +5945,10 @@ impl App {
                         .account_register_first_name
                         .chars()
                         .any(char::is_control)
-                    || self.account_register_last_name.chars().any(char::is_control)
+                    || self
+                        .account_register_last_name
+                        .chars()
+                        .any(char::is_control)
                     || self.account_register_first_name.chars().count() > 80
                     || self.account_register_last_name.chars().count() > 80
                 {
@@ -5948,13 +5956,12 @@ impl App {
                         "Renseigne un prénom et un nom valides (80 caractères maximum chacun)."
                             .to_owned(),
                     );
-                    self.account_input = Some(
-                        if self.account_register_first_name.trim().is_empty() {
+                    self.account_input =
+                        Some(if self.account_register_first_name.trim().is_empty() {
                             pages::AccountField::RegisterFirstName
                         } else {
                             pages::AccountField::RegisterLastName
-                        },
-                    );
+                        });
                     self.render(false);
                 } else if !(3..=24).contains(&handle.chars().count())
                     || !handle
