@@ -518,11 +518,13 @@ async fn register_account(
                 &state.database,
                 &email,
                 password.as_str(),
-                display_name,
-                handle,
-                first_name,
-                last_name,
-                age_band,
+                crate::auth::registration::PersonalRegistrationProfile {
+                    display_name,
+                    handle,
+                    first_name,
+                    last_name,
+                    age_band,
+                },
                 keyring,
             )
             .await
