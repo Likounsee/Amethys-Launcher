@@ -2829,7 +2829,7 @@ impl App {
                     &[("n1", &(error.message).to_string())],
                 ));
             }
-            AccountTaskResult::GameSessionsSynced(Err(error)) => {
+            AccountTaskResult::GameSessionsSynced(Err(_)) => {
                 self.last_game_session_sync = Instant::now();
                 self.game_session_sync_retry_delay = self
                     .game_session_sync_retry_delay
