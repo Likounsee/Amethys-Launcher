@@ -3449,14 +3449,6 @@ impl ApiError {
         )
     }
 
-    fn email_already_used() -> Self {
-        Self::new(
-            StatusCode::CONFLICT,
-            "ACCOUNT_EMAIL_ALREADY_USED",
-            "account.email_already_used",
-        )
-    }
-
     fn internal() -> Self {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
