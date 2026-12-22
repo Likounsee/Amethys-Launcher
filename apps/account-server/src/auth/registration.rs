@@ -502,10 +502,12 @@ pub async fn verify_email_token(
 
     let mut transaction = pool.begin().await?;
     let matched_proof = sqlx::query_as::<_, (Uuid, Vec<u8>)>(
-        "SELECT proof.account_id, proof.token_hash FROM account_email_verification_tokens AS proof \\
-         INNER JOIN accounts AS account ON account.id = proof.account_id \\
-         WHERE proof.token_hash = $1 AND account.email_normalized = $2 \\
-           AND proof.consumed_at IS NULL AND proof.expires_at > NOW() FOR UPDATE OF proof",
+        r#"SELECT proof.account_id, proof.token_hash
+           FROM account_email_verification_tokens AS proof
+           INNER JOIN accounts AS account ON account.id = proof.account_id
+           WHERE proof.token_hash = $1 AND account.email_normalized = $2
+             AND proof.consumed_at IS NULL AND proof.expires_at > NOW()
+           FOR UPDATE OF proof"#,
     )
     .bind(token_hash.as_slice())
     .bind(&email)
