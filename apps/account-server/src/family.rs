@@ -416,10 +416,7 @@ pub async fn blocks_profile_discovery(
 }
 
 /// Whether the active child policy blocks sending or accepting friend requests.
-pub async fn blocks_friend_requests(
-    pool: &PgPool,
-    account_id: Uuid,
-) -> Result<bool, FamilyError> {
+pub async fn blocks_friend_requests(pool: &PgPool, account_id: Uuid) -> Result<bool, FamilyError> {
     sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(
             SELECT 1
