@@ -2511,46 +2511,18 @@ async fn account_family_blocks_profile_discovery(
     pool: &PgPool,
     account_id: Uuid,
 ) -> Result<bool, ApiError> {
-    sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(
-            SELECT 1
-            FROM account_family_members member
-            JOIN account_family_policies policy
-              ON policy.family_id = member.family_id
-             AND policy.child_account_id = member.account_id
-            WHERE member.account_id = $1
-              AND member.role = 'child'
-              AND member.status = 'active'
-              AND policy.allow_profile_discovery = FALSE
-        )",
-    )
-    .bind(account_id)
-    .fetch_one(pool)
-    .await
-    .map_err(|_| ApiError::internal())
+    crate::family::blocks_profile_discovery(pool, account_id)
+        .await
+        .map_err(map_family_error)
 }
 
 async fn account_family_blocks_friend_requests(
     pool: &PgPool,
     account_id: Uuid,
 ) -> Result<bool, ApiError> {
-    sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(
-            SELECT 1
-            FROM account_family_members member
-            JOIN account_family_policies policy
-              ON policy.family_id = member.family_id
-             AND policy.child_account_id = member.account_id
-            WHERE member.account_id = $1
-              AND member.role = 'child'
-              AND member.status = 'active'
-              AND policy.allow_friend_requests = FALSE
-        )",
-    )
-    .bind(account_id)
-    .fetch_one(pool)
-    .await
-    .map_err(|_| ApiError::internal())
+    crate::family::blocks_friend_requests(pool, account_id)
+        .await
+        .map_err(map_family_error)
 }
 
 async fn request_friend(
