@@ -900,7 +900,7 @@ paths:
       tags: [Family]
       operationId: inviteFamilyChild
       summary: Invite an existing account by handle as a child
-      description: Requires guardian membership and recent MFA reauthentication. The invited account must accept the invitation from its own authenticated session.
+      description: Requires guardian membership and recent MFA reauthentication. Unknown, inactive or already-linked handles receive the same accepted response to reduce account enumeration. The invited account must accept the invitation from its own authenticated session.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: family_id
@@ -917,8 +917,6 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
   /api/v1/account/families/{family_id}/accept:
     post:
