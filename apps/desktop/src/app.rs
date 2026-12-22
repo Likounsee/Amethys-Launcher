@@ -4558,8 +4558,7 @@ impl App {
                         .any(|f| f.handle.eq_ignore_ascii_case(&self.viewed_handle)),
                 },
             ),
-            Page::Profile => {
-                pages::account_ui::profile(
+            Page::Profile => pages::account_ui::profile(
                 &mut p,
                 &lay,
                 &pages::account_ui::ProfileView {
@@ -4577,8 +4576,7 @@ impl App {
                         .collect(),
                     friends: &self.account_friends,
                 },
-            )
-            }
+            ),
             Page::StoreProduct => pages::store_product(
                 &mut p,
                 &lay,
@@ -5434,8 +5432,12 @@ impl App {
             }
             Action::CycleRegisterAgeBand => {
                 self.account_register_age_band = match self.account_register_age_band.as_str() {
-                    "under_13" => "13_15", "13_15" => "16_17", "16_17" => "18_plus", _ => "under_13",
-                }.to_owned();
+                    "under_13" => "13_15",
+                    "13_15" => "16_17",
+                    "16_17" => "18_plus",
+                    _ => "under_13",
+                }
+                .to_owned();
                 self.render(false);
             }
             Action::FocusRegisterHandle => {
@@ -5934,13 +5936,25 @@ impl App {
                     self.render(false);
                 } else if self.account_register_first_name.trim().is_empty()
                     || self.account_register_last_name.trim().is_empty()
-                    || self.account_register_first_name.chars().any(char::is_control)
+                    || self
+                        .account_register_first_name
+                        .chars()
+                        .any(char::is_control)
                     || self.account_register_last_name.chars().any(char::is_control)
                     || self.account_register_first_name.chars().count() > 80
                     || self.account_register_last_name.chars().count() > 80
                 {
-                    self.account_error = Some("Renseigne un prénom et un nom valides (80 caractères maximum chacun).".to_owned());
-                    self.account_input = Some(if self.account_register_first_name.trim().is_empty() { pages::AccountField::RegisterFirstName } else { pages::AccountField::RegisterLastName });
+                    self.account_error = Some(
+                        "Renseigne un prénom et un nom valides (80 caractères maximum chacun)."
+                            .to_owned(),
+                    );
+                    self.account_input = Some(
+                        if self.account_register_first_name.trim().is_empty() {
+                            pages::AccountField::RegisterFirstName
+                        } else {
+                            pages::AccountField::RegisterLastName
+                        },
+                    );
                     self.render(false);
                 } else if !(3..=24).contains(&handle.chars().count())
                     || !handle
@@ -5949,7 +5963,10 @@ impl App {
                 {
                     self.account_error = Some("L'identifiant doit faire 3 à 24 caractères et contenir uniquement des lettres, chiffres ou _.".to_owned());
                     self.render(false);
-                } else if !matches!(self.account_register_age_band.as_str(), "under_13" | "13_15" | "16_17" | "18_plus") {
+                } else if !matches!(
+                    self.account_register_age_band.as_str(),
+                    "under_13" | "13_15" | "16_17" | "18_plus"
+                ) {
                     self.account_error = Some("Choisis ta tranche d'âge.".to_owned());
                     self.render(false);
                 } else if self.account_register_handle_available != Some(true) {
@@ -7670,7 +7687,9 @@ impl App {
                 pages::AccountField::Email => 254,
                 pages::AccountField::Password | pages::AccountField::PasswordConfirm => 1024,
                 pages::AccountField::RegisterDisplayName => 80,
-                pages::AccountField::RegisterFirstName | pages::AccountField::RegisterLastName => 80,
+                pages::AccountField::RegisterFirstName | pages::AccountField::RegisterLastName => {
+                    80
+                }
                 pages::AccountField::RegisterHandle => 24,
                 pages::AccountField::Proof => {
                     if self.account_stage == pages::AccountStage::VerifyEmail {
