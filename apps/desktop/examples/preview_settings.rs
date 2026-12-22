@@ -135,6 +135,16 @@ fn main() {
     ];
     let account = AccountView {
         stage: AccountStage::SignedIn,
+        registration_step: 0,
+        register_display_name: "",
+        register_first_name: "",
+        register_last_name: "",
+        register_age_band: "",
+        register_handle: "",
+        handle_available: None,
+        handle_suggestions: &[],
+        password_confirmation_present: false,
+        passwords_match: None,
         email: "likounsee@gmail.com",
         remember_me: true,
         password: "",
