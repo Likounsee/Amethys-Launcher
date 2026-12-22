@@ -2358,6 +2358,9 @@ async fn get_public_profile_asset(
     let is_owner = viewer
         .as_ref()
         .is_some_and(|identity| identity.account_id == owner);
+    if !is_owner && account_family_blocks_profile_discovery(&state.database, owner).await? {
+        return Err(ApiError::not_found());
+    }
     let is_friend = if let Some(identity) = viewer.as_ref() {
         let (low, high) = if identity.account_id < owner {
             (identity.account_id, owner)
