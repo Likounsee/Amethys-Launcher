@@ -62,7 +62,7 @@ fn resolve_font_dir(args: &[String]) -> Result<Option<PathBuf>, String> {
             argument if argument.starts_with("--") => {
                 return Err(amethys_desktop::locale::tf(
                     "launcher.option_inconnue",
-                    &[("argument", &(argument).to_string())],
+                    &[("argument", argument)],
                 ));
             }
             value => {
