@@ -5131,7 +5131,6 @@ fn account_settings_content(
         AccountStage::SignedIn => ("Compte connecté", "Ta session est active sur cet appareil."),
     };
     let password_mask = "•".repeat(view.password.chars().count());
-    let confirmation_mask = "•".repeat(view.confirmation.chars().count());
     let proof_mask = "•".repeat(view.proof.chars().count());
     let code_mask = "•".repeat(view.code.chars().count());
     p.text_fit(inner_x, cy, 30, heading, 21.0, W::Semi, TXT, inner_w);
