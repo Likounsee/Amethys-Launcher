@@ -864,6 +864,25 @@ paths:
                   revoked_count: { type: integer, format: int64, minimum: 0 }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/account/export:
+    get:
+      tags: [Account]
+      operationId: exportAccountData
+      summary: Export the authenticated account's personal data
+      description: Requires recent MFA reauthentication. The export excludes password hashes, TOTP secrets, recovery-code hashes, passkey private material, bearer-token hashes and encrypted provider tokens.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: JSON export of account, profile, social, gaming, family and non-secret security metadata.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/account/families:
     get:
       tags: [Family]
