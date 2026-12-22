@@ -101,11 +101,8 @@ pub async fn register_pending_account_with_personal_profile_and_outbox(
     profile: PersonalRegistrationProfile<'_>,
     keyring: &TotpKeyRing,
 ) -> Result<Option<PendingRegistration>, RegistrationError> {
-    let (first_name, last_name, age_band) = validate_personal_profile(
-        profile.first_name,
-        profile.last_name,
-        profile.age_band,
-    )?;
+    let (first_name, last_name, age_band) =
+        validate_personal_profile(profile.first_name, profile.last_name, profile.age_band)?;
     register_pending_account_inner(
         pool,
         email,
