@@ -101,12 +101,21 @@ Ne jamais exposer notes internes non communicables, secrets ou données d'un aut
 
 ## 6. Famille et politique d'âge
 
-- POST /family/invitations
-- POST /family/invitations/{id}/accept
-- GET /family/links
-- PATCH /family/links/{id}/permissions
-- DELETE /family/links/{id}
-- GET /policies/age?country=XX&region=YY
+Routes familiales HTTP actives sur l'API v1 :
+
+| Méthode | Route | État / sécurité |
+|---|---|---|
+| GET | /account/families | **Active** — liste les liens et politiques visibles par le compte authentifié |
+| POST | /account/families | **Active** — crée une famille avec l'appelant comme guardian |
+| POST | /account/families/{family_id}/children | **Active** — invitation par handle ; MFA récente exigée, réponse générique pour limiter l'énumération |
+| POST | /account/families/{family_id}/accept | **Active** — seul le compte invité peut accepter |
+| POST | /account/families/{family_id}/decline | **Active** — seul le compte invité peut refuser |
+| PUT | /account/families/{family_id}/children/{child_account_id}/policy | **Active** — guardian actif + MFA récente ; événement d'audit |
+| DELETE | /account/families/{family_id}/children/{child_account_id} | **Active** — retrait par guardian actif + MFA récente ; politique supprimée et événement d'audit |
+
+La politique initiale est restrictive. Les restrictions allow_profile_discovery et allow_friend_requests sont appliquées côté serveur, y compris au destinataire d'une demande d'ami. Les autres champs sont stockés et modifiables, mais ne sont pas encore appliqués à des fonctions produit absentes ou non intégrées (chat, contenu mature, achats et connexions externes).
+
+**Limite importante :** l'acceptation d'une invitation par le compte enfant n'est pas, à elle seule, une preuve vérifiable de consentement parental légal. Aucun contrôle d'âge ou processus de consentement vérifié n'est actuellement revendiqué. La revue juridique et la conception de ce mécanisme restent bloquantes avant activation publique des contrôles parentaux.
 
 Le serveur ne reçoit pas la date saisie dans la fenêtre locale de confirmation d'une page mature. Il ne reçoit pas de DOB persistante.
 
