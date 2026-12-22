@@ -391,3 +391,50 @@ pub async fn remove_child(
     transaction.commit().await?;
     Ok(())
 }
+/// Whether the active child policy blocks public profile discovery.
+pub async fn blocks_profile_discovery(
+    pool: &PgPool,
+    account_id: Uuid,
+) -> Result<bool, FamilyError> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+            SELECT 1
+            FROM account_family_members member
+            JOIN account_family_policies policy
+              ON policy.family_id = member.family_id
+             AND policy.child_account_id = member.account_id
+            WHERE member.account_id = $1
+              AND member.role = 'child'
+              AND member.status = 'active'
+              AND policy.allow_profile_discovery = FALSE
+        )",
+    )
+    .bind(account_id)
+    .fetch_one(pool)
+    .await
+    .map_err(FamilyError::Database)
+}
+
+/// Whether the active child policy blocks sending or accepting friend requests.
+pub async fn blocks_friend_requests(
+    pool: &PgPool,
+    account_id: Uuid,
+) -> Result<bool, FamilyError> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+            SELECT 1
+            FROM account_family_members member
+            JOIN account_family_policies policy
+              ON policy.family_id = member.family_id
+             AND policy.child_account_id = member.account_id
+            WHERE member.account_id = $1
+              AND member.role = 'child'
+              AND member.status = 'active'
+              AND policy.allow_friend_requests = FALSE
+        )",
+    )
+    .bind(account_id)
+    .fetch_one(pool)
+    .await
+    .map_err(FamilyError::Database)
+}
