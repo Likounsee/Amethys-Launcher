@@ -217,7 +217,7 @@ fn main() {
         .with_locale(locale);
     let bottom = if category == 98 {
         {
-            pages::friends_drawer(&mut p, &lay, &account, 0);
+            pages::friends_drawer(&mut p, &lay, &account, 0, true);
             lay.h
         }
     } else if category == 97 {

@@ -46,8 +46,12 @@ pub fn avatar_circle(
     signed_in: bool,
     label: &str,
     open: bool,
+    avatar: Option<&ghostengine::Texture>,
 ) {
-    if signed_in {
+    if let (true, Some(texture)) = (signed_in, avatar) {
+        // Same picture as on the profile page, masked to a circle.
+        p.draw_profile_texture_circle(texture, cx - r, cy - r, r * 2);
+    } else if signed_in {
         p.circle(cx, cy, r, VIO_LO);
         p.circle(cx, cy, r - 2, ACT);
         let size = ((r as f32) * 0.75).max(11.0);
@@ -401,20 +405,23 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
     // Full-bleed cover: the banner fills the top of the page and melts into
     // the page background, like the library's game pages.
     let (hx, hw) = (lay.side_w, lay.w - lay.side_w);
-    backdrop(p, lay);
+    // No launcher colour glow here: the profile page keeps its own look.
     let hero_h = by + banner_h + 190;
-    let top = p.accent_tint(90);
     p.gradient(
         hx,
         0,
         hw,
         hero_h,
         135.0,
-        &[(0.0, top), (1.0, Color::rgb(0x1D, 0x19, 0x29))],
+        &[
+            (0.0, Color::rgb(0x25, 0x20, 0x38)),
+            (1.0, Color::rgb(0x1D, 0x19, 0x29)),
+        ],
     );
     if let Some(texture) = view.banner {
         p.draw_profile_texture(texture, hx, 0, hw, hero_h);
     }
+    // Clean on the top half, then a fade down to the page's own black.
     p.gradient(
         hx,
         0,
@@ -423,10 +430,9 @@ pub fn profile(p: &mut Painter, lay: &Layout, view: &ProfileView<'_>) -> i32 {
         180.0,
         &[
             (0.0, Color::rgba(11, 10, 17, 0)),
-            (0.45, Color::rgba(11, 10, 17, 0)),
-            (0.65, Color::rgba(11, 10, 17, 90)),
-            (0.82, Color::rgba(11, 10, 17, 220)),
-            (1.0, Color::rgba(27, 23, 38, 255)),
+            (0.5, Color::rgba(11, 10, 17, 0)),
+            (0.75, Color::rgba(11, 10, 17, 120)),
+            (1.0, Color::rgba(11, 10, 17, 255)),
         ],
     );
     // Avatar straddling the banner edge.

@@ -1567,6 +1567,7 @@ pub struct App {
     pending_remove: Option<usize>,
     account_menu_open: bool,
     friends_panel_open: bool,
+    friends_add_open: bool,
     login_prompt_open: bool,
     login_prompt_dont_ask: bool,
     login_prompt_snooze_index: usize,
@@ -1885,6 +1886,7 @@ impl App {
             pending_remove: None,
             account_menu_open: false,
             friends_panel_open: false,
+            friends_add_open: false,
             login_prompt_open: false,
             login_prompt_dont_ask: true,
             login_prompt_snooze_index: 0,
@@ -4519,6 +4521,7 @@ impl App {
             core_refreshing: self.library_refreshing,
             game_count: self.games.len(),
             account_signed_in: self.account_tokens.is_some(),
+            account_avatar: self.account_avatar_texture.as_ref(),
             account_initials: self.account_summary().initials(),
             account_name: if self.account_tokens.is_some() {
                 self.account_summary().name()
@@ -4717,7 +4720,13 @@ impl App {
             && !self.login_prompt_open;
         if friends_ui {
             if self.friends_panel_open {
-                pages::friends_drawer(&mut p, &lay, &self.account_view(), page_offset);
+                pages::friends_drawer(
+                    &mut p,
+                    &lay,
+                    &self.account_view(),
+                    page_offset,
+                    self.friends_add_open,
+                );
             } else {
                 pages::friends_button_hit(&mut p, &lay);
             }
@@ -5095,6 +5104,7 @@ impl App {
             Action::ToggleFriendsPanel => {
                 self.keyboard_focus = None;
                 self.friends_panel_open = !self.friends_panel_open;
+                self.friends_add_open = false;
                 self.render(false);
             }
             Action::CloseAccountMenu => {
@@ -5140,6 +5150,7 @@ impl App {
                 }
                 self.account_menu_open = false;
                 self.friends_panel_open = false;
+                self.friends_add_open = false;
                 self.page = page;
                 self.store_search_focused = false;
                 if let Some(synchronize) = store_navigation_refresh_action(
@@ -5464,6 +5475,14 @@ impl App {
             }
             Action::FocusSocialBio => {
                 self.account_input = Some(pages::AccountField::SocialBio);
+                self.render(false);
+            }
+            Action::BlockPointer => {}
+            Action::ToggleFriendsAdd => {
+                self.friends_add_open = !self.friends_add_open;
+                self.account_input = self
+                    .friends_add_open
+                    .then_some(pages::AccountField::FriendHandle);
                 self.render(false);
             }
             Action::FocusFriendHandle => {
@@ -7139,6 +7158,7 @@ impl App {
                         Color::rgba(255, 255, 255, scaled(16.0 * boost)),
                     );
                 }
+                Hover::None => {}
                 Hover::Danger => {
                     fill_rr(
                         fb,
@@ -8151,6 +8171,7 @@ impl App {
                 self.apply(Action::CloseAccountWindow);
             } else if self.friends_panel_open {
                 self.friends_panel_open = false;
+                self.friends_add_open = false;
                 self.render(false);
             } else if self.account_menu_open {
                 self.account_menu_open = false;

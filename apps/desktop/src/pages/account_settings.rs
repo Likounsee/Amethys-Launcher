@@ -329,7 +329,7 @@ fn card_with_header(
         } = item;
         let lead_w = if let Some(label) = &row.lead {
             let top = if stacked { ry + 12 } else { ry + (h - 36) / 2 };
-            avatar_circle(p, x + 20 + 18, top + 18, 18, true, label, false);
+            avatar_circle(p, x + 20 + 18, top + 18, 18, true, label, false, None);
             48
         } else {
             0
@@ -466,7 +466,7 @@ fn profile_header(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountView<'_
         p.draw_profile_texture_circle(texture, cx - r, cy - r, r * 2);
         p.rrect_line(cx - r, cy - r, r * 2, r * 2, r, alpha(Color::WHITE, 40));
     } else {
-        avatar_circle(p, cx, cy, r, true, &initials(&name), false);
+        avatar_circle(p, cx, cy, r, true, &initials(&name), false, None);
     }
     let text_x = cx + r + 16;
     let text_w = (bx + bw - text_x).max(80);
@@ -810,29 +810,35 @@ pub(super) fn friends_card(
     w: i32,
     view: &AccountView<'_>,
     max_friends: usize,
+    show_add: bool,
 ) -> i32 {
     let enabled = !view.loading;
     let cy = y;
-    let mut rows = vec![Row::new("account.add_friend", "account.add_friend_desc")
-        .with(input_ctl(
-            view.friend_handle,
-            "ui.pseudonyme_amethys",
-            view.focused == Some(AccountField::FriendHandle),
-            Action::FocusFriendHandle,
-            170,
-        ))
-        .with(button_ctl(
-            "account.send",
-            Kind::Primary,
-            Action::AccountRequestFriend,
-            enabled,
-        ))
-        .with(button_ctl(
-            "account.view_profile",
-            Kind::Secondary,
-            Action::ViewTypedProfile,
-            enabled,
-        ))];
+    let mut rows: Vec<Row> = Vec::new();
+    if show_add {
+        rows.push(
+            Row::new("account.add_friend", "account.add_friend_desc")
+                .with(input_ctl(
+                    view.friend_handle,
+                    "ui.pseudonyme_amethys",
+                    view.focused == Some(AccountField::FriendHandle),
+                    Action::FocusFriendHandle,
+                    170,
+                ))
+                .with(button_ctl(
+                    "account.send",
+                    Kind::Primary,
+                    Action::AccountRequestFriend,
+                    enabled,
+                ))
+                .with(button_ctl(
+                    "account.view_profile",
+                    Kind::Secondary,
+                    Action::ViewTypedProfile,
+                    enabled,
+                )),
+        );
+    }
     for (index, request) in view
         .friend_requests
         .iter()

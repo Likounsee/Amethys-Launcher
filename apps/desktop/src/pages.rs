@@ -92,7 +92,7 @@ pub enum Active {
     Account,
 }
 
-pub struct SidebarInfo {
+pub struct SidebarInfo<'a> {
     pub core_ok: bool,
     pub core_loading: bool,
     pub core_refreshing: bool,
@@ -102,6 +102,7 @@ pub struct SidebarInfo {
     pub account_name: String,
     pub account_sub: String,
     pub account_menu_open: bool,
+    pub account_avatar: Option<&'a ghostengine::Texture>,
 }
 
 // ------------------------------------------------------------- small helpers
@@ -429,7 +430,7 @@ fn compact_sidebar_nav_positions(height: i32) -> [i32; 3] {
 }
 
 /// The account button: a full row in the wide sidebar, a round avatar in the rail.
-fn sidebar_account(p: &mut Painter, lay: &Layout, info: &SidebarInfo) {
+fn sidebar_account(p: &mut Painter, lay: &Layout, info: &SidebarInfo<'_>) {
     let (vh, sw) = (lay.h, lay.side_w);
     let signed_in = info.account_signed_in;
     if sw < 100 {
@@ -446,6 +447,7 @@ fn sidebar_account(p: &mut Painter, lay: &Layout, info: &SidebarInfo) {
             signed_in,
             &info.account_initials,
             info.account_menu_open,
+            info.account_avatar,
         );
         p.hit_with(
             cx - 18,
@@ -472,6 +474,7 @@ fn sidebar_account(p: &mut Painter, lay: &Layout, info: &SidebarInfo) {
             signed_in,
             &info.account_initials,
             info.account_menu_open,
+            info.account_avatar,
         );
         p.hit_with(
             cx - 18,
@@ -496,6 +499,7 @@ fn sidebar_account(p: &mut Painter, lay: &Layout, info: &SidebarInfo) {
         signed_in,
         &info.account_initials,
         open,
+        info.account_avatar,
     );
     let tx = x + 12 + 36 + 12;
     let tw = w - (tx - x) - 12;
@@ -504,7 +508,7 @@ fn sidebar_account(p: &mut Painter, lay: &Layout, info: &SidebarInfo) {
     p.hit_with(x, y, w, h, 14, Action::ToggleAccountMenu, true, Hover::Soft);
 }
 
-pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo) {
+pub fn sidebar(p: &mut Painter, lay: &Layout, active: Active, info: &SidebarInfo<'_>) {
     let vh = lay.h;
     let sw = lay.side_w;
     p.fill(0, 0, sw, vh, SIDE);
@@ -6193,13 +6197,43 @@ pub fn friends_button_hit(p: &mut Painter, lay: &Layout) {
 
 /// Steam-style friends drawer on the right edge of the window: add someone,
 /// answer requests, see the list. `offset` is the scroll offset of the page buffer.
-pub fn friends_drawer(p: &mut Painter, lay: &Layout, view: &AccountView<'_>, offset: i32) {
+/// Square icon button with the glyph exactly centred.
+#[allow(clippy::too_many_arguments)]
+fn drawer_icon_button(
+    p: &mut Painter,
+    x: i32,
+    y: i32,
+    side: i32,
+    icon: Icon,
+    active: bool,
+    action: Action,
+) {
+    let fill = if active { ACT } else { PANEL_HI };
+    let ink = if active { ACT_TXT } else { TXT };
+    p.rrect(x, y, side, side, 12, fill);
+    p.rrect_line(x, y, side, side, 12, alpha(Color::WHITE, 28));
+    let s = 18;
+    p.icon(icon, x + (side - s) / 2, y + (side - s) / 2, s, ink, fill);
+    p.hit_with(x, y, side, side, 12, action, false, Hover::Glow);
+}
+
+pub fn friends_drawer(
+    p: &mut Painter,
+    lay: &Layout,
+    view: &AccountView<'_>,
+    offset: i32,
+    add_open: bool,
+) {
     let w = 380.min(lay.w - lay.side_w - 24);
     let x = lay.w - w;
     let (y, h) = (offset, lay.h);
+    let bg = Color::rgb(0x12, 0x10, 0x1B);
     p.shadow(x, y, w, h, 0, 28, 170);
-    p.fill(x, y, w, h, Color::rgb(0x12, 0x10, 0x1B));
+    p.fill(x, y, w, h, bg);
     p.fill(x, y, 1, h, alpha(Color::WHITE, 22));
+    // Registered before the controls: the drawer is above the page, so
+    // nothing underneath can be hovered or clicked through it.
+    p.hit_with(x, y, w, h, 0, Action::BlockPointer, false, Hover::None);
     p.text_fit(
         x + 20,
         y + 22,
@@ -6210,22 +6244,39 @@ pub fn friends_drawer(p: &mut Painter, lay: &Layout, view: &AccountView<'_>, off
         TXT,
         w - 120,
     );
-    button(
+    let side = 36;
+    let close_x = x + w - 20 - side;
+    let add_x = close_x - 8 - side;
+    drawer_icon_button(
         p,
-        x + w - 20 - 40,
+        add_x,
         y + 18,
-        Some(40),
-        "",
-        Some(Icon::Close),
-        Btn::Secondary,
-        Color::rgb(0x12, 0x10, 0x1B),
-        Some(Action::ToggleFriendsPanel),
+        side,
+        Icon::AddFriend,
+        add_open,
+        Action::ToggleFriendsAdd,
+    );
+    drawer_icon_button(
+        p,
+        close_x,
+        y + 18,
+        side,
+        Icon::Close,
+        false,
+        Action::ToggleFriendsPanel,
     );
     let pending = view.friend_requests.len() as i32;
     // Rows stack under their text in this narrow column: about 122 px each.
     let room = (lay.h - 70 - 130 - pending * 122 - 40).max(0) / 122;
-    let used =
-        account_settings::friends_card(p, x + 16, y + 70, w - 32, view, (room.max(1)) as usize);
+    let used = account_settings::friends_card(
+        p,
+        x + 16,
+        y + 70,
+        w - 32,
+        view,
+        (room.max(1)) as usize,
+        add_open,
+    );
     let hidden = view.friends.len() as i32 - room.max(1);
     if hidden > 0 {
         p.text_fit(

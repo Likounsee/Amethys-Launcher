@@ -68,6 +68,10 @@ pub enum Action {
     /// Opens or closes the dropdown under the account badge (top right).
     ToggleAccountMenu,
     ToggleFriendsPanel,
+    /// Shows or hides the add-a-friend field inside the friends drawer.
+    ToggleFriendsAdd,
+    /// Swallows pointer input so nothing under an overlay reacts.
+    BlockPointer,
     CloseAccountMenu,
     /// Account menu shortcut to Settings, category "Compte et sécurité".
     OpenAccountSettings,
@@ -221,6 +225,8 @@ pub enum Hover {
     Soft,
     /// Red tint: destructive actions.
     Danger,
+    /// No visible reaction (invisible blockers).
+    None,
 }
 
 /// A clickable region recorded while a page is drawn (page coordinates).
@@ -429,6 +435,7 @@ pub enum Icon {
     Contrast,
     Bag,
     Bell,
+    AddFriend,
 }
 
 // -------------------------------------------------------------- placeholders
@@ -1395,6 +1402,12 @@ impl<'a> Painter<'a> {
                     &[pt(14.6, 4.0), pt(16.0, 5.4), pt(5.4, 16.0), pt(4.0, 14.6)],
                     c,
                 );
+            }
+            Icon::AddFriend => {
+                self.circle(ix(8.0), iy(6.2), iw(3.3), c);
+                self.rrect(ix(2.0), iy(11.2), iw(12.0), iw(6.6), iw(3.2), c);
+                self.rrect(ix(15.0), iy(5.4), iw(2.0), iw(8.0), iw(1.0), c);
+                self.rrect(ix(12.0), iy(8.4), iw(8.0), iw(2.0), iw(1.0), c);
             }
             Icon::Trash => {
                 self.rrect(ix(7.5), iy(2.0), iw(5.0), iw(2.5), iw(1.0), c);
