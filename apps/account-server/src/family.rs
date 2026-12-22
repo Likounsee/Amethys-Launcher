@@ -294,3 +294,100 @@ pub async fn update_child_policy(
     transaction.commit().await?;
     Ok(())
 }
+/// Decline only an invitation addressed to the authenticated account.
+pub async fn decline_child_invitation(
+    pool: &PgPool,
+    actor_account_id: Uuid,
+    family_id: Uuid,
+) -> Result<(), FamilyError> {
+    let mut transaction = pool.begin().await?;
+    let declined = sqlx::query(
+        "UPDATE account_family_members
+         SET status = 'removed', removed_at = NOW(), updated_at = NOW()
+         WHERE family_id = $1 AND account_id = $2
+           AND role = 'child' AND status = 'invited'",
+    )
+    .bind(family_id)
+    .bind(actor_account_id)
+    .execute(&mut *transaction)
+    .await?;
+    if declined.rows_affected() != 1 {
+        return Err(FamilyError::NotFound);
+    }
+
+    sqlx::query(
+        "INSERT INTO account_family_events
+         (id, family_id, actor_account_id, subject_account_id, event_type)
+         VALUES ($1, $2, $3, $3, 'family.invitation_declined')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(family_id)
+    .bind(actor_account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// Remove an invited or active child. Only an active guardian may do so.
+pub async fn remove_child(
+    pool: &PgPool,
+    actor_account_id: Uuid,
+    family_id: Uuid,
+    child_account_id: Uuid,
+) -> Result<(), FamilyError> {
+    let mut transaction = pool.begin().await?;
+    let guardian = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+            SELECT 1 FROM account_family_members
+            WHERE family_id = $1 AND account_id = $2
+              AND role = 'guardian' AND status = 'active'
+         )",
+    )
+    .bind(family_id)
+    .bind(actor_account_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if !guardian {
+        return Err(FamilyError::NotAuthorized);
+    }
+
+    let removed = sqlx::query(
+        "UPDATE account_family_members
+         SET status = 'removed', removed_at = NOW(), updated_at = NOW()
+         WHERE family_id = $1 AND account_id = $2
+           AND role = 'child' AND status IN ('invited', 'active')",
+    )
+    .bind(family_id)
+    .bind(child_account_id)
+    .execute(&mut *transaction)
+    .await?;
+    if removed.rows_affected() != 1 {
+        return Err(FamilyError::NotFound);
+    }
+
+    sqlx::query(
+        "DELETE FROM account_family_policies
+         WHERE family_id = $1 AND child_account_id = $2",
+    )
+    .bind(family_id)
+    .bind(child_account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO account_family_events
+         (id, family_id, actor_account_id, subject_account_id, event_type)
+         VALUES ($1, $2, $3, $4, 'family.member_removed')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(family_id)
+    .bind(actor_account_id)
+    .bind(child_account_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(())
+}
