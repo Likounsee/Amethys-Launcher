@@ -1,7 +1,7 @@
 use amethys_account_server::family::{
     ChildPolicy, FamilyError, accept_child_invitation, blocks_friend_requests,
-    blocks_profile_discovery, create_family, decline_child_invitation, invite_child,
-    remove_child, update_child_policy,
+    blocks_profile_discovery, create_family, decline_child_invitation, invite_child, remove_child,
+    update_child_policy,
 };
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use uuid::Uuid;
