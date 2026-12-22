@@ -561,7 +561,7 @@ mod tests {
         ];
         assert_eq!(
             resolve_size(&args).unwrap_err(),
-            amethys_desktop::locale::t("launcher.option_size_fournie_plusieurs_fois")
+"launcher.option_size_fournie_plusieurs_fois"
         );
     }
 
