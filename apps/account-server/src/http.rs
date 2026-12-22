@@ -213,6 +213,7 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/account/profile",
             get(get_account_profile).patch(update_account_profile),
         )
+        .route("/api/v1/account/export", get(export_account_data))
         .route(
             "/api/v1/account/social-profile",
             get(get_social_profile).put(update_social_profile),
@@ -2765,6 +2766,168 @@ async fn unblock_friend(
     sqlx::query("DELETE FROM account_friendships WHERE account_low = $1 AND account_high = $2 AND status = 'blocked' AND blocked_by = $3")
         .bind(low).bind(high).bind(identity.account_id).execute(&state.database).await.map_err(|_| ApiError::internal())?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Export the authenticated account's user data without exposing authentication secrets.
+async fn export_account_data(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, ApiError> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    if !crate::mfa::has_recent_mfa_reauthentication(identity.mfa_authenticated_at_unix) {
+        return Err(ApiError::recent_mfa_required());
+    }
+
+    let export = sqlx::query_scalar::<_, serde_json::Value>(
+        r#"
+        SELECT jsonb_build_object(
+            'exported_at_unix', FLOOR(EXTRACT(EPOCH FROM NOW()))::BIGINT,
+            'account', (
+                SELECT jsonb_build_object(
+                    'email', a.email_normalized,
+                    'display_name', a.display_name,
+                    'created_at_unix', FLOOR(EXTRACT(EPOCH FROM a.created_at))::BIGINT
+                )
+                FROM accounts a WHERE a.id = $1
+            ),
+            'social_profile', COALESCE((
+                SELECT jsonb_build_object(
+                    'handle', p.handle,
+                    'bio', p.bio,
+                    'profile_visibility', p.profile_visibility,
+                    'activity_visibility', p.activity_visibility,
+                    'show_presence', p.show_presence,
+                    'show_game_activity', p.show_game_activity,
+                    'created_at_unix', FLOOR(EXTRACT(EPOCH FROM p.created_at))::BIGINT,
+                    'updated_at_unix', FLOOR(EXTRACT(EPOCH FROM p.updated_at))::BIGINT
+                )
+                FROM account_profiles p WHERE p.account_id = $1
+            ), 'null'::jsonb),
+            'friends', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'handle', p.handle,
+                    'display_name', a.display_name,
+                    'since_unix', FLOOR(EXTRACT(EPOCH FROM f.responded_at))::BIGINT
+                ) ORDER BY f.updated_at DESC)
+                FROM account_friendships f
+                JOIN account_profiles p
+                  ON p.account_id = CASE WHEN f.account_low = $1 THEN f.account_high ELSE f.account_low END
+                JOIN accounts a ON a.id = p.account_id
+                WHERE (f.account_low = $1 OR f.account_high = $1)
+                  AND f.status = 'accepted'
+            ), '[]'::jsonb),
+            'friend_requests', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'handle', p.handle,
+                    'display_name', a.display_name,
+                    'requested_at_unix', FLOOR(EXTRACT(EPOCH FROM f.requested_at))::BIGINT,
+                    'requested_by_me', f.requested_by = $1
+                ) ORDER BY f.requested_at DESC)
+                FROM account_friendships f
+                JOIN account_profiles p
+                  ON p.account_id = CASE WHEN f.account_low = $1 THEN f.account_high ELSE f.account_low END
+                JOIN accounts a ON a.id = p.account_id
+                WHERE (f.account_low = $1 OR f.account_high = $1)
+                  AND f.status = 'pending'
+            ), '[]'::jsonb),
+            'game_activity', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'source', source,
+                    'external_game_id', external_game_id,
+                    'canonical_game_id', canonical_game_id,
+                    'game_title', game_title_snapshot,
+                    'total_play_seconds', total_play_seconds,
+                    'first_played_at', first_played_at,
+                    'last_played_at', last_played_at
+                ) ORDER BY last_played_at DESC NULLS LAST)
+                FROM (
+                    SELECT * FROM account_game_activity
+                    WHERE account_id = $1
+                    ORDER BY last_played_at DESC NULLS LAST
+                    LIMIT 5000
+                ) activity
+            ), '[]'::jsonb),
+            'achievements', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'source', source,
+                    'external_game_id', external_game_id,
+                    'achievement_id', external_achievement_id,
+                    'canonical_game_id', canonical_game_id,
+                    'title', title_snapshot,
+                    'description', description_snapshot,
+                    'progress_current', progress_current,
+                    'progress_target', progress_target,
+                    'unlocked_at', unlocked_at
+                ) ORDER BY unlocked_at DESC NULLS LAST)
+                FROM (
+                    SELECT * FROM account_game_achievements
+                    WHERE account_id = $1
+                    ORDER BY unlocked_at DESC NULLS LAST
+                    LIMIT 10000
+                ) achievement
+            ), '[]'::jsonb),
+            'platform_connections', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'provider', provider,
+                    'provider_user_id', provider_user_id,
+                    'provider_display_name', provider_display_name,
+                    'status', status,
+                    'connected_at', connected_at,
+                    'last_synced_at', last_synced_at,
+                    'revoked_at', revoked_at
+                ) ORDER BY connected_at DESC)
+                FROM account_platform_connections
+                WHERE account_id = $1
+            ), '[]'::jsonb),
+            'family_memberships', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'family_id', member.family_id,
+                    'role', member.role,
+                    'status', member.status,
+                    'invited_at', member.invited_at,
+                    'accepted_at', member.accepted_at,
+                    'removed_at', member.removed_at,
+                    'policy', (
+                        SELECT jsonb_build_object(
+                            'maximum_age_category', policy.maximum_age_category,
+                            'allow_profile_discovery', policy.allow_profile_discovery,
+                            'allow_friend_requests', policy.allow_friend_requests,
+                            'allow_chat', policy.allow_chat,
+                            'allow_external_connections', policy.allow_external_connections,
+                            'allow_mature_content', policy.allow_mature_content,
+                            'require_purchase_approval', policy.require_purchase_approval,
+                            'updated_at', policy.updated_at
+                        )
+                        FROM account_family_policies policy
+                        WHERE policy.family_id = member.family_id
+                          AND policy.child_account_id = member.account_id
+                    )
+                ) ORDER BY member.created_at)
+                FROM account_family_members member
+                WHERE member.account_id = $1
+            ), '[]'::jsonb),
+            'security_events', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'event_type', event_type,
+                    'occurred_at', occurred_at
+                ) ORDER BY occurred_at DESC)
+                FROM (
+                    SELECT event_type, occurred_at
+                    FROM security_events
+                    WHERE account_id = $1
+                    ORDER BY occurred_at DESC
+                    LIMIT 2000
+                ) events
+            ), '[]'::jsonb)
+        )
+        "#,
+    )
+    .bind(identity.account_id)
+    .fetch_one(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?;
+
+    Ok(no_store_json(export))
 }
 
 async fn get_account_profile(
