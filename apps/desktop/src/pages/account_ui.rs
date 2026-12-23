@@ -46,13 +46,7 @@ pub struct AvatarCircleState<'a> {
 }
 
 /// Round avatar: initials when signed in, a neutral silhouette otherwise.
-pub fn avatar_circle(
-    p: &mut Painter,
-    cx: i32,
-    cy: i32,
-    r: i32,
-    state: AvatarCircleState<'_>,
-) {
+pub fn avatar_circle(p: &mut Painter, cx: i32, cy: i32, r: i32, state: AvatarCircleState<'_>) {
     let AvatarCircleState {
         signed_in,
         label,
