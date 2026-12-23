@@ -598,10 +598,11 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
 
     // ---- family and parental controls -------------------------------------------
     cy += settings_heading(p, x, cy, "account.section_family");
-    let guardian = view
-        .family_members
-        .iter()
-        .any(|member| member.role == "guardian" && member.status == "active");
+    let guardian = view.family_members.iter().any(|member| {
+        member.role == "guardian"
+            && member.status == "active"
+            && member.handle.as_deref() == Some(view.social_handle)
+    });
     let mut family_rows = Vec::new();
     if view.family_members.is_empty() {
         family_rows.push(
@@ -653,7 +654,10 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
                 Action::AccountRemoveFamilyChild(index),
                 enabled && view.mfa_fresh,
             ));
-        } else if !guardian && member.status == "invited" {
+        } else if !guardian
+            && member.status == "invited"
+            && member.handle.as_deref() == Some(view.social_handle)
+        {
             row = row
                 .with(button_ctl(
                     "account.family_accept",
