@@ -13,7 +13,7 @@
 
 use crate::covers::CoverStore;
 use crate::gfx::{
-    self, alpha, fb_fill, fb_fill_rrect, fb_stroke_rrect, Action, Fonts, Hit, Hover, Icon, Page,
+    self, alpha, fb_fill, fb_fill_rrect, fb_stroke_rrect, Action, FamilyPolicyField, Fonts, Hit, Hover, Icon, Page,
     Painter, State, W,
 };
 use crate::pages::{self, Active, DetailView, Layout, LibraryView, SettingsView, SidebarInfo};
@@ -132,6 +132,11 @@ enum FamilyOperation {
     Accept { family_id: Uuid },
     Decline { family_id: Uuid },
     Remove { family_id: Uuid, child_account_id: Uuid },
+    UpdatePolicy {
+        family_id: Uuid,
+        child_account_id: Uuid,
+        policy: crate::account_client::FamilyChildPolicy,
+    },
 }
 
 enum AccountTask {
@@ -2746,6 +2751,16 @@ impl App {
                             FamilyOperation::Remove { family_id, child_account_id } => {
                                 client.remove_family_child(&access_token, family_id, child_account_id)
                             }
+                            FamilyOperation::UpdatePolicy {
+                                family_id,
+                                child_account_id,
+                                policy,
+                            } => client.update_family_child_policy(
+                                &access_token,
+                                family_id,
+                                child_account_id,
+                                &policy,
+                            ),
                         }
                     }))
                 }
@@ -5079,6 +5094,8 @@ impl App {
                     | Action::AccountAcceptFamilyInvitation(_)
                     | Action::AccountDeclineFamilyInvitation(_)
                     | Action::AccountRemoveFamilyChild(_)
+                    | Action::ToggleFamilyChildPolicy(_, _)
+                    | Action::SetFamilyChildAgeCategory(_, _)
                     | Action::SetSocialProfileVisibility(_)
                     | Action::SetSocialActivityVisibility(_)
                     | Action::ToggleSocialPresence
@@ -5719,6 +5736,12 @@ impl App {
                         });
                     }
                 }
+            }
+            Action::ToggleFamilyChildPolicy(index, field) => {
+                self.update_family_child_policy(index, Some(field), None);
+            }
+            Action::SetFamilyChildAgeCategory(index, age) => {
+                self.update_family_child_policy(index, None, Some(age));
             }
             Action::AccountRequestFriend => {
                 let handle = self.account_friend_handle.trim().to_owned();
@@ -7878,6 +7901,85 @@ impl App {
     }
 
     // -------------------------------------------------------------------- input
+    fn update_family_child_policy(
+        &mut self,
+        index: usize,
+        toggle: Option<FamilyPolicyField>,
+        maximum_age_category: Option<i16>,
+    ) {
+        if !self.account_mfa_fresh() {
+            self.account_error = Some(
+                "Confirme récemment ton authentificateur avant de modifier les règles familiales."
+                    .to_owned(),
+            );
+            self.render(false);
+            return;
+        }
+        let Some((family_id, child_account_id, mut policy)) = (|| {
+            let member = self.account_family_members.get(index)?;
+            let guardian = self.account_family_members.iter().any(|candidate| {
+                candidate.family_id == member.family_id
+                    && candidate.role == "guardian"
+                    && candidate.status == "active"
+                    && candidate.handle.as_deref() == Some(self.account_social_handle.as_str())
+            });
+            if !guardian || member.role != "child" || member.status != "active" {
+                return None;
+            }
+            Some((
+                member.family_id,
+                member.account_id,
+                crate::account_client::FamilyChildPolicy {
+                    maximum_age_category: member.maximum_age_category.unwrap_or(12),
+                    allow_profile_discovery: member.allow_profile_discovery.unwrap_or(false),
+                    allow_friend_requests: member.allow_friend_requests.unwrap_or(false),
+                    allow_chat: member.allow_chat.unwrap_or(false),
+                    allow_external_connections: member.allow_external_connections.unwrap_or(false),
+                    allow_mature_content: member.allow_mature_content.unwrap_or(false),
+                    require_purchase_approval: member.require_purchase_approval.unwrap_or(true),
+                },
+            ))
+        })() else {
+            self.account_error = Some("Tu n'es pas autorisé à modifier cette règle familiale.".to_owned());
+            self.render(false);
+            return;
+        };
+        if let Some(age) = maximum_age_category {
+            if !(12..=18).contains(&age) {
+                self.account_error = Some("La catégorie d'âge doit être comprise entre 12 et 18.".to_owned());
+                self.render(false);
+                return;
+            }
+            policy.maximum_age_category = age;
+        }
+        if let Some(field) = toggle {
+            match field {
+                FamilyPolicyField::ProfileDiscovery => {
+                    policy.allow_profile_discovery = !policy.allow_profile_discovery;
+                }
+                FamilyPolicyField::FriendRequests => {
+                    policy.allow_friend_requests = !policy.allow_friend_requests;
+                }
+                FamilyPolicyField::Chat => policy.allow_chat = !policy.allow_chat,
+                FamilyPolicyField::ExternalConnections => {
+                    policy.allow_external_connections = !policy.allow_external_connections;
+                }
+                FamilyPolicyField::MatureContent => {
+                    policy.allow_mature_content = !policy.allow_mature_content;
+                }
+                FamilyPolicyField::PurchaseApproval => {
+                    policy.require_purchase_approval = !policy.require_purchase_approval;
+                }
+            }
+        }
+        self.account_error = None;
+        self.start_family_action(FamilyOperation::UpdatePolicy {
+            family_id,
+            child_account_id,
+            policy,
+        });
+    }
+
     fn start_family_action(&mut self, operation: FamilyOperation) {
         let Some(access_token) = self
             .account_tokens
