@@ -637,7 +637,11 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
         }
         let title = format!(
             "@{}",
-            member.handle.as_deref().filter(|handle| !handle.is_empty()).unwrap_or("account")
+            member
+                .handle
+                .as_deref()
+                .filter(|handle| !handle.is_empty())
+                .unwrap_or("account")
         );
         let description = if member.status == "invited" {
             "account.family_invited".to_owned()
@@ -698,13 +702,16 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
                 };
                 family_rows.push(Row::new(title, description).with(control));
             }
-            family_rows.push(Row::new(
-                "account.family_policy_more_pending",
-                "account.family_policy_more_pending_desc",
-            ).with(Ctl::Text {
-                text: "account.coming_soon".to_owned(),
-                ink: FAINT,
-            }));
+            family_rows.push(
+                Row::new(
+                    "account.family_policy_more_pending",
+                    "account.family_policy_more_pending_desc",
+                )
+                .with(Ctl::Text {
+                    text: "account.coming_soon".to_owned(),
+                    ink: FAINT,
+                }),
+            );
         }
     }
     if family_rows.is_empty() {
@@ -714,22 +721,20 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
 
     // ---- personal data export --------------------------------------------------
     cy += settings_heading(p, x, cy, "account.section_data");
-    let rows = vec![
-        Row::new(
-            "account.export_data",
-            if view.mfa_fresh {
-                "account.export_data_desc"
-            } else {
-                "account.reconnect_required"
-            },
-        )
-        .with(button_ctl(
-            "account.export_data_action",
-            Kind::Secondary,
-            Action::AccountExportData,
-            enabled && view.mfa_fresh,
-        )),
-    ];
+    let rows = vec![Row::new(
+        "account.export_data",
+        if view.mfa_fresh {
+            "account.export_data_desc"
+        } else {
+            "account.reconnect_required"
+        },
+    )
+    .with(button_ctl(
+        "account.export_data_action",
+        Kind::Secondary,
+        Action::AccountExportData,
+        enabled && view.mfa_fresh,
+    ))];
     cy += card(p, x, cy, w, rows) + 22;
 
     // ---- devices, sessions and passkeys -----------------------------------------
