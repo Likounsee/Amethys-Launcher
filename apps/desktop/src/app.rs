@@ -128,10 +128,20 @@ enum SocialFriendOperation {
 
 enum FamilyOperation {
     Create,
-    Invite { family_id: Uuid, handle: String },
-    Accept { family_id: Uuid },
-    Decline { family_id: Uuid },
-    Remove { family_id: Uuid, child_account_id: Uuid },
+    Invite {
+        family_id: Uuid,
+        handle: String,
+    },
+    Accept {
+        family_id: Uuid,
+    },
+    Decline {
+        family_id: Uuid,
+    },
+    Remove {
+        family_id: Uuid,
+        child_account_id: Uuid,
+    },
     UpdatePolicy {
         family_id: Uuid,
         child_account_id: Uuid,
@@ -2457,8 +2467,8 @@ impl App {
                                             crate::account_client::ProfileAssetKind::Avatar,
                                         )
                                         .ok()
-                            })
-                            .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
+                                })
+                                .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
                             let banner = profile
                                 .banner_asset_key
                                 .as_ref()
@@ -2506,7 +2516,7 @@ impl App {
                                         crate::account_client::ProfileAssetKind::Avatar,
                                     )
                                     .ok()
-                                })
+                            })
                             .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
                         let banner = profile
                             .banner_asset_key
@@ -2519,7 +2529,7 @@ impl App {
                                         crate::account_client::ProfileAssetKind::Banner,
                                     )
                                     .ok()
-                                })
+                            })
                             .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
                         Ok((profile, avatar, banner))
                     },
@@ -2634,7 +2644,7 @@ impl App {
                                             crate::account_client::ProfileAssetKind::Avatar,
                                         )
                                         .ok()
-                                    })
+                                })
                                 .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
                             let banner = profile
                                 .banner_asset_key
@@ -2647,7 +2657,7 @@ impl App {
                                             crate::account_client::ProfileAssetKind::Banner,
                                         )
                                         .ok()
-                                    })
+                                })
                                 .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
                             Ok((profile, avatar, banner))
                         })(),
@@ -2732,43 +2742,49 @@ impl App {
                         Ok((friends, requests))
                     }))
                 }
-                AccountTask::LoadFamilies { access_token } => AccountTaskResult::FamilyMembersLoaded(
-                    AccountClient::from_env().and_then(|client| client.families(&access_token)),
-                ),
-                AccountTask::FamilyAction { access_token, operation } => {
-                    AccountTaskResult::FamilyActionDone(AccountClient::from_env().and_then(|client| {
-                        match operation {
-                            FamilyOperation::Create => client.create_family(&access_token).map(|_| ()),
-                            FamilyOperation::Invite { family_id, handle } => {
-                                client.invite_family_child(&access_token, family_id, &handle)
-                            }
-                            FamilyOperation::Accept { family_id } => {
-                                client.accept_family_invitation(&access_token, family_id)
-                            }
-                            FamilyOperation::Decline { family_id } => {
-                                client.decline_family_invitation(&access_token, family_id)
-                            }
-                            FamilyOperation::Remove { family_id, child_account_id } => {
-                                client.remove_family_child(&access_token, family_id, child_account_id)
-                            }
-                            FamilyOperation::UpdatePolicy {
-                                family_id,
-                                child_account_id,
-                                policy,
-                            } => client.update_family_child_policy(
-                                &access_token,
-                                family_id,
-                                child_account_id,
-                                &policy,
-                            ),
-                        }
-                    }))
+                AccountTask::LoadFamilies { access_token } => {
+                    AccountTaskResult::FamilyMembersLoaded(
+                        AccountClient::from_env().and_then(|client| client.families(&access_token)),
+                    )
                 }
+                AccountTask::FamilyAction {
+                    access_token,
+                    operation,
+                } => AccountTaskResult::FamilyActionDone(AccountClient::from_env().and_then(
+                    |client| match operation {
+                        FamilyOperation::Create => client.create_family(&access_token).map(|_| ()),
+                        FamilyOperation::Invite { family_id, handle } => {
+                            client.invite_family_child(&access_token, family_id, &handle)
+                        }
+                        FamilyOperation::Accept { family_id } => {
+                            client.accept_family_invitation(&access_token, family_id)
+                        }
+                        FamilyOperation::Decline { family_id } => {
+                            client.decline_family_invitation(&access_token, family_id)
+                        }
+                        FamilyOperation::Remove {
+                            family_id,
+                            child_account_id,
+                        } => client.remove_family_child(&access_token, family_id, child_account_id),
+                        FamilyOperation::UpdatePolicy {
+                            family_id,
+                            child_account_id,
+                            policy,
+                        } => client.update_family_child_policy(
+                            &access_token,
+                            family_id,
+                            child_account_id,
+                            &policy,
+                        ),
+                    },
+                )),
                 AccountTask::ExportAccountData { access_token } => {
                     let result = AccountClient::from_env()
                         .map_err(|error| error.message)
                         .and_then(|client| {
-                            client.export_account_data(&access_token).map_err(|error| error.message)
+                            client
+                                .export_account_data(&access_token)
+                                .map_err(|error| error.message)
                         })
                         .and_then(crate::account_export::save_export);
                     AccountTaskResult::AccountDataExported(result)
@@ -3375,7 +3391,10 @@ impl App {
                 {
                     if !self.account_social_handle.is_empty() {
                         let handle = self.account_social_handle.clone();
-                        self.start_account_task(AccountTask::LoadGaming { access_token, handle });
+                        self.start_account_task(AccountTask::LoadGaming {
+                            access_token,
+                            handle,
+                        });
                     } else {
                         self.start_account_task(AccountTask::SyncGameSessions { access_token });
                     }
@@ -5681,11 +5700,14 @@ impl App {
             Action::AccountInviteFamilyChild => {
                 let handle = self.account_friend_handle.trim().to_owned();
                 if handle.is_empty() {
-                    self.account_error = Some("Saisis le pseudonyme du compte à inviter.".to_owned());
+                    self.account_error =
+                        Some("Saisis le pseudonyme du compte à inviter.".to_owned());
                     self.render(false);
                     return;
                 }
-                if let Some(family_id) = self.account_family_members.iter()
+                if let Some(family_id) = self
+                    .account_family_members
+                    .iter()
                     .find(|member| {
                         member.role == "guardian"
                             && member.status == "active"
@@ -5695,7 +5717,8 @@ impl App {
                 {
                     self.start_family_action(FamilyOperation::Invite { family_id, handle });
                 } else {
-                    self.account_error = Some("Crée un espace familial avant d'inviter un enfant.".to_owned());
+                    self.account_error =
+                        Some("Crée un espace familial avant d'inviter un enfant.".to_owned());
                 }
             }
             Action::AccountAcceptFamilyInvitation(index) => {
@@ -5704,7 +5727,9 @@ impl App {
                         && member.status == "invited"
                         && member.handle.as_deref() == Some(self.account_social_handle.as_str())
                     {
-                        self.start_family_action(FamilyOperation::Accept { family_id: member.family_id });
+                        self.start_family_action(FamilyOperation::Accept {
+                            family_id: member.family_id,
+                        });
                     }
                 }
             }
@@ -5714,7 +5739,9 @@ impl App {
                         && member.status == "invited"
                         && member.handle.as_deref() == Some(self.account_social_handle.as_str())
                     {
-                        self.start_family_action(FamilyOperation::Decline { family_id: member.family_id });
+                        self.start_family_action(FamilyOperation::Decline {
+                            family_id: member.family_id,
+                        });
                     }
                 }
             }
@@ -5725,7 +5752,8 @@ impl App {
                         && self.account_family_members.iter().any(|guardian| {
                             guardian.role == "guardian"
                                 && guardian.status == "active"
-                                && guardian.handle.as_deref() == Some(self.account_social_handle.as_str())
+                                && guardian.handle.as_deref()
+                                    == Some(self.account_social_handle.as_str())
                                 && guardian.family_id == member.family_id
                         })
                     {
@@ -6509,7 +6537,8 @@ impl App {
                     self.account_error = None;
                     self.start_account_task(AccountTask::ExportAccountData { access_token });
                 } else {
-                    self.account_error = Some("Connecte-toi pour exporter les données du compte.".to_owned());
+                    self.account_error =
+                        Some("Connecte-toi pour exporter les données du compte.".to_owned());
                 }
             }
             Action::AccountLogout => {
@@ -7931,7 +7960,8 @@ impl App {
                 },
             ))
         })() else {
-            self.account_error = Some("Tu n'es pas autorisé à modifier cette règle familiale.".to_owned());
+            self.account_error =
+                Some("Tu n'es pas autorisé à modifier cette règle familiale.".to_owned());
             self.render(false);
             return;
         };
