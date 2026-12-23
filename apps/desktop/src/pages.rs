@@ -444,10 +444,12 @@ fn sidebar_account(p: &mut Painter, lay: &Layout, info: &SidebarInfo<'_>) {
             cx,
             cy,
             16,
-            signed_in,
-            &info.account_initials,
-            info.account_menu_open,
-            info.account_avatar,
+            account_ui::AvatarCircleState {
+                signed_in,
+                label: &info.account_initials,
+                open: info.account_menu_open,
+                avatar: info.account_avatar,
+            },
         );
         p.hit_with(
             cx - 18,
@@ -496,10 +498,12 @@ fn sidebar_account(p: &mut Painter, lay: &Layout, info: &SidebarInfo<'_>) {
         x + 12 + 18,
         y + h / 2,
         18,
-        signed_in,
-        &info.account_initials,
-        open,
-        info.account_avatar,
+        account_ui::AvatarCircleState {
+            signed_in,
+            label: &info.account_initials,
+            open,
+            avatar: info.account_avatar,
+        },
     );
     let tx = x + 12 + 36 + 12;
     let tw = w - (tx - x) - 12;
