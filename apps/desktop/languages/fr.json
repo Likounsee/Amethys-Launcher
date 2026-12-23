@@ -876,6 +876,8 @@
     "account.family_policy_mature": "Contenu mature",
     "account.family_policy_mature_desc": "Autoriser l'accès au contenu classé mature.",
     "account.family_policy_purchase": "Approbation des achats",
-    "account.family_policy_purchase_desc": "Exiger l'approbation du responsable avant les achats."
+    "account.family_policy_purchase_desc": "Exiger l'approbation du responsable avant les achats.",
+    "account.family_policy_more_pending": "Autres restrictions",
+    "account.family_policy_more_pending_desc": "Les règles de chat, d'âge, de contenu mature, d'achats et de connexions externes ne sont pas encore appliquées. Elles restent désactivées."
   }
 }
