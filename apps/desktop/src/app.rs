@@ -6474,6 +6474,14 @@ impl App {
                 }
             }
             Action::AccountExportData => {
+                if !self.account_mfa_fresh() {
+                    self.account_error = Some(
+                        "Confirme récemment ton authentificateur avant d'exporter les données."
+                            .to_owned(),
+                    );
+                    self.render(false);
+                    return;
+                }
                 if let Some(access_token) = self
                     .account_tokens
                     .as_ref()
