@@ -848,6 +848,20 @@
     "account.section_data": "Tes données",
     "account.export_data": "Exporter les données du compte",
     "account.export_data_desc": "Enregistre une copie JSON des données personnelles stockées dans ton compte Amethys.",
-    "account.export_data_action": "Exporter"
+    "account.export_data_action": "Exporter",
+    "account.section_family": "Famille et contrôle parental",
+    "account.family_create": "Créer un espace familial",
+    "account.family_create_desc": "Crée un espace familial privé pour inviter un compte enfant et gérer les membres.",
+    "account.family_create_action": "Créer",
+    "account.invite_child": "Inviter un compte enfant",
+    "account.invite_child_desc": "Saisis le pseudonyme Amethys de l'enfant. Une vérification récente de l'authentificateur est requise.",
+    "account.family_invite_action": "Inviter",
+    "account.family_invited": "Invitation en attente",
+    "account.family_active": "Membre actif de la famille",
+    "account.family_accept": "Accepter",
+    "account.family_decline": "Refuser",
+    "account.family_remove": "Retirer",
+    "account.family_policy_summary": "L'adhésion familiale est active. Les règles parentales sont gérées par le responsable.",
+    "account.family_updated": "Espace familial mis à jour."
   }
 }
