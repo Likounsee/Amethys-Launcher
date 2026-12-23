@@ -63,6 +63,16 @@ pub enum Page {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FamilyPolicyField {
+    ProfileDiscovery,
+    FriendRequests,
+    Chat,
+    ExternalConnections,
+    MatureContent,
+    PurchaseApproval,
+}
+
 pub enum Action {
     Go(Page),
     /// Opens or closes the dropdown under the account badge (top right).
@@ -171,6 +181,8 @@ pub enum Action {
     AccountAcceptFamilyInvitation(usize),
     AccountDeclineFamilyInvitation(usize),
     AccountRemoveFamilyChild(usize),
+    ToggleFamilyChildPolicy(usize, FamilyPolicyField),
+    SetFamilyChildAgeCategory(usize, i16),
     SetSocialProfileVisibility(usize),
     SetSocialActivityVisibility(usize),
     ToggleSocialPresence,
