@@ -2068,7 +2068,6 @@ fn perform_browser_webauthn_bridge(
     ))
 }
 
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2359,7 +2358,9 @@ mod tests {
         assert_eq!(exported["large_field"].as_str().unwrap().len(), 100_000);
         let request = server.join().expect("fake API server exits");
         assert!(request.starts_with("GET /api/v1/account/export HTTP/"));
-        assert!(request.to_ascii_lowercase().contains("authorization: bearer am_at_test_access"));
+        assert!(request
+            .to_ascii_lowercase()
+            .contains("authorization: bearer am_at_test_access"));
     }
 
     #[test]
