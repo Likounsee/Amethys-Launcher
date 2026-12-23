@@ -5,7 +5,7 @@
 //! title and a short description on the left and the controls grouped on the
 //! right (stacked under the text on narrow windows).
 
-use super::account_ui::{ago_label, avatar_circle, initials};
+use super::account_ui::{ago_label, avatar_circle, initials, AvatarCircleState};
 use super::*;
 
 const ROW_H: i32 = 76;
@@ -334,7 +334,7 @@ fn card_with_header(
                 x + 20 + 18,
                 top + 18,
                 18,
-                super::AvatarCircleState {
+                AvatarCircleState {
                     signed_in: true,
                     label,
                     open: false,
