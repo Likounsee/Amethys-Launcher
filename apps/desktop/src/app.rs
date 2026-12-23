@@ -5694,7 +5694,10 @@ impl App {
             }
             Action::AccountDeclineFamilyInvitation(index) => {
                 if let Some(member) = self.account_family_members.get(index) {
-                    if member.role == "child" && member.status == "invited" {
+                    if member.role == "child"
+                        && member.status == "invited"
+                        && member.handle.as_deref() == Some(self.account_social_handle.as_str())
+                    {
                         self.start_family_action(FamilyOperation::Decline { family_id: member.family_id });
                     }
                 }
