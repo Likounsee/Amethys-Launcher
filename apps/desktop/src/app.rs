@@ -13,8 +13,8 @@
 
 use crate::covers::CoverStore;
 use crate::gfx::{
-    self, alpha, fb_fill, fb_fill_rrect, fb_stroke_rrect, Action, FamilyPolicyField, Fonts, Hit, Hover, Icon, Page,
-    Painter, State, W,
+    self, alpha, fb_fill, fb_fill_rrect, fb_stroke_rrect, Action, FamilyPolicyField, Fonts, Hit,
+    Hover, Icon, Page, Painter, State, W,
 };
 use crate::pages::{self, Active, DetailView, Layout, LibraryView, SettingsView, SidebarInfo};
 use crate::status::{self, GameStatus};
@@ -2467,8 +2467,8 @@ impl App {
                                             crate::account_client::ProfileAssetKind::Avatar,
                                         )
                                         .ok()
-                                })
-                                .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
+                            })
+                            .and_then(|bytes| ghostengine::decode_texture(&bytes).ok());
                             let banner = profile
                                 .banner_asset_key
                                 .as_ref()
@@ -3410,7 +3410,10 @@ impl App {
                 {
                     if !self.account_social_handle.is_empty() {
                         let handle = self.account_social_handle.clone();
-                        self.start_account_task(AccountTask::LoadGaming { access_token, handle });
+                        self.start_account_task(AccountTask::LoadGaming {
+                            access_token,
+                            handle,
+                        });
                     } else {
                         self.start_account_task(AccountTask::SyncGameSessions { access_token });
                     }
