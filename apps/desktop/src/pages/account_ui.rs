@@ -37,18 +37,28 @@ pub fn initials(name: &str) -> String {
     out
 }
 
+/// State used to paint an account avatar without widening the painter call signature.
+pub struct AvatarCircleState<'a> {
+    pub signed_in: bool,
+    pub label: &'a str,
+    pub open: bool,
+    pub avatar: Option<&'a ghostengine::Texture>,
+}
+
 /// Round avatar: initials when signed in, a neutral silhouette otherwise.
-#[allow(clippy::too_many_arguments)] // Geometry and avatar state mirror the shared painter helpers.
 pub fn avatar_circle(
     p: &mut Painter,
     cx: i32,
     cy: i32,
     r: i32,
-    signed_in: bool,
-    label: &str,
-    open: bool,
-    avatar: Option<&ghostengine::Texture>,
+    state: AvatarCircleState<'_>,
 ) {
+    let AvatarCircleState {
+        signed_in,
+        label,
+        open,
+        avatar,
+    } = state;
     if let (true, Some(texture)) = (signed_in, avatar) {
         // Same picture as on the profile page, masked to a circle.
         p.draw_profile_texture_circle(texture, cx - r, cy - r, r * 2);
