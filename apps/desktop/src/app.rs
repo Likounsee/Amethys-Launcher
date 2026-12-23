@@ -2786,7 +2786,7 @@ impl App {
                                 .export_account_data(&access_token)
                                 .map_err(|error| error.message)
                         })
-                        .and_then(crate::account_export::save_export);
+                        .and_then(|value| crate::account_export::save_export(&value));
                     AccountTaskResult::AccountDataExported(result)
                 }
                 AccountTask::FriendAction {
