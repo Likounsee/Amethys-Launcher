@@ -1211,6 +1211,15 @@ impl AccountClient {
         self.get("account/families", Some(access_token))
     }
 
+    /// Downloads the authenticated account export as JSON. The caller must persist it
+    /// only after an explicit user action; the server marks the response no-store.
+    pub fn export_account_data(
+        &self,
+        access_token: &str,
+    ) -> Result<serde_json::Value, AccountApiError> {
+        self.get("account/export", Some(access_token))
+    }
+
     pub fn create_family(&self, access_token: &str) -> Result<Uuid, AccountApiError> {
         let response = self.send(
             "POST",
@@ -2289,6 +2298,21 @@ mod tests {
             .expect("valid server-issued request ID");
         assert_eq!(first.refresh_request_id, expected);
         assert_eq!(second.refresh_request_id, expected);
+    }
+
+    #[test]
+    fn account_export_uses_authenticated_no_store_api_route() {
+        let (client, server) = fake_api("200 OK", r#"{"account":{"email":"user@example.test"}}"#.to_owned());
+        let exported = client
+            .export_account_data("am_at_test_access")
+            .expect("account export response is valid JSON");
+        assert_eq!(
+            exported["account"]["email"].as_str(),
+            Some("user@example.test")
+        );
+        let request = server.join().expect("fake API server exits");
+        assert!(request.starts_with("GET /api/v1/account/export HTTP/"));
+        assert!(request.to_ascii_lowercase().contains("authorization: bearer am_at_test_access"));
     }
 
     #[test]
