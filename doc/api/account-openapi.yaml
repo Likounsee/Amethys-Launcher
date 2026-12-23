@@ -864,6 +864,41 @@ paths:
                   revoked_count: { type: integer, format: int64, minimum: 0 }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/security/events:
+    get:
+      tags: [Sessions]
+      operationId: listSecurityEvents
+      summary: List a bounded timeline of the authenticated account's security events
+      description: Returns account and session security events only for the authenticated account. Results are ordered newest first; use before_unix to request an older page.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: before_unix
+          in: query
+          required: false
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Security event page; metadata contains only server-recorded event context.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, event_type, occurred_at_unix, metadata]
+                  properties:
+                    id: { type: string, format: uuid }
+                    event_type: { type: string }
+                    occurred_at_unix: { type: integer, format: int64 }
+                    session_id: { type: [string, 'null'], format: uuid }
+                    metadata: { type: object, additionalProperties: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /api/v1/account/export:
     get:
       tags: [Account]
