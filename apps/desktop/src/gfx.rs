@@ -63,7 +63,6 @@ pub enum Page {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FamilyPolicyField {
     ProfileDiscovery,
     FriendRequests,
@@ -73,6 +72,7 @@ pub enum FamilyPolicyField {
     PurchaseApproval,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Go(Page),
     /// Opens or closes the dropdown under the account badge (top right).
