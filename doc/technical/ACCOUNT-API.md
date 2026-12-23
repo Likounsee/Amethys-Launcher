@@ -79,13 +79,14 @@ Le client desktop implémente maintenant le listing et la révocation des sessio
 
 | Méthode | Route | Fonction |
 |---|---|---|
-| GET | /devices | Lister appareils |
-| PATCH | /devices/{id} | Renommer ou modifier confiance |
-| DELETE | /devices/{id} | Révoquer appareil |
+| GET | /devices | **Planned** — no separate device registry; use active sessions below |
+| PATCH | /devices/{id} | **Planned** — session labels are currently set at login, not renamed |
+| DELETE | /devices/{id} | **Planned** — revoke the associated session using `/sessions/{session_id}` |
 | GET | /sessions | **Active** — lister sessions |
 | DELETE | /sessions/{session_id} | **Active** — révoquer session avec MFA récente |
 | POST | /sessions/revoke-others | **Active** — révoquer autres sessions avec MFA récente |
-| POST | /account/emergency-secure | Kill switch avec MFA récente |
+| GET | /security/events | **Active** — historique paginé des événements compte et sessions (limite 1–100, `before_unix` pour continuer) |
+| POST | /account/emergency-secure | **Planned** — kill switch global non encore exposé par HTTP |
 | GET | /security/events | Historique paginé |
 
 Cible de propagation des changements aux clients connectés : moins d'une minute. Le mécanisme peut être SSE/WebSocket ou polling optimisé ; le choix sera fait selon les contraintes réelles. Une connexion approuvée n'impose pas de push sur tous les appareils.
