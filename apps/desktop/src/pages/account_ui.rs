@@ -38,6 +38,7 @@ pub fn initials(name: &str) -> String {
 }
 
 /// Round avatar: initials when signed in, a neutral silhouette otherwise.
+#[allow(clippy::too_many_arguments)] // Geometry and avatar state mirror the shared painter helpers.
 pub fn avatar_circle(
     p: &mut Painter,
     cx: i32,
