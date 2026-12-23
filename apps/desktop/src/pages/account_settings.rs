@@ -482,7 +482,7 @@ fn profile_header(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountView<'_
             cx,
             cy,
             r,
-            super::AvatarCircleState {
+            AvatarCircleState {
                 signed_in: true,
                 label: &initials(&name),
                 open: false,
