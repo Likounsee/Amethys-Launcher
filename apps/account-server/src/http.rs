@@ -3935,11 +3935,15 @@ async fn security_events(
         .map(|row| {
             Ok(SecurityEventResponse {
                 id: row.try_get("id").map_err(|_| ApiError::internal())?,
-                event_type: row.try_get("event_type").map_err(|_| ApiError::internal())?,
+                event_type: row
+                    .try_get("event_type")
+                    .map_err(|_| ApiError::internal())?,
                 occurred_at_unix: row
                     .try_get("occurred_at_unix")
                     .map_err(|_| ApiError::internal())?,
-                session_id: row.try_get("session_id").map_err(|_| ApiError::internal())?,
+                session_id: row
+                    .try_get("session_id")
+                    .map_err(|_| ApiError::internal())?,
                 metadata: row.try_get("metadata").map_err(|_| ApiError::internal())?,
             })
         })
