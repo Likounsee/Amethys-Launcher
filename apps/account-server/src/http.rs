@@ -13,7 +13,7 @@ use std::{
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::{ConnectInfo, DefaultBodyLimit, Path, Request, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -327,6 +327,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/sessions", get(sessions))
         .route("/api/v1/sessions/{session_id}", delete(revoke_one_session))
         .route("/api/v1/sessions/revoke-others", post(revoke_others))
+        .route("/api/v1/security/events", get(security_events))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn(prevent_api_caching))
         .with_state(state)
@@ -3878,6 +3879,73 @@ async fn sessions(
     Ok(no_store_json(
         sessions.into_iter().map(Into::into).collect(),
     ))
+}
+
+#[derive(Deserialize)]
+struct SecurityEventsQuery {
+    limit: Option<u16>,
+    before_unix: Option<i64>,
+}
+
+#[derive(Serialize)]
+struct SecurityEventResponse {
+    id: Uuid,
+    event_type: String,
+    occurred_at_unix: i64,
+    session_id: Option<Uuid>,
+    metadata: serde_json::Value,
+}
+
+/// Return a bounded, account-scoped timeline of authentication and account security events.
+async fn security_events(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<SecurityEventsQuery>,
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        Json<Vec<SecurityEventResponse>>,
+    ),
+    ApiError,
+> {
+    let identity = authenticated_identity(&state, &headers).await?;
+    let limit = query.limit.unwrap_or(50).clamp(1, 100) as i64;
+    let rows = sqlx::query(
+        "SELECT id, event_type, FLOOR(EXTRACT(EPOCH FROM occurred_at))::BIGINT AS occurred_at_unix, \\
+                NULL::UUID AS session_id, metadata \\
+         FROM security_events \\
+         WHERE account_id = $1 AND ($2::BIGINT IS NULL OR FLOOR(EXTRACT(EPOCH FROM occurred_at)) < $2) \\
+         UNION ALL \\
+         SELECT id, event_type, FLOOR(EXTRACT(EPOCH FROM occurred_at))::BIGINT AS occurred_at_unix, \\
+                session_id, metadata \\
+         FROM account_session_security_events \\
+         WHERE account_id = $1 AND ($2::BIGINT IS NULL OR FLOOR(EXTRACT(EPOCH FROM occurred_at)) < $2) \\
+         ORDER BY occurred_at_unix DESC, id DESC LIMIT $3",
+    )
+    .bind(identity.account_id)
+    .bind(query.before_unix)
+    .bind(limit)
+    .fetch_all(&state.database)
+    .await
+    .map_err(|_| ApiError::internal())?;
+
+    use sqlx::Row;
+    let events = rows
+        .into_iter()
+        .map(|row| {
+            Ok(SecurityEventResponse {
+                id: row.try_get("id").map_err(|_| ApiError::internal())?,
+                event_type: row.try_get("event_type").map_err(|_| ApiError::internal())?,
+                occurred_at_unix: row
+                    .try_get("occurred_at_unix")
+                    .map_err(|_| ApiError::internal())?,
+                session_id: row.try_get("session_id").map_err(|_| ApiError::internal())?,
+                metadata: row.try_get("metadata").map_err(|_| ApiError::internal())?,
+            })
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
+
+    Ok(no_store_json(events))
 }
 
 async fn revoke_one_session(
