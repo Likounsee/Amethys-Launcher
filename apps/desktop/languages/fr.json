@@ -862,6 +862,20 @@
     "account.family_decline": "Refuser",
     "account.family_remove": "Retirer",
     "account.family_policy_summary": "L'adhésion familiale est active. Les règles parentales sont gérées par le responsable.",
-    "account.family_updated": "Espace familial mis à jour."
+    "account.family_updated": "Espace familial mis à jour.",
+    "account.family_policy_age": "Âge maximal",
+    "account.family_policy_age_desc": "Limite de catégorie appliquée aux fonctions compatibles.",
+    "account.family_policy_discovery": "Découverte du profil",
+    "account.family_policy_discovery_desc": "Autoriser les autres comptes à trouver ce profil.",
+    "account.family_policy_friend_requests": "Demandes d'amis",
+    "account.family_policy_friend_requests_desc": "Autoriser l'envoi et la réception de demandes d'amis.",
+    "account.family_policy_chat": "Messagerie et chat",
+    "account.family_policy_chat_desc": "Autoriser les fonctions de discussion lorsqu'elles sont disponibles.",
+    "account.family_policy_external": "Connexions externes",
+    "account.family_policy_external_desc": "Autoriser les connexions aux plateformes externes compatibles.",
+    "account.family_policy_mature": "Contenu mature",
+    "account.family_policy_mature_desc": "Autoriser l'accès au contenu classé mature.",
+    "account.family_policy_purchase": "Approbation des achats",
+    "account.family_policy_purchase_desc": "Exiger l'approbation du responsable avant les achats."
   }
 }
