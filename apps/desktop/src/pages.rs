@@ -3942,6 +3942,7 @@ pub struct AccountView<'a> {
     pub friend_handle: &'a str,
     pub friends: &'a [crate::account_client::FriendSummary],
     pub friend_requests: &'a [crate::account_client::FriendRequestSummary],
+    pub family_members: &'a [crate::account_client::FamilyMember],
     pub profile_visibility: &'a str,
     pub activity_visibility: &'a str,
     pub show_presence: bool,
