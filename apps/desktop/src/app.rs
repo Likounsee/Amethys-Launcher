@@ -5095,7 +5095,6 @@ impl App {
                     | Action::AccountDeclineFamilyInvitation(_)
                     | Action::AccountRemoveFamilyChild(_)
                     | Action::ToggleFamilyChildPolicy(_, _)
-                    | Action::SetFamilyChildAgeCategory(_, _)
                     | Action::SetSocialProfileVisibility(_)
                     | Action::SetSocialActivityVisibility(_)
                     | Action::ToggleSocialPresence
@@ -5738,10 +5737,7 @@ impl App {
                 }
             }
             Action::ToggleFamilyChildPolicy(index, field) => {
-                self.update_family_child_policy(index, Some(field), None);
-            }
-            Action::SetFamilyChildAgeCategory(index, age) => {
-                self.update_family_child_policy(index, None, Some(age));
+                self.update_family_child_policy(index, field);
             }
             Action::AccountRequestFriend => {
                 let handle = self.account_friend_handle.trim().to_owned();
@@ -7901,12 +7897,7 @@ impl App {
     }
 
     // -------------------------------------------------------------------- input
-    fn update_family_child_policy(
-        &mut self,
-        index: usize,
-        toggle: Option<FamilyPolicyField>,
-        maximum_age_category: Option<i16>,
-    ) {
+    fn update_family_child_policy(&mut self, index: usize, field: FamilyPolicyField) {
         if !self.account_mfa_fresh() {
             self.account_error = Some(
                 "Confirme récemment ton authentificateur avant de modifier les règles familiales."
@@ -7944,32 +7935,12 @@ impl App {
             self.render(false);
             return;
         };
-        if let Some(age) = maximum_age_category {
-            if !(12..=18).contains(&age) {
-                self.account_error = Some("La catégorie d'âge doit être comprise entre 12 et 18.".to_owned());
-                self.render(false);
-                return;
+        match field {
+            FamilyPolicyField::ProfileDiscovery => {
+                policy.allow_profile_discovery = !policy.allow_profile_discovery;
             }
-            policy.maximum_age_category = age;
-        }
-        if let Some(field) = toggle {
-            match field {
-                FamilyPolicyField::ProfileDiscovery => {
-                    policy.allow_profile_discovery = !policy.allow_profile_discovery;
-                }
-                FamilyPolicyField::FriendRequests => {
-                    policy.allow_friend_requests = !policy.allow_friend_requests;
-                }
-                FamilyPolicyField::Chat => policy.allow_chat = !policy.allow_chat,
-                FamilyPolicyField::ExternalConnections => {
-                    policy.allow_external_connections = !policy.allow_external_connections;
-                }
-                FamilyPolicyField::MatureContent => {
-                    policy.allow_mature_content = !policy.allow_mature_content;
-                }
-                FamilyPolicyField::PurchaseApproval => {
-                    policy.require_purchase_approval = !policy.require_purchase_approval;
-                }
+            FamilyPolicyField::FriendRequests => {
+                policy.allow_friend_requests = !policy.allow_friend_requests;
             }
         }
         self.account_error = None;
