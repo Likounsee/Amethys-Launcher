@@ -108,7 +108,7 @@ async fn child_membership_requires_acceptance_and_guardian_policy_authorization(
 
     let updated_policy = ChildPolicy {
         maximum_age_category: 16,
-        allow_profile_discovery: false,
+        allow_profile_discovery: true,
         allow_friend_requests: true,
         allow_chat: false,
         allow_external_connections: false,
