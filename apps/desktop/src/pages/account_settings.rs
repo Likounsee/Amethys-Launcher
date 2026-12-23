@@ -688,10 +688,15 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
                     member.allow_friend_requests.unwrap_or(false),
                 ),
             ] {
-                family_rows.push(Row::new(title, description).with(Ctl::Switch(
-                    value,
-                    Action::ToggleFamilyChildPolicy(index, field),
-                )));
+                let control = if view.mfa_fresh {
+                    Ctl::Switch(value, Action::ToggleFamilyChildPolicy(index, field))
+                } else {
+                    Ctl::Text {
+                        text: "account.reconnect_required".to_owned(),
+                        ink: FAINT,
+                    }
+                };
+                family_rows.push(Row::new(title, description).with(control));
             }
             family_rows.push(Row::new(
                 "account.family_policy_more_pending",
