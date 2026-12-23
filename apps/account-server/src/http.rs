@@ -3885,6 +3885,7 @@ async fn sessions(
 struct SecurityEventsQuery {
     limit: Option<u16>,
     before_unix: Option<i64>,
+    before_id: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -3909,21 +3910,25 @@ async fn security_events(
     ApiError,
 > {
     let identity = authenticated_identity(&state, &headers).await?;
+    if query.before_unix.is_some() != query.before_id.is_some() {
+        return Err(ApiError::bad_request());
+    }
     let limit = query.limit.unwrap_or(50).clamp(1, 100) as i64;
     let rows = sqlx::query(
         "SELECT id, event_type, FLOOR(EXTRACT(EPOCH FROM occurred_at))::BIGINT AS occurred_at_unix, \\
                 NULL::UUID AS session_id, metadata \\
          FROM security_events \\
-         WHERE account_id = $1 AND ($2::BIGINT IS NULL OR FLOOR(EXTRACT(EPOCH FROM occurred_at)) < $2) \\
+         WHERE account_id = $1 AND ($2::BIGINT IS NULL OR (FLOOR(EXTRACT(EPOCH FROM occurred_at))::BIGINT, id) < ($2, $3)) \\
          UNION ALL \\
          SELECT id, event_type, FLOOR(EXTRACT(EPOCH FROM occurred_at))::BIGINT AS occurred_at_unix, \\
                 session_id, metadata \\
          FROM account_session_security_events \\
-         WHERE account_id = $1 AND ($2::BIGINT IS NULL OR FLOOR(EXTRACT(EPOCH FROM occurred_at)) < $2) \\
+         WHERE account_id = $1 AND ($2::BIGINT IS NULL OR (FLOOR(EXTRACT(EPOCH FROM occurred_at))::BIGINT, id) < ($2, $3)) \\
          ORDER BY occurred_at_unix DESC, id DESC LIMIT $3",
     )
     .bind(identity.account_id)
     .bind(query.before_unix)
+    .bind(query.before_id)
     .bind(limit)
     .fetch_all(&state.database)
     .await
