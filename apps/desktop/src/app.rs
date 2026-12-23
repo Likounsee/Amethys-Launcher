@@ -126,6 +126,14 @@ enum SocialFriendOperation {
     Block,
 }
 
+enum FamilyOperation {
+    Create,
+    Invite { family_id: Uuid, handle: String },
+    Accept { family_id: Uuid },
+    Decline { family_id: Uuid },
+    Remove { family_id: Uuid, child_account_id: Uuid },
+}
+
 enum AccountTask {
     LoadGaming {
         access_token: Zeroizing<String>,
@@ -265,6 +273,13 @@ enum AccountTask {
     ExportAccountData {
         access_token: Zeroizing<String>,
     },
+    LoadFamilies {
+        access_token: Zeroizing<String>,
+    },
+    FamilyAction {
+        access_token: Zeroizing<String>,
+        operation: FamilyOperation,
+    },
     FriendAction {
         access_token: Zeroizing<String>,
         handle: String,
@@ -399,6 +414,10 @@ enum AccountTaskResult {
             crate::account_client::AccountApiError,
         >,
     ),
+    FamilyMembersLoaded(
+        Result<Vec<crate::account_client::FamilyMember>, crate::account_client::AccountApiError>,
+    ),
+    FamilyActionDone(Result<(), crate::account_client::AccountApiError>),
     FriendActionDone(Result<(), crate::account_client::AccountApiError>),
     AccountDataExported(Result<std::path::PathBuf, String>),
     Reauthenticated(Result<i64, crate::account_client::AccountApiError>),
@@ -1522,6 +1541,7 @@ pub struct App {
     account_friend_handle: String,
     account_friends: Vec<crate::account_client::FriendSummary>,
     account_friend_requests: Vec<crate::account_client::FriendRequestSummary>,
+    account_family_members: Vec<crate::account_client::FamilyMember>,
     account_profile_visibility: String,
     account_activity_visibility: String,
     account_show_presence: bool,
@@ -1846,6 +1866,7 @@ impl App {
             account_friend_handle: String::new(),
             account_friends: Vec::new(),
             account_friend_requests: Vec::new(),
+            account_family_members: Vec::new(),
             account_profile_visibility: "public".to_owned(),
             account_activity_visibility: "friends".to_owned(),
             account_show_presence: true,
@@ -2706,6 +2727,28 @@ impl App {
                         Ok((friends, requests))
                     }))
                 }
+                AccountTask::LoadFamilies { access_token } => AccountTaskResult::FamilyMembersLoaded(
+                    AccountClient::from_env().and_then(|client| client.families(&access_token)),
+                ),
+                AccountTask::FamilyAction { access_token, operation } => {
+                    AccountTaskResult::FamilyActionDone(AccountClient::from_env().and_then(|client| {
+                        match operation {
+                            FamilyOperation::Create => client.create_family(&access_token).map(|_| ()),
+                            FamilyOperation::Invite { family_id, handle } => {
+                                client.invite_family_child(&access_token, family_id, &handle)
+                            }
+                            FamilyOperation::Accept { family_id } => {
+                                client.accept_family_invitation(&access_token, family_id)
+                            }
+                            FamilyOperation::Decline { family_id } => {
+                                client.decline_family_invitation(&access_token, family_id)
+                            }
+                            FamilyOperation::Remove { family_id, child_account_id } => {
+                                client.remove_family_child(&access_token, family_id, child_account_id)
+                            }
+                        }
+                    }))
+                }
                 AccountTask::ExportAccountData { access_token } => {
                     let result = AccountClient::from_env()
                         .map_err(|error| error.message)
@@ -3010,6 +3053,7 @@ impl App {
                 return;
             }
             AccountTaskResult::LoggedOut(Ok(()), cleanup_error) => {
+                self.account_family_members.clear();
                 self.account_gaming = None;
                 self.account_recovery_codes = None;
                 self.account_tokens = None;
@@ -3298,20 +3342,61 @@ impl App {
             AccountTaskResult::FriendsLoaded(Ok((friends, requests))) => {
                 self.account_friends = friends;
                 self.account_friend_requests = requests;
-                if !self.account_social_handle.is_empty() {
-                    if let Some(access_token) = self
-                        .account_tokens
-                        .as_ref()
-                        .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
-                    {
-                        let handle = self.account_social_handle.clone();
-                        self.start_account_task(AccountTask::LoadGaming {
-                            access_token,
-                            handle,
-                        });
-                        return;
-                    }
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.start_account_task(AccountTask::LoadFamilies { access_token });
+                    return;
                 }
+            }
+            AccountTaskResult::FamilyMembersLoaded(Ok(members)) => {
+                self.account_family_members = members;
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    if !self.account_social_handle.is_empty() {
+                        let handle = self.account_social_handle.clone();
+                        self.start_account_task(AccountTask::LoadGaming { access_token, handle });
+                    } else {
+                        self.start_account_task(AccountTask::SyncGameSessions { access_token });
+                    }
+                    return;
+                }
+            }
+            AccountTaskResult::FamilyMembersLoaded(Err(error)) => {
+                self.account_error = Some(error.message);
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    if !self.account_social_handle.is_empty() {
+                        let handle = self.account_social_handle.clone();
+                        self.start_account_task(AccountTask::LoadGaming { access_token, handle });
+                    } else {
+                        self.start_account_task(AccountTask::SyncGameSessions { access_token });
+                    }
+                    return;
+                }
+            }
+            AccountTaskResult::FamilyActionDone(Ok(())) => {
+                self.account_error = None;
+                self.account_status = Some("account.family_updated".to_owned());
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.start_account_task(AccountTask::LoadFamilies { access_token });
+                    return;
+                }
+            }
+            AccountTaskResult::FamilyActionDone(Err(error)) => {
+                self.account_error = Some(error.message);
             }
             AccountTaskResult::GamingLoaded(result) => {
                 // Missing activity is not an error: the profile simply shows "—".
@@ -3344,7 +3429,7 @@ impl App {
                     .as_ref()
                     .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
                 {
-                    self.start_account_task(AccountTask::SyncGameSessions { access_token });
+                    self.start_account_task(AccountTask::LoadFamilies { access_token });
                     return;
                 }
             }
@@ -4479,6 +4564,7 @@ impl App {
             friend_handle: &self.account_friend_handle,
             friends: &self.account_friends,
             friend_requests: &self.account_friend_requests,
+            family_members: &self.account_family_members,
             profile_visibility: &self.account_profile_visibility,
             activity_visibility: &self.account_activity_visibility,
             show_presence: self.account_show_presence,
@@ -4988,6 +5074,11 @@ impl App {
                     | Action::AccountRemoveFriend(_)
                     | Action::AccountBlockFriend(_)
                     | Action::AccountExportData
+                    | Action::AccountCreateFamily
+                    | Action::AccountInviteFamilyChild
+                    | Action::AccountAcceptFamilyInvitation(_)
+                    | Action::AccountDeclineFamilyInvitation(_)
+                    | Action::AccountRemoveFamilyChild(_)
                     | Action::SetSocialProfileVisibility(_)
                     | Action::SetSocialActivityVisibility(_)
                     | Action::ToggleSocialPresence
@@ -5567,6 +5658,49 @@ impl App {
                         .tag
                         .clone(),
                 });
+            }
+            Action::AccountCreateFamily => {
+                self.start_family_action(FamilyOperation::Create);
+            }
+            Action::AccountInviteFamilyChild => {
+                let handle = self.account_friend_handle.trim().to_owned();
+                if handle.is_empty() {
+                    self.account_error = Some("Saisis le pseudonyme du compte à inviter.".to_owned());
+                    self.render(false);
+                    return;
+                }
+                if let Some(family_id) = self.account_family_members.iter()
+                    .find(|member| member.role == "guardian" && member.status == "active")
+                    .map(|member| member.family_id)
+                {
+                    self.start_family_action(FamilyOperation::Invite { family_id, handle });
+                } else {
+                    self.account_error = Some("Crée un espace familial avant d'inviter un enfant.".to_owned());
+                }
+            }
+            Action::AccountAcceptFamilyInvitation(index) => {
+                if let Some(member) = self.account_family_members.get(index) {
+                    if member.role == "child" && member.status == "invited" {
+                        self.start_family_action(FamilyOperation::Accept { family_id: member.family_id });
+                    }
+                }
+            }
+            Action::AccountDeclineFamilyInvitation(index) => {
+                if let Some(member) = self.account_family_members.get(index) {
+                    if member.role == "child" && member.status == "invited" {
+                        self.start_family_action(FamilyOperation::Decline { family_id: member.family_id });
+                    }
+                }
+            }
+            Action::AccountRemoveFamilyChild(index) => {
+                if let Some(member) = self.account_family_members.get(index) {
+                    if member.role == "child" && member.status == "active" {
+                        self.start_family_action(FamilyOperation::Remove {
+                            family_id: member.family_id,
+                            child_account_id: member.account_id,
+                        });
+                    }
+                }
             }
             Action::AccountRequestFriend => {
                 let handle = self.account_friend_handle.trim().to_owned();
@@ -7718,6 +7852,21 @@ impl App {
     }
 
     // -------------------------------------------------------------------- input
+    fn start_family_action(&mut self, operation: FamilyOperation) {
+        let Some(access_token) = self
+            .account_tokens
+            .as_ref()
+            .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+        else {
+            self.account_error = Some("Connecte-toi pour gérer ton espace familial.".to_owned());
+            return;
+        };
+        self.start_account_task(AccountTask::FamilyAction {
+            access_token,
+            operation,
+        });
+    }
+
     fn start_social_friend_action(&mut self, handle: String, operation: SocialFriendOperation) {
         let Some(access_token) = self
             .account_tokens
