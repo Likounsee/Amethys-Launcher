@@ -3924,7 +3924,7 @@ async fn security_events(
                 session_id, metadata \\
          FROM account_session_security_events \\
          WHERE account_id = $1 AND ($2::BIGINT IS NULL OR (FLOOR(EXTRACT(EPOCH FROM occurred_at))::BIGINT, id) < ($2, $3)) \\
-         ORDER BY occurred_at_unix DESC, id DESC LIMIT $3",
+         ORDER BY occurred_at_unix DESC, id DESC LIMIT $4",
     )
     .bind(identity.account_id)
     .bind(query.before_unix)
