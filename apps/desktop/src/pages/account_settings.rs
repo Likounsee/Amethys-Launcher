@@ -674,23 +674,6 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
         }
         family_rows.push(row);
         if guardian && member.status == "active" {
-            let age = member.maximum_age_category.unwrap_or(12);
-            family_rows.push(Row::new(
-                "account.family_policy_age",
-                "account.family_policy_age_desc",
-            ).with(Ctl::Segments {
-                labels: vec!["12".to_owned(), "15".to_owned(), "18".to_owned()],
-                actions: vec![
-                    Action::SetFamilyChildAgeCategory(index, 12),
-                    Action::SetFamilyChildAgeCategory(index, 15),
-                    Action::SetFamilyChildAgeCategory(index, 18),
-                ],
-                active: match age {
-                    0..=12 => 0,
-                    13..=15 => 1,
-                    _ => 2,
-                },
-            }));
             for (field, title, description, value) in [
                 (
                     FamilyPolicyField::ProfileDiscovery,
@@ -704,36 +687,19 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
                     "account.family_policy_friend_requests_desc",
                     member.allow_friend_requests.unwrap_or(false),
                 ),
-                (
-                    FamilyPolicyField::Chat,
-                    "account.family_policy_chat",
-                    "account.family_policy_chat_desc",
-                    member.allow_chat.unwrap_or(false),
-                ),
-                (
-                    FamilyPolicyField::ExternalConnections,
-                    "account.family_policy_external",
-                    "account.family_policy_external_desc",
-                    member.allow_external_connections.unwrap_or(false),
-                ),
-                (
-                    FamilyPolicyField::MatureContent,
-                    "account.family_policy_mature",
-                    "account.family_policy_mature_desc",
-                    member.allow_mature_content.unwrap_or(false),
-                ),
-                (
-                    FamilyPolicyField::PurchaseApproval,
-                    "account.family_policy_purchase",
-                    "account.family_policy_purchase_desc",
-                    member.require_purchase_approval.unwrap_or(true),
-                ),
             ] {
                 family_rows.push(Row::new(title, description).with(Ctl::Switch(
                     value,
                     Action::ToggleFamilyChildPolicy(index, field),
                 )));
             }
+            family_rows.push(Row::new(
+                "account.family_policy_more_pending",
+                "account.family_policy_more_pending_desc",
+            ).with(Ctl::Text {
+                text: "account.coming_soon".to_owned(),
+                ink: FAINT,
+            }));
         }
     }
     if family_rows.is_empty() {
