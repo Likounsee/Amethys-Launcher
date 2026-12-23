@@ -5670,7 +5670,11 @@ impl App {
                     return;
                 }
                 if let Some(family_id) = self.account_family_members.iter()
-                    .find(|member| member.role == "guardian" && member.status == "active")
+                    .find(|member| {
+                        member.role == "guardian"
+                            && member.status == "active"
+                            && member.handle.as_deref() == Some(self.account_social_handle.as_str())
+                    })
                     .map(|member| member.family_id)
                 {
                     self.start_family_action(FamilyOperation::Invite { family_id, handle });
@@ -5680,7 +5684,10 @@ impl App {
             }
             Action::AccountAcceptFamilyInvitation(index) => {
                 if let Some(member) = self.account_family_members.get(index) {
-                    if member.role == "child" && member.status == "invited" {
+                    if member.role == "child"
+                        && member.status == "invited"
+                        && member.handle.as_deref() == Some(self.account_social_handle.as_str())
+                    {
                         self.start_family_action(FamilyOperation::Accept { family_id: member.family_id });
                     }
                 }
@@ -5694,7 +5701,15 @@ impl App {
             }
             Action::AccountRemoveFamilyChild(index) => {
                 if let Some(member) = self.account_family_members.get(index) {
-                    if member.role == "child" && member.status == "active" {
+                    if member.role == "child"
+                        && member.status == "active"
+                        && self.account_family_members.iter().any(|guardian| {
+                            guardian.role == "guardian"
+                                && guardian.status == "active"
+                                && guardian.handle.as_deref() == Some(self.account_social_handle.as_str())
+                                && guardian.family_id == member.family_id
+                        })
+                    {
                         self.start_family_action(FamilyOperation::Remove {
                             family_id: member.family_id,
                             child_account_id: member.account_id,
