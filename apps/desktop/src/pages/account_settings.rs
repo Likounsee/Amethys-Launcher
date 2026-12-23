@@ -329,7 +329,18 @@ fn card_with_header(
         } = item;
         let lead_w = if let Some(label) = &row.lead {
             let top = if stacked { ry + 12 } else { ry + (h - 36) / 2 };
-            avatar_circle(p, x + 20 + 18, top + 18, 18, true, label, false, None);
+            avatar_circle(
+                p,
+                x + 20 + 18,
+                top + 18,
+                18,
+                super::AvatarCircleState {
+                    signed_in: true,
+                    label,
+                    open: false,
+                    avatar: None,
+                },
+            );
             48
         } else {
             0
@@ -466,7 +477,18 @@ fn profile_header(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountView<'_
         p.draw_profile_texture_circle(texture, cx - r, cy - r, r * 2);
         p.rrect_line(cx - r, cy - r, r * 2, r * 2, r, alpha(Color::WHITE, 40));
     } else {
-        avatar_circle(p, cx, cy, r, true, &initials(&name), false, None);
+        avatar_circle(
+            p,
+            cx,
+            cy,
+            r,
+            super::AvatarCircleState {
+                signed_in: true,
+                label: &initials(&name),
+                open: false,
+                avatar: None,
+            },
+        );
     }
     let text_x = cx + r + 16;
     let text_w = (bx + bw - text_x).max(80);
