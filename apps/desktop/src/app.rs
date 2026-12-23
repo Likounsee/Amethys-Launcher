@@ -262,6 +262,9 @@ enum AccountTask {
     LoadFriends {
         access_token: Zeroizing<String>,
     },
+    ExportAccountData {
+        access_token: Zeroizing<String>,
+    },
     FriendAction {
         access_token: Zeroizing<String>,
         handle: String,
@@ -397,6 +400,7 @@ enum AccountTaskResult {
         >,
     ),
     FriendActionDone(Result<(), crate::account_client::AccountApiError>),
+    AccountDataExported(Result<std::path::PathBuf, String>),
     Reauthenticated(Result<i64, crate::account_client::AccountApiError>),
     SessionRevoked(Result<(), crate::account_client::AccountApiError>),
     OthersRevoked(
@@ -2702,6 +2706,15 @@ impl App {
                         Ok((friends, requests))
                     }))
                 }
+                AccountTask::ExportAccountData { access_token } => {
+                    let result = AccountClient::from_env()
+                        .map_err(|error| error.message)
+                        .and_then(|client| {
+                            client.export_account_data(&access_token).map_err(|error| error.message)
+                        })
+                        .and_then(crate::account_export::save_export);
+                    AccountTaskResult::AccountDataExported(result)
+                }
                 AccountTask::FriendAction {
                     access_token,
                     handle,
@@ -2820,6 +2833,13 @@ impl App {
         self.account_receiver = None;
         self.account_loading = false;
         match result {
+            AccountTaskResult::AccountDataExported(Ok(path)) => {
+                self.account_error = None;
+                self.account_status = Some(format!("Export enregistré : {}", path.display()));
+            }
+            AccountTaskResult::AccountDataExported(Err(error)) => {
+                self.account_error = Some(format!("Impossible d'enregistrer l'export : {error}"));
+            }
             AccountTaskResult::GameSessionsSynced(Ok(count)) => {
                 self.last_game_session_sync = Instant::now();
                 self.game_session_sync_retry_delay = std::time::Duration::from_secs(60);
@@ -4967,6 +4987,7 @@ impl App {
                     | Action::AccountCancelFriendRequest(_)
                     | Action::AccountRemoveFriend(_)
                     | Action::AccountBlockFriend(_)
+                    | Action::AccountExportData
                     | Action::SetSocialProfileVisibility(_)
                     | Action::SetSocialActivityVisibility(_)
                     | Action::ToggleSocialPresence
@@ -6298,6 +6319,18 @@ impl App {
                     .map(|tokens| Zeroizing::new(tokens.access_token.clone()));
                 if let Some(access_token) = access_token {
                     self.start_account_task(AccountTask::RevokeOthers { access_token });
+                }
+            }
+            Action::AccountExportData => {
+                if let Some(access_token) = self
+                    .account_tokens
+                    .as_ref()
+                    .map(|tokens| Zeroizing::new(tokens.access_token.clone()))
+                {
+                    self.account_error = None;
+                    self.start_account_task(AccountTask::ExportAccountData { access_token });
+                } else {
+                    self.account_error = Some("Connecte-toi pour exporter les données du compte.".to_owned());
                 }
             }
             Action::AccountLogout => {
