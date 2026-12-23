@@ -844,6 +844,10 @@
     "account.connected_desc": "Connecte ce compte pour retrouver tes jeux.",
     "account.coming_soon": "Bientôt disponible",
     "account.remove_key": "Retirer la clé",
-    "account.more_friends": "+ {n1} autres amis"
+    "account.more_friends": "+ {n1} autres amis",
+    "account.section_data": "Tes données",
+    "account.export_data": "Exporter les données du compte",
+    "account.export_data_desc": "Enregistre une copie JSON des données personnelles stockées dans ton compte Amethys.",
+    "account.export_data_action": "Exporter"
   }
 }
