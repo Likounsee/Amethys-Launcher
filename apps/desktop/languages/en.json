@@ -876,6 +876,8 @@
     "account.family_policy_mature": "Mature content",
     "account.family_policy_mature_desc": "Allow access to mature-rated content.",
     "account.family_policy_purchase": "Purchase approval",
-    "account.family_policy_purchase_desc": "Require guardian approval before purchases."
+    "account.family_policy_purchase_desc": "Require guardian approval before purchases.",
+    "account.family_policy_more_pending": "Other restrictions",
+    "account.family_policy_more_pending_desc": "Chat, age, mature-content, purchase and external-connection restrictions are not enforced yet. They remain unavailable."
   }
 }
