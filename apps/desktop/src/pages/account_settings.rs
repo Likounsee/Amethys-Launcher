@@ -641,10 +641,7 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
         let description = if member.status == "invited" {
             "account.family_invited".to_owned()
         } else if member.status == "active" {
-            format!(
-                "account.family_active · âge maximum {}",
-                member.maximum_age_category.unwrap_or(12)
-            )
+            "account.family_active".to_owned()
         } else {
             member.status.clone()
         };
