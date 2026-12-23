@@ -66,10 +66,6 @@ pub enum Page {
 pub enum FamilyPolicyField {
     ProfileDiscovery,
     FriendRequests,
-    Chat,
-    ExternalConnections,
-    MatureContent,
-    PurchaseApproval,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -182,7 +178,6 @@ pub enum Action {
     AccountDeclineFamilyInvitation(usize),
     AccountRemoveFamilyChild(usize),
     ToggleFamilyChildPolicy(usize, FamilyPolicyField),
-    SetFamilyChildAgeCategory(usize, i16),
     SetSocialProfileVisibility(usize),
     SetSocialActivityVisibility(usize),
     ToggleSocialPresence,
