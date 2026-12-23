@@ -862,6 +862,20 @@
     "account.family_decline": "Decline",
     "account.family_remove": "Remove",
     "account.family_policy_summary": "Family membership is active. Parental policy settings are managed by the guardian.",
-    "account.family_updated": "Family membership updated."
+    "account.family_updated": "Family membership updated.",
+    "account.family_policy_age": "Maximum age category",
+    "account.family_policy_age_desc": "Category limit applied to compatible features.",
+    "account.family_policy_discovery": "Profile discovery",
+    "account.family_policy_discovery_desc": "Allow other accounts to find this profile.",
+    "account.family_policy_friend_requests": "Friend requests",
+    "account.family_policy_friend_requests_desc": "Allow sending and receiving friend requests.",
+    "account.family_policy_chat": "Messaging and chat",
+    "account.family_policy_chat_desc": "Allow chat features where they are available.",
+    "account.family_policy_external": "External connections",
+    "account.family_policy_external_desc": "Allow connections to supported external platforms.",
+    "account.family_policy_mature": "Mature content",
+    "account.family_policy_mature_desc": "Allow access to mature-rated content.",
+    "account.family_policy_purchase": "Purchase approval",
+    "account.family_policy_purchase_desc": "Require guardian approval before purchases."
   }
 }
