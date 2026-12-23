@@ -24,6 +24,7 @@ const DEFAULT_ACCOUNT_API_URL: &str = "https://api.likounsee.com";
 const API_PREFIX: &str = "api/v1/";
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
+const MAX_EXPORT_RESPONSE_BYTES: u64 = 8 * 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -1217,7 +1218,11 @@ impl AccountClient {
         &self,
         access_token: &str,
     ) -> Result<serde_json::Value, AccountApiError> {
-        self.get("account/export", Some(access_token))
+        self.get_with_limit(
+            "account/export",
+            Some(access_token),
+            MAX_EXPORT_RESPONSE_BYTES,
+        )
     }
 
     pub fn create_family(&self, access_token: &str) -> Result<Uuid, AccountApiError> {
@@ -1621,6 +1626,18 @@ impl AccountClient {
             .map_err(|_| error(None, "account_api.la_reponse_du_service_de_compte_2"))
     }
 
+    fn get_with_limit<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        bearer: Option<&str>,
+        response_limit: u64,
+    ) -> Result<T, AccountApiError> {
+        let response =
+            self.send_with_limit::<serde_json::Value>("GET", path, None, bearer, response_limit)?;
+        serde_json::from_str(&response)
+            .map_err(|_| error(None, "account_api.la_reponse_du_service_de_compte_2"))
+    }
+
     fn delete(&self, path: &str, bearer: &str) -> Result<(), AccountApiError> {
         self.send::<serde_json::Value>("DELETE", path, None, Some(bearer))?;
         Ok(())
@@ -1636,6 +1653,17 @@ impl AccountClient {
         self.send_with_header(method, path, body, bearer, None)
     }
 
+    fn send_with_limit<B: Serialize>(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&B>,
+        bearer: Option<&str>,
+        response_limit: u64,
+    ) -> Result<Zeroizing<String>, AccountApiError> {
+        self.send_with_header_limit(method, path, body, bearer, None, response_limit)
+    }
+
     fn send_with_header<B: Serialize>(
         &self,
         method: &str,
@@ -1643,6 +1671,18 @@ impl AccountClient {
         body: Option<&B>,
         bearer: Option<&str>,
         extra_header: Option<(&str, &str)>,
+    ) -> Result<Zeroizing<String>, AccountApiError> {
+        self.send_with_header_limit(method, path, body, bearer, extra_header, MAX_RESPONSE_BYTES)
+    }
+
+    fn send_with_header_limit<B: Serialize>(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&B>,
+        bearer: Option<&str>,
+        extra_header: Option<(&str, &str)>,
+        response_limit: u64,
     ) -> Result<Zeroizing<String>, AccountApiError> {
         let url = self.endpoint(path)?;
         let mut request = self
@@ -1730,10 +1770,10 @@ impl AccountClient {
         let mut bytes = Zeroizing::new(Vec::new());
         response
             .into_reader()
-            .take(MAX_RESPONSE_BYTES + 1)
+            .take(response_limit + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| error(None, "account_api.impossible_de_lire_la_reponse_du"))?;
-        if bytes.len() as u64 > MAX_RESPONSE_BYTES {
+        if bytes.len() as u64 > response_limit {
             return Err(error(None, "account_api.la_reponse_du_service_de_compte"));
         }
         let body = String::from_utf8(std::mem::take(&mut *bytes))
@@ -2301,15 +2341,22 @@ mod tests {
     }
 
     #[test]
-    fn account_export_uses_authenticated_no_store_api_route() {
-        let (client, server) = fake_api("200 OK", r#"{"account":{"email":"user@example.test"}}"#.to_owned());
+    fn account_export_uses_authenticated_route_and_accepts_large_json_payloads() {
+        let payload = "x".repeat(100_000);
+        let body = serde_json::json!({
+            "account": {"email": "user@example.test"},
+            "large_field": payload
+        })
+        .to_string();
+        let (client, server) = fake_api("200 OK", body);
         let exported = client
             .export_account_data("am_at_test_access")
-            .expect("account export response is valid JSON");
+            .expect("account export response larger than the normal API cap is accepted");
         assert_eq!(
             exported["account"]["email"].as_str(),
             Some("user@example.test")
         );
+        assert_eq!(exported["large_field"].as_str().unwrap().len(), 100_000);
         let request = server.join().expect("fake API server exits");
         assert!(request.starts_with("GET /api/v1/account/export HTTP/"));
         assert!(request.to_ascii_lowercase().contains("authorization: bearer am_at_test_access"));
