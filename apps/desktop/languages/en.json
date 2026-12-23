@@ -844,6 +844,10 @@
     "account.connected_desc": "Link this account to find your games.",
     "account.coming_soon": "Coming soon",
     "account.remove_key": "Remove key",
-    "account.more_friends": "+ {n1} more friends"
+    "account.more_friends": "+ {n1} more friends",
+    "account.section_data": "Your data",
+    "account.export_data": "Export account data",
+    "account.export_data_desc": "Save a JSON copy of the personal data stored in your Amethys account.",
+    "account.export_data_action": "Export"
   }
 }
