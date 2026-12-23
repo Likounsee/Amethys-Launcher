@@ -165,6 +165,7 @@ pub enum Action {
     AccountCancelFriendRequest(usize),
     AccountRemoveFriend(usize),
     AccountBlockFriend(usize),
+    AccountExportData,
     SetSocialProfileVisibility(usize),
     SetSocialActivityVisibility(usize),
     ToggleSocialPresence,
