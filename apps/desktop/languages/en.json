@@ -848,6 +848,20 @@
     "account.section_data": "Your data",
     "account.export_data": "Export account data",
     "account.export_data_desc": "Save a JSON copy of the personal data stored in your Amethys account.",
-    "account.export_data_action": "Export"
+    "account.export_data_action": "Export",
+    "account.section_family": "Family",
+    "account.family_create": "Create a family space",
+    "account.family_create_desc": "Create a private family space to invite a child account and manage membership.",
+    "account.family_create_action": "Create",
+    "account.invite_child": "Invite a child account",
+    "account.invite_child_desc": "Enter the child's Amethys handle. Recent authenticator verification is required.",
+    "account.family_invite_action": "Invite",
+    "account.family_invited": "Invitation pending",
+    "account.family_active": "Active family member",
+    "account.family_accept": "Accept",
+    "account.family_decline": "Decline",
+    "account.family_remove": "Remove",
+    "account.family_policy_summary": "Family membership is active. Parental policy settings are managed by the guardian.",
+    "account.family_updated": "Family membership updated."
   }
 }
