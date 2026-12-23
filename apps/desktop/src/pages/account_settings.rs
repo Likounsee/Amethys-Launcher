@@ -596,6 +596,18 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
     ];
     cy += card(p, x, cy, w, rows) + 22;
 
+    // ---- personal data export --------------------------------------------------
+    cy += settings_heading(p, x, cy, "account.section_data");
+    let rows = vec![
+        Row::new("account.export_data", "account.export_data_desc").with(button_ctl(
+            "account.export_data_action",
+            Kind::Secondary,
+            Action::AccountExportData,
+            enabled,
+        )),
+    ];
+    cy += card(p, x, cy, w, rows) + 22;
+
     // ---- devices, sessions and passkeys -----------------------------------------
     cy += settings_heading(p, x, cy, "account.section_sessions");
     let mut rows = Vec::new();
