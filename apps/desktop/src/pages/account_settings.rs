@@ -596,6 +596,88 @@ pub(super) fn signed_in(p: &mut Painter, x: i32, y: i32, w: i32, view: &AccountV
     ];
     cy += card(p, x, cy, w, rows) + 22;
 
+    // ---- family and parental controls -------------------------------------------
+    cy += settings_heading(p, x, cy, "account.section_family");
+    let guardian = view
+        .family_members
+        .iter()
+        .any(|member| member.role == "guardian" && member.status == "active");
+    let mut family_rows = Vec::new();
+    if view.family_members.is_empty() {
+        family_rows.push(
+            Row::new("account.family_create", "account.family_create_desc").with(button_ctl(
+                "account.family_create_action",
+                Kind::Primary,
+                Action::AccountCreateFamily,
+                enabled,
+            )),
+        );
+    } else if guardian {
+        family_rows.push(
+            Row::new("account.invite_child", "account.invite_child_desc")
+                .with(input_ctl(
+                    view.friend_handle,
+                    "ui.pseudonyme_amethys",
+                    view.focused == Some(AccountField::FriendHandle),
+                    Action::FocusFriendHandle,
+                    170,
+                ))
+                .with(button_ctl(
+                    "account.family_invite_action",
+                    Kind::Primary,
+                    Action::AccountInviteFamilyChild,
+                    enabled && view.mfa_fresh,
+                )),
+        );
+    }
+    for (index, member) in view.family_members.iter().enumerate() {
+        if member.role != "child" {
+            continue;
+        }
+        let title = format!(
+            "@{}",
+            member.handle.as_deref().filter(|handle| !handle.is_empty()).unwrap_or("account")
+        );
+        let description = if member.status == "invited" {
+            "account.family_invited".to_owned()
+        } else if member.status == "active" {
+            format!(
+                "account.family_active · âge maximum {}",
+                member.maximum_age_category.unwrap_or(12)
+            )
+        } else {
+            member.status.clone()
+        };
+        let mut row = Row::new(title, description);
+        if guardian && member.status == "active" {
+            row = row.with(button_ctl(
+                "account.family_remove",
+                Kind::Danger,
+                Action::AccountRemoveFamilyChild(index),
+                enabled && view.mfa_fresh,
+            ));
+        } else if !guardian && member.status == "invited" {
+            row = row
+                .with(button_ctl(
+                    "account.family_accept",
+                    Kind::Primary,
+                    Action::AccountAcceptFamilyInvitation(index),
+                    enabled,
+                ))
+                .with(button_ctl(
+                    "account.family_decline",
+                    Kind::Secondary,
+                    Action::AccountDeclineFamilyInvitation(index),
+                    enabled,
+                ));
+        }
+        family_rows.push(row);
+    }
+    if family_rows.is_empty() {
+        family_rows.push(Row::new("account.family_policy_summary", ""));
+    }
+    cy += card(p, x, cy, w, family_rows) + 22;
+
     // ---- personal data export --------------------------------------------------
     cy += settings_heading(p, x, cy, "account.section_data");
     let rows = vec![
