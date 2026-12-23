@@ -869,7 +869,7 @@ paths:
       tags: [Sessions]
       operationId: listSecurityEvents
       summary: List a bounded timeline of the authenticated account's security events
-      description: Returns account and session security events only for the authenticated account. Results are ordered newest first; use before_unix to request an older page.
+      description: Returns account and session security events only for the authenticated account. Results are ordered newest first; use the last event's before_unix and before_id together to request the next older page.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: limit
@@ -880,6 +880,11 @@ paths:
           in: query
           required: false
           schema: { type: integer, format: int64 }
+        - name: before_id
+          in: query
+          required: false
+          description: Event UUID paired with before_unix to provide a stable cursor when multiple events share the same second.
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: Security event page; metadata contains only server-recorded event context.
